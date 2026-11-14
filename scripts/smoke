@@ -28,5 +28,9 @@ case "${1:-frames}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example flow_smoke
     python3 scripts/smoke_process.py "$soda_target/release/examples/flow_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/echo.mjs
     ;;
-  *) echo 'smoke: expected no argument, --lines, --process, --launch or --flow' >&2; exit 2 ;;
+  --contracts)
+    python3 tools/compat/check.py
+    python3 tools/perf/protocol.py generate fixtures/perf --check
+    ;;
+  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow or --contracts' >&2; exit 2 ;;
 esac

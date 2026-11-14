@@ -1,0 +1,90 @@
+## fixed-schedule
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_idle_exact_schedule_and_no_burst_samples
+F
+======================================================================
+FAIL: test_idle_exact_schedule_and_no_burst_samples (__main__.ProtocolTests.test_idle_exact_schedule_and_no_burst_samples)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 81, in test_idle_exact_schedule_and_no_burst_samples
+    with self.assertRaises(ValueError): p.validate(record, conditions)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (failures=1)
+
+restored SHA256 6b277a80aeb4163d0932d2151ce21c7905840025b3cccb597fd60b52ac3f9ec6
+
+## target-groups
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_wrong_roles_do_not_become_eligible
+F
+======================================================================
+FAIL: test_wrong_roles_do_not_become_eligible (__main__.ProtocolTests.test_wrong_roles_do_not_become_eligible)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 85, in test_wrong_roles_do_not_become_eligible
+    with self.assertRaises(ValueError): p.validate(record, conditions)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)
+
+restored SHA256 6b277a80aeb4163d0932d2151ce21c7905840025b3cccb597fd60b52ac3f9ec6
+
+## load-window
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_load_sample_window_must_cover_replay_and_drain
+F
+======================================================================
+FAIL: test_load_sample_window_must_cover_replay_and_drain (__main__.ProtocolTests.test_load_sample_window_must_cover_replay_and_drain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 95, in test_load_sample_window_must_cover_replay_and_drain
+    with self.assertRaises(ValueError): p.validate(record, conditions)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (failures=1)
+
+restored SHA256 6b277a80aeb4163d0932d2151ce21c7905840025b3cccb597fd60b52ac3f9ec6
+
+## typed-root
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_cli_wrong_root_has_exit_two
+F
+======================================================================
+FAIL: test_cli_wrong_root_has_exit_two (__main__.ProtocolTests.test_cli_wrong_root_has_exit_two)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 110, in test_cli_wrong_root_has_exit_two
+    self.assertEqual(result.returncode, 2)
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 1 test in 0.088s
+
+FAILED (failures=1)
+
+restored SHA256 6b277a80aeb4163d0932d2151ce21c7905840025b3cccb597fd60b52ac3f9ec6
+
+## sampling-drift
+$ python3 tools/perf/test_sample_linux.py SamplerTests.test_read_cost_does_not_accumulate_sampling_drift
+F
+======================================================================
+FAIL: test_read_cost_does_not_accumulate_sampling_drift (__main__.SamplerTests.test_read_cost_does_not_accumulate_sampling_drift)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_sample_linux.py", line 56, in test_read_cost_does_not_accumulate_sampling_drift
+    self.assertAlmostEqual(elapsed[0], 1100); self.assertAlmostEqual(elapsed[1], 2100)
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2199.9999999999995 != 2100 within 7 places (99.99999999999955 difference)
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)
+
+restored SHA256 714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080

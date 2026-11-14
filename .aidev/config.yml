@@ -5,6 +5,7 @@ smokeCommands:
   - ./scripts/smoke --process
   - ./scripts/smoke --launch
   - ./scripts/smoke --flow
+  - ./scripts/smoke --contracts
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

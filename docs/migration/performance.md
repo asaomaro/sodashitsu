@@ -1,0 +1,42 @@
+# 性能比較の固定条件と採取
+
+正典は[conditions.json](../../fixtures/perf/conditions.json)。[全体design](../../.aidev/works/20261114-rust-migration/design.md)の予算を弱めず固定する。現在は条件・採取部品の準備で、正式な新旧比較は未実施。
+
+```sh
+python3 tools/perf/protocol.py generate fixtures/perf --check
+python3 tools/perf/test_protocol.py
+python3 tools/perf/test_sample_linux.py
+```
+
+予備baselineはwarmup5秒/30秒サンプル×3で、PSS中央値141.49MiB。正式条件の代用にはしない。manifestには予備の3raw測定/summary/environmentのhashと、source/dist同値が未検証である制限を保持する。
+
+## 正式な比較手順
+
+1. 比較するsource commitと実行artifact hash、OS/runtime/CPU/電源、プロセス群/有効機能/接続数/拡張設定を記録する。両側で同じ機能と入力を使う。新旧を同時実行せず交互に採取する。
+2. 新しい隔離state-dir・port・合成プロジェクトだけを使用する。実利用のstate/paneや認証情報をコピーしない。pane数1/9/32、132列43行、scrollback5000を別ケースにする。
+3. idleは60秒warmup、180秒を1秒間隔、3回。Linuxは対象群のPSS合計とCPUを採取する。Windowsのserver/TUIはPrivate Bytes、desktopはPrivate BytesとWorking Setを別指標で記録する。RSS合計を解放RAMとして扱わない。
+4. loadはhash固定のANSI corpus 1MiBを64KiB毎秒で送り、未処理queueがなくなるまで待つ。問い合わせ応答/resize/再接続は別ケース。corpusはtext ANSI/Unicodeで、画像機能の合格を意味しない。
+5. startup/latencyは操作・cold/warm条件別に30回。p95はnearest-rankで求める。cold/warmはアプリ状態/cacheの条件を記録し、OS page cacheの強制破棄や完全coldを暗黙に仮定しない。
+6. 一定負荷30分の安定性は、安定した最初/最後の5分を比べる。外れ値・失敗・noiseを保存し、都合のよい値だけを採用しない。失敗trialの削除や成功分だけのpercentileを許可しない。
+
+## Linuxの読み取り専用collector
+
+隔離して起動した対象PIDを明示する。server+TUIの群にNode拡張/Python/外部agentを混ぜず、製品全体は別に同じ有効機能で測る。collectorはプロセスを起動/停止せず、argv・環境・会話を読まない。
+
+```sh
+python3 tools/perf/sample_linux.py --pid SERVER_PID --pid TUI_PID --out /tmp/isolated-trial.json
+```
+
+collectorは`smaps_rollup`のPSS/RSSとstatのCPU時間を読み、starttimeを照合してPID再利用を拒否する。CPUは1論理コア100%。読取は同時原子的な全群snapshotではなく、観測コスト・共有ホストのnoiseを別途記録する。仕様の根拠は[Linux kernel proc documentation](https://www.kernel.org/doc/html/latest/filesystems/proc.html)と[proc_pid_stat manual](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)。
+
+出力はcollector fragmentであり正式な測定manifestではない。呼出側がcommit/artifact/有効設定/群を付け、3trial（startup/latencyは30trial）を保存する。
+
+```sh
+python3 tools/perf/protocol.py validate MEASUREMENT.json --conditions fixtures/perf/conditions.json
+```
+
+validatorはschema/条件/単位/全trial/失敗/noise/raw samplesを検査する。syntheticや失敗を含む記録は比較対象にせずexit3、不正はexit2。正常でも結果は`not-compared`で、予算合格を返さない。macOSのPSS collectorは未検証なので現時点で比較適格とはしない。Windows/desktop/PTY load/startupの実際の採取adapterと新旧比較はW1b/W3/W5/W6で接続する。
+
+採取は1秒のabsolute deadlineに合わせ、readコストを次の待機へ積み重ねない。validatorはnominal intervalとraw interval/終端を照合し、scheduling jitterの許容は500msと明示する。warmup600秒のような別条件や、短いburstサンプルを180秒測定として扱わない。load記録には`inputStartMs`/`inputEndMs`/`drainedAtMs`を含め、16秒の入力とdrainを覆う窓を要求する。
+
+roleは実装に依存しない分類で、server-tuiはserver/tuiと必要なpty-helper/terminal-workerだけ、desktopはdesktopまたはdesktop-core+desktop-uiとmedia-helperだけを対象にする。旧Electronの表示用子もdesktopへ分類し、外部agentは混ぜない。product-totalはserverに加え、実際に有効なdesktop/Node・native拡張/Python/WebView/browserの群を記録する。role名だけでプロセス選別を証明できるものではなく、実際のPID群とcollector fragmentを併記する。

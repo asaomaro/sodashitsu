@@ -8,3 +8,9 @@
 docs/migration/evidence/** -text whitespace=cr-at-eol
 # Preserve raw TAP negative-control output, including diagnostic blank-line spacing.
 .aidev/works/20261114-contract-baseline-inventory/negative-inventory-tools.txt whitespace=-blank-at-eol
+# Golden inputs and hashed reports must survive cross-platform checkout byte-for-byte.
+fixtures/** -text
+.aidev/works/**/test-result.md text eol=lf
+.aidev/works/20261114-rust-migration/design.md text eol=lf
+.aidev/works/20261114-rust-migration/evidence/** -text
+fixtures/perf/*.bin binary

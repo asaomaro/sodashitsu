@@ -13,8 +13,8 @@ W0準備の一つのwork。source/schema inventory→その他入口/evidence→
       依存: T1
       AC: AC2, AC3, AC4
       点検: taskcheck（抽出漏れ/過大な完了判定）、local commit
-- [ ] T3: 固定perf条件/manifest検証、決定的ANSI corpusと採取手順
-      対象: tools/perf/protocol.py、tools/perf/test_protocol.py、fixtures/perf、docs/migration/performance.md、docs/compat.md、README.md、.aidev/config.yml、scripts/smoke。research A4。
+- [x] T3: 固定perf条件/manifest検証、決定的ANSI corpusと採取手順
+      対象: tools/perf/protocol.py、tools/perf/test_protocol.py、sample_linux.py、test_sample_linux.py、.gitattributes、fixtures/perf、docs/migration/performance.md、docs/compat.md、README.md、.aidev/config.yml、scripts/smoke。research A4。
       依存: T2
       AC: AC3, AC4
       点検: manifest validatorは独立taskcheck、cross/最終review、local commit

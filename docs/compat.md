@@ -127,3 +127,7 @@ OutboxはUTF8 payload+LFで512行/8MiB。非破棄の応答が入らなければ
 `front()`は行を保持します。既存processの`try_send_line`が成功したときだけ`ack_front()`で所有を渡し、Fullなら保持します。Outboxとtransportのstdinは別々に最大8MiBなので、結合時は最大16MiBの予約payloadと作業領域があり得ます。誤って全体8MiBや性能目標達成とは表示しません。
 
 smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送信分と破棄countの保存、NDJSON/EOFを検証します。JSON routing/承認/scope、timerを持つ受信pump、restart/stderrログ整形は後続です。rateを追加しただけでhost全体や全OSが完成したとは扱いません。
+
+## 契約台帳と性能入力
+
+[契約台帳](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。`./scripts/smoke --contracts`は台帳の構造/証跡hashと固定perf入力の一致を検査し、source再実行やformal性能合格とは区別する。

@@ -30,6 +30,8 @@ full / autonomous。工程ごとの検証・独立点検を通して進み、利
 ハーネスを `.claude/skills/aidev-*` に同梱し、POSIX 版 CLI は Node.js を必要としない。
 
 - [移行方針・参照元](docs/migration/policy.md)
+- [契約・機能の準備台帳](docs/migration/contracts.md)
+- [性能条件・採取手順](docs/migration/performance.md)
 - [最初の要件案](.aidev/works/20261114-rust-migration/requirements.md)
 - [全体設計](.aidev/works/20261114-rust-migration/design.md)
 - [事前調査](.aidev/works/20261114-rust-migration/research.md)

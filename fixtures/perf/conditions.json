@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "sodashitsu-perf-v1",
+  "state": "protocol-only; not compared",
+  "authority": {
+    "path": ".aidev/works/20261114-rust-migration/design.md",
+    "sha256": "7f5179181925ac6004a6ce538d4ab73a9b49702c661caeac6b1766b526b1a03c"
+  },
+  "panes": [
+    1,
+    9,
+    32
+  ],
+  "columns": 132,
+  "rows": 43,
+  "scrollback": 5000,
+  "idle": {
+    "warmupSeconds": 60,
+    "sampleSeconds": 180,
+    "repetitions": 3,
+    "sampleIntervalMs": 1000,
+    "schedulingToleranceMs": 500
+  },
+  "load": {
+    "corpusBytes": 1048576,
+    "bytesPerSecond": 65536,
+    "repetitions": 3,
+    "drainRequired": true
+  },
+  "startupSamples": 30,
+  "latencySamples": 30,
+  "stability": {
+    "seconds": 1800,
+    "comparisonWindowSeconds": 300,
+    "maxMemoryRatio": 1.05
+  },
+  "corpus": {
+    "path": "ansi-load.bin",
+    "sha256": "7608c029f20639483a404b02eacebcbd700ac4887f467198afbae7b4962cd45f",
+    "coverage": "deterministic text ANSI/Unicode only; image/query/resize/reconnect are separate cases"
+  },
+  "budgets": {
+    "serverTuiMemoryRatio": 0.7,
+    "idleCpuRatio": 0.8,
+    "idleCpuFloorPercent": 0.5,
+    "loadCpuRatio": 1.0,
+    "desktopPrivateRatio": 0.5,
+    "desktopWorkingSetRatio": 0.6,
+    "desktopPssRatio": 0.6,
+    "productTotalRatio": 1.05,
+    "latencyRatio": 1.1,
+    "latencySlackMs": 5,
+    "startupRatio": 1.1,
+    "startupSlackMs": 50,
+    "webviewCloseSeconds": 5
+  },
+  "preliminaryBaseline": [
+    {
+      "path": ".aidev/works/20261114-rust-migration/evidence/baseline-environment.json",
+      "sha256": "9cacaffd68cbf4917da7aaf7e790f7888f103f78d0773c33d8f63876214f2cdb"
+    },
+    {
+      "path": ".aidev/works/20261114-rust-migration/evidence/baseline-summary.json",
+      "sha256": "43d99eca6e17b8127961149f83f69e3db37bdf63c7bcdd20d91a70169ca6f6c2"
+    },
+    {
+      "path": ".aidev/works/20261114-rust-migration/evidence/baseline-server-1.json",
+      "sha256": "5a0cc2c08679f2c758d28c998b9eaba3042acfb326a94ab2011d403a0e693d3e"
+    },
+    {
+      "path": ".aidev/works/20261114-rust-migration/evidence/baseline-server-2.json",
+      "sha256": "18b2bc5b4f76d45e7b71782bdfb94a9452bde4704773cf6a6eb24154348d5d47"
+    },
+    {
+      "path": ".aidev/works/20261114-rust-migration/evidence/baseline-server-3.json",
+      "sha256": "f865b9f7a025730f4cb29c7c5ab184e37a8d0ce156f90403e92115e2e4e8de95"
+    }
+  ],
+  "limitations": [
+    "Preliminary baseline is 5s warmup/30s sampling, not this formal protocol.",
+    "Reference source/dist equivalence is unverified in that preliminary baseline.",
+    "New/reference formal comparison runs alternately only after matching implementations exist.",
+    "This tool validates supplied records, not their physical collection or achieved budgets."
+  ]
+}

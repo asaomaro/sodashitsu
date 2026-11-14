@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "kind": "collector-fragment; not a formal result",
+  "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+  "pids": [
+    916302
+  ],
+  "startTimes": {
+    "916302": 2239248
+  },
+  "memoryMetric": "pss",
+  "memoryUnit": "bytes",
+  "cpuUnit": "one-core-percent",
+  "clockTicksPerSecond": 100,
+  "trial": {
+    "index": 0,
+    "warmupSeconds": 0.05,
+    "sampleIntervalMs": 30.0,
+    "failure": null,
+    "noise": [],
+    "samples": [
+      {
+        "elapsedMs": 30.55540499917697,
+        "memoryBytes": 6075392,
+        "rssBytes": 10760192,
+        "cpuPercent": 0.0
+      },
+      {
+        "elapsedMs": 60.78650299969013,
+        "memoryBytes": 6075392,
+        "rssBytes": 10760192,
+        "cpuPercent": 0.0
+      },
+      {
+        "elapsedMs": 90.74091200091061,
+        "memoryBytes": 6075392,
+        "rssBytes": 10760192,
+        "cpuPercent": 0.0
+      }
+    ]
+  },
+  "purpose": "owned idle Python fixture calibration only; not product measurement or formal comparison"
+}
