@@ -1,0 +1,7 @@
+{
+  "baseCommit": "5ce38b3e25856087dc55f3a4332aabd7acbce069",
+  "worktree": "/tmp/soda-launch-smoke-worktree-i5fdeyse/worktree",
+  "stagedPatchSha256": "1e5bf1cffc3aa7acd7ec072392dc9e77c8c346b0a887ef4979ed3d820d243c52",
+  "exitCode": 0,
+  "targetDir": "/workspaces/sodashiitsu-rust/target"
+}

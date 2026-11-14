@@ -1,0 +1,65 @@
+$ /home/asaomaro/.cargo/bin/cargo fmt --all --check
+$ /home/asaomaro/.cargo/bin/cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error: this `if` statement can be collapsed
+   --> crates/extension-host/src/launch.rs:108:5
+    |
+108 | /     if context.scope == Scope::Project {
+109 | |         if let Some(path) = env.get_mut(std::ffi::OsStr::new("PATH")) {
+110 | |             *path = project_path(path);
+111 | |         }
+112 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+108 ~     if context.scope == Scope::Project
+109 ~         && let Some(path) = env.get_mut(std::ffi::OsStr::new("PATH")) {
+110 |             *path = project_path(path);
+111 ~         }
+    |
+
+error: this `if` statement can be collapsed
+   --> crates/extension-host/src/launch.rs:119:5
+    |
+119 | /     if context.scope == Scope::Project {
+120 | |         if let Some(root) = &context.root {
+121 | |             env.insert("SODA_PROJECT_ROOT".into(), root.as_os_str().to_owned());
+122 | |         }
+123 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+119 ~     if context.scope == Scope::Project
+120 ~         && let Some(root) = &context.root {
+121 |             env.insert("SODA_PROJECT_ROOT".into(), root.as_os_str().to_owned());
+122 ~         }
+    |
+
+error: this `if` statement can be collapsed
+   --> crates/extension-host/src/launch.rs:124:5
+    |
+124 | /     if let Some(url) = &context.server_url {
+125 | |         if !url.is_empty() {
+126 | |             env.insert("SODA_SERVER_URL".into(), url.clone());
+127 | |         }
+128 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+124 ~     if let Some(url) = &context.server_url
+125 ~         && !url.is_empty() {
+126 |             env.insert("SODA_SERVER_URL".into(), url.clone());
+127 ~         }
+    |
+
+error: could not compile `sodashitsu-extension-host` (lib) due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-extension-host` (lib test) due to 3 previous errors

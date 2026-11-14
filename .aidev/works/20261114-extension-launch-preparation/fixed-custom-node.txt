@@ -1,0 +1,4 @@
+$ python3 scripts/check_launch_override.py target/release/examples/launch_smoke target/release/soda-extension-fixture fixtures/process/environment.mjs
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+restored helper SHA256 45e951476d68ee6a8a4b6d290d1ba1b2e76145cc504108bab9bb1d85c82ebc12

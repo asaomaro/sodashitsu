@@ -65,7 +65,7 @@ JSONのメソッド検証、設定済み拡張の承認/scope/流量/coalesce/�
 
 `crates/extension-host` の `process` featureで、明示したprogram/args/cwd/envの子を起動し、
 有界stdin/stdout/stderrと停止/終了を扱える。既存拡張の設定を自動で読んで動かすhost controllerは未実装。
-承認/scope、環境フィルタ/Node探索、JSON API、rate/coalesce/restart、配布は後続。
+環境フィルタ/Node探索の準備APIは次節のlaunch moduleで実装済み。承認/scope controller、JSON API、rate/coalesce/restart、配布は後続。
 
 ```sh
 cargo test --workspace --all-features --locked
@@ -97,3 +97,19 @@ Process dropは停止要求を出し、runtime終了/manager dropでもguardが�
 runtimeがなくなる場合はasyncでの完全reapを保証できない。孤立zombieの最終回収はinitの責任。
 別コードがwaitpid(-1)等で本childを回収することは禁止。意図的にsetsidでgroupを離れる子孫は封じ込めず、OS sandboxではない。
 Windows/macOSはbackend未実装で起動を拒否する。最終製品の対応対象から外したものではない。
+
+## Linux の拡張起動準備
+
+`launch` moduleは環境の組立と実行先探索を行うstdのみのAPIです。`process` featureで`prepare_native` / `prepare_javascript` / `prepare_legacy`がLaunchSpecを返します。承認済み設定から呼び出すための準備で、登録/承認controllerは後続です。
+
+```sh
+./scripts/smoke --launch
+```
+
+旧実装の17キーを除去し、project PATHの相対/空要素を除きます。現在URLは明示時だけ追加します。API_KEY等の任意の利用者変数は維持するため、全秘密情報の除去やOS sandboxを提供するものではありません。非UTF8のOS値は維持し、グローバル環境を変更しません。
+
+Nodeは明示絶対パスを優先し、不正ならfallbackしません。未指定時はPATH順にファイル/実行bitを確認し、自己symlink/hardlinkを除外します。候補を実行してversionを調べないため、Nodeの真正性・version・依存package対応は未検証です。userの相対PATHは明示cwd基準、projectの全要素が除去されれば旧仕様の固定PATHへ置換します。絶対ディレクトリの信頼性や検査後のファイル置換は承認/導入境界で扱います。
+
+nativeとJSはshellを介さずargvを渡し、legacy登録はraw commandを`/bin/sh -c`へ維持します。既存の登録commandを解析・再生成せず、過去に埋め込まれたNodeパスも書き換えません。Linux/WSL2以外では明示拒否します。Windows/macOS、実環境切替、formal性能予算は後続です。
+
+環境の比較データは`fixtures/extensions/launch-environment.json`（72合成ケース）。`scripts/generate-launch-oracle.mjs REFERENCE_DIR OUTPUT`で旧TS builderを直接実行して採取し、原本hashと唯一のimport置換を記録しています。

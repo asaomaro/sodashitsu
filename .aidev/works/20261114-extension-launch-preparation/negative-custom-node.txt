@@ -1,0 +1,7 @@
+$ python3 scripts/check_launch_override.py target/release/examples/launch_smoke target/release/soda-extension-fixture fixtures/process/environment.mjs
+
+thread 'main' (761824) panicked at crates/extension-host/examples/launch_smoke.rs:62:80:
+called `Result::unwrap()` on an `Err` value: NodeNotFound
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+launch smoke failed
+explicit custom runtime executed: False

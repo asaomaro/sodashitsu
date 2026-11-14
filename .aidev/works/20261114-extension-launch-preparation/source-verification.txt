@@ -1,0 +1,4 @@
+Verified reference HEAD 176b20258b2082fa92b70abebc07e08e3023caef
+All four source SHA256 values match fixture provenance.
+Reference tracked working tree clean.
+Original repository and live processes/state were not mutated by this work.

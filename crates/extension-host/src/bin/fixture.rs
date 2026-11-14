@@ -31,6 +31,53 @@ fn main() {
     io::stdout().flush().unwrap();
     eprintln!("fixture diagnostic");
     match mode.as_str() {
+        "environment" => {
+            for key in [
+                "SODACTL_URL",
+                "SODACTL_TOKEN",
+                "SODA_PANE_ID",
+                "SODA_AGENT_REPORT_SOCKET",
+                "SODA_PANE_SOCKET",
+                "SODA_SESSION",
+                "SODA_HANDOFF_NONCE",
+                "SODA_ACTIVE_WORKSPACE_ID",
+                "SODA_ACTIVE_TAB_ID",
+                "SODA_ACTIVE_PANE_ID",
+                "SODA_ACTIVE_PANE_CWD",
+                "SODA_COMMAND_ID",
+            ] {
+                assert!(std::env::var_os(key).is_none(), "stale capability present");
+            }
+            for (key, value) in [
+                ("SODA_EXTENSION_ID", "fixture.extension"),
+                ("SODA_EXTENSION_SCOPE", "project"),
+                (
+                    "SODA_EXTENSION_RUN_ID",
+                    "00000000-0000-4000-8000-000000000001",
+                ),
+                ("SODA_SERVER_URL", "http://127.0.0.1:4000"),
+                ("API_KEY", "synthetic-custom"),
+            ] {
+                assert!(
+                    std::env::var_os(key).as_deref() == Some(std::ffi::OsStr::new(value)),
+                    "incorrect environment"
+                );
+            }
+            assert_eq!(
+                std::env::var_os("SODA_PROJECT_ROOT").unwrap(),
+                std::env::current_dir().unwrap()
+            );
+            assert_eq!(
+                std::env::args().nth(2).unwrap(),
+                "space ; $(literal) 操舵室"
+            );
+            println!("{}", json!({"envOk":true}));
+            io::stdout().flush().unwrap();
+            for line in io::stdin().lock().lines() {
+                println!("{}", line.unwrap());
+                io::stdout().flush().unwrap();
+            }
+        }
         "echo" => {
             for line in io::stdin().lock().lines() {
                 println!("{}", line.unwrap());

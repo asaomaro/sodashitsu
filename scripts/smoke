@@ -19,5 +19,10 @@ case "${1:-frames}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example process_smoke
     python3 scripts/smoke_process.py "$soda_target/release/examples/process_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/echo.mjs
     ;;
-  *) echo 'smoke: expected no argument, --lines or --process' >&2; exit 2 ;;
+  --launch)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example launch_smoke
+    python3 scripts/smoke_launch.py "$soda_target/release/examples/launch_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/environment.mjs
+    python3 scripts/check_launch_override.py "$soda_target/release/examples/launch_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/environment.mjs
+    ;;
+  *) echo 'smoke: expected no argument, --lines, --process or --launch' >&2; exit 2 ;;
 esac

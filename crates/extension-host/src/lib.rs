@@ -1,4 +1,6 @@
-//! Extension transport primitives. Process hosting and authorization are not implemented yet.
+//! Extension framing, launch preparation and opt-in process transport.
+//! Registry, authorization and routing controllers are not implemented yet.
+pub mod launch;
 pub mod lines;
 
 #[cfg(feature = "process")]
