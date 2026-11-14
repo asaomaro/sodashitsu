@@ -29,3 +29,7 @@ T4の実Session gold比較でquery-modes-set-privateの66がRESETとなり原典
 
 ## D10: radix数字部の符号を拒否しdecimalを維持する
 T4 R1 should1を原典実測で確認。radix_valueだけ先頭+/-を拒否してからfrom_str_radixへ渡し、decimalの+2/1e+1/-0は従来通りf64経路にする。既存query-color-numeric-indicesを拡張、本文133case数は維持。負対照とexact復旧を保存。
+
+## D11: local履歴を維持して次の実メモリ比較へ進む
+- 利用者指示により全taskのlocal commitを保持し、途中push/PRは行わない。remote未設定、tracker noneで外部ticket/default branch着地比較は対象外。初期base c071a1aからの製品差分全体を今回の規模に計上する。
+- 242tests/13外部smoke/最終review0を確認し本workを段階受入する。親T3/全体ACは閉じず、有限engineの実メモリを早期比較してからlive/ANSI/PTYを進める。

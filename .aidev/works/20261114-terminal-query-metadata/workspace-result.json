@@ -1,0 +1,11 @@
+{
+  "passed": 242,
+  "failed": 0,
+  "ignored": 0,
+  "suites": 47,
+  "fmt": 0,
+  "clippy_all_features_all_targets": 0,
+  "default_check": 0,
+  "release_all_targets": 0,
+  "isolated_no_std_ansi_locked": 0
+}

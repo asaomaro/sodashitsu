@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-query-external-ej1a4zxq/worktree",
+  "product_head": "62500e7ed340526d6c97fbc244ee820726129596",
+  "config_original_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f"
+}

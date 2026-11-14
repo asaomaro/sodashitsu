@@ -1,0 +1,16 @@
+{
+  "root_verified": true,
+  "frozen_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "source_hashes_verified": 7,
+  "whole_byte_recapture": true,
+  "base92_objects_unchanged": true,
+  "base47_objects_unchanged": true,
+  "original_fixtures_exact_bytes_unchanged": true,
+  "cases": 133,
+  "path_cases": 50,
+  "fixture_sha256": "10490d6a93041d0686c31e113ca8c45e276e269b467df6b0a4198bddc0b38142",
+  "bundle_hash_match": true,
+  "map_hash_match": true,
+  "parser_sources_verified": 4
+}

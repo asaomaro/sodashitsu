@@ -38,12 +38,12 @@
 - N5: 新規独自実装が数十fileを超える見込みならdesign/tasksでslice分割。未成立をknown-differencesへ追加して合格にしない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 原典query/metadata/設定/通知/応答所有の契約がcommit/file/bundle hashつき固定fixtureで再現され、rootが全byte再採取一致を確認する。
-- [ ] AC2: 既存92case×2profileのquery5case応答残差を解消し、追加の応答有無/順序/設定依存の比較を実Rust state層が通過する。
-- [ ] AC3: 一括/分割/部分parser/checkpoint/resize/resetの応答と状態を検証し、復元時の重複応答が無く、設定・未取得応答が再現される。
-- [ ] AC4: title/progress/cwdが関連固定入力（既存path34caseを含む）に一致し、sanitize/invalid/resetと設定変更通知を型つきAPIから観測できる。
-- [ ] AC5: default native behaviorと所有source/hash/patch/licenseを保持し、新旧の可変長状態・応答の予算と失敗規則を検証する。
-- [ ] AC6: workspace checks/負対照/外部smoke/独立点検・最終reviewを通過してlocal着地し、親T3を未完了で維持して次sliceへ継続する。
+- [x] AC1: 原典query/metadata/設定/通知/応答所有の契約がcommit/file/bundle hashつき固定fixtureで再現され、rootが全byte再採取一致を確認する。
+- [x] AC2: 既存92case×2profileのquery5case応答残差を解消し、追加の応答有無/順序/設定依存の比較を実Rust state層が通過する。
+- [x] AC3: 一括/分割/部分parser/checkpoint/resize/resetの応答と状態を検証し、復元時の重複応答が無く、設定・未取得応答が再現される。
+- [x] AC4: title/progress/cwdが関連固定入力（既存path34caseを含む）に一致し、sanitize/invalid/resetと設定変更通知を型つきAPIから観測できる。
+- [x] AC5: default native behaviorと所有source/hash/patch/licenseを保持し、新旧の可変長状態・応答の予算と失敗規則を検証する。
+- [x] AC6: workspace checks/負対照/外部smoke/独立点検・最終reviewを通過してlocal着地し、親T3を未完了で維持して次sliceへ継続する。
 
 ## 未確定事項 / 調査
 query登録順/先取り/未応答、mode2031と明暗通知、theme/pixel/cursor設定の責務、metadata sanitize/pathのOS差、callback/state保持の最小境界を一次資料と実parserで確認する。research自動発火: 複雑な既存契約・外部parser API・出力先互換が未確定。

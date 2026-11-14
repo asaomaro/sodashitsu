@@ -32,7 +32,7 @@ raw OSC delimiter/abort、u32 main32/sub32、UTF8 C1と非ASCII DCS、group2031/
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5, AC6
       点検: taskcheck（全queryとtyped metadata/config/response ownershipが割れない、分割/checkpoint）、crossでT1/docsも確認、local commit。既存--terminalを拡張し入口13本を維持
-- [ ] T6: 全体検証・外部smoke・最終review/local着地（test/review工程）
+- [x] T6: 全体検証・外部smoke・最終review/local着地（test/review工程）
       対象: 現work test-result/review/evidence、workspace checks、外部committed worktree/原典再採取/各owned audit。
       依存: T5
       AC: AC1, AC2, AC3, AC4, AC5, AC6
