@@ -23,10 +23,10 @@ protocolのJSON値正規化とextension-hostのext.result/ext.error応答境界�
 - 一次照合はroot、元source/live/stateは不変更。fixture/実processは独立temp内。検証と独立点検後taskごとlocal commit、途中pushせず履歴を保持し、deliver後も親の残taskへ進む。
 
 ## 完了条件
-- [ ] AC1: 原典oracleで数値（丸め/閾値/境界/-0/overflow）、文字列（制御/escape/BOM/孤立surrogate）、object順/重複/array/未知deep等を比較し、宣言した予算内のJSON正規化を検証する。
-- [ ] AC2: ext.result成功/失敗、有限数とUTF16のid、idなし/欠落result/nullの区別、ext.error固定message、escaping/行の形と旧出力を比較する。
-- [ ] AC3: 全予算境界/深さ/作業量/破棄で部分出力・無限保持・stack overflowがないことを試験し、default依存と採用依存を確認する。追加の拒否差を完全互換と表示しない。
-- [ ] AC4: 既存request decoder→JSON値境界→response→Outbox/実Node・native fixtureのrelease往復、workspace checks/default/release/外部worktree全smoke、taskcheck/cross/final reviewを通し、残る上位host責務を記録する。
+- [x] AC1: 原典oracleで数値（丸め/閾値/境界/-0/overflow）、文字列（制御/escape/BOM/孤立surrogate）、object順/重複/array/未知deep等を比較し、宣言した予算内のJSON正規化を検証する。
+- [x] AC2: ext.result成功/失敗、有限数とUTF16のid、idなし/欠落result/nullの区別、ext.error固定message、escaping/行の形と旧出力を比較する。
+- [x] AC3: 全予算境界/深さ/作業量/破棄で部分出力・無限保持・stack overflowがないことを試験し、default依存と採用依存を確認する。追加の拒否差を完全互換と表示しない。
+- [x] AC4: 既存request decoder→JSON値境界→response→Outbox/実Node・native fixtureのrelease往復、workspace checks/default/release/外部worktree全smoke、taskcheck/cross/final reviewを通し、残る上位host責務を記録する。
 
 ## 未確定事項
 数値のECMAScript表現を実績あるRust実装で満たせるか、逐次/構造化処理のCPU/メモリ上限、出力枠とLFの責任、deep入力の原典挙動、予算超過時のhost接続契約をresearchで確認する。

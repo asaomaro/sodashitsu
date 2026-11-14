@@ -41,3 +41,9 @@
 - 決定: 主担当がerrors.tsのRpcError classとExtensionApi内failを直読し、型消去だけでwrapperへ取り込む。原本/class/function/method/wrapper各hashをfixtureへ記録する。
 - 理由 / 代替案: 例外分類を推測してoracleへ再実装しない。wrapperはrun/Outcome/throw/log/send/stopだけを供給し、server entrypointをimportしない。
 - 影響: unplanned lookupはD5と合わせ2。90 response/9 notification casesにraw数値id/-0/2^53丸め/孤立UTF16/undefined/null/例外を含める。handler例外分類の本実装は上位dispatcherに残し、このworkはwire builderを検証する。
+
+## D8: ローカル着地と上位hostへの継続
+- 背景: 全156tests/外部11smokeと独立最終review0を通過。利用者はtaskごとcommit/全完了までpushを保留して履歴維持するよう指示済み。
+- 決定: 実装task4commitをそのまま保ち、今回の検証記録をlocal commitする。remote/trackerなしのため外部PR/issue検査を省略。依存元864e45aに未実装だった境界として通常着地する。
+- 理由 / 代替案: 親T4はrouting/controller/restartが残るため完了にせず、次workで起動認可・scope/runId/epoch・再起動を進める。元source/live/stateは変更しない。
+- 影響: requirements AC4件とtasks5件はこのwork範囲のみ完了。親全体完了や性能削減率を主張しない。

@@ -1,0 +1,7 @@
+{
+  "reference": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "command": "node .aidev/works/20261114-extension-json-boundary/capture-json.mjs /workspaces/sodashitsu-main-live-assistant-agents /tmp/json-values-regenerated.json",
+  "identical_bytes": true,
+  "sha256": "f6bdb6e7d0f38aa48c3825460fdf305618dbe3eccf6f8b6188e559c04364aa28"
+}

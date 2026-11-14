@@ -26,7 +26,7 @@ primitive budget/quote/number→索引/walker→reply→release往復/docs→全
       依存: T3
       AC: AC4
       点検: cross/finalへ集約、targeted smoke後local commit
-- [ ] T5: 全体検証/独立review/着地（test/review工程で消化）
+- [x] T5: 全体検証/独立review/着地（test/review工程で消化）
       対象: 現work test-result/review/evidence、fmt/clippy/allfeatures tests/default+release/外部worktree全configured smoke、source pin/oracle再採取/依存license/予算statsと制約。
       依存: T4
       AC: AC1, AC2, AC3, AC4
