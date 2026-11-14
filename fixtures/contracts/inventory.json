@@ -1,0 +1,7127 @@
+[
+  {
+    "id": "rpc:agent.account_cost",
+    "transport": "ws-json",
+    "method_or_path": "agent.account_cost",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1652,
+      "schema": "AccountCostParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.account_cost",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.command",
+    "transport": "ws-json",
+    "method_or_path": "agent.command",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1669,
+      "schema": "AgentCommandParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.command",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.conversation",
+    "transport": "ws-json",
+    "method_or_path": "agent.conversation",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1665,
+      "schema": "AgentConversationParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.conversation",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.conversation_tail",
+    "transport": "ws-json",
+    "method_or_path": "agent.conversation_tail",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1666,
+      "schema": "AgentConversationParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.conversation_tail",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.fork",
+    "transport": "ws-json",
+    "method_or_path": "agent.fork",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1637,
+      "schema": "AgentForkParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.fork",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.fork_preview",
+    "transport": "ws-json",
+    "method_or_path": "agent.fork_preview",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1638,
+      "schema": "AgentForkPreviewParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.fork_preview",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.kinds",
+    "transport": "ws-json",
+    "method_or_path": "agent.kinds",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1639,
+      "schema": "AgentKindsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.kinds",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.model_options",
+    "transport": "ws-json",
+    "method_or_path": "agent.model_options",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1640,
+      "schema": "AssistantModelCatalogParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.model_options",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.note_delete",
+    "transport": "ws-json",
+    "method_or_path": "agent.note_delete",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1663,
+      "schema": "SessionNoteDeleteParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.note_delete",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.note_save",
+    "transport": "ws-json",
+    "method_or_path": "agent.note_save",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1662,
+      "schema": "SessionNoteSaveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.note_save",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.notes",
+    "transport": "ws-json",
+    "method_or_path": "agent.notes",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1661,
+      "schema": "SessionToolsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.notes",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.prompt",
+    "transport": "ws-json",
+    "method_or_path": "agent.prompt",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1604,
+      "schema": "AgentPromptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.prompt",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.prompt_checked",
+    "transport": "ws-json",
+    "method_or_path": "agent.prompt_checked",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1605,
+      "schema": "AgentPromptCheckedParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.prompt_checked",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.rename",
+    "transport": "ws-json",
+    "method_or_path": "agent.rename",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1607,
+      "schema": "AgentRenameParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.rename",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.resume",
+    "transport": "ws-json",
+    "method_or_path": "agent.resume",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1668,
+      "schema": "AgentResumeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.resume",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.send_keys",
+    "transport": "ws-json",
+    "method_or_path": "agent.send_keys",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1606,
+      "schema": "AgentSendKeysParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.send_keys",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.sessions",
+    "transport": "ws-json",
+    "method_or_path": "agent.sessions",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1667,
+      "schema": "AgentSessionsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.sessions",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.start",
+    "transport": "ws-json",
+    "method_or_path": "agent.start",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1608,
+      "schema": "AgentStartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_control",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_control",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1641,
+      "schema": "AgentSubagentControlParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_control",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_history",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_history",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1645,
+      "schema": "AgentSubagentHistoryParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_history",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_history_transcript",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_history_transcript",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1646,
+      "schema": "AgentSubagentHistoryTranscriptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_history_transcript",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_history_usage",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_history_usage",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1647,
+      "schema": "AgentSubagentHistoryUsageParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_history_usage",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_send",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_send",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1642,
+      "schema": "AgentSubagentSendParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_send",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_transcript",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_transcript",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1644,
+      "schema": "AgentSubagentTranscriptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_transcript",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.subagent_usage",
+    "transport": "ws-json",
+    "method_or_path": "agent.subagent_usage",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1643,
+      "schema": "AgentSubagentUsageParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.subagent_usage",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.summary",
+    "transport": "ws-json",
+    "method_or_path": "agent.summary",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1673,
+      "schema": "AgentSummaryParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.summary",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.summary_cached",
+    "transport": "ws-json",
+    "method_or_path": "agent.summary_cached",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1674,
+      "schema": "AgentConversationParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.summary_cached",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.todos",
+    "transport": "ws-json",
+    "method_or_path": "agent.todos",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1664,
+      "schema": "SessionToolsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.todos",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.usage",
+    "transport": "ws-json",
+    "method_or_path": "agent.usage",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1653,
+      "schema": "AgentUsageParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.usage",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.usage_history",
+    "transport": "ws-json",
+    "method_or_path": "agent.usage_history",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1671,
+      "schema": "UsageHistoryParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.usage_history",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.usage_insights",
+    "transport": "ws-json",
+    "method_or_path": "agent.usage_insights",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1670,
+      "schema": "UsageInsightsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.usage_insights",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.usage_report",
+    "transport": "ws-json",
+    "method_or_path": "agent.usage_report",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1672,
+      "schema": "UsageReportParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.usage_report",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent.usage_watch",
+    "transport": "ws-json",
+    "method_or_path": "agent.usage_watch",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1675,
+      "schema": "AgentUsageWatchParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent.usage_watch",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.install",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.install",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1599,
+      "schema": "AgentIntegrationInstallParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.install",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.set_auto_resume",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.set_auto_resume",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1601,
+      "schema": "AgentIntegrationSetAutoResumeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.set_auto_resume",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.status",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.status",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1598,
+      "schema": "AgentIntegrationStatusParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.status",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.statusline_install",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.statusline_install",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1602,
+      "schema": "AgentIntegrationStatusLineParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.statusline_install",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.statusline_uninstall",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.statusline_uninstall",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1603,
+      "schema": "AgentIntegrationStatusLineParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.statusline_uninstall",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:agent_integration.uninstall",
+    "transport": "ws-json",
+    "method_or_path": "agent_integration.uninstall",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1600,
+      "schema": "AgentIntegrationUninstallParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:agent_integration.uninstall",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.answer",
+    "transport": "ws-json",
+    "method_or_path": "ask.answer",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1571,
+      "schema": "AskAnswerParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.answer",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.cancel",
+    "transport": "ws-json",
+    "method_or_path": "ask.cancel",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1572,
+      "schema": "AskCancelParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.features",
+    "transport": "ws-json",
+    "method_or_path": "ask.features",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1574,
+      "schema": "AskFeaturesParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.features",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.get",
+    "transport": "ws-json",
+    "method_or_path": "ask.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1570,
+      "schema": "AskGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.media",
+    "transport": "ws-json",
+    "method_or_path": "ask.media",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1573,
+      "schema": "AskMediaParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.media",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.open",
+    "transport": "ws-json",
+    "method_or_path": "ask.open",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1568,
+      "schema": "AskOpenParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:ask.subscribe",
+    "transport": "ws-json",
+    "method_or_path": "ask.subscribe",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1569,
+      "schema": "AskSubscribeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:ask.subscribe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.adopt",
+    "transport": "ws-json",
+    "method_or_path": "assistant.adopt",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1628,
+      "schema": "AssistantSessionAdoptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.adopt",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.app_call",
+    "transport": "ws-json",
+    "method_or_path": "assistant.app_call",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1611,
+      "schema": "AssistantAppCallParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.app_call",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.app_open",
+    "transport": "ws-json",
+    "method_or_path": "assistant.app_open",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1610,
+      "schema": "AssistantAppOpenParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.app_open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.apps",
+    "transport": "ws-json",
+    "method_or_path": "assistant.apps",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1609,
+      "schema": "AssistantSessionAdoptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.apps",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.audio_begin",
+    "transport": "ws-json",
+    "method_or_path": "assistant.audio_begin",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1630,
+      "schema": "AssistantAudioBeginParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.audio_begin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.audio_cancel",
+    "transport": "ws-json",
+    "method_or_path": "assistant.audio_cancel",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1634,
+      "schema": "AssistantAudioIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.audio_cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.audio_capabilities",
+    "transport": "ws-json",
+    "method_or_path": "assistant.audio_capabilities",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1631,
+      "schema": "AssistantSessionGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.audio_capabilities",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.audio_chunk",
+    "transport": "ws-json",
+    "method_or_path": "assistant.audio_chunk",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1632,
+      "schema": "AssistantAudioChunkParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.audio_chunk",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.audio_commit",
+    "transport": "ws-json",
+    "method_or_path": "assistant.audio_commit",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1633,
+      "schema": "AssistantAudioIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.audio_commit",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.cancel_image",
+    "transport": "ws-json",
+    "method_or_path": "assistant.cancel_image",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1629,
+      "schema": "AssistantImageCancelParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.cancel_image",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.conversation",
+    "transport": "ws-json",
+    "method_or_path": "assistant.conversation",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1624,
+      "schema": "AssistantConversationParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.conversation",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.ensure",
+    "transport": "ws-json",
+    "method_or_path": "assistant.ensure",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1627,
+      "schema": "AssistantSessionEnsureParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.ensure",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.get",
+    "transport": "ws-json",
+    "method_or_path": "assistant.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1626,
+      "schema": "AssistantSessionGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.prompt",
+    "transport": "ws-json",
+    "method_or_path": "assistant.prompt",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1635,
+      "schema": "AssistantSessionPromptParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.prompt",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reminder_ack",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reminder_ack",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1620,
+      "schema": "AssistantReminderIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reminder_ack",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reminder_remove",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reminder_remove",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1619,
+      "schema": "AssistantReminderIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reminder_remove",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reminder_save",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reminder_save",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1618,
+      "schema": "AssistantReminderSaveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reminder_save",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reminders",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reminders",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1617,
+      "schema": "AssistantSessionGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reminders",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reply",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reply",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1622,
+      "schema": "AssistantReplyParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reply",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.reply_key",
+    "transport": "ws-json",
+    "method_or_path": "assistant.reply_key",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1623,
+      "schema": "AssistantReplyKeysParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.reply_key",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.send_keys",
+    "transport": "ws-json",
+    "method_or_path": "assistant.send_keys",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1636,
+      "schema": "AssistantSessionKeysParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.send_keys",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.settings.get",
+    "transport": "ws-json",
+    "method_or_path": "assistant.settings.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1612,
+      "schema": "AssistantSettingsGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.settings.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.settings.set",
+    "transport": "ws-json",
+    "method_or_path": "assistant.settings.set",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1616,
+      "schema": "AssistantSettingsSetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.settings.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.source",
+    "transport": "ws-json",
+    "method_or_path": "assistant.source",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1621,
+      "schema": "AssistantSourceParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.source",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.stop",
+    "transport": "ws-json",
+    "method_or_path": "assistant.stop",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1625,
+      "schema": "AssistantSessionStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.stop",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:assistant.voice_core",
+    "transport": "ws-json",
+    "method_or_path": "assistant.voice_core",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1613,
+      "schema": "AssistantSettingsGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:assistant.voice_core",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:client.detach",
+    "transport": "ws-json",
+    "method_or_path": "client.detach",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1512,
+      "schema": "ClientDetachParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:client.detach",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:client.fit",
+    "transport": "ws-json",
+    "method_or_path": "client.fit",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1510,
+      "schema": "ClientFitParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:client.fit",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:client.hello",
+    "transport": "ws-json",
+    "method_or_path": "client.hello",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1508,
+      "schema": "ClientHelloParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:client.hello",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:client.theme",
+    "transport": "ws-json",
+    "method_or_path": "client.theme",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1511,
+      "schema": "ClientThemeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:client.theme",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:client.view",
+    "transport": "ws-json",
+    "method_or_path": "client.view",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1509,
+      "schema": "ClientViewParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:client.view",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:command.list",
+    "transport": "ws-json",
+    "method_or_path": "command.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1691,
+      "schema": "CommandListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:command.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:command.popup_close",
+    "transport": "ws-json",
+    "method_or_path": "command.popup_close",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1694,
+      "schema": "CommandPopupCloseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:command.popup_close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:command.reload",
+    "transport": "ws-json",
+    "method_or_path": "command.reload",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1692,
+      "schema": "CommandReloadParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:command.reload",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:command.run",
+    "transport": "ws-json",
+    "method_or_path": "command.run",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1693,
+      "schema": "CommandRunParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:command.run",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.act",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.act",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 339,
+      "schema": "z\n    .object({\n      leaseId: z.string().regex(/^[A-Za-z0-9_-]{43}$/),\n      observationId: z.string().regex(/^[A-Za-z0-9_-]{43}$/),\n      inputs: z.array(RemoteDesktopInput).min(1).max(32),\n    })\n    .strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.act",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.attach",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.attach",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 331,
+      "schema": "z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.attach",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.headless",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.headless",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 324,
+      "schema": "z.object({local:z.boolean().default(false)}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.headless",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.observe",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.observe",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 332,
+      "schema": "z\n    .object({\n      leaseId: z.string().regex(/^[A-Za-z0-9_-]{43}$/),\n      afterFrameSeq: z.number().int().positive().optional(),\n      region:DesktopRegionRect.optional(),\n    })\n    .strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.observe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.release",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.release",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 346,
+      "schema": "z.object({ leaseId: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.release",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.ui_act",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.ui_act",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 323,
+      "schema": "DesktopUiActParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.ui_act",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.agent.ui_observe",
+    "transport": "ws-json",
+    "method_or_path": "desktop.agent.ui_observe",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 322,
+      "schema": "DesktopUiObserveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.agent.ui_observe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.capabilities",
+    "transport": "ws-json",
+    "method_or_path": "desktop.capabilities",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 329,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.capabilities",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.initialize",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.initialize",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 70,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.initialize",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.required",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.required",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 71,
+      "schema": "z.object({ required: z.boolean() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.required",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.revoke",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.revoke",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 73,
+      "schema": "z\n    .object({ fingerprint: DesktopEndpointFingerprint, role: z.enum([\"viewer\", \"agent\"]) })\n    .strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.revoke",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.start",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.start",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 76,
+      "schema": "DesktopEndpointStart"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.status",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.status",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 69,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.status",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.endpoint.trust",
+    "transport": "ws-json",
+    "method_or_path": "desktop.endpoint.trust",
+    "source": {
+      "file": "packages/protocol/src/desktopEndpoint.ts",
+      "line": 72,
+      "schema": "DesktopEndpointPeer"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.endpoint.trust",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.native_helper.start",
+    "transport": "ws-json",
+    "method_or_path": "desktop.native_helper.start",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 325,
+      "schema": "z.object({viewerId:z.uuid()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.native_helper.start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.native_helper.stop",
+    "transport": "ws-json",
+    "method_or_path": "desktop.native_helper.stop",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 326,
+      "schema": "z.object({viewerId:z.uuid()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.native_helper.stop",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.settings.get",
+    "transport": "ws-json",
+    "method_or_path": "desktop.settings.get",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 327,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.settings.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.settings.set",
+    "transport": "ws-json",
+    "method_or_path": "desktop.settings.set",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 328,
+      "schema": "DesktopPermissions"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.settings.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:desktop.start",
+    "transport": "ws-json",
+    "method_or_path": "desktop.start",
+    "source": {
+      "file": "packages/protocol/src/desktop.ts",
+      "line": 330,
+      "schema": "DesktopStartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:desktop.start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.action",
+    "transport": "ws-json",
+    "method_or_path": "display.action",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1583,
+      "schema": "DisplayActionParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.action",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.close",
+    "transport": "ws-json",
+    "method_or_path": "display.close",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1576,
+      "schema": "DisplayCloseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.dismiss",
+    "transport": "ws-json",
+    "method_or_path": "display.dismiss",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1584,
+      "schema": "DisplayDismissParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.dismiss",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.features",
+    "transport": "ws-json",
+    "method_or_path": "display.features",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1579,
+      "schema": "DisplayFeaturesParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.features",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.get",
+    "transport": "ws-json",
+    "method_or_path": "display.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1582,
+      "schema": "DisplayGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.list",
+    "transport": "ws-json",
+    "method_or_path": "display.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1577,
+      "schema": "DisplayListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.report",
+    "transport": "ws-json",
+    "method_or_path": "display.report",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1585,
+      "schema": "DisplayReportParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.report",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.send",
+    "transport": "ws-json",
+    "method_or_path": "display.send",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1580,
+      "schema": "DisplaySendParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.send",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.set",
+    "transport": "ws-json",
+    "method_or_path": "display.set",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1575,
+      "schema": "DisplaySetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.subscribe",
+    "transport": "ws-json",
+    "method_or_path": "display.subscribe",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1581,
+      "schema": "DisplaySubscribeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.subscribe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:display.wait",
+    "transport": "ws-json",
+    "method_or_path": "display.wait",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1578,
+      "schema": "DisplayWaitParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:display.wait",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:exec.cancel",
+    "transport": "ws-json",
+    "method_or_path": "exec.cancel",
+    "source": {
+      "file": "packages/protocol/src/exec.ts",
+      "line": 25,
+      "schema": "ExecIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:exec.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:exec.read",
+    "transport": "ws-json",
+    "method_or_path": "exec.read",
+    "source": {
+      "file": "packages/protocol/src/exec.ts",
+      "line": 24,
+      "schema": "ExecIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:exec.read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:exec.start",
+    "transport": "ws-json",
+    "method_or_path": "exec.start",
+    "source": {
+      "file": "packages/protocol/src/exec.ts",
+      "line": 23,
+      "schema": "ExecStartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:exec.start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.approve",
+    "transport": "ws-json",
+    "method_or_path": "extension.approve",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1700,
+      "schema": "ExtensionApproveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.approve",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.deny",
+    "transport": "ws-json",
+    "method_or_path": "extension.deny",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1701,
+      "schema": "ExtensionDenyParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.deny",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.list",
+    "transport": "ws-json",
+    "method_or_path": "extension.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1695,
+      "schema": "ExtensionListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.log",
+    "transport": "ws-json",
+    "method_or_path": "extension.log",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1698,
+      "schema": "ExtensionLogParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.log",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.reload",
+    "transport": "ws-json",
+    "method_or_path": "extension.reload",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1696,
+      "schema": "ExtensionReloadParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.reload",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.restart",
+    "transport": "ws-json",
+    "method_or_path": "extension.restart",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1697,
+      "schema": "ExtensionRestartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.restart",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.revoke",
+    "transport": "ws-json",
+    "method_or_path": "extension.revoke",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1702,
+      "schema": "ExtensionRevokeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.revoke",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:extension.setEnabled",
+    "transport": "ws-json",
+    "method_or_path": "extension.setEnabled",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1699,
+      "schema": "ExtensionSetEnabledParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:extension.setEnabled",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.info",
+    "transport": "ws-json",
+    "method_or_path": "file.info",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1586,
+      "schema": "FileInfoParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.info",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.open",
+    "transport": "ws-json",
+    "method_or_path": "file.open",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1588,
+      "schema": "FileOpenParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.read",
+    "transport": "ws-json",
+    "method_or_path": "file.read",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1589,
+      "schema": "FileReadParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.resolve",
+    "transport": "ws-json",
+    "method_or_path": "file.resolve",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1587,
+      "schema": "FileResolveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.resolve",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.upload.begin",
+    "transport": "ws-json",
+    "method_or_path": "file.upload.begin",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1590,
+      "schema": "FileUploadBeginParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.upload.begin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.upload.cancel",
+    "transport": "ws-json",
+    "method_or_path": "file.upload.cancel",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1593,
+      "schema": "FileUploadCancelParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.upload.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.upload.chunk",
+    "transport": "ws-json",
+    "method_or_path": "file.upload.chunk",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1591,
+      "schema": "FileUploadChunkParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.upload.chunk",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:file.upload.commit",
+    "transport": "ws-json",
+    "method_or_path": "file.upload.commit",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1592,
+      "schema": "FileUploadCommitParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:file.upload.commit",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:graph.get",
+    "transport": "ws-json",
+    "method_or_path": "graph.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1706,
+      "schema": "GraphGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:graph.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:graph.history",
+    "transport": "ws-json",
+    "method_or_path": "graph.history",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1710,
+      "schema": "GraphHistoryParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:graph.history",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:graph.pause",
+    "transport": "ws-json",
+    "method_or_path": "graph.pause",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1708,
+      "schema": "GraphPauseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:graph.pause",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:graph.resume",
+    "transport": "ws-json",
+    "method_or_path": "graph.resume",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1709,
+      "schema": "GraphResumeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:graph.resume",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:graph.update",
+    "transport": "ws-json",
+    "method_or_path": "graph.update",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1707,
+      "schema": "GraphUpdateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:graph.update",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.add_member",
+    "transport": "ws-json",
+    "method_or_path": "group.add_member",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1529,
+      "schema": "GroupAddMemberParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.add_member",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.create",
+    "transport": "ws-json",
+    "method_or_path": "group.create",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1526,
+      "schema": "GroupCreateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.create",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.delete",
+    "transport": "ws-json",
+    "method_or_path": "group.delete",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1528,
+      "schema": "GroupDeleteParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.delete",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.remove_member",
+    "transport": "ws-json",
+    "method_or_path": "group.remove_member",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1530,
+      "schema": "GroupRemoveMemberParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.remove_member",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.rename",
+    "transport": "ws-json",
+    "method_or_path": "group.rename",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1527,
+      "schema": "GroupRenameParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.rename",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:group.toggle_collapsed",
+    "transport": "ws-json",
+    "method_or_path": "group.toggle_collapsed",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1531,
+      "schema": "GroupToggleCollapsedParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:group.toggle_collapsed",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:item.move",
+    "transport": "ws-json",
+    "method_or_path": "item.move",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1532,
+      "schema": "ItemMoveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:item.move",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:item.move_by",
+    "transport": "ws-json",
+    "method_or_path": "item.move_by",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1533,
+      "schema": "ItemMoveByParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:item.move_by",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:layout.set_split_ratio",
+    "transport": "ws-json",
+    "method_or_path": "layout.set_split_ratio",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1594,
+      "schema": "LayoutSetSplitRatioParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:layout.set_split_ratio",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.add",
+    "transport": "ws-json",
+    "method_or_path": "machine.add",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1677,
+      "schema": "MachineAddParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.add",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.confirm_delegation",
+    "transport": "ws-json",
+    "method_or_path": "machine.confirm_delegation",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1681,
+      "schema": "PairingConfirmParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.confirm_delegation",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.connections",
+    "transport": "ws-json",
+    "method_or_path": "machine.connections",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1678,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.connections",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.delegate",
+    "transport": "ws-json",
+    "method_or_path": "machine.delegate",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1685,
+      "schema": "DelegationStartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.delegate",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.delegations",
+    "transport": "ws-json",
+    "method_or_path": "machine.delegations",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1686,
+      "schema": "MachineListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.delegations",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.invite",
+    "transport": "ws-json",
+    "method_or_path": "machine.invite",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1684,
+      "schema": "DelegationInviteParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.invite",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.list",
+    "transport": "ws-json",
+    "method_or_path": "machine.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1690,
+      "schema": "MachineListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.manage",
+    "transport": "ws-json",
+    "method_or_path": "machine.manage",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1679,
+      "schema": "MachineManageParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.manage",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.pairing_requests",
+    "transport": "ws-json",
+    "method_or_path": "machine.pairing_requests",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1682,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.pairing_requests",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.reject_pairing",
+    "transport": "ws-json",
+    "method_or_path": "machine.reject_pairing",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1683,
+      "schema": "PairingRejectParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.reject_pairing",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.request_delegation",
+    "transport": "ws-json",
+    "method_or_path": "machine.request_delegation",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1680,
+      "schema": "PairingStartParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.request_delegation",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:machine.stop_delegation",
+    "transport": "ws-json",
+    "method_or_path": "machine.stop_delegation",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1687,
+      "schema": "DelegationStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:machine.stop_delegation",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:notification.state",
+    "transport": "ws-json",
+    "method_or_path": "notification.state",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1649,
+      "schema": "NotificationStateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:notification.state",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:notification.summary",
+    "transport": "ws-json",
+    "method_or_path": "notification.summary",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1650,
+      "schema": "NotificationSummaryParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:notification.summary",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:notification.test",
+    "transport": "ws-json",
+    "method_or_path": "notification.test",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1648,
+      "schema": "NotificationStateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:notification.test",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:notification.update",
+    "transport": "ws-json",
+    "method_or_path": "notification.update",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1651,
+      "schema": "NotificationUpdateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:notification.update",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.attach",
+    "transport": "ws-json",
+    "method_or_path": "pane.attach",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1515,
+      "schema": "PaneAttachParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.attach",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.attach_resize",
+    "transport": "ws-json",
+    "method_or_path": "pane.attach_resize",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1516,
+      "schema": "PaneAttachResizeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.attach_resize",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.close",
+    "transport": "ws-json",
+    "method_or_path": "pane.close",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1549,
+      "schema": "PaneCloseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.detach",
+    "transport": "ws-json",
+    "method_or_path": "pane.detach",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1517,
+      "schema": "PaneDetachParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.detach",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.edit_scrollback",
+    "transport": "ws-json",
+    "method_or_path": "pane.edit_scrollback",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1563,
+      "schema": "PaneEditScrollbackParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.edit_scrollback",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.focus",
+    "transport": "ws-json",
+    "method_or_path": "pane.focus",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1550,
+      "schema": "PaneFocusParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.focus",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.focus_direction",
+    "transport": "ws-json",
+    "method_or_path": "pane.focus_direction",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1553,
+      "schema": "PaneFocusDirectionParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.focus_direction",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.image.begin",
+    "transport": "ws-json",
+    "method_or_path": "pane.image.begin",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1564,
+      "schema": "PaneImageBeginParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.image.begin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.image.cancel",
+    "transport": "ws-json",
+    "method_or_path": "pane.image.cancel",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1567,
+      "schema": "PaneImageCancelParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.image.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.image.chunk",
+    "transport": "ws-json",
+    "method_or_path": "pane.image.chunk",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1565,
+      "schema": "PaneImageChunkParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.image.chunk",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.image.commit",
+    "transport": "ws-json",
+    "method_or_path": "pane.image.commit",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1566,
+      "schema": "PaneImageCommitParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.image.commit",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.input.set",
+    "transport": "ws-json",
+    "method_or_path": "pane.input.set",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1562,
+      "schema": "PaneInputSetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.input.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.move_to_edge",
+    "transport": "ws-json",
+    "method_or_path": "pane.move_to_edge",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1556,
+      "schema": "PaneMoveToEdgeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.move_to_edge",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.move_to_new_tab",
+    "transport": "ws-json",
+    "method_or_path": "pane.move_to_new_tab",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1559,
+      "schema": "PaneMoveToNewTabParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.move_to_new_tab",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.move_to_tab",
+    "transport": "ws-json",
+    "method_or_path": "pane.move_to_tab",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1558,
+      "schema": "PaneMoveToTabParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.move_to_tab",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.rename",
+    "transport": "ws-json",
+    "method_or_path": "pane.rename",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1551,
+      "schema": "PaneRenameParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.rename",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.replace",
+    "transport": "ws-json",
+    "method_or_path": "pane.replace",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1557,
+      "schema": "PaneReplaceParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.replace",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.report_metadata",
+    "transport": "ws-json",
+    "method_or_path": "pane.report_metadata",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1552,
+      "schema": "PaneReportMetadataParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.report_metadata",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.resize",
+    "transport": "ws-json",
+    "method_or_path": "pane.resize",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1561,
+      "schema": "PaneResizeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.resize",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.split",
+    "transport": "ws-json",
+    "method_or_path": "pane.split",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1548,
+      "schema": "PaneSplitParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.split",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.subscribe",
+    "transport": "ws-json",
+    "method_or_path": "pane.subscribe",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1513,
+      "schema": "PaneSubscribeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.subscribe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.swap",
+    "transport": "ws-json",
+    "method_or_path": "pane.swap",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1554,
+      "schema": "PaneSwapParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.swap",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.swap_with",
+    "transport": "ws-json",
+    "method_or_path": "pane.swap_with",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1555,
+      "schema": "PaneSwapWithParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.swap_with",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.unsubscribe",
+    "transport": "ws-json",
+    "method_or_path": "pane.unsubscribe",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1514,
+      "schema": "PaneUnsubscribeParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.unsubscribe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:pane.zoom",
+    "transport": "ws-json",
+    "method_or_path": "pane.zoom",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1560,
+      "schema": "PaneZoomParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:pane.zoom",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:plugin.call",
+    "transport": "ws-json",
+    "method_or_path": "plugin.call",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1660,
+      "schema": "PluginCallParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:plugin.call",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:plugin.discover",
+    "transport": "ws-json",
+    "method_or_path": "plugin.discover",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1654,
+      "schema": "z.object({})"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:plugin.discover",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:plugin.operations",
+    "transport": "ws-json",
+    "method_or_path": "plugin.operations",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1659,
+      "schema": "PluginOperationsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:plugin.operations",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:plugin.register",
+    "transport": "ws-json",
+    "method_or_path": "plugin.register",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1655,
+      "schema": "z.object({\n    key: z.string().regex(/^[a-f0-9]{64}$/),\n    digest: z.string().regex(/^[a-f0-9]{64}$/),\n  })"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:plugin.register",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:prefs.get",
+    "transport": "ws-json",
+    "method_or_path": "prefs.get",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1703,
+      "schema": "PrefsGetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:prefs.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:prefs.set",
+    "transport": "ws-json",
+    "method_or_path": "prefs.set",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1704,
+      "schema": "PrefsSetParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:prefs.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.abort_open",
+    "transport": "ws-json",
+    "method_or_path": "preview.abort_open",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 38,
+      "schema": "z.object({ appId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.abort_open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.ack",
+    "transport": "ws-json",
+    "method_or_path": "preview.ack",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 39,
+      "schema": "z.object({ requestId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.ack",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.cancel",
+    "transport": "ws-json",
+    "method_or_path": "preview.cancel",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 44,
+      "schema": "z.object({ streamId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.close",
+    "transport": "ws-json",
+    "method_or_path": "preview.close",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 40,
+      "schema": "z.object({ requestId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.helper",
+    "transport": "ws-json",
+    "method_or_path": "preview.helper",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 34,
+      "schema": "z.object({ viewerId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.helper",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.helper_probe",
+    "transport": "ws-json",
+    "method_or_path": "preview.helper_probe",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 21,
+      "schema": "z.object({ machineId: z.string().min(1).max(256), viewerId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.helper_probe",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.helper_start",
+    "transport": "ws-json",
+    "method_or_path": "preview.helper_start",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 22,
+      "schema": "z.object({ machineId: z.string().min(1).max(256), viewerId: PreviewId, proof: PreviewHelperProof.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.helper_start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.helper_stop",
+    "transport": "ws-json",
+    "method_or_path": "preview.helper_stop",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 23,
+      "schema": "z.object({ viewerId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.helper_stop",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.http.begin",
+    "transport": "ws-json",
+    "method_or_path": "preview.http.begin",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 41,
+      "schema": "z.object({ requestId: PreviewId, method: z.enum([\"GET\", \"HEAD\", \"POST\", \"PUT\", \"PATCH\", \"DELETE\", \"OPTIONS\"]), path, headers }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.http.begin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.http.read",
+    "transport": "ws-json",
+    "method_or_path": "preview.http.read",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 43,
+      "schema": "z.object({ streamId: PreviewId, maxBytes: z.number().int().min(1).max(PREVIEW_READ_BYTES).optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.http.read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.http.write",
+    "transport": "ws-json",
+    "method_or_path": "preview.http.write",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 42,
+      "schema": "z.object({ streamId: PreviewId, data: base64(PREVIEW_CHUNK_BYTES), end: z.boolean() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.http.write",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.list",
+    "transport": "ws-json",
+    "method_or_path": "preview.list",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 28,
+      "schema": "z.object({ paneId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.open",
+    "transport": "ws-json",
+    "method_or_path": "preview.open",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 37,
+      "schema": "z.object({ appId: PreviewId, viewerId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.poll",
+    "transport": "ws-json",
+    "method_or_path": "preview.poll",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 33,
+      "schema": "z.object({ viewId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.poll",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.ready",
+    "transport": "ws-json",
+    "method_or_path": "preview.ready",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 36,
+      "schema": "z.object({ requestId: PreviewId, origin: PreviewLocalOrigin, url: z.string().max(512), expiresAt: z.number().finite() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.ready",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.register",
+    "transport": "ws-json",
+    "method_or_path": "preview.register",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 27,
+      "schema": "z.object({ paneId: PreviewId, name: z.string().trim().min(1).max(80), port: z.number().int().min(1).max(65535), replace: z.boolean().optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.register",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.stop",
+    "transport": "ws-json",
+    "method_or_path": "preview.stop",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 29,
+      "schema": "z.object({ appId: PreviewId, remove: z.boolean().optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.stop",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.unwatch",
+    "transport": "ws-json",
+    "method_or_path": "preview.unwatch",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 32,
+      "schema": "z.object({ viewId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.unwatch",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.viewers",
+    "transport": "ws-json",
+    "method_or_path": "preview.viewers",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 30,
+      "schema": "z.object({ paneId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.viewers",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.watch",
+    "transport": "ws-json",
+    "method_or_path": "preview.watch",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 31,
+      "schema": "z.object({ paneId: PreviewId, origin: PreviewOrigin, viewId: PreviewId.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.watch",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.work",
+    "transport": "ws-json",
+    "method_or_path": "preview.work",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 35,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.work",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.ws.begin",
+    "transport": "ws-json",
+    "method_or_path": "preview.ws.begin",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 45,
+      "schema": "z.object({ requestId: PreviewId, path, headers, protocols: z.array(z.string().min(1).max(128)).max(8) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.ws.begin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.ws.read",
+    "transport": "ws-json",
+    "method_or_path": "preview.ws.read",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 47,
+      "schema": "z.object({ streamId: PreviewId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.ws.read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:preview.ws.write",
+    "transport": "ws-json",
+    "method_or_path": "preview.ws.write",
+    "source": {
+      "file": "packages/protocol/src/preview.ts",
+      "line": 46,
+      "schema": "z.object({ streamId: PreviewId, data: base64(PREVIEW_WS_BYTES), binary: z.boolean() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:preview.ws.write",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:schedule.list",
+    "transport": "ws-json",
+    "method_or_path": "schedule.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1537,
+      "schema": "z.object({})"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:schedule.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:schedule.remove",
+    "transport": "ws-json",
+    "method_or_path": "schedule.remove",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1539,
+      "schema": "ScheduleIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:schedule.remove",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:schedule.run",
+    "transport": "ws-json",
+    "method_or_path": "schedule.run",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1540,
+      "schema": "ScheduleIdParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:schedule.run",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:schedule.save",
+    "transport": "ws-json",
+    "method_or_path": "schedule.save",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1538,
+      "schema": "ScheduleSaveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:schedule.save",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.resource_app_demand",
+    "transport": "ws-json",
+    "method_or_path": "server.resource_app_demand",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1713,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.resource_app_demand",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.resource_app_report",
+    "transport": "ws-json",
+    "method_or_path": "server.resource_app_report",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1714,
+      "schema": "ResourceAppReportParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.resource_app_report",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.resource_monitor",
+    "transport": "ws-json",
+    "method_or_path": "server.resource_monitor",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1712,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.resource_monitor",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.resources",
+    "transport": "ws-json",
+    "method_or_path": "server.resources",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1711,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.resources",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.sessions",
+    "transport": "ws-json",
+    "method_or_path": "server.sessions",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1676,
+      "schema": "ServerSessionsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.sessions",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:server.stop",
+    "transport": "ws-json",
+    "method_or_path": "server.stop",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1715,
+      "schema": "ServerStopParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:server.stop",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.add_view",
+    "transport": "ws-json",
+    "method_or_path": "tab.add_view",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1541,
+      "schema": "TabAddViewParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.add_view",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.close",
+    "transport": "ws-json",
+    "method_or_path": "tab.close",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1546,
+      "schema": "TabCloseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.create",
+    "transport": "ws-json",
+    "method_or_path": "tab.create",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1534,
+      "schema": "TabCreateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.create",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.focus",
+    "transport": "ws-json",
+    "method_or_path": "tab.focus",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1545,
+      "schema": "TabFocusParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.focus",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.move",
+    "transport": "ws-json",
+    "method_or_path": "tab.move",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1547,
+      "schema": "TabMoveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.move",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.move_view",
+    "transport": "ws-json",
+    "method_or_path": "tab.move_view",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1543,
+      "schema": "TabMoveViewParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.move_view",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.remove_view",
+    "transport": "ws-json",
+    "method_or_path": "tab.remove_view",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1542,
+      "schema": "TabRemoveViewParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.remove_view",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.rename",
+    "transport": "ws-json",
+    "method_or_path": "tab.rename",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1544,
+      "schema": "TabRenameParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.rename",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:tab.set_perspective",
+    "transport": "ws-json",
+    "method_or_path": "tab.set_perspective",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1535,
+      "schema": "TabPerspectiveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:tab.set_perspective",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:viewer_tabs.create",
+    "transport": "ws-json",
+    "method_or_path": "viewer_tabs.create",
+    "source": {
+      "file": "packages/protocol/src/viewerTabs.ts",
+      "line": 28,
+      "schema": "ViewerTab.omit({ id: true })"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:viewer_tabs.create",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:viewer_tabs.list",
+    "transport": "ws-json",
+    "method_or_path": "viewer_tabs.list",
+    "source": {
+      "file": "packages/protocol/src/viewerTabs.ts",
+      "line": 27,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:viewer_tabs.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:viewer_tabs.remove",
+    "transport": "ws-json",
+    "method_or_path": "viewer_tabs.remove",
+    "source": {
+      "file": "packages/protocol/src/viewerTabs.ts",
+      "line": 41,
+      "schema": "z.object({ id: z.string().uuid() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:viewer_tabs.remove",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:viewer_tabs.update",
+    "transport": "ws-json",
+    "method_or_path": "viewer_tabs.update",
+    "source": {
+      "file": "packages/protocol/src/viewerTabs.ts",
+      "line": 29,
+      "schema": "z\n    .object({\n      id: z.string().uuid(),\n      label: safeLabel.optional(),\n      position: z\n        .number()\n        .int()\n        .min(0)\n        .max(MAX_VIEWER_TABS - 1)\n        .optional(),\n    })\n    .strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:viewer_tabs.update",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:voice.call",
+    "transport": "ws-json",
+    "method_or_path": "voice.call",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1614,
+      "schema": "VoiceCoreCallParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:voice.call",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:voice.cancel",
+    "transport": "ws-json",
+    "method_or_path": "voice.cancel",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1615,
+      "schema": "VoiceCoreCancelParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:voice.cancel",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:vscode.cdp.open",
+    "transport": "ws-json",
+    "method_or_path": "vscode.cdp.open",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1688,
+      "schema": "DesktopCdpOpenParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:vscode.cdp.open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:vscode.cdp.send",
+    "transport": "ws-json",
+    "method_or_path": "vscode.cdp.send",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1689,
+      "schema": "DesktopCdpSendParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:vscode.cdp.send",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:vscode.settings.get",
+    "transport": "ws-json",
+    "method_or_path": "vscode.settings.get",
+    "source": {
+      "file": "packages/protocol/src/desktopCdp.ts",
+      "line": 88,
+      "schema": "z.object({}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:vscode.settings.get",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:vscode.settings.set",
+    "transport": "ws-json",
+    "method_or_path": "vscode.settings.set",
+    "source": {
+      "file": "packages/protocol/src/desktopCdp.ts",
+      "line": 89,
+      "schema": "VscodeSharingPermissions"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:vscode.settings.set",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_check",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_check",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 103,
+      "schema": "z.object(lease).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_check",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_claim",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_claim",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 96,
+      "schema": "z.object({ id: z.string().uuid() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_claim",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_finish",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_finish",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 97,
+      "schema": "z.object({ id: z.string().uuid(), claim: z.string().uuid(), state: z.enum([\"launched\", \"failed\"]) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_finish",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_instruction_result",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_instruction_result",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 101,
+      "schema": "z.object({ ...lease, instructionId: z.string().uuid(), state: z.enum([\"sent\", \"failed\"]), message: z.string().max(500).optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_instruction_result",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_launch",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_launch",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 99,
+      "schema": "z.object({ machineId: z.string().regex(/^[a-f0-9]{32}$/), requestId: z.string().uuid() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_launch",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_plugin",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_plugin",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 102,
+      "schema": "z.object({ ...lease, request: WorkAgentPlugin }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_plugin",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_poll",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_poll",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 100,
+      "schema": "z.object({ ...lease, paneId: entity, state: WorkAgentState }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_poll",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_reject",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_reject",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 98,
+      "schema": "z.object({ id: z.string().uuid() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_reject",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_request",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_request",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 94,
+      "schema": "z.object({ paneId: entity, agentKind: WorkKind, args: WorkAgentArgv,terminalHere:z.literal(true).optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_request",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_requests",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_requests",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 95,
+      "schema": "z.object({ paneId: entity.optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_requests",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_ask_read",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_ask_read",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 88,
+      "schema": "z.object({...lease,questionId:z.string().uuid()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_ask_read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_ask_start",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_ask_start",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 87,
+      "schema": "z.object({...lease,params:z.unknown()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_ask_start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_close",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_close",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 93,
+      "schema": "z.object({id:z.string().uuid()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_end",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_end",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 90,
+      "schema": "z.object(lease).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_end",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_exchange",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_exchange",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 91,
+      "schema": "z.object({...lease,epoch:z.string().uuid(),ack:z.number().int().nonnegative().safe(),output:WorkTerminalOutput.optional()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_exchange",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_open",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_open",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 89,
+      "schema": "z.object(lease).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_open",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_terminal_read",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_terminal_read",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 92,
+      "schema": "z.object({id:z.string().uuid(),epoch:z.string().uuid().optional(),ack:z.number().int().nonnegative().safe(),input:WorkTerminalInput.optional()}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_terminal_read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.agent_tool",
+    "transport": "ws-json",
+    "method_or_path": "work.agent_tool",
+    "source": {
+      "file": "packages/protocol/src/workAgent.ts",
+      "line": 104,
+      "schema": "z.object({...lease,tool:WorkAgentTool}).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.agent_tool",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.binding",
+    "transport": "ws-json",
+    "method_or_path": "work.binding",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 53,
+      "schema": "z.discriminatedUnion(\"action\", [\n    z.object({ action: z.literal(\"get\"), paneId: entityId }).strict(),\n    z.object({ action: z.literal(\"clear\"), paneId: entityId }).strict(),\n    z.object({ action: z.literal(\"set\"), paneId: entityId, binding: WorkBinding }).strict(),\n  ])"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.binding",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.exec",
+    "transport": "ws-json",
+    "method_or_path": "work.exec",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 59,
+      "schema": "ExecStartParams.omit({ cwd: true }).extend(scope).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.exec",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.export_read",
+    "transport": "ws-json",
+    "method_or_path": "work.export_read",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 31,
+      "schema": "z.object({ id: transferId, offset: z.number().int().min(0).max(32 * 1024 * 1024) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.export_read",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.export_start",
+    "transport": "ws-json",
+    "method_or_path": "work.export_start",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 30,
+      "schema": "z.object({ paneId: entityId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.export_start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.file_transfer",
+    "transport": "ws-json",
+    "method_or_path": "work.file_transfer",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 52,
+      "schema": "z.object({ ...scope, request: WorkFileRequest }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.file_transfer",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.import_chunk",
+    "transport": "ws-json",
+    "method_or_path": "work.import_chunk",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 33,
+      "schema": "z.object({ id: transferId, offset: z.number().int().min(0).max(32 * 1024 * 1024), data: z.string().max(90000).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.import_chunk",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.import_finish",
+    "transport": "ws-json",
+    "method_or_path": "work.import_finish",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 34,
+      "schema": "z.object({ id: transferId }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.import_finish",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.import_start",
+    "transport": "ws-json",
+    "method_or_path": "work.import_start",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 32,
+      "schema": "z.object({ ...scope, meta: WorkTransferMeta }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.import_start",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.inspect",
+    "transport": "ws-json",
+    "method_or_path": "work.inspect",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 58,
+      "schema": "z.object(scope).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.inspect",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.memory",
+    "transport": "ws-json",
+    "method_or_path": "work.memory",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 61,
+      "schema": "z.object({ ...scope, sourcePaneId: entityId, action: z.enum([\"list\", \"read\", \"write\"]), name: name.default(\"MEMORY.md\"), content: z.string().max(262144).optional(), version: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.memory",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:work.skill",
+    "transport": "ws-json",
+    "method_or_path": "work.skill",
+    "source": {
+      "file": "packages/protocol/src/work.ts",
+      "line": 60,
+      "schema": "z.object({ ...scope, id: z.string().regex(/^[a-f0-9]{64}$/), path: z.string().min(1).max(4096).default(\"SKILL.md\") }).strict()"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:work.skill",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.close",
+    "transport": "ws-json",
+    "method_or_path": "workspace.close",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1522,
+      "schema": "WorkspaceCloseParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.close",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.create",
+    "transport": "ws-json",
+    "method_or_path": "workspace.create",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1518,
+      "schema": "WorkspaceCreateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.create",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.focus",
+    "transport": "ws-json",
+    "method_or_path": "workspace.focus",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1521,
+      "schema": "WorkspaceFocusParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.focus",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.move",
+    "transport": "ws-json",
+    "method_or_path": "workspace.move",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1523,
+      "schema": "WorkspaceMoveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.move",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.move_to",
+    "transport": "ws-json",
+    "method_or_path": "workspace.move_to",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1524,
+      "schema": "WorkspaceMoveToParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.move_to",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.rename",
+    "transport": "ws-json",
+    "method_or_path": "workspace.rename",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1520,
+      "schema": "WorkspaceRenameParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.rename",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.report_metadata",
+    "transport": "ws-json",
+    "method_or_path": "workspace.report_metadata",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1525,
+      "schema": "WorkspaceReportMetadataParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.report_metadata",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.set_project_folder",
+    "transport": "ws-json",
+    "method_or_path": "workspace.set_project_folder",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1519,
+      "schema": "WorkspaceProjectFolderParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.set_project_folder",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:workspace.tools",
+    "transport": "ws-json",
+    "method_or_path": "workspace.tools",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1536,
+      "schema": "WorkspaceToolsParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:workspace.tools",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:worktree.create",
+    "transport": "ws-json",
+    "method_or_path": "worktree.create",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1596,
+      "schema": "WorktreeCreateParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:worktree.create",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:worktree.list",
+    "transport": "ws-json",
+    "method_or_path": "worktree.list",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1595,
+      "schema": "WorktreeListParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:worktree.list",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  },
+  {
+    "id": "rpc:worktree.remove",
+    "transport": "ws-json",
+    "method_or_path": "worktree.remove",
+    "source": {
+      "file": "packages/protocol/src/messages.ts",
+      "line": 1597,
+      "schema": "WorktreeRemoveParams"
+    },
+    "request_fixture": "rpc-params.ndjson#rpc:worktree.remove",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "captured",
+    "coverage": {
+      "params_validation": "captured",
+      "response": "unmapped",
+      "events": "unmapped",
+      "auth_scope": "unmapped"
+    }
+  }
+]

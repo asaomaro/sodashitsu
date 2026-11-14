@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "oracleRuntime": {
+    "node": "v26.13.1",
+    "typescript": "5.9.3",
+    "zod": "4.6.5",
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "modules": 75,
+  "wsMethods": 285,
+  "paramsCases": 1140,
+  "inputs": {
+    "null": null,
+    "array": [],
+    "empty": {},
+    "ids": {
+      "workspaceId": "00000000-0000-4000-8000-000000000001",
+      "tabId": "00000000-0000-4000-8000-000000000002",
+      "paneId": "00000000-0000-4000-8000-000000000003",
+      "machineId": "00000000-0000-4000-8000-000000000004",
+      "name": "synthetic"
+    }
+  },
+  "sources": [
+    {
+      "path": "packages/protocol/src/accountCost.ts",
+      "sha256": "abbc7a3b640bae5ae61f9ae92399e3db01bb774fffcfbc084b283b09d3aaa56a"
+    },
+    {
+      "path": "packages/protocol/src/agentFork.ts",
+      "sha256": "1b4afd31860b1bca3ae894126290769679601d972fa0f6893d7b0e140f22badc"
+    },
+    {
+      "path": "packages/protocol/src/agentName.ts",
+      "sha256": "6099d3075e199b2427ca6b3b6b065cb3768438f57105356ac86df973bec64a8e"
+    },
+    {
+      "path": "packages/protocol/src/agentStart.ts",
+      "sha256": "87c27e975a5786c92d43a84219b03397c111782e3a718b310d980560937d857b"
+    },
+    {
+      "path": "packages/protocol/src/ask.ts",
+      "sha256": "e5d0e6297e1514ee653d1d1a030eedc5dbd4dc6b6bc0ebd668f5057cc18acb7a"
+    },
+    {
+      "path": "packages/protocol/src/assistantCharacterProfiles.ts",
+      "sha256": "ce19a6e55509c191ebbb45dd6403464c3a8e268b7920935926c29bb7ee58e683"
+    },
+    {
+      "path": "packages/protocol/src/assistantConversation.ts",
+      "sha256": "b7c200a6a08dfba35eb3a621752f3d482e419ca85f62814030e4250cfaf3ebaf"
+    },
+    {
+      "path": "packages/protocol/src/assistantPersona.ts",
+      "sha256": "b5006612ba08f95d7636225e660c3429ccf331c0bd626b4fdb7eac9e735addcd"
+    },
+    {
+      "path": "packages/protocol/src/assistantSettings.ts",
+      "sha256": "6d39197a7b7ee37217a3db86512dc4a356fbde2788e4dc6657adad22bdd661f9"
+    },
+    {
+      "path": "packages/protocol/src/color.ts",
+      "sha256": "bd4d907c15baf7850a49c4fc86756c5066c7fc04434227a235968701c1b05b8d"
+    },
+    {
+      "path": "packages/protocol/src/commands.ts",
+      "sha256": "b2ec3e287709112335036616f5ffb73eadc9ce31008031831a1c1ba368d37533"
+    },
+    {
+      "path": "packages/protocol/src/conversation.ts",
+      "sha256": "49fc7c48a385a4888fa282be5ab34153db5e2510ab059cfadc4e51bb3eb44512"
+    },
+    {
+      "path": "packages/protocol/src/delegation.ts",
+      "sha256": "4365dcd7265c5b163d5b12ee0feb05336ee5682c52bb954c629112b992d051fa"
+    },
+    {
+      "path": "packages/protocol/src/desktop.ts",
+      "sha256": "75bac7b6960cd0b271eb11f57dc125da7d236ff7ec7b71718c09b56f805cf4f5"
+    },
+    {
+      "path": "packages/protocol/src/desktopAgentEndpoint.ts",
+      "sha256": "0150a782a1b0231f9fe7d13ab9e646778690d0480b1223b1d47d9b686f9c4b87"
+    },
+    {
+      "path": "packages/protocol/src/desktopAssistant.ts",
+      "sha256": "da470d863aa1d476635d526d5222b1a58dec83e156302006ab97b6a9b2d199c9"
+    },
+    {
+      "path": "packages/protocol/src/desktopAudio.ts",
+      "sha256": "92420e506fc2facd482ad30103ddb55eee4864ad803cc346cc44572c14d6e683"
+    },
+    {
+      "path": "packages/protocol/src/desktopCdp.ts",
+      "sha256": "f418a1a7b5350d6b40834a243f3572d62c6e42833777b28e00b2d8106ecd45df"
+    },
+    {
+      "path": "packages/protocol/src/desktopClipboard.ts",
+      "sha256": "057b3ded6a01d6a64232f12e5eb6b38709aeccfb10b742025844d7c1813143d9"
+    },
+    {
+      "path": "packages/protocol/src/desktopCodecs.ts",
+      "sha256": "9f3156b33fd780fab5884b6198bb3950e5df0264b48c84538ebfd460dd703002"
+    },
+    {
+      "path": "packages/protocol/src/desktopCursor.ts",
+      "sha256": "b4d8a57bcbcfcbdb16c1967f9cb0bbc6fb8c678f9d87d104c537ed65b6f8b352"
+    },
+    {
+      "path": "packages/protocol/src/desktopDatagrams.ts",
+      "sha256": "9051dd5651530ab743398ad0081781c152f89e7353c5240b8a5d661970cf0266"
+    },
+    {
+      "path": "packages/protocol/src/desktopEndpoint.ts",
+      "sha256": "54a8518c9b46d3e764e5d2ef2e4001e2d82077b33e552410e353acbf6a9619d4"
+    },
+    {
+      "path": "packages/protocol/src/desktopFeatures.ts",
+      "sha256": "604d5e707c91071f6560732300c3dec6ce05e32f38a19a5ea25c8d42b8005a40"
+    },
+    {
+      "path": "packages/protocol/src/desktopFiles.ts",
+      "sha256": "a8583ed7b1281b17c8ce38467551d46b08871c104b6fdb12abc56c6cb613d39f"
+    },
+    {
+      "path": "packages/protocol/src/desktopFolders.ts",
+      "sha256": "dbe4adb668e681060eb8590c02cd59206871bcb1c6fd457869db4bbea2938f4a"
+    },
+    {
+      "path": "packages/protocol/src/desktopMedia.ts",
+      "sha256": "43db288df37f139a64725e80faa7dbeb46bafb6adfc9029e6ab7f008f6f0d515"
+    },
+    {
+      "path": "packages/protocol/src/desktopMicrophone.ts",
+      "sha256": "60589539500470b4c0308a9377c0a173313f9b57131a478f8313d226bd686596"
+    },
+    {
+      "path": "packages/protocol/src/desktopMonitors.ts",
+      "sha256": "e45000eb04cb73f15c1cdc29e5e78bb0a51279c4b46d36acd202d6a73b29076a"
+    },
+    {
+      "path": "packages/protocol/src/desktopNativeAdaptive.ts",
+      "sha256": "291696afdf9c9f77f2566361f683ae02305975ce2355524cb8b4c106c48c85e6"
+    },
+    {
+      "path": "packages/protocol/src/desktopNativeFiles.ts",
+      "sha256": "de12c3a9876c8fcb8d50f060c38f5b22f552646cb75a030544ec1b662e958df5"
+    },
+    {
+      "path": "packages/protocol/src/desktopNativeHelper.ts",
+      "sha256": "99d65449be637a0f5362f245052248f3bab5676de5b37bdf4281503b6e44379f"
+    },
+    {
+      "path": "packages/protocol/src/desktopNativePlatform.ts",
+      "sha256": "a0938c9adae4d74fb0ed1330b65d0a5559dd6dfa26ac4717bf48710d70befd31"
+    },
+    {
+      "path": "packages/protocol/src/desktopProtected.ts",
+      "sha256": "d5e13492d17af96f968dc30f7442c3d9b23f8783d19002bd00b2d7a8abb97b6f"
+    },
+    {
+      "path": "packages/protocol/src/desktopSignin.ts",
+      "sha256": "ea5cbc1ef1d84563de48be75d6cc3d2c71ee7d57d23e30d492d951e11c03ca1c"
+    },
+    {
+      "path": "packages/protocol/src/desktopUi.ts",
+      "sha256": "4fae002e59acb3036e97f6c9925804553b89d618f26377f79bee51c765ccee15"
+    },
+    {
+      "path": "packages/protocol/src/display.ts",
+      "sha256": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801"
+    },
+    {
+      "path": "packages/protocol/src/errors.ts",
+      "sha256": "56eef3298ca22d8b8ad40a751bfda71c12a3bc166bbe25b0600ec731f56bb3e6"
+    },
+    {
+      "path": "packages/protocol/src/events.ts",
+      "sha256": "207fd6f49be2e1724a6969bce66299aaff690a35acf2b21f392bb1fe3a53491c"
+    },
+    {
+      "path": "packages/protocol/src/exec.ts",
+      "sha256": "ced0c73310361fc35681045a8b2ce557031979c16ffd9295772399e1c1284387"
+    },
+    {
+      "path": "packages/protocol/src/extension.ts",
+      "sha256": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832"
+    },
+    {
+      "path": "packages/protocol/src/file.ts",
+      "sha256": "77ab93173f9b5ed8a76f617c5a6d81733e681a82978f021fd1eae360e0dedc55"
+    },
+    {
+      "path": "packages/protocol/src/frames.ts",
+      "sha256": "f66ae0903cd7dcbe2fb8481f6a0468b118c9e965a9a4b56d4306af6961d5662f"
+    },
+    {
+      "path": "packages/protocol/src/graph.ts",
+      "sha256": "30035d6eabe7343f7fef6aa5df6fb2f3e4b57fe8967550a6dd72542911206fe6"
+    },
+    {
+      "path": "packages/protocol/src/ids.ts",
+      "sha256": "ee2979a705b3128a3ec9c89c9d94b82f298c9a0d42264472c5ee5a27804e0496"
+    },
+    {
+      "path": "packages/protocol/src/image.ts",
+      "sha256": "cbff2e787968d9f34935ca1b995349ab20942c748378d17f7356bc15cf66e312"
+    },
+    {
+      "path": "packages/protocol/src/index.ts",
+      "sha256": "72e22232de5cec51c548ca328d8c01cda57d60dde022dff9facb540f52e8d21b"
+    },
+    {
+      "path": "packages/protocol/src/messages.ts",
+      "sha256": "98d187c78fb9dbc4545749485d41d91a934a0fbcb97d6efa37040880764962fe"
+    },
+    {
+      "path": "packages/protocol/src/model.ts",
+      "sha256": "01b12d0c99258452bbe40be5b84cc592ceef94df9360b817fa0be04996c41814"
+    },
+    {
+      "path": "packages/protocol/src/notifications.ts",
+      "sha256": "9cebafaba7010879be7411a53ae7481b454d2a4de4a5174b81bff5828da26f7e"
+    },
+    {
+      "path": "packages/protocol/src/paneSocket.ts",
+      "sha256": "1ab9471e44ff724b7690c3ef1af06f9af1ac8662c68ba0446f7e7ad640765624"
+    },
+    {
+      "path": "packages/protocol/src/pluginOperations.ts",
+      "sha256": "c564d8a1c240da6b4a0e4839f815589cf1c30c98be28619defed6ca6d7fd31cc"
+    },
+    {
+      "path": "packages/protocol/src/preview.ts",
+      "sha256": "40db578d3bd81dc8a066f480eedf17c2c0e93dd0e5112a6687de3ca456e90855"
+    },
+    {
+      "path": "packages/protocol/src/resourceMonitor.ts",
+      "sha256": "4314b927da92684778b4010ff7a18fd58ff3a64680aacc42e9467af7744b307f"
+    },
+    {
+      "path": "packages/protocol/src/schedule.ts",
+      "sha256": "15e5f7a01307bd1cc27b90386c829e384c14c8e1d28d7b05bfe5ebc2717eabbc"
+    },
+    {
+      "path": "packages/protocol/src/sessionTools.ts",
+      "sha256": "4ceb93d78abd8135dad5bef11d7c71836486137bf19e821f803342a84a18e2a6"
+    },
+    {
+      "path": "packages/protocol/src/statusline.ts",
+      "sha256": "42108dd2b4255f5796f7686c70f4637cee1d42c7e6af57d13d22723248646c0c"
+    },
+    {
+      "path": "packages/protocol/src/subagentControl.ts",
+      "sha256": "761b8d0ddaf3258d5c5d1682b873a4bdc50f2d35c44070d757d290eb8b5aaecd"
+    },
+    {
+      "path": "packages/protocol/src/subagentHistory.ts",
+      "sha256": "3906580c3e3f1463e3e34cd62b3d3b4dccb2c6ef5ecee0260558bbcba9f70608"
+    },
+    {
+      "path": "packages/protocol/src/subagentUsage.ts",
+      "sha256": "ffac2d5c1be891a22292e75089f1b590650526234ca15bb50d90b07b3d021761"
+    },
+    {
+      "path": "packages/protocol/src/systemFooter.ts",
+      "sha256": "65424e035750dccdec85271bfa92eb5a3a2d14b86219b6bb35e072d8b5f186c2"
+    },
+    {
+      "path": "packages/protocol/src/terminalLimits.ts",
+      "sha256": "03765868392814e2b2f2dd7bad4b79971ac27a87ad8a780bbf70fa028f1744ec"
+    },
+    {
+      "path": "packages/protocol/src/theme.ts",
+      "sha256": "01c0f1dda869c656bf6e7af8b2c5db0ac886958c8029e855b0d95c844578f63f"
+    },
+    {
+      "path": "packages/protocol/src/usage.ts",
+      "sha256": "418fd175e9b038a8c12153606fa8646771f1a33f8271d97fcd0be007f7b7f333"
+    },
+    {
+      "path": "packages/protocol/src/usageAnalytics.ts",
+      "sha256": "fbbc67a409d62ed0dda31f93ee1c0536a1246f5f877c465ac78b45aa03fc1121"
+    },
+    {
+      "path": "packages/protocol/src/usageAssessment.ts",
+      "sha256": "d9e45bb2e4386f2266f4991e6eae3222b895e74e0c237d74b243cc9716df4283"
+    },
+    {
+      "path": "packages/protocol/src/usageInsights.ts",
+      "sha256": "7808c60ddec38f0b95b839f21b0d87e620da324d516bf586556da4d163dcd52a"
+    },
+    {
+      "path": "packages/protocol/src/usageReportDocument.ts",
+      "sha256": "dd5cf9b4022a5e24110b8acb45d2ab26e8dd5299cd26de857fb151a648d07fc1"
+    },
+    {
+      "path": "packages/protocol/src/viewerTabs.ts",
+      "sha256": "a69601b6388a6387370de2b58b137c44902e0ed8bc384f16e75ca4eda51da0a0"
+    },
+    {
+      "path": "packages/protocol/src/voiceCore.ts",
+      "sha256": "3d77f8eb6b8a4e92456a8d0ae2fa9ce8454fa7162047f785c5974c4a3f972394"
+    },
+    {
+      "path": "packages/protocol/src/work.ts",
+      "sha256": "ab35b7254c9d5bbb271b5119dd22cda1babd73a4a9ba7712f23e2ad30ef0da90"
+    },
+    {
+      "path": "packages/protocol/src/workAgent.ts",
+      "sha256": "c88b5a4d92530685d7852be7714e8d938b8e7b2159676cdd8782c1d2deeee517"
+    },
+    {
+      "path": "packages/protocol/src/workAgentProxy.ts",
+      "sha256": "94a1755efb14b447deaaf0601e65093fe932a565bdb994cd2f8ea44c442a755d"
+    },
+    {
+      "path": "packages/protocol/src/workspaceTools.ts",
+      "sha256": "3ab76be46be940908fb02522706f84ec0a956517845ba7b731887f1022b5d109"
+    },
+    {
+      "path": "packages/protocol/src/worktreePath.ts",
+      "sha256": "03d44b7a7a3f44b08b7bc9e3f0bb0c9de80d65cb050f942c3a28ad67a4315e84"
+    }
+  ],
+  "limitations": [
+    "This initial inventory covers WS schema keys only. HTTP, CLI, storage and document entry inventories are added in the next task.",
+    "No service routing or response/auth/event contract is verified.",
+    "Source TS is type-erased in a temporary directory; reference dist equivalence is not assumed."
+  ]
+}

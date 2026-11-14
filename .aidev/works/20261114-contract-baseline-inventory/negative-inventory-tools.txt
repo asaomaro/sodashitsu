@@ -1,0 +1,113 @@
+## source-boundary
+$ node --test --test-name-pattern=CLI rejects tools/compat/output.test.mjs
+✖ CLI rejects a reference output before creating its parent (46.458821ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89.963727
+
+✖ failing tests:
+
+test at tools/compat/output.test.mjs:36:1
+✖ CLI rejects a reference output before creating its parent (46.458821ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'new-parent'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/tools/compat/output.test.mjs:44:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'new-parent' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+restored SHA256 39d73b5596a92decb6cffbceb4e7b8519c95e1c6def06690c611b859e2033f86
+
+## backup-preservation
+$ node --test --test-name-pattern=keep previous tools/compat/output.test.mjs
+✖ keep previous output when both installation and restore fail (12.045654ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 50.305025
+
+✖ failing tests:
+
+test at tools/compat/output.test.mjs:16:1
+✖ keep previous output when both installation and restore fail (12.045654ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/tools/compat/output.test.mjs:22:94)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+restored SHA256 26c675fcd16a65961402e9d1fbd5003e5e3f9b7a6541457bd529e3857baeece6
+
+## expected-validation
+$ python3 tools/compat/test_check.py CheckerTests.test_empty_expected_is_rejected CheckerTests.test_blocked_case_cannot_claim_captured
+FF
+======================================================================
+FAIL: test_empty_expected_is_rejected (__main__.CheckerTests.test_empty_expected_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 31, in test_empty_expected_is_rejected
+    self.assertNotEqual(self.run_check().returncode, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_blocked_case_cannot_claim_captured (__main__.CheckerTests.test_blocked_case_cannot_claim_captured)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 43, in test_blocked_case_cannot_claim_captured
+    self.assertNotEqual(self.run_check().returncode, 0)
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.079s
+
+FAILED (failures=2)
+
+restored SHA256 66fa4e359c9e96f28dc9b4218aadbe4480924516f71c4313f0f98cd849ea0e30
+
+## optimized-validation
+$ python3 tools/compat/test_check.py CheckerTests.test_optimized_run_is_rejected
+F
+======================================================================
+FAIL: test_optimized_run_is_rejected (__main__.CheckerTests.test_optimized_run_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 37, in test_optimized_run_is_rejected
+    self.assertNotEqual(self.run_check(optimized=True).returncode, 0)
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 1 test in 0.100s
+
+FAILED (failures=1)
+
+restored SHA256 66fa4e359c9e96f28dc9b4218aadbe4480924516f71c4313f0f98cd849ea0e30

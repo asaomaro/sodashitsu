@@ -6,3 +6,5 @@
 
 # Archived measurements must retain the exact bytes referenced by SHA-256.
 docs/migration/evidence/** -text whitespace=cr-at-eol
+# Preserve raw TAP negative-control output, including diagnostic blank-line spacing.
+.aidev/works/20261114-contract-baseline-inventory/negative-inventory-tools.txt whitespace=-blank-at-eol
