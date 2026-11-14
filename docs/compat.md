@@ -190,3 +190,32 @@ cleanup失敗はerror/settledの`cleanup_incomplete`に残り、取消直後をc
 lockはpid+乱数markとinodeを確かめてreleaseします。既存lockは128bytesまでで、古い候補のmtime/ctime/size/inode/contentと現在pathを再確認し、nonblocking flockを取れた場合だけ除去します。活動中の協調Rust leaseは時間だけで奪いません。旧Nodeはflockを使わないため、新旧writer同時稼働の全競合は保証しません。初回の計画停止と同時writerの整理は後続の切替検証へ引き継ぎます。非協調same-UID/rootやnetwork filesystemに対する完全防御ではありません。
 
 smokeは独立temp内でrelease APIのread/lock/replace、prepare後取消、commit後にresultを遅らせたPendingWrite/cleanupと、release fixture二プロセス各12回のread-modify-writeを確認します。実rename開始権直後にgateを置いた期限競合、crash後lock回収等はunit/integration試験にあります。設定/承認schemaやserverを完成したものではなく、次のextension-config-approval workでstoreへ結線します。
+
+## 拡張設定・承認・無効状態のstore
+
+`extension-host`のoptional `config`はpure schema/digest/保存model、`store`は共通persistを使うLinux向けIOを追加します。Nodeをschema実行やhashに呼び出しません。既定featureは引き続きstdのみです。
+
+```sh
+cargo test -p sodashitsu-extension-host --features store
+./scripts/smoke --config
+```
+
+設定は64KiB/16件、strictなEntry/views/allow/defaultを原典から検証しています。固定Zod4.6.5の文字数制約は**Unicode code points**で、request headerやlogのUTF16 unitsとは異なります。Unicode17の禁止文字表を固定し、診断に本文を入れません。`ValidatedEntry`はschema通過だけの証明で、起動許可ではありません。fileのdecodeはUTF8 fatal/先頭BOM除去、直接JSON parserのBOM拒否とは区別します。
+
+`ConfigStore::new(pool)`へhost共有poolを渡し、user/projectを毎回読みます。userはowner一致とmode022禁止、group/other readableだけならwarningです。projectは.sodaのリンク拒否、同fdの通常file/上限、root/.soda/fileのowner一致・other write禁止、祖先のowner（自分/root）とother write/stickyを確認し、canonical path一致後に読みます。group writeはそれだけで拒否せず`group_writable`へ集約します。元仕様のsame-UID差替競合の限界は維持します。
+
+`resolve_project_root(ctx, workspace_cwd, explicit_folder)`は.git/HEAD、gitdir file、bareのHEAD/objects/refs/configを走査し、gitをexecしません。pane.cwdを渡さないでください。canonical rootのUTF16<=1024/禁止文字を確認します。.git/config各readには64KiB上限を追加し、超過をrootの根拠へ採用しません。原典が無制限に受け入れる巨大.git fileとの差はfixture/testに記録しています。非UTF8のcanonical OS pathも不採用です。取消・Unsupportedは「gitの外」や空設定へ変換せず伝播します。
+
+fingerprintはJS相当のUTF16 JSONからSHA256を取り、v/root/id/command/description/enabled/ソート済allow/onUnresponsive/cwdの固定順です。元実装が除外しているtabView/viewsは追加しません。instance keyはuser:id、またはproject:SHA256(root):idです。
+
+`ApprovalStore`は既存sessionRootを使い、lease取得後に最新記録を読み直して対象だけを変えます。512KiB/256件のstrict保存schema、approved優先のlookup、deny/revoke/revokeApprovedOnlyと最後の記録順を維持します。missing fileは空でproblemなし、corrupt/unreadable/futureは記録なしとproblem。future（数値version>1、1e400も含む）とunreadableは書換えを拒否し、corruptだけ明示操作で再作成できます。変更のないrevokeは保存を省略し、corruptの修復は省略しません。signatureはmtime/ctime/size/dev+ino/mode/uid/typeの変更を観測する内部値です。
+
+承認操作にはhostが決定時のUTC時刻atを渡します。lock待機前にcaptureし、通常は原典同様の固定ISO millisを使います。storeは保存schemaの1–40 code pointsを検証します。256超では比較用stampが全て固定ISOならstableに間引き、原典のUTF16 maxが選んだstampが非ISOなら`LegacyOrderingRequired`でdataを保持します。任意legacy文字列のICU照合順を同等達成したとは扱いません。比較に使われない片側のlegacy atは保持できます。
+
+`StateStore`は128KiB/256の順序付きdisabled keysを読みます。missingは空、その他の不正読込みはFailであり、hostは**全拡張を無効**として扱います。明示変更ではcorrupt（future版を含む）を再作成でき、unreadableは上書きしません。known外のuser等を除去し、unknown projectを維持、超過時だけ古いunknown projectから削ります。sessionの単一writerが前提で、同一storeのcloneはbusyを共有します。別instanceを同じstate pathへ同時に書くことをsession lockの代替にしません。
+
+writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認します。PendingWriteで最終結果を追い、Persistence errorのeffect/cleanup情報を失わず上位へ渡します。生成JSONにも512/128KiB上限を掛けて保存前に拒否します。[共通persist](#共通persistと保存結果)のpool/lease/取消/atomic/OS制約を継承します。
+
+この層は拡張を起動しません。上位hostは起動直前にcanonical root/現在設定/digest/承認/disabledを再読込して一致を確認する責任があります。未確定writeでは新規起動を見送り、取消対象runは隔離/停止します。scope/routing/pump/restart/package導入は後続です。storeの追加だけでhost全体やserverの完成とは表示しません。
+
+原典fixtureはparser157+edge20、path18、Unicode746ranges、stringify41、digest15/key8/lookup9、approval10/state9のread、approval5/state7のmutation、retention3、実file32/root13/git-config10です。実root12ケースは一致し、巨大.gitの1ケースは上記の明示拒否を確認します。release smokeは独立tempでuser/project/root/digest/approve/deny/revoke/disabled/reload/future保持を通し、登録commandを実行しません。

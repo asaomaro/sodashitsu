@@ -9,6 +9,7 @@ smokeCommands:
   - ./scripts/smoke --requests
   - ./scripts/smoke --input
   - ./scripts/smoke --persist
+  - ./scripts/smoke --config
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

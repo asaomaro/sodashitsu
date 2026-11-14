@@ -32,8 +32,8 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       依存: T4
       AC: AC3, AC4
       点検: 独立taskcheck（保存/同時更新/取消/fail closed）、local commit
-- [ ] T6: release config_smoke/fixtures/docs、残る上位host責務を明記
-      対象: crates/extension-host/examples/config_smoke.rs/Cargo.toml、scripts/smoke、.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A5。
+- [x] T6: release config_smoke/fixtures/docs、残る上位host責務を明記
+      対象: crates/extension-host/examples/config_smoke.rs/Cargo.toml、scripts/smoke/smoke_config.py、.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A5。
       依存: T5
       AC: AC5
       点検: cross/finalへ集約、targeted smoke後local commit
