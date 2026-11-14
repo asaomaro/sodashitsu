@@ -1,0 +1,18 @@
+{
+  "root_verified": true,
+  "base_head": "d9ba29518f9b89e6e784376aaedb266b93eafa96",
+  "cargo_lock_sha256": "6a0980714e708cf4fc1abbc959719acc09e81a667b0b567ec1ce5dcc82a35bf2",
+  "tokio_archive_matches_lock_checksum": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
+  "selected_registry_sources_match_archive": {
+    "src/process/mod.rs": "1ec90c89879ecf786a279ff733448cfd8109857dc28d756adb54d86762d0eeac",
+    "src/process/unix/mod.rs": "a63d3f4d25abe92d7821b22f3737b017486c9db2cbc474fb419d71fbe1195eec"
+  },
+  "local_sources": {
+    "crates/extension-host/src/process/linux.rs": "781ac8e16a6963436b65de52b40935ac324f3e3cf366d1717a8601ca488140dd",
+    "crates/extension-host/src/process/io.rs": "0e3de22025e680ef8a7b8b69b033cf528481fe545087ba66490cdca033eacc26",
+    "crates/extension-host/src/process/mod.rs": "d2b6355770e4aa0a335f012d4164f147a44cac2860556223d0169e11d82fe0b5",
+    "crates/extension-host/tests/process.rs": "771756d490c198ccd276023b2044f9c9735ecfca88a9c0b331446ee3a5a3c36a",
+    "docs/compat.md": "d144458953f5c1991a40782a524d0d2efeb4680432406bf8661c82627be6916b"
+  },
+  "prior_pty_primary_audit": ".aidev/works/20261114-pty-linux-adoption/t4-source-audit.json"
+}

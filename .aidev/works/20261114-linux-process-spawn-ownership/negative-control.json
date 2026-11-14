@@ -1,0 +1,9 @@
+{
+  "fix_only_reverted": "guard birth moved after fallible registration, matching prior window",
+  "source_sha256": "501672176343e3d0b307ef980865dc370627b968be8aa43aa96499ebb7e3ac4d",
+  "negative_exit": 101,
+  "target_runtime_assertion": true,
+  "own_fixture_killed_and_reaped_before_assert": true,
+  "positive_exit": 0,
+  "exact_bytes_restored": true
+}
