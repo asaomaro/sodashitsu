@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import {checkOutputBoundary,installOutputs} from './output.mjs';
+import {collectEntries} from './entries.mjs';
 import assert from 'node:assert/strict';
 
 const EXPECTED_HEAD='176b20258b2082fa92b70abebc07e08e3023caef';
@@ -102,12 +103,14 @@ try {
   }
   inventory.push({id:`rpc:${method}`,transport:'ws-json',method_or_path:method,source:origin,request_fixture:'rpc-params.ndjson#rpc:'+method,response_fixture:null,error_fixtures:[],events:null,auth_scope:null,owner:null,os:null,stage:null,status:blocked?'blocked':'captured',coverage:{params_validation:blocked?'blocked':'captured',response:'unmapped',events:'unmapped',auth_scope:'unmapped'}});
  }
- const manifest={schemaVersion:1,sourceCommit:EXPECTED_HEAD,oracleRuntime:runtime,modules:modules.length,wsMethods:methods.length,paramsCases:cases.length,inputs:Object.fromEntries(inputs),sources:[...sourceMap].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,text])=>({path,sha256:sha(text)})),limitations:['This initial inventory covers WS schema keys only. HTTP, CLI, storage and document entry inventories are added in the next task.','No service routing or response/auth/event contract is verified.','Source TS is type-erased in a temporary directory; reference dist equivalence is not assumed.']};
+ const discovered=await collectEntries({tracked,source,ast,findValue,ts,sha,localRoot:resolve(dirname(fileURLToPath(import.meta.url)),'../..')});
+ inventory.push(...discovered.rows);inventory.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+ const manifest={schemaVersion:1,sourceCommit:EXPECTED_HEAD,oracleRuntime:runtime,modules:modules.length,wsMethods:methods.length,paramsCases:cases.length,inputs:Object.fromEntries(inputs),entryCounts:Object.fromEntries([...new Set(inventory.map(r=>r.transport))].sort().map(kind=>[kind,inventory.filter(r=>r.transport===kind).length])),localEvidence:discovered.localEvidence,sources:[...sourceMap].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,text])=>({path,sha256:sha(text)})),limitations:['HTTP/CLI help and type entries, static filename candidates and documentation pages are discovery entries only. Dynamic paths/delegated commands/helper services require follow-up.','No service routing or response/auth/event contract is verified.','Source TS is type-erased in a temporary directory; reference dist equivalence is not assumed.']};
  const outputs={
   'manifest.json':pretty(manifest),
   'inventory.json':pretty(inventory),
   'rpc-params.ndjson':cases.map(c=>JSON.stringify(c)).join('\n')+'\n',
-  'README.md':`# 契約準備の索引\n\n原典HEAD: ${EXPECTED_HEAD}\n\nWS schema keys: ${methods.length}、合成params cases: ${cases.length}。\n\nparams validationだけcaptured。serviceの応答/権限/イベントはunmappedで、Rust移植/製品機能の完了を示さない。manifestが出所と制限、inventoryが追跡対象、rpc-params.ndjsonが合成golden。\n`,
+  'README.md':`# 契約準備の索引\n\n原典HEAD: ${EXPECTED_HEAD}\n\nWS schema keys: ${methods.length}、合成params cases: ${cases.length}。全入口: ${inventory.length}件。\n\nparams validationだけcaptured。serviceの応答/権限/イベントはunmappedで、Rust移植/製品機能の完了を示さない。manifestが出所と制限、inventoryが追跡対象、rpc-params.ndjsonが合成golden。\n`,
  };
  if(flag==='--check') {
   for(const [name,text] of Object.entries(outputs))assert.equal(await readFile(join(out,name),'utf8'),text,'regeneration differs: '+name);

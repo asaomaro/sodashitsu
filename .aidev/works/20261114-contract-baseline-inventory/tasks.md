@@ -8,8 +8,8 @@ W0準備の一つのwork。source/schema inventory→その他入口/evidence→
       依存: なし
       AC: AC1, AC4
       点検: taskcheck（生成/検証の正確性）、local commit
-- [ ] T2: HTTP/CLI/保存candidate/docs入口と既存検証証跡の対応
-      対象: tools/compat/capture.mjs、check.py、fixtures/contracts、docs/migration/contracts.md。research A2,A3,A4。
+- [x] T2: HTTP/CLI/保存candidate/docs入口と既存検証証跡の対応
+      対象: tools/compat/capture.mjs、entries.mjs、check.py、fixtures/contracts、docs/migration/contracts.md。research A2,A3,A4。
       依存: T1
       AC: AC2, AC3, AC4
       点検: taskcheck（抽出漏れ/過大な完了判定）、local commit

@@ -1,0 +1,22 @@
+$ python3 tools/compat/test_check.py CheckerTests.test_missing_evidence_fixture_is_rejected CheckerTests.test_removing_all_evidence_rows_is_rejected
+FF
+======================================================================
+FAIL: test_missing_evidence_fixture_is_rejected (__main__.CheckerTests.test_missing_evidence_fixture_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 51, in test_missing_evidence_fixture_is_rejected
+    self.assertNotEqual(self.run_check().returncode, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_removing_all_evidence_rows_is_rejected (__main__.CheckerTests.test_removing_all_evidence_rows_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 61, in test_removing_all_evidence_rows_is_rejected
+    self.assertNotEqual(self.run_check().returncode, 0)
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.114s
+
+FAILED (failures=2)

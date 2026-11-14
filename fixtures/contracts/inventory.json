@@ -1,5 +1,3522 @@
 [
   {
+    "id": "cli:soda:assistant",
+    "transport": "cli",
+    "method_or_path": "soda command variant: assistant",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:bridge",
+    "transport": "cli",
+    "method_or_path": "soda command variant: bridge",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:handoff",
+    "transport": "cli",
+    "method_or_path": "soda command variant: handoff",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:handoff-preflight",
+    "transport": "cli",
+    "method_or_path": "soda command variant: handoff-preflight",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:help",
+    "transport": "cli",
+    "method_or_path": "soda command variant: help",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:machine",
+    "transport": "cli",
+    "method_or_path": "soda command variant: machine",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:serve",
+    "transport": "cli",
+    "method_or_path": "soda command variant: serve",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:session-delete",
+    "transport": "cli",
+    "method_or_path": "soda command variant: session-delete",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:session-list",
+    "transport": "cli",
+    "method_or_path": "soda command variant: session-list",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:session-stop",
+    "transport": "cli",
+    "method_or_path": "soda command variant: session-stop",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:token-reset",
+    "transport": "cli",
+    "method_or_path": "soda command variant: token-reset",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:tui",
+    "transport": "cli",
+    "method_or_path": "soda command variant: tui",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:soda:usage",
+    "transport": "cli",
+    "method_or_path": "使い方: soda [--session NAME] [--state-dir D] [--allow-nested] / soda serve [--host H] [--port P] [--cert F] [--key F] [--origin O]... [--state-dir D] [--session NAME] [--scrollback N] [--shell S] [--worktree-dir D] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] / soda token reset [--state-dir D] [--session NAME] / soda session list [--state-dir D] [--json] / soda session delete NAME [--state-dir D] [--json] / soda session stop NAME [--state-dir D] [--json] / soda handoff [--state-dir D] [--session NAME] / soda bridge [--session NAME] [--state-dir D] / soda machine add|list|rename|enable|disable|remove …",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 35
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "usage literal only; parser/delegated subcommands not captured"
+  },
+  {
+    "id": "cli:soda:voice",
+    "transport": "cli",
+    "method_or_path": "soda command variant: voice",
+    "source": {
+      "file": "packages/server/src/cliArgs.ts",
+      "line": 6
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "ParsedArgs type entry; delegated subcommands not exhaustive"
+  },
+  {
+    "id": "cli:sodactl:03d49c0501474fb9",
+    "transport": "cli",
+    "method_or_path": "sodactl preview list [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 67
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:050e5023d7310d53",
+    "transport": "cli",
+    "method_or_path": "sodactl workspace rename <workspaceId> <label> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 84
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:05db971fe4db55eb",
+    "transport": "cli",
+    "method_or_path": "sodactl work file list|read|write|search [--path <relative-path>] [--query <text>] [--version <hash>] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 57
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:06f0811aa90f861e",
+    "transport": "cli",
+    "method_or_path": "sodactl pane observe <paneId> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 96
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:0d24f706721fa5e7",
+    "transport": "cli",
+    "method_or_path": "sodactl exec --cwd <target-directory> [--encoding utf-8|shift_jis|utf-16le] [--timeout <ms>] [--url <URL>] [--token <TOKEN>] -- <command>",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 93
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:0dc52bcbbe2ff1b4",
+    "transport": "cli",
+    "method_or_path": "sodactl graph link pause <linkId> [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 119
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:102eb85ae08711d1",
+    "transport": "cli",
+    "method_or_path": "sodactl preview stop <appId> [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 71
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:10cfaeebbf50f986",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin install <file.sodaplugin> (--state-dir <directory>|--project-dir <PJ folder>)",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 138
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:1838d89e317cfe52",
+    "transport": "cli",
+    "method_or_path": "sodactl preview register --name <name> --port <N> [--replace] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 66
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:19d8e0ababc04b23",
+    "transport": "cli",
+    "method_or_path": "sodactl display events [<name>...] [--since <seq> --epoch <epoch>] [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 133
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:1a4b0c1b35932fdb",
+    "transport": "cli",
+    "method_or_path": "sodactl pane read <paneId> [--follow] [--raw] [--timeout <ms>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 94
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:2462e3e35cb1ca14",
+    "transport": "cli",
+    "method_or_path": "sodactl preview viewers [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 68
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:249b92b01feef60e",
+    "transport": "cli",
+    "method_or_path": "sodactl agent rename <target> <name>|--clear [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 112
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:253caad90c6495e2",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin call <id|key> <operation> (--pane <id>|--tab <id>|--workspace <id>) [--params <JSON object>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 136
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:256b7aa39eb30fe1",
+    "transport": "cli",
+    "method_or_path": "sodactl display list [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 131
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:27e546b6388c60da",
+    "transport": "cli",
+    "method_or_path": "sodactl agent prompt <target> <text> [--expect <JSON>] [--wait] [--until working|blocked|idle|done|unknown]... [--timeout <ms>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 110
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:291cc48b5126074b",
+    "transport": "cli",
+    "method_or_path": "sodactl pane close <paneId> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 90
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:29b3dd3b56f0ad21",
+    "transport": "cli",
+    "method_or_path": "sodactl preview open <appId> [--viewer <id>] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 70
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:2a681b0c9cf51a67",
+    "transport": "cli",
+    "method_or_path": "sodactl tab create [--workspace <id>] [--label <text>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 86
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:323eb6e507462d3c",
+    "transport": "cli",
+    "method_or_path": "sodactl tab close <tabId> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 87
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:35baadce5b9d08fd",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin operations <id|key> (--pane <id>|--tab <id>|--workspace <id>) [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 135
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:37600693335fed80",
+    "transport": "cli",
+    "method_or_path": "sodactl snapshot [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 100
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:3959a83075f32eef",
+    "transport": "cli",
+    "method_or_path": "sodactl display --features [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 134
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:3a0425acc3bb35c1",
+    "transport": "cli",
+    "method_or_path": "sodactl pane control <paneId> [--takeover] [--cols <N>] [--rows <N>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 97
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:3b77669ac9f01205",
+    "transport": "cli",
+    "method_or_path": "sodactl work bind <machine> <workspace> [--kind claude|codex] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 52
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:3b81faf1fec72fcc",
+    "transport": "cli",
+    "method_or_path": "sodactl desktop session [--headless | --local] [--endpoint-fingerprint <sha256>] [--identity-dir <absolute-path>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 63
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:47e64a2730567c9c",
+    "transport": "cli",
+    "method_or_path": "sodactl work handoff [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 60
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:4806123a3187cb56",
+    "transport": "cli",
+    "method_or_path": "sodactl graph link resume <linkId> [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 120
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:486d3847026b9f87",
+    "transport": "cli",
+    "method_or_path": "sodactl agent get <target> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 103
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:4add3f21c33324fe",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin list (--state-dir <directory>|--project-dir <PJ folder>)",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 139
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:5038ae4e8a4b8d96",
+    "transport": "cli",
+    "method_or_path": "sodactl work unbind [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 54
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:52e1a25696bcbad0",
+    "transport": "cli",
+    "method_or_path": "sodactl display close (<name> | --all) [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 130
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:52e1e671ee38355b",
+    "transport": "cli",
+    "method_or_path": "sodactl display wait [<name>] [--since <seq> --epoch <epoch>] [--timeout <ms>] [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 132
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:5390cbda4fff1766",
+    "transport": "cli",
+    "method_or_path": "sodactl graph node rekey <pane> <newPane> [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 125
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:5b04fa30d0c1fc22",
+    "transport": "cli",
+    "method_or_path": "sodactl workspace close <workspaceId> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 83
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:5f370055df3f0da6",
+    "transport": "cli",
+    "method_or_path": "sodactl ask [--timeout <ms>] [--url <URL>] [--token <TOKEN>] < spec.json",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 127
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:60beadb3c1398a4c",
+    "transport": "cli",
+    "method_or_path": "sodactl pane attach <paneId> [--takeover] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 95
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:652b30655936c790",
+    "transport": "cli",
+    "method_or_path": "sodactl ext list [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 143
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:69fd5c636ee5d238",
+    "transport": "cli",
+    "method_or_path": "sodactl preview helper [--viewer <id>] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 69
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:6bae3ce1fa623007",
+    "transport": "cli",
+    "method_or_path": "sodactl desktop model [--headless | --local] --task <text> [--model <id>] [--max-steps <N>] [--auto-act] [--endpoint-fingerprint <sha256>] [--identity-dir <absolute-path>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 65
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:6c3a5084204d4643",
+    "transport": "cli",
+    "method_or_path": "sodactl agent integrations [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 107
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:6e913b55aee97630",
+    "transport": "cli",
+    "method_or_path": "sodactl machine stop-delegation <id> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 80
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:7000ea7c9281fded",
+    "transport": "cli",
+    "method_or_path": "sodactl notification test [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 99
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:70b182b61b951f03",
+    "transport": "cli",
+    "method_or_path": "sodactl agent fork <target> [--worktree <branch>] [--no-note] [--no-wait] [--timeout <ms>] [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 114
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:71bef68b26828886",
+    "transport": "cli",
+    "method_or_path": "sodactl graph show [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 115
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:7382e6f224975fa7",
+    "transport": "cli",
+    "method_or_path": "sodactl work status [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 53
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:73d52312f0f25f80",
+    "transport": "cli",
+    "method_or_path": "sodactl graph pause [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 121
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:75d08c5a0319864d",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin remove <id> (--state-dir <directory>|--project-dir <PJ folder>)",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 142
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:77bb211df4196119",
+    "transport": "cli",
+    "method_or_path": "sodactl machine invite --label <name> --public-url <URL> --out <file> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 77
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:79daf09409838e65",
+    "transport": "cli",
+    "method_or_path": "sodactl pane run <paneId> <command> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 92
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:7b75c9d4f4efb6ee",
+    "transport": "cli",
+    "method_or_path": "sodactl ext log <id|key> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 144
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:8530302e637090b6",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin pack <directory> --out <file.sodaplugin>",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 137
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:874893cb33ab2a67",
+    "transport": "cli",
+    "method_or_path": "sodactl work skill <id> [--path <relative-path>] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 56
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:8816fffb029b01d9",
+    "transport": "cli",
+    "method_or_path": "sodactl agent todos [<target>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 105
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:8b00dd1b129d6bd8",
+    "transport": "cli",
+    "method_or_path": "sodactl machine confirm <id> --code <code> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 75
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:92831679371d23d0",
+    "transport": "cli",
+    "method_or_path": "sodactl desktop mcp [--headless | --local] [--endpoint-fingerprint <sha256>] [--identity-dir <absolute-path>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 64
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:92b78ab6e155fc7e",
+    "transport": "cli",
+    "method_or_path": "sodactl machine delegations [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 79
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:94e70107f1ea72e9",
+    "transport": "cli",
+    "method_or_path": "sodactl work skills [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 55
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:95337d8862be1528",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin disable <id> (--state-dir <directory>|--project-dir <PJ folder>)",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 141
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:9902e4b4735652b9",
+    "transport": "cli",
+    "method_or_path": "sodactl agent read <target> [--lines <N>] [--raw] [--timeout <ms>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 109
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:9c8a0ea3a1a0d064",
+    "transport": "cli",
+    "method_or_path": "sodactl watch [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 101
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:9e50172fbafbc22b",
+    "transport": "cli",
+    "method_or_path": "sodactl agent list [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 102
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:9ec567c2b0969514",
+    "transport": "cli",
+    "method_or_path": "sodactl agent wait <target> [--until working|blocked|idle|done|unknown]... [--timeout <ms>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 108
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:9ec702b4dedcc44a",
+    "transport": "cli",
+    "method_or_path": "sodactl display send <name> (--json <JSON> | < stdin) [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 129
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:a6c3f877d12d3389",
+    "transport": "cli",
+    "method_or_path": "sodactl agent usage [<target>] [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 106
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:aa6eba6c1edd38e0",
+    "transport": "cli",
+    "method_or_path": "sodactl display set <name> --kind panel|band [--title <text>] [--size <px>] [--ttl-ms <ms>] [--dock right|left|top|bottom|float] [--edge top|bottom] [--collapsed] (--text <text> | --markdown-file <path> | --html-file <path> | --script-html-file <path> | [--format text|markdown|html|script-html] < stdin) [--wait [--timeout <ms>]] [--pane <paneId>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 128
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:aabe39708dd2f73a",
+    "transport": "cli",
+    "method_or_path": "sodactl pane input <paneId> <text> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 91
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:b1ee3182e0454dfc",
+    "transport": "cli",
+    "method_or_path": "sodactl ext restart <id|key> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 146
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:bb74a1478583f9ad",
+    "transport": "cli",
+    "method_or_path": "sodactl work requests [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 50
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:bfa9b2324741e06e",
+    "transport": "cli",
+    "method_or_path": "sodactl graph node rm <pane> [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 124
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:c41040ec26955b2b",
+    "transport": "cli",
+    "method_or_path": "sodactl graph resume [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 122
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:c53528ca9b81cd8c",
+    "transport": "cli",
+    "method_or_path": "sodactl login --url <URL> --token <TOKEN>",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 81
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:c5862658b86a7b17",
+    "transport": "cli",
+    "method_or_path": "sodactl graph link rm <linkId> [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 118
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:cff7036c2ec802bc",
+    "transport": "cli",
+    "method_or_path": "sodactl pane report-metadata <paneId> --source <ID> [--token <NAME=VALUE>]... [--clear-token <NAME>]... [--seq <N>] [--ttl-ms <N>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 98
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:d3896957cc1e225b",
+    "transport": "cli",
+    "method_or_path": "sodactl desktop identity [--initialize] [--identity-dir <absolute-path>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 62
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:d746b884bc82d91b",
+    "transport": "cli",
+    "method_or_path": "sodactl agent send-keys <target> <key>... [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 111
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:d92a4a94f5dd52da",
+    "transport": "cli",
+    "method_or_path": "sodactl graph history [<linkId>] [--limit <N>] [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 126
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:d945373f1d5b7933",
+    "transport": "cli",
+    "method_or_path": "sodactl workspace report-metadata <workspaceId> --source <ID> [--token <NAME=VALUE>]... [--clear-token <NAME>]... [--seq <N>] [--ttl-ms <N>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 85
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:dba14ab62564c515",
+    "transport": "cli",
+    "method_or_path": "sodactl graph link set <linkId> [--on done|blocked] [--prompt <text>] [--output <N>|--no-output] [--when-busy wait|skip] [--mode notify|delegate] [--lines <N>] [--limit <N>] [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 117
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:de96f945a2332f88",
+    "transport": "cli",
+    "method_or_path": "sodactl preview remove <appId> [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 72
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e1b2db2ffb152086",
+    "transport": "cli",
+    "method_or_path": "sodactl agent notes [<target>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 104
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e237475fd377dd1c",
+    "transport": "cli",
+    "method_or_path": "sodactl skill",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 147
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e485297b8d2c0cd1",
+    "transport": "cli",
+    "method_or_path": "sodactl machine reject-request <id> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 76
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e4d2bc6e9eec24b1",
+    "transport": "cli",
+    "method_or_path": "sodactl work agent [--terminal-here] [--pane <id>] [--url <URL>] [--token <TOKEN>] claude|codex [agent-args...]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 49
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e6827aab7a7b922d",
+    "transport": "cli",
+    "method_or_path": "sodactl work memory list|read|write [<name>] [--version <hash>] [--pane <id>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 58
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:e99b8bc16518da6c",
+    "transport": "cli",
+    "method_or_path": "sodactl graph node add <pane>... [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 123
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:eab871a1fb5984fb",
+    "transport": "cli",
+    "method_or_path": "sodactl machine request --connect <URL> --label <name> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 73
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:ed1209cd664e98fc",
+    "transport": "cli",
+    "method_or_path": "sodactl pane current [--pane <paneId>|--current] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 89
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:ef6ed5f3bbb2eea3",
+    "transport": "cli",
+    "method_or_path": "sodactl work accept <machine> <request-id> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 51
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f10a8eb196fd63c6",
+    "transport": "cli",
+    "method_or_path": "sodactl machine requests [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 74
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f2c8ebb09827d710",
+    "transport": "cli",
+    "method_or_path": "sodactl agent start <name> --kind <KIND> --pane <paneId> [--timeout <ms>] [--url <URL>] [--token <TOKEN>] [-- <args>...]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 113
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f50fdbb983881325",
+    "transport": "cli",
+    "method_or_path": "sodactl graph link add <from> <to> [--kind trigger|supervise|approval] [--on done|blocked] [--prompt <text>] [--output <N>|--no-output] [--when-busy wait|skip] [--mode notify|delegate] [--lines <N>] [--limit <N>] [--json] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 116
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f53d1e1dc477532c",
+    "transport": "cli",
+    "method_or_path": "sodactl workspace create [--cwd <path>] [--label <text>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 82
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f63e21bc5567a66a",
+    "transport": "cli",
+    "method_or_path": "sodactl desktop native-helper --origin <browser-origin>",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 61
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f6590576a606cf7f",
+    "transport": "cli",
+    "method_or_path": "sodactl pane split [<paneId>|--pane <paneId>|--current] --direction right|down [--ratio <0.05-0.95>] [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 88
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:f836c239dc174b96",
+    "transport": "cli",
+    "method_or_path": "sodactl machine delegate --invitation <file> [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 78
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:fba211c01e722336",
+    "transport": "cli",
+    "method_or_path": "sodactl ext reload [--url <URL>] [--token <TOKEN>]",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 145
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:fc0a5e487f5dcd14",
+    "transport": "cli",
+    "method_or_path": "sodactl work exec [--timeout <ms>] [--encoding utf-8|shift_jis|utf-16le] [--pane <id>] [--url <URL>] [--token <TOKEN>] -- <command>",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 59
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "cli:sodactl:fd1eb6e44fd6b444",
+    "transport": "cli",
+    "method_or_path": "sodactl plugin enable <id> (--state-dir <directory>|--project-dir <PJ folder>)",
+    "source": {
+      "file": "packages/cli/src/cliArgs.ts",
+      "line": 140
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "help usage literal only; parser/exit behavior not captured"
+  },
+  {
+    "id": "evidence:binary-frame",
+    "transport": "migration-evidence",
+    "method_or_path": "binary-frame",
+    "source": {
+      "file": "fixtures/binary-frames.json",
+      "line": 1
+    },
+    "request_fixture": "fixtures/binary-frames.json",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "verified",
+    "discovery": "only this prior reviewed fixture/smoke scope; not an entire service",
+    "evidenceReport": ".aidev/works/20261114-binary-frame-compat/test-result.md"
+  },
+  {
+    "id": "evidence:extension-flow",
+    "transport": "migration-evidence",
+    "method_or_path": "extension-flow",
+    "source": {
+      "file": "fixtures/extensions/flow-control.json",
+      "line": 1
+    },
+    "request_fixture": "fixtures/extensions/flow-control.json",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "verified",
+    "discovery": "only this prior reviewed fixture/smoke scope; not an entire service",
+    "evidenceReport": ".aidev/works/20261114-extension-flow-control/test-result.md"
+  },
+  {
+    "id": "evidence:extension-launch",
+    "transport": "migration-evidence",
+    "method_or_path": "extension-launch",
+    "source": {
+      "file": "fixtures/extensions/launch-environment.json",
+      "line": 1
+    },
+    "request_fixture": "fixtures/extensions/launch-environment.json",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "verified",
+    "discovery": "only this prior reviewed fixture/smoke scope; not an entire service",
+    "evidenceReport": ".aidev/works/20261114-extension-launch-preparation/test-result.md"
+  },
+  {
+    "id": "evidence:extension-lines",
+    "transport": "migration-evidence",
+    "method_or_path": "extension-lines",
+    "source": {
+      "file": "fixtures/extension-lines.json",
+      "line": 1
+    },
+    "request_fixture": "fixtures/extension-lines.json",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "verified",
+    "discovery": "only this prior reviewed fixture/smoke scope; not an entire service",
+    "evidenceReport": ".aidev/works/20261114-extension-line-codec/test-result.md"
+  },
+  {
+    "id": "evidence:extension-process",
+    "transport": "migration-evidence",
+    "method_or_path": "extension-process",
+    "source": {
+      "file": "fixtures/process/echo.mjs",
+      "line": 1
+    },
+    "request_fixture": "fixtures/process/echo.mjs",
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "verified",
+    "discovery": "only this prior reviewed fixture/smoke scope; not an entire service",
+    "evidenceReport": ".aidev/works/20261114-extension-process-transport/test-result.md"
+  },
+  {
+    "id": "feature-doc:docs/agent-conversation.md",
+    "transport": "documentation",
+    "method_or_path": "会話の記録・要約・エージェント操作",
+    "source": {
+      "file": "docs/agent-conversation.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/agent-execution-settings.md",
+    "transport": "documentation",
+    "method_or_path": "エージェントのeffortと承認設定の観測",
+    "source": {
+      "file": "docs/agent-execution-settings.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/agent-fork.md",
+    "transport": "documentation",
+    "method_or_path": "エージェントの fork（会話を引き継いだエージェントを、もう 1 つ起こす）",
+    "source": {
+      "file": "docs/agent-fork.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/agent-graph.md",
+    "transport": "documentation",
+    "method_or_path": "連携のグラフ（エージェントどうしを線で結ぶ）",
+    "source": {
+      "file": "docs/agent-graph.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/agent-parity.md",
+    "transport": "documentation",
+    "method_or_path": "エージェントの共通対応",
+    "source": {
+      "file": "docs/agent-parity.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/agent-usage.md",
+    "transport": "documentation",
+    "method_or_path": "エージェントの利用状況（トークン・コスト・コンテキスト）",
+    "source": {
+      "file": "docs/agent-usage.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/antigravity-cli.md",
+    "transport": "documentation",
+    "method_or_path": "Antigravity CLI",
+    "source": {
+      "file": "docs/antigravity-cli.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/assistant-audio.md",
+    "transport": "documentation",
+    "method_or_path": "アシスタントの音声入力",
+    "source": {
+      "file": "docs/assistant-audio.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/assistant-character-assets.md",
+    "transport": "documentation",
+    "method_or_path": "キャラクター素材の取り込み形式",
+    "source": {
+      "file": "docs/assistant-character-assets.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/bob-shell.md",
+    "transport": "documentation",
+    "method_or_path": "Bob Shell への対応",
+    "source": {
+      "file": "docs/bob-shell.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/captain-session-lifecycle.md",
+    "transport": "documentation",
+    "method_or_path": "船長の専用端末と停止",
+    "source": {
+      "file": "docs/captain-session-lifecycle.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/codex-child-turn-observations.md",
+    "transport": "documentation",
+    "method_or_path": "Codex子のモデル・effort取得",
+    "source": {
+      "file": "docs/codex-child-turn-observations.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/codex-current-subagent-state.md",
+    "transport": "documentation",
+    "method_or_path": "Codexの子の現在状態",
+    "source": {
+      "file": "docs/codex-current-subagent-state.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/cursor-child-observations.md",
+    "transport": "documentation",
+    "method_or_path": "Cursorの子自身の設定と終了報告",
+    "source": {
+      "file": "docs/cursor-child-observations.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/cursor-sdk-summary.md",
+    "transport": "documentation",
+    "method_or_path": "Cursor SDKで要約する（任意）",
+    "source": {
+      "file": "docs/cursor-sdk-summary.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/cursor-usage.md",
+    "transport": "documentation",
+    "method_or_path": "Cursor CLI の利用状況",
+    "source": {
+      "file": "docs/cursor-usage.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/custom-commands.md",
+    "transport": "documentation",
+    "method_or_path": "独自コマンド（`commands.json`）",
+    "source": {
+      "file": "docs/custom-commands.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/desktop-assistant.md",
+    "transport": "documentation",
+    "method_or_path": "デスクトップアシスタント",
+    "source": {
+      "file": "docs/desktop-assistant.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/desktop-signin-service.md",
+    "transport": "documentation",
+    "method_or_path": "専用サインインサービスのローカル制御",
+    "source": {
+      "file": "docs/desktop-signin-service.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/display.md",
+    "transport": "documentation",
+    "method_or_path": "表示の面（パネルと帯。`sodactl display`）",
+    "source": {
+      "file": "docs/display.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/extensions.md",
+    "transport": "documentation",
+    "method_or_path": "拡張（`extensions.json`）",
+    "source": {
+      "file": "docs/extensions.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/file-links.md",
+    "transport": "documentation",
+    "method_or_path": "端末のファイルのリンクとドロップ（ブラウザ版）",
+    "source": {
+      "file": "docs/file-links.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/grok-cursor-conversation.md",
+    "transport": "documentation",
+    "method_or_path": "Grok Build / Cursor CLI の会話記録",
+    "source": {
+      "file": "docs/grok-cursor-conversation.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/grok-usage.md",
+    "transport": "documentation",
+    "method_or_path": "Grok CLI の利用状況",
+    "source": {
+      "file": "docs/grok-usage.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/herdr-parity.md",
+    "transport": "documentation",
+    "method_or_path": "herdr との対応表（AC15）",
+    "source": {
+      "file": "docs/herdr-parity.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/machines.md",
+    "transport": "documentation",
+    "method_or_path": "複数のマシンをまとめて使う（保存した SSH のマシン）",
+    "source": {
+      "file": "docs/machines.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/migrate-from-wtm.md",
+    "transport": "documentation",
+    "method_or_path": "旧名 wtm からの移行（Sodashitsu への改名）",
+    "source": {
+      "file": "docs/migrate-from-wtm.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/muse-code.md",
+    "transport": "documentation",
+    "method_or_path": "Muse Codeへの対応",
+    "source": {
+      "file": "docs/muse-code.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/nonclaude-subagents.md",
+    "transport": "documentation",
+    "method_or_path": "Claude以外のサブエージェント取得",
+    "source": {
+      "file": "docs/nonclaude-subagents.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/otp-login.md",
+    "transport": "documentation",
+    "method_or_path": "追加ログイン手段",
+    "source": {
+      "file": "docs/otp-login.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/plugin-agents.md",
+    "transport": "documentation",
+    "method_or_path": "操作元のエージェントを使うプラグイン",
+    "source": {
+      "file": "docs/plugin-agents.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/plugin-cli.md",
+    "transport": "documentation",
+    "method_or_path": "プラグインアプリのCLI操作",
+    "source": {
+      "file": "docs/plugin-cli.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/plugin-packages.md",
+    "transport": "documentation",
+    "method_or_path": "配布できる拡張パッケージ",
+    "source": {
+      "file": "docs/plugin-packages.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/protected-microphone.md",
+    "transport": "documentation",
+    "method_or_path": "管理者画面中のマイク転送",
+    "source": {
+      "file": "docs/protected-microphone.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/remote-desktop-status.md",
+    "transport": "documentation",
+    "method_or_path": "リモートデスクトップの開発状況",
+    "source": {
+      "file": "docs/remote-desktop-status.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/remote-desktop.md",
+    "transport": "documentation",
+    "method_or_path": "リモートデスクトップ（実験版）",
+    "source": {
+      "file": "docs/remote-desktop.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/remote-web-preview.md",
+    "transport": "documentation",
+    "method_or_path": "リモートWebプレビュー",
+    "source": {
+      "file": "docs/remote-web-preview.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/remote-work.md",
+    "transport": "documentation",
+    "method_or_path": "接続先のスキル・作業先・メモ・会話の引継ぎ",
+    "source": {
+      "file": "docs/remote-work.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/resource-monitor.md",
+    "transport": "documentation",
+    "method_or_path": "リソースモニター",
+    "source": {
+      "file": "docs/resource-monitor.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/schedules.md",
+    "transport": "documentation",
+    "method_or_path": "処理の予約",
+    "source": {
+      "file": "docs/schedules.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/sodactl.md",
+    "transport": "documentation",
+    "method_or_path": "sodactl（外部操作 CLI）",
+    "source": {
+      "file": "docs/sodactl.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/subagent-history.md",
+    "transport": "documentation",
+    "method_or_path": "終了した子の履歴",
+    "source": {
+      "file": "docs/subagent-history.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/subagent-record-observations.md",
+    "transport": "documentation",
+    "method_or_path": "子の会話とモデル・effortの記録",
+    "source": {
+      "file": "docs/subagent-record-observations.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/subagent-usage.md",
+    "transport": "documentation",
+    "method_or_path": "子エージェントの利用状況",
+    "source": {
+      "file": "docs/subagent-usage.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/system-footer.md",
+    "transport": "documentation",
+    "method_or_path": "画面下部のサーバー情報",
+    "source": {
+      "file": "docs/system-footer.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/tls-setup.md",
+    "transport": "documentation",
+    "method_or_path": "TLS の証明書と、LAN（別マシン・スマートフォン）からの接続",
+    "source": {
+      "file": "docs/tls-setup.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/tui-parity.md",
+    "transport": "documentation",
+    "method_or_path": "端末版の機能の扱い（AC15）",
+    "source": {
+      "file": "docs/tui-parity.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/tui-windows.md",
+    "transport": "documentation",
+    "method_or_path": "端末版の文書ウィンドウと簡易フォーム",
+    "source": {
+      "file": "docs/tui-windows.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/tui.md",
+    "transport": "documentation",
+    "method_or_path": "端末版（引数なしの `soda`）",
+    "source": {
+      "file": "docs/tui.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/ui-style.md",
+    "transport": "documentation",
+    "method_or_path": "画面の様式（クラシック／モダン）",
+    "source": {
+      "file": "docs/ui-style.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/verification.md",
+    "transport": "documentation",
+    "method_or_path": "検証手順：3 OS・実機",
+    "source": {
+      "file": "docs/verification.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/virtual-display-driver-signing.md",
+    "transport": "documentation",
+    "method_or_path": "Windows仮想画面ドライバーの署名と配布",
+    "source": {
+      "file": "docs/virtual-display-driver-signing.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": false
+  },
+  {
+    "id": "feature-doc:docs/voice-core.md",
+    "transport": "documentation",
+    "method_or_path": "共用音声合成（VOICEVOX CORE）",
+    "source": {
+      "file": "docs/voice-core.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "feature-doc:docs/workspace-tools.md",
+    "transport": "documentation",
+    "method_or_path": "標準のファイル・Gitビュー",
+    "source": {
+      "file": "docs/workspace-tools.md",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "documentation entry only; implementation/operation coverage not captured",
+    "linkedFromAgents": true
+  },
+  {
+    "id": "http:/api/local-login",
+    "transport": "http",
+    "method_or_path": "/api/local-login",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 164
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/api/login",
+    "transport": "http",
+    "method_or_path": "/api/login",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 163
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/api/login-settings",
+    "transport": "http",
+    "method_or_path": "/api/login-settings",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 162
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/api/logout",
+    "transport": "http",
+    "method_or_path": "/api/logout",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 165
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/api/session",
+    "transport": "http",
+    "method_or_path": "/api/session",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 166
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/ask-view/",
+    "transport": "http",
+    "method_or_path": "/ask-view/",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 168
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:/display-view/",
+    "transport": "http",
+    "method_or_path": "/display-view/",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 169
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handle path literal; HTTP methods/auth/response not captured"
+  },
+  {
+    "id": "http:artifact-prefix",
+    "transport": "http",
+    "method_or_path": "/display-artifacts/*",
+    "source": {
+      "file": "packages/server/src/http/ArtifactFiles.ts",
+      "line": 8
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "short-lived bearer prefix; behavior not captured"
+  },
+  {
+    "id": "http:static-fallback",
+    "transport": "http",
+    "method_or_path": "static fallback",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 151
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "handleStatic fallback; assets/CSP/auth not captured"
+  },
+  {
+    "id": "ipc:pane-socket",
+    "transport": "local-ipc",
+    "method_or_path": "pane socket whitelist",
+    "source": {
+      "file": "packages/server/src/panesocket/PaneSocket.ts",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "service entry only; gates/whitelist not captured"
+  },
+  {
     "id": "rpc:agent.account_cost",
     "transport": "ws-json",
     "method_or_path": "agent.account_cost",
@@ -7123,5 +10640,2224 @@
       "events": "unmapped",
       "auth_scope": "unmapped"
     }
+  },
+  {
+    "id": "storage-candidate:01f6f8f4cfd9f27a",
+    "transport": "storage-candidate",
+    "method_or_path": "auth.json",
+    "source": {
+      "file": "packages/server/src/conversation/GrokCursorSummary.ts",
+      "line": 26
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 3
+  },
+  {
+    "id": "storage-candidate:0540763c52f0f7eb",
+    "transport": "storage-candidate",
+    "method_or_path": "desktop-cdp-devices.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 914
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:0675ccbfaa988e6c",
+    "transport": "storage-candidate",
+    "method_or_path": "usage.json",
+    "source": {
+      "file": "packages/server/src/usage/SubagentUsageResolver.ts",
+      "line": 49
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:06e5f11897f9bea6",
+    "transport": "storage-candidate",
+    "method_or_path": "transcript.jsonl",
+    "source": {
+      "file": "packages/server/src/work/SessionTransfer.ts",
+      "line": 135
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:0bb7b178e7bf2cae",
+    "transport": "storage-candidate",
+    "method_or_path": "removed session-history.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 1101
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:10ef5dc0b5dc0549",
+    "transport": "storage-candidate",
+    "method_or_path": "extension-state.json",
+    "source": {
+      "file": "packages/server/src/extensions/ExtensionHost.ts",
+      "line": 272
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:17a6d433bf2eec84",
+    "transport": "storage-candidate",
+    "method_or_path": "session.json",
+    "source": {
+      "file": "packages/server/src/stopSmoke.ts",
+      "line": 327
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:1a527d77ed3c5cea",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/usage/accountCost.ts",
+      "line": 129
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:1b0c6d32af026d9c",
+    "transport": "storage-candidate",
+    "method_or_path": "settings.json",
+    "source": {
+      "file": "packages/server/src/conversation/SummaryService.ts",
+      "line": 540
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:1b56f7c558263192",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopTransferStore.ts",
+      "line": 350
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 3
+  },
+  {
+    "id": "storage-candidate:1c3c46b383c4a987",
+    "transport": "storage-candidate",
+    "method_or_path": "graph.json",
+    "source": {
+      "file": "packages/server/src/persist/GraphStore.ts",
+      "line": 18
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:1cfc8582b1829e03",
+    "transport": "storage-candidate",
+    "method_or_path": "session.json",
+    "source": {
+      "file": "packages/server/src/pty/WindowsServerSupervisor.ts",
+      "line": 178
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:1d85271027696289",
+    "transport": "storage-candidate",
+    "method_or_path": "graph.json",
+    "source": {
+      "file": "packages/server/src/pty/WindowsServerSupervisor.ts",
+      "line": 178
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:20eb61226d0c8036",
+    "transport": "storage-candidate",
+    "method_or_path": "extension-state.json",
+    "source": {
+      "file": "packages/server/src/extensions/ExtensionStateStore.ts",
+      "line": 15
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:2653e98d17f193ea",
+    "transport": "storage-candidate",
+    "method_or_path": "session-history.json",
+    "source": {
+      "file": "packages/server/src/persist/PaneHistoryFile.ts",
+      "line": 11
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:29c9989fe76e7d65",
+    "transport": "storage-candidate",
+    "method_or_path": "soda-copilot-statusline.orig.json",
+    "source": {
+      "file": "packages/server/src/agent/antigravityStatusLineWrap.ts",
+      "line": 141
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:2c927deb7c740c48",
+    "transport": "storage-candidate",
+    "method_or_path": "commands.json",
+    "source": {
+      "file": "packages/server/src/commands/commandConfig.ts",
+      "line": 12
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:30862885d38dda5c",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/conversation/SessionNotes.ts",
+      "line": 34
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:3139f0e4834265bb",
+    "transport": "storage-candidate",
+    "method_or_path": "usage.json",
+    "source": {
+      "file": "packages/server/src/agent/GrokSubagentReader.ts",
+      "line": 72
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:38a0abdc4f07db3a",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/work/SessionTransfer.ts",
+      "line": 172
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:38bd508c5f6b45c8",
+    "transport": "storage-candidate",
+    "method_or_path": "pcm.sock",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopNativePcmPath.ts",
+      "line": 35
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:3fcd2a7c86f8bc52",
+    "transport": "storage-candidate",
+    "method_or_path": "session-history.json",
+    "source": {
+      "file": "packages/server/src/stopSmoke.ts",
+      "line": 327
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:4529bf9187394bd9",
+    "transport": "storage-candidate",
+    "method_or_path": "agent-report.sock",
+    "source": {
+      "file": "packages/server/src/handoffSmoke.ts",
+      "line": 500
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:47efeba65aa0e6ac",
+    "transport": "storage-candidate",
+    "method_or_path": "handoff.json",
+    "source": {
+      "file": "packages/server/src/handoff/HandoffManifest.ts",
+      "line": 14
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:49b86e14928c86df",
+    "transport": "storage-candidate",
+    "method_or_path": "outbound-delegations.json",
+    "source": {
+      "file": "packages/server/src/machine/OutboundDelegationStore.ts",
+      "line": 10
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:4b611d5078b94925",
+    "transport": "storage-candidate",
+    "method_or_path": "weekly-usage.json",
+    "source": {
+      "file": "packages/server/src/usage/weeklyCost.ts",
+      "line": 57
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:4c96ec46b69f303e",
+    "transport": "storage-candidate",
+    "method_or_path": "session.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/MuseChildRecord.ts",
+      "line": 11
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:4d403395d22f7980",
+    "transport": "storage-candidate",
+    "method_or_path": ".sock",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopMicrophone.ts",
+      "line": 27
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:4ec252113c51a5fa",
+    "transport": "storage-candidate",
+    "method_or_path": "config.json",
+    "source": {
+      "file": "packages/server/src/agent/AgentIntegrationInstaller.ts",
+      "line": 304
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:5a20486aaf0a5f52",
+    "transport": "storage-candidate",
+    "method_or_path": "settings.json",
+    "source": {
+      "file": "packages/server/src/conversation/AgentIsolation.ts",
+      "line": 57
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:5c3b240d52a16529",
+    "transport": "storage-candidate",
+    "method_or_path": "generation.json",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopTransferStore.ts",
+      "line": 252
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 9
+  },
+  {
+    "id": "storage-candidate:603b114a0fdad44c",
+    "transport": "storage-candidate",
+    "method_or_path": "chat_history.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/GrokSubagentReader.ts",
+      "line": 72
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:605ca3edb8f5a2d9",
+    "transport": "storage-candidate",
+    "method_or_path": "events.jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ExtraAgentRecords.ts",
+      "line": 70
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:60e9c6ecd98c0bb2",
+    "transport": "storage-candidate",
+    "method_or_path": "models_cache.json",
+    "source": {
+      "file": "packages/server/src/agent/assistantModelProviders/codex.ts",
+      "line": 28
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:60ece5feac995497",
+    "transport": "storage-candidate",
+    "method_or_path": "session.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/MuseChildObservations.ts",
+      "line": 29
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:6109cd18548e2c4a",
+    "transport": "storage-candidate",
+    "method_or_path": "transcript.jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ExtraAgentRecords.ts",
+      "line": 71
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:63621fb75991f6c7",
+    "transport": "storage-candidate",
+    "method_or_path": ".sock",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopNativeAudio.ts",
+      "line": 38
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:66748ac6ad47c138",
+    "transport": "storage-candidate",
+    "method_or_path": "plugins.json",
+    "source": {
+      "file": "packages/server/src/extensions/PluginDiscovery.ts",
+      "line": 99
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:67d27f851b305bfc",
+    "transport": "storage-candidate",
+    "method_or_path": "extensions.json",
+    "source": {
+      "file": "packages/server/src/stopSmoke.ts",
+      "line": 270
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:695b9464755609e4",
+    "transport": "storage-candidate",
+    "method_or_path": "voice-core.json",
+    "source": {
+      "file": "packages/server/src/voice/VoiceHost.ts",
+      "line": 24
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:69b30a64feba459f",
+    "transport": "storage-candidate",
+    "method_or_path": "summary-sessions.json",
+    "source": {
+      "file": "packages/server/src/conversation/SummaryService.ts",
+      "line": 165
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:6cc07320c84cb92d",
+    "transport": "storage-candidate",
+    "method_or_path": "runtime.json",
+    "source": {
+      "file": "packages/server/src/assistant/AssistantRuntimeCache.ts",
+      "line": 85
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 3
+  },
+  {
+    "id": "storage-candidate:6d0f23bd75ab204a",
+    "transport": "storage-candidate",
+    "method_or_path": "desktop-endpoint-required.json",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopEndpointService.ts",
+      "line": 128
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:6d9bc458c283ea1a",
+    "transport": "storage-candidate",
+    "method_or_path": "hooks.json",
+    "source": {
+      "file": "packages/server/src/agent/AgentIntegrationInstaller.ts",
+      "line": 221
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 5
+  },
+  {
+    "id": "storage-candidate:6ff35c610da9dce9",
+    "transport": "storage-candidate",
+    "method_or_path": "voice-core.sock",
+    "source": {
+      "file": "packages/server/src/voice/VoiceResident.ts",
+      "line": 15
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:7043fcde79ef6803",
+    "transport": "storage-candidate",
+    "method_or_path": "does not match serve.json",
+    "source": {
+      "file": "packages/server/src/launch/findOrStart.ts",
+      "line": 331
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:706be527855fbbd7",
+    "transport": "storage-candidate",
+    "method_or_path": "key.json",
+    "source": {
+      "file": "packages/server/src/desktop/DesktopTransferStore.ts",
+      "line": 250
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 4
+  },
+  {
+    "id": "storage-candidate:70be14af535c4fb3",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ConversationService.ts",
+      "line": 242
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:729aaa7c8d2761a8",
+    "transport": "storage-candidate",
+    "method_or_path": "config.json",
+    "source": {
+      "file": "packages/server/src/conversation/SummaryService.ts",
+      "line": 546
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:74032eb550037523",
+    "transport": "storage-candidate",
+    "method_or_path": "voice-core-ipc.key",
+    "source": {
+      "file": "packages/server/src/voice/VoiceResident.ts",
+      "line": 18
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:756cb25438eeb532",
+    "transport": "storage-candidate",
+    "method_or_path": "assistant-launch.json",
+    "source": {
+      "file": "packages/server/src/assistant/AssistantEnabledState.ts",
+      "line": 4
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:75d6ddaa82956a1c",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/agent/codexSession.ts",
+      "line": 154
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:785a93777d568ba0",
+    "transport": "storage-candidate",
+    "method_or_path": "pane.sock",
+    "source": {
+      "file": "packages/server/src/handoffSmoke.ts",
+      "line": 367
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:787d7134b3efc8a4",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/conversation/SummaryService.ts",
+      "line": 55
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:7d820139ac0a4fd9",
+    "transport": "storage-candidate",
+    "method_or_path": "events.jsonl",
+    "source": {
+      "file": "packages/server/src/usage/copilotAdapter.ts",
+      "line": 105
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:7d8a36c461e62f49",
+    "transport": "storage-candidate",
+    "method_or_path": "../../assets/assistant-runtime.json",
+    "source": {
+      "file": "packages/server/src/assistant/AssistantRuntimeCatalog.ts",
+      "line": 13
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:7fc77dcd3deb4948",
+    "transport": "storage-candidate",
+    "method_or_path": "extensions.json",
+    "source": {
+      "file": "packages/server/src/handoffSmoke.ts",
+      "line": 280
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:86299d3ad887a089",
+    "transport": "storage-candidate",
+    "method_or_path": "prefs.json",
+    "source": {
+      "file": "packages/server/src/persist/PrefsStore.ts",
+      "line": 10
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:879455e032f628e0",
+    "transport": "storage-candidate",
+    "method_or_path": "extensions.json",
+    "source": {
+      "file": "packages/server/src/extensions/hostHarness.ts",
+      "line": 222
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:886b833ad239bf33",
+    "transport": "storage-candidate",
+    "method_or_path": "desktop-permissions.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 479
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:8a864e79a17a771b",
+    "transport": "storage-candidate",
+    "method_or_path": "settings.json",
+    "source": {
+      "file": "packages/server/src/agent/AgentIntegrationInstaller.ts",
+      "line": 240
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 5
+  },
+  {
+    "id": "storage-candidate:8b1e9a9472b2a852",
+    "transport": "storage-candidate",
+    "method_or_path": "machines.json",
+    "source": {
+      "file": "packages/server/src/machine/MachineCatalog.ts",
+      "line": 20
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:8b226ca7ef638454",
+    "transport": "storage-candidate",
+    "method_or_path": "app-server-control.sock",
+    "source": {
+      "file": "packages/server/src/agent/CodexControlSocket.ts",
+      "line": 29
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:8ba053cebe552430",
+    "transport": "storage-candidate",
+    "method_or_path": "session.json",
+    "source": {
+      "file": "packages/server/src/persist/SessionFile.ts",
+      "line": 192
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:9100f757a2d030b9",
+    "transport": "storage-candidate",
+    "method_or_path": "chat_history.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/grokSession.ts",
+      "line": 49
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:99fb645c4d2bab25",
+    "transport": "storage-candidate",
+    "method_or_path": "vscode-sharing.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 916
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:9d31d4da1afd1921",
+    "transport": "storage-candidate",
+    "method_or_path": "schedules.json",
+    "source": {
+      "file": "packages/server/src/schedule/Scheduler.ts",
+      "line": 37
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:a3b4eacda11235b1",
+    "transport": "storage-candidate",
+    "method_or_path": "serve.json",
+    "source": {
+      "file": "packages/server/src/persist/ServeRecordFile.ts",
+      "line": 10
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:a5af908ee1f39a7b",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/http/HttpServer.ts",
+      "line": 107
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:a8ba87b6597ebf66",
+    "transport": "storage-candidate",
+    "method_or_path": "bridge.sock",
+    "source": {
+      "file": "packages/server/src/machine/BridgeEndpoint.ts",
+      "line": 26
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:a91727a53b1e7dc7",
+    "transport": "storage-candidate",
+    "method_or_path": "soda-agy-statusline.orig.json",
+    "source": {
+      "file": "packages/server/src/agent/antigravityStatusLineWrap.ts",
+      "line": 18
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:a938b59f151017d3",
+    "transport": "storage-candidate",
+    "method_or_path": "handoff.json",
+    "source": {
+      "file": "packages/server/src/handoffSmoke.ts",
+      "line": 403
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:ab15c6d8e1958e0c",
+    "transport": "storage-candidate",
+    "method_or_path": "cannot write serve.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 1204
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:ab5bf082b3c41ebd",
+    "transport": "storage-candidate",
+    "method_or_path": "local-computer-permissions.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 488
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:adfe58580c0b7fb5",
+    "transport": "storage-candidate",
+    "method_or_path": "handoff.json",
+    "source": {
+      "file": "packages/server/src/main.ts",
+      "line": 50
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:b127abdae0217682",
+    "transport": "storage-candidate",
+    "method_or_path": "integrations.json",
+    "source": {
+      "file": "packages/server/src/persist/IntegrationFile.ts",
+      "line": 36
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:b18145af79e58bc4",
+    "transport": "storage-candidate",
+    "method_or_path": "chat_history.jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ExtraAgentRecords.ts",
+      "line": 42
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 3
+  },
+  {
+    "id": "storage-candidate:b4b6b78acb385eec",
+    "transport": "storage-candidate",
+    "method_or_path": "removed a leftover handoff.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 1150
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:b4fd5bbc28c73acc",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ExtraAgentRecords.ts",
+      "line": 135
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:b6f01273b421977a",
+    "transport": "storage-candidate",
+    "method_or_path": "auth.json",
+    "source": {
+      "file": "packages/server/src/conversation/SummaryService.ts",
+      "line": 192
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 5
+  },
+  {
+    "id": "storage-candidate:bba4f99a2f482bc3",
+    "transport": "storage-candidate",
+    "method_or_path": "session.jsonl",
+    "source": {
+      "file": "packages/server/src/conversation/ExtraAgentRecords.ts",
+      "line": 78
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:bc4053bed63d789e",
+    "transport": "storage-candidate",
+    "method_or_path": "windows-control.key",
+    "source": {
+      "file": "packages/server/src/handoff/windowsControl.ts",
+      "line": 5
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:c0cc3540d07383b6",
+    "transport": "storage-candidate",
+    "method_or_path": "settings.json",
+    "source": {
+      "file": "packages/server/src/agent/antigravityStatusLineWrap.ts",
+      "line": 48
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:c11f7e6183e1eb51",
+    "transport": "storage-candidate",
+    "method_or_path": "soda.lock",
+    "source": {
+      "file": "packages/server/src/stopSmoke.ts",
+      "line": 326
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:c4e8a1a4b010b979",
+    "transport": "storage-candidate",
+    "method_or_path": "updates.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/GrokSubagentReader.ts",
+      "line": 92
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:c5b721560bec59f1",
+    "transport": "storage-candidate",
+    "method_or_path": "allowed-origins.json",
+    "source": {
+      "file": "packages/server/src/auth/ExtraOrigins.ts",
+      "line": 19
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:c5e06125a18ac439",
+    "transport": "storage-candidate",
+    "method_or_path": "soda-agent-report.json",
+    "source": {
+      "file": "packages/server/src/agent/AgentIntegrationInstaller.ts",
+      "line": 292
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 3
+  },
+  {
+    "id": "storage-candidate:c7be09e8aa1cce6b",
+    "transport": "storage-candidate",
+    "method_or_path": "updates.jsonl",
+    "source": {
+      "file": "packages/server/src/agent/grokSession.ts",
+      "line": 49
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:cca516d5d9bdc7e0",
+    "transport": "storage-candidate",
+    "method_or_path": "local-auth.json",
+    "source": {
+      "file": "packages/server/src/auth/LocalLogin.ts",
+      "line": 17
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:d1663b6128619565",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/agent/AntigravitySubagentReader.ts",
+      "line": 74
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:d4632b17efa9209f",
+    "transport": "storage-candidate",
+    "method_or_path": "capability.json",
+    "source": {
+      "file": "packages/server/src/work/WorkAgentLauncher.ts",
+      "line": 246
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:d50292f33eddfe3b",
+    "transport": "storage-candidate",
+    "method_or_path": "extension-approvals.json",
+    "source": {
+      "file": "packages/server/src/extensions/ApprovalStore.ts",
+      "line": 31
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:d7db2cd8c659d1b3",
+    "transport": "storage-candidate",
+    "method_or_path": "delegation-grants.json",
+    "source": {
+      "file": "packages/server/src/machine/DelegationGrants.ts",
+      "line": 28
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:d7e2fa5990bfd0b0",
+    "transport": "storage-candidate",
+    "method_or_path": "usage.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 704
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:d9dfa4efe9bcf960",
+    "transport": "storage-candidate",
+    "method_or_path": "package.json",
+    "source": {
+      "file": "packages/server/src/assistant/AssistantHostApp.ts",
+      "line": 16
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:da09a26b85be9e27",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/usage/usageHistory.ts",
+      "line": 248
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:de5f8d12891a051c",
+    "transport": "storage-candidate",
+    "method_or_path": "host-manifest.json",
+    "source": {
+      "file": "packages/server/src/assistant/AssistantHostApp.ts",
+      "line": 12
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:e0bea37c1a73a81e",
+    "transport": "storage-candidate",
+    "method_or_path": "soda-plugin.json",
+    "source": {
+      "file": "packages/server/src/extensions/PluginDiscovery.ts",
+      "line": 77
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:e377e1dc137ac38b",
+    "transport": "storage-candidate",
+    "method_or_path": "otp-auth.json",
+    "source": {
+      "file": "packages/server/src/auth/OtpAuth.ts",
+      "line": 120
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:e5806219d49dc7ec",
+    "transport": "storage-candidate",
+    "method_or_path": "soda.lock",
+    "source": {
+      "file": "packages/server/src/persist/StateDirLock.ts",
+      "line": 7
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:e5b0f590a63ed626",
+    "transport": "storage-candidate",
+    "method_or_path": "cannot remove session-history.json",
+    "source": {
+      "file": "packages/server/src/composeServer.ts",
+      "line": 1103
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:e7921679b4170bd7",
+    "transport": "storage-candidate",
+    "method_or_path": ".jsonl",
+    "source": {
+      "file": "packages/server/src/usage/UsageInsights.ts",
+      "line": 144
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:e7b3decd169d958b",
+    "transport": "storage-candidate",
+    "method_or_path": "usage.json",
+    "source": {
+      "file": "packages/server/src/agent/grokSession.ts",
+      "line": 49
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 2
+  },
+  {
+    "id": "storage-candidate:e7cdcd10718dbba5",
+    "transport": "storage-candidate",
+    "method_or_path": "auth.json",
+    "source": {
+      "file": "packages/server/src/persist/AuthFile.ts",
+      "line": 43
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:ed2412975e82f5e6",
+    "transport": "storage-candidate",
+    "method_or_path": "settings.json",
+    "source": {
+      "file": "packages/server/src/agent/statusLineWrap.ts",
+      "line": 50
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:f02dec9afdc87f73",
+    "transport": "storage-candidate",
+    "method_or_path": "handoff.sock",
+    "source": {
+      "file": "packages/server/src/handoff/HandoffSocket.ts",
+      "line": 16
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:f52e9da4091e512e",
+    "transport": "storage-candidate",
+    "method_or_path": "weekly-usage.json",
+    "source": {
+      "file": "packages/server/src/usage/accountCost.ts",
+      "line": 182
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:f7f6634706e98c9f",
+    "transport": "storage-candidate",
+    "method_or_path": "commands.json",
+    "source": {
+      "file": "packages/server/src/smoke.ts",
+      "line": 229
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:fdb3eb8b1219f4f7",
+    "transport": "storage-candidate",
+    "method_or_path": ".json",
+    "source": {
+      "file": "packages/server/src/work/WorkContext.ts",
+      "line": 30
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "storage-candidate:ff385617e465e7b7",
+    "transport": "storage-candidate",
+    "method_or_path": "soda-statusline.orig.json",
+    "source": {
+      "file": "packages/server/src/agent/statusLineWrap.ts",
+      "line": 20
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "static filename candidate, possibly external/read-only/log text; ownership/schema/dynamic paths not inferred",
+    "occurrences": 1
+  },
+  {
+    "id": "ws:upgrade",
+    "transport": "ws-upgrade",
+    "method_or_path": "WebSocket upgrade gates",
+    "source": {
+      "file": "packages/server/src/ws/WsServerWs.ts",
+      "line": 1
+    },
+    "request_fixture": null,
+    "response_fixture": null,
+    "error_fixtures": [],
+    "events": null,
+    "auth_scope": null,
+    "owner": null,
+    "os": null,
+    "stage": null,
+    "status": "unmapped",
+    "discovery": "service entry only; gates/whitelist not captured"
   }
 ]
