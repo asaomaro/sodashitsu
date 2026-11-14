@@ -38,7 +38,7 @@
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5, AC6
       点検: fixture/docs/test追加はcross/final、targeted release smoke後local commit
-- [ ] T6: 全体検証/独立最終review/修正再review/local着地（test/review工程）
+- [x] T6: 全体検証/独立最終review/修正再review/local着地（test/review工程）
       対象: 現work test-result/review/evidence、全workspace checks、外worktree全13smoke、source/provenance再確認。
       依存: T5
       AC: AC1, AC2, AC3, AC4, AC5, AC6

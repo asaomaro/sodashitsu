@@ -15,7 +15,7 @@
 - AC3: pass（段階範囲）— 2profile各38caseのactive projection一致、残り9caseのfield差を固定検出。原典との全履歴/ANSI/metadata/images互換は未成立台帳へ。
 - AC4: pass — dependency/license/3hook/finite inputとOS未検証を文書化。親T3は未完了。
 - AC5: pass — workspace checks/外部worktree全13smoke成功。
-- AC6: doccheck/T2–T4/cross pass、最終独立review待ち。
+- AC6: pass — doccheck/T2–T4/crossおよび独立最終review R1指摘0。
 
 ## 失敗の証跡
 本test工程で製品コードの機能テスト失敗は無い。初回cargo fmt --all -- --checkはworkspace外の固定path dependencyにも再帰し、upstream様式との差を報告した。全生出力3839行はworkspace-fmt.txtに保存（変更していない原典様式を維持）。適切なworkspace-target commandへ変更してpass。D4参照。testのcoding差し戻しは不要。

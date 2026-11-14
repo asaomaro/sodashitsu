@@ -15,3 +15,9 @@ T4 R1 0、root自己点検D3（owned projection増幅）追加後R2 0（request_
 T5 fixture/比較tests/docs/smokeはcross/finalへ集約。11 Rust tests（全scalar幅/47case×2profile/split/checkpoint/異常系）、clippy、release terminal_smoke通過。原典license/bundle source map headerをrootが確認してMIT notice保持。親T3未完了を明記。
 
 cross R1 CHECK ok/FINDINGS0（config_final_review）。実装taskを跨ぐ予算/width/観測/checkpoint/比較と制約の整合を点検済み。
+
+## 独立最終レビュー
+R1 controller_final_review（本workの実装を行っていない別コンテキスト）: CHECK ok / FINDINGS0。requirements/design/architecture/実装/比較/資源/manifest/smoke/制約の整合を点検。rootは原典との照合、第三者は内部実装レビューを担当。人間レビューは未実施。
+
+## 残作業
+有限Sessionは製品paneへ未接続。親T3は未完了。次に端末属性/mode/metadata/query・継続session・ANSI再接続互換、PTYとOS実機を別full/autonomous workで実装する。

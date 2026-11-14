@@ -45,12 +45,12 @@ Vue維持でもサーバ/TUIの端末状態処理は必要で、画面の文字�
 - N5: 数十製品fileを超える見込みならdesign/tasksで分割する。新たな機能廃止/互換条件の緩和が必要なら利用者判断へ戻し、それ以外の技術選択は承認済み方針の中で進める。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 原典の責務/契約と固定fixtureがfile/commit/hash/版つきで保存され、再採取が全bytes比較で確認できる。
-- [ ] AC2: Rust adapterの入力・状態観測・resize/reset・snapshot/再投入・問い合わせ境界が実際に動き、宣言した範囲の比較が自動実行できる。
-- [ ] AC3: Unicode/属性/履歴/wrap/通常と代替/モード/分割入力/問い合わせ等の差がケース単位で判定され、採用機能の不一致は解消する。非採用/後続項目は未成立と明記し、失敗を成功のstubで隠さない。
-- [ ] AC4: 候補の採否理由、固定依存/MSRV/license/OS条件、有限資源/失敗方法/未検証matrixがあり、技術採用が証拠から辿れる。親T3全体はOS/PTY等の残りを満たすまで未完了のまま。
-- [ ] AC5: 変更に必要なworkspace checks、原典比較、作業外worktreeでの既存smokeと追加standalone smoke、異常系/必要な負対照が通る。
-- [ ] AC6: 上流doccheck/必要taskchecks/cross/独立最終reviewと修正再reviewを完了し、成果・制約・次の未完了taskを台帳へ戻してlocal commitを保つ。
+- [x] AC1: 原典の責務/契約と固定fixtureがfile/commit/hash/版つきで保存され、再採取が全bytes比較で確認できる。
+- [x] AC2: Rust adapterの入力・状態観測・resize/reset・snapshot/再投入・問い合わせ境界が実際に動き、宣言した範囲の比較が自動実行できる。
+- [x] AC3: Unicode/属性/履歴/wrap/通常と代替/モード/分割入力/問い合わせ等の差がケース単位で判定され、採用機能の不一致は解消する。非採用/後続項目は未成立と明記し、失敗を成功のstubで隠さない。
+- [x] AC4: 候補の採否理由、固定依存/MSRV/license/OS条件、有限資源/失敗方法/未検証matrixがあり、技術採用が証拠から辿れる。親T3全体はOS/PTY等の残りを満たすまで未完了のまま。
+- [x] AC5: 変更に必要なworkspace checks、原典比較、作業外worktreeでの既存smokeと追加standalone smoke、異常系/必要な負対照が通る。
+- [x] AC6: 上流doccheck/必要taskchecks/cross/独立最終reviewと修正再reviewを完了し、成果・制約・次の未完了taskを台帳へ戻してlocal commitを保つ。
 
 ## 未確定事項 / 調査が必要な点
 - 既存snapshot/問い合わせ/特殊制御列の完全な契約と、候補が公開する状態/serializer/Unicode幅の相違。
