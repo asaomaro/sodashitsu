@@ -11,3 +11,6 @@ rootの原典/候補直接比較を根拠に、3つのopt-in hookを所有コピ
 
 ## D3: owned診断出力の増幅防止
 T4実装中のroot自己点検で、共有OSC8 URIを全cellへcopyするprojectionが巨大化することを発見。生成前にmetadata+text/link payload8MiBを検査しObservationBudgetを返す。借用観測は維持、原典機能/製品制約の変更ではない。独立R1は0だが追加変更をR2で点検する。
+
+## D4: virtual workspaceの整形対象
+全体検証でcargo fmt --allはexcludeしたworkspace外path依存も対象にし、upstream既存様式との差を報告した。source改変は行わずraw workspace-fmt.txtへ保存。fmt --excludeオプションはこのcargo-fmtに存在しない（raw workspace-fmt-owned.txtは後の有効commandで更新、unsupported argvは記録のみ）。cargo fmt -- --checkで全workspace memberを確認し、固定外部sourceは別途hash/patch監査する。製品コード起因の失敗ではないためcoding差し戻しは不要。

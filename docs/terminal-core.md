@@ -27,3 +27,5 @@ frozen HEADは`176b20258b2082fa92b70abebc07e08e3023caef`。`tools/compat/termina
 所有kernelは`third_party/alacritty_terminal`の0.26.0（Apache-2.0、MSRV1.85.0、default feature無効）。独自差分はwidth callback/inactive readonly getter/non-reflow resizeの3hookです。source hash/patch/ライセンスを`tools/compat/terminal`とvendor内に保持しています。widthデータ元のMIT noticeも保持しています。依存にPTY関連crateが含まれますが、本libraryからOS処理は呼びません。Rust workspaceは1.100を使用しています。
 
 sizeofやcell/入力予算はRSSの厳密上限・削減率ではありません。合成parser試験で製品全体性能を達成したとは判定しません。親T3は未完了を維持し、次に継続sessionの資源制御、属性/mode、metadata/query、ANSI snapshot/history互換、PTY採用とOS検証を進めます。
+
+整形チェックは`cargo fmt -- --check`でworkspace memberを対象にします。`--all`は固定外部crateまで別規則で再整形するため付けません。外部sourceはhash/patchを別途照合します。

@@ -1,0 +1,3839 @@
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event.rs:28:
+     ///
+     /// The attached function is a formatter which will correctly transform the clipboard content
+     /// into the expected escape sequence format.
+-    ClipboardLoad(ClipboardType, Arc<dyn Fn(&str) -> String + Sync + Send + 'static>),
++    ClipboardLoad(
++        ClipboardType,
++        Arc<dyn Fn(&str) -> String + Sync + Send + 'static>,
++    ),
+ 
+     /// Request to write the RGB value of a color to the PTY.
+     ///
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:82:
+     }
+ 
+     pub fn channel(&self) -> EventLoopSender {
+-        EventLoopSender { sender: self.tx.clone(), poller: self.poll.clone() }
++        EventLoopSender {
++            sender: self.tx.clone(),
++            poller: self.poll.clone(),
++        }
+     }
+ 
+     /// Drain the channel.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:129:
+                         if unprocessed == 0 {
+                             break;
+                         }
+-                    },
++                    }
+                     _ => return Err(err),
+                 },
+             }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:180:
+                     Ok(0) => {
+                         state.set_current(Some(current));
+                         break 'write_many;
+-                    },
++                    }
+                     Ok(n) => {
+                         current.advance(n);
+                         if current.finished() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:187:
+                             state.goto_next();
+                             break 'write_one;
+                         }
+-                    },
++                    }
+                     Err(err) => {
+                         state.set_current(Some(current));
+                         match err.kind() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:194:
+                             ErrorKind::Interrupted | ErrorKind::WouldBlock => break 'write_many,
+                             _ => return Err(err),
+                         }
+-                    },
++                    }
+                 }
+             }
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:227:
+             'event_loop: loop {
+                 // Wakeup the event loop when a synchronized update timeout was reached.
+                 let handler = state.parser.sync_timeout();
+-                let timeout =
+-                    handler.sync_timeout().map(|st| st.saturating_duration_since(Instant::now()));
++                let timeout = handler
++                    .sync_timeout()
++                    .map(|st| st.saturating_duration_since(Instant::now()));
+ 
+                 events.clear();
+                 if let Err(err) = self.poll.wait(&mut events, timeout) {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:237:
+                         _ => {
+                             error!("Event loop polling error: {err}");
+                             break 'event_loop;
+-                        },
++                        }
+                     }
+                 }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:269:
+                                 self.event_proxy.send_event(Event::Wakeup);
+                                 break 'event_loop;
+                             }
+-                        },
++                        }
+ 
+                         tty::PTY_READ_WRITE_TOKEN => {
+                             if event.is_interrupt() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:301:
+                                     break 'event_loop;
+                                 }
+                             }
+-                        },
++                        }
+                         _ => (),
+                     }
+                 }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:312:
+                     interest.writable = needs_write;
+ 
+                     // Re-register with new interest.
+-                    self.pty.reregister(&self.poll, interest, poll_opts).unwrap();
++                    self.pty
++                        .reregister(&self.poll, interest, poll_opts)
++                        .unwrap();
+                 }
+             }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/event_loop.rs:436:
+ impl Writing {
+     #[inline]
+     fn new(c: Cow<'static, [u8]>) -> Writing {
+-        Writing { source: c, written: 0 }
++        Writing {
++            source: c,
++            written: 0,
++        }
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:162:
+ 
+     pub fn scroll_display(&mut self, scroll: Scroll) {
+         self.display_offset = match scroll {
+-            Scroll::Delta(count) => {
+-                min(max((self.display_offset as i32) + count, 0) as usize, self.history_size())
+-            },
++            Scroll::Delta(count) => min(
++                max((self.display_offset as i32) + count, 0) as usize,
++                self.history_size(),
++            ),
+             Scroll::PageUp => min(self.display_offset + self.lines, self.history_size()),
+             Scroll::PageDown => self.display_offset.saturating_sub(self.lines),
+             Scroll::Top => self.history_size(),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:398:
+         self.truncate();
+ 
+         // Initialize everything with empty new lines.
+-        self.raw.initialize(self.max_scroll_limit - self.history_size(), self.columns);
++        self.raw
++            .initialize(self.max_scroll_limit - self.history_size(), self.columns);
+     }
+ 
+     /// This is used only for truncating before saving ref-tests.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:411:
+     #[inline]
+     pub fn iter_from(&self, point: Point) -> GridIterator<'_, T> {
+         let end = Point::new(self.bottommost_line(), self.last_column());
+-        GridIterator { grid: self, point, end }
++        GridIterator {
++            grid: self,
++            point,
++            end,
++        }
+     }
+ 
+     /// Iterate over all visible cells.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:425:
+         let end_line = min(start.line + self.screen_lines(), self.bottommost_line());
+         let end = Point::new(end_line, last_column);
+ 
+-        GridIterator { grid: self, point: start, end }
++        GridIterator {
++            grid: self,
++            point: start,
++            end,
++        }
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:602:
+             Point { column, .. } if column >= self.grid.last_column() => {
+                 self.point.column = Column(0);
+                 self.point.line += 1;
+-            },
++            }
+             _ => self.point.column += Column(1),
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:609:
+-        Some(Indexed { cell: &self.grid[self.point], point: self.point })
++        Some(Indexed {
++            cell: &self.grid[self.point],
++            point: self.point,
++        })
+     }
+ 
+     fn size_hint(&self) -> (usize, Option<usize>) {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:644:
+         }
+ 
+         match self.point {
+-            Point { column: Column(0), .. } => {
++            Point {
++                column: Column(0), ..
++            } => {
+                 self.point.column = last_column;
+                 self.point.line -= 1;
+-            },
++            }
+             _ => self.point.column -= Column(1),
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/mod.rs:654:
+-        Some(Indexed { cell: &self.grid[self.point], point: self.point })
++        Some(Indexed {
++            cell: &self.grid[self.point],
++            point: self.point,
++        })
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/resize.rs:125:
+                 _ => {
+                     reversed.push(row);
+                     continue;
+-                },
++                }
+             };
+ 
+             // Remove wrap flag before appending additional cells.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/resize.rs:136:
+             // Remove leading spacers when reflowing wide char to the previous line.
+             let mut last_len = last_row.len();
+             if last_len >= 1
+-                && last_row[Column(last_len - 1)].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER)
++                && last_row[Column(last_len - 1)]
++                    .flags()
++                    .contains(Flags::LEADING_WIDE_CHAR_SPACER)
+             {
+                 last_row.shrink(last_len - 1);
+                 last_len -= 1;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/resize.rs:283:
+                             new_raw.push(row);
+                             break;
+                         }
+-                    },
++                    }
+                 };
+ 
+                 // Insert spacer if a wide char would be wrapped into the last column.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/resize.rs:299:
+ 
+                 // Remove wide char spacer before shrinking.
+                 let len = wrapped.len();
+-                if len > 0 && wrapped[len - 1].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER) {
++                if len > 0
++                    && wrapped[len - 1]
++                        .flags()
++                        .contains(Flags::LEADING_WIDE_CHAR_SPACER)
++                {
+                     if len == 1 {
+                         row[Column(columns - 1)].flags_mut().insert(Flags::WRAPLINE);
+                         new_raw.push(row);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/resize.rs:375:
+         if !reflow {
+             self.cursor.point.column = min(self.cursor.point.column, Column(columns - 1));
+         } else if self.cursor.point.column == columns
+-            && !self[self.cursor.point.line][Column(columns - 1)].flags().contains(Flags::WRAPLINE)
++            && !self[self.cursor.point.line][Column(columns - 1)]
++                .flags()
++                .contains(Flags::WRAPLINE)
+         {
+             self.cursor.input_needs_wrap = true;
+             self.cursor.point.column -= 1;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/row.rs:78:
+ 
+         // Split off cells for a new row.
+         let mut new_row = self.inner.split_off(columns);
+-        let index = new_row.iter().rposition(|c| !c.is_empty()).map_or(0, |i| i + 1);
++        let index = new_row
++            .iter()
++            .rposition(|c| !c.is_empty())
++            .map_or(0, |i| i + 1);
+         new_row.truncate(index);
+ 
+         self.occ = min(self.occ, columns);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/row.rs:85:
+ 
+-        if new_row.is_empty() { None } else { Some(new_row) }
++        if new_row.is_empty() {
++            None
++        } else {
++            Some(new_row)
++        }
+     }
+ 
+     /// Reset all cells in the row to the `template` cell.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/storage.rs:72:
+         let mut inner = Vec::with_capacity(visible_lines);
+         inner.resize_with(visible_lines, || Row::new(columns));
+ 
+-        Storage { inner, zero: 0, visible_lines, len: visible_lines }
++        Storage {
++            inner,
++            zero: 0,
++            visible_lines,
++            len: visible_lines,
++        }
+     }
+ 
+     /// Increase the number of lines in the buffer.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/storage.rs:230:
+         //
+         // Requires `zeroed` to be smaller than `self.inner.len() * 2`,
+         // but both `self.zero` and `requested` are always smaller than `self.inner.len()`.
+-        if zeroed >= self.inner.len() { zeroed - self.inner.len() } else { zeroed }
++        if zeroed >= self.inner.len() {
++            zeroed - self.inner.len()
++        } else {
++            zeroed
++        }
+     }
+ 
+     /// Rotate the ringbuffer to reset `self.zero` back to index `0`.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/storage.rs:366:
+             visible_lines: 4,
+             len: 4,
+         };
+-        expected.inner.append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
++        expected
++            .inner
++            .append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
+ 
+         assert_eq!(storage.visible_lines, expected.visible_lines);
+         assert_eq!(storage.inner, expected.inner);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/storage.rs:407:
+             visible_lines: 4,
+             len: 4,
+         };
+-        expected.inner.append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
++        expected
++            .inner
++            .append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
+ 
+         assert_eq!(storage.visible_lines, expected.visible_lines);
+         assert_eq!(storage.inner, expected.inner);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/storage.rs:740:
+         ];
+         let expected_init_size = std::cmp::max(init_size, MAX_CACHE_SIZE);
+         expected_inner.append(&mut vec![filled_row('\0'); expected_init_size]);
+-        let expected_storage = Storage { inner: expected_inner, zero: 0, visible_lines: 0, len: 9 };
++        let expected_storage = Storage {
++            inner: expected_inner,
++            zero: 0,
++            visible_lines: 0,
++            len: 9,
++        };
+ 
+         assert_eq!(storage.len, expected_storage.len);
+         assert_eq!(storage.zero, expected_storage.zero);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/grid/tests.rs:156:
+     assert_eq!(&4, iter.cell());
+ 
+     // Test that iter ends at end of grid.
+-    let mut final_iter = grid.iter_from(Point { line: Line(4), column: Column(4) });
++    let mut final_iter = grid.iter_from(Point {
++        line: Line(4),
++        column: Column(4),
++    });
+     assert_eq!(None, final_iter.next());
+     assert_indexed(23, final_iter.prev());
+ }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/index.rs:104:
+             Boundary::Grid if self.line < topmost_line => Point::new(topmost_line, Column(0)),
+             Boundary::Cursor | Boundary::Grid if self.line > bottommost_line => {
+                 Point::new(bottommost_line, last_column)
+-            },
++            }
+             Boundary::None => {
+                 self.line = self.line.grid_clamp(dimensions, boundary);
+                 self
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/index.rs:111:
+-            },
++            }
+             _ => self,
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/index.rs:145:
+                 let bottommost_line = dimensions.bottommost_line();
+                 let topmost_line = dimensions.topmost_line();
+                 max(topmost_line, min(bottommost_line, self))
+-            },
++            }
+             Boundary::None => {
+                 let screen_lines = dimensions.screen_lines() as i32;
+                 let total_lines = dimensions.total_lines() as i32;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/index.rs:159:
+                     let extra = (self.0 - screen_lines + 1) % total_lines;
+                     bottommost_line + extra
+                 }
+-            },
++            }
+         }
+     }
+ }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:42:
+ impl SelectionRange {
+     pub fn new(start: Point, end: Point, is_block: bool) -> Self {
+         assert!(start <= end);
+-        Self { start, end, is_block }
++        Self {
++            start,
++            end,
++            is_block,
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:124:
+ impl Selection {
+     pub fn new(ty: SelectionType, location: Point, side: Side) -> Selection {
+         Self {
+-            region: Range { start: Anchor::new(location, side), end: Anchor::new(location, side) },
++            region: Range {
++                start: Anchor::new(location, side),
++                end: Anchor::new(location, side),
++            },
+             ty,
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:205:
+                         && end.side == Side::Left
+                         && (start.point.line == end.point.line)
+                         && start.point.column + 1 == end.point.column)
+-            },
++            }
+             SelectionType::Block => {
+                 let (start, end) = (self.region.start, self.region.end);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:219:
+                     || (end.point.column + 1 == start.point.column
+                         && start.side == Side::Left
+                         && end.side == Side::Right)
+-            },
++            }
+             SelectionType::Semantic | SelectionType::Lines => false,
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:257:
+                     || (start.column == end.column && start.line > end.line) =>
+             {
+                 (Side::Right, Side::Left)
+-            },
++            }
+             SelectionType::Block => (Side::Left, Side::Right),
+             _ if start > end => (Side::Right, Side::Left),
+             _ => (Side::Left, Side::Right),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:306:
+                     end = matching;
+                 }
+ 
+-                return SelectionRange { start, end, is_block: false };
++                return SelectionRange {
++                    start,
++                    end,
++                    is_block: false,
++                };
+             }
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:313:
+         let start = term.semantic_search_left(start);
+         let end = term.semantic_search_right(end);
+ 
+-        SelectionRange { start, end, is_block: false }
++        SelectionRange {
++            start,
++            end,
++            is_block: false,
++        }
+     }
+ 
+     fn range_lines<T>(term: &Term<T>, start: Point, end: Point) -> SelectionRange {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:320:
+         let start = term.line_search_left(start);
+         let end = term.line_search_right(end);
+ 
+-        SelectionRange { start, end, is_block: false }
++        SelectionRange {
++            start,
++            end,
++            is_block: false,
++        }
+     }
+ 
+     fn range_simple(
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:355:
+             }
+         }
+ 
+-        Some(SelectionRange { start: start.point, end: end.point, is_block: false })
++        Some(SelectionRange {
++            start: start.point,
++            end: end.point,
++            is_block: false,
++        })
+     }
+ 
+     fn range_block(&self, mut start: Anchor, mut end: Anchor) -> Option<SelectionRange> {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:379:
+             start.point.column += 1;
+         }
+ 
+-        Some(SelectionRange { start: start.point, end: end.point, is_block: true })
++        Some(SelectionRange {
++            start: start.point,
++            end: end.point,
++            is_block: true,
++        })
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:416:
+         let mut selection = Selection::new(SelectionType::Simple, location, Side::Left);
+         selection.update(location, Side::Right);
+ 
+-        assert_eq!(selection.to_range(&term(1, 2)).unwrap(), SelectionRange {
+-            start: location,
+-            end: location,
+-            is_block: false
+-        });
++        assert_eq!(
++            selection.to_range(&term(1, 2)).unwrap(),
++            SelectionRange {
++                start: location,
++                end: location,
++                is_block: false
++            }
++        );
+     }
+ 
+     /// Test case of single cell selection.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:434:
+         let mut selection = Selection::new(SelectionType::Simple, location, Side::Right);
+         selection.update(location, Side::Left);
+ 
+-        assert_eq!(selection.to_range(&term(1, 2)).unwrap(), SelectionRange {
+-            start: location,
+-            end: location,
+-            is_block: false
+-        });
++        assert_eq!(
++            selection.to_range(&term(1, 2)).unwrap(),
++            SelectionRange {
++                start: location,
++                end: location,
++                is_block: false
++            }
++        );
+     }
+ 
+     /// Test adjacent cell selection from left to right.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:448:
+     /// 3. [ B][E ]
+     #[test]
+     fn between_adjacent_cells_left_to_right() {
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(0), Column(0)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(0), Column(1)), Side::Left);
+ 
+         assert_eq!(selection.to_range(&term(1, 2)), None);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:462:
+     /// 3. [ E][B ]
+     #[test]
+     fn between_adjacent_cells_right_to_left() {
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(1)), Side::Left);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(0), Column(1)),
++            Side::Left,
++        );
+         selection.update(Point::new(Line(0), Column(0)), Side::Right);
+ 
+         assert_eq!(selection.to_range(&term(1, 2)), None);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:519:
+     #[test]
+     fn line_selection() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Lines, Point::new(Line(9), Column(1)), Side::Left);
++        let mut selection = Selection::new(
++            SelectionType::Lines,
++            Point::new(Line(9), Column(1)),
++            Side::Left,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(0)..Line(size.0 as i32)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(0)..Line(size.0 as i32)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(0), Column(0)),
+-            end: Point::new(Line(5), Column(4)),
+-            is_block: false,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(0), Column(0)),
++                end: Point::new(Line(5), Column(4)),
++                is_block: false,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:535:
+     fn semantic_selection() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Semantic, Point::new(Line(9), Column(3)), Side::Left);
++        let mut selection = Selection::new(
++            SelectionType::Semantic,
++            Point::new(Line(9), Column(3)),
++            Side::Left,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(0)..Line(size.0 as i32)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(0)..Line(size.0 as i32)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(0), Column(1)),
+-            end: Point::new(Line(5), Column(3)),
+-            is_block: false,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(0), Column(1)),
++                end: Point::new(Line(5), Column(3)),
++                is_block: false,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:550:
+     fn simple_selection() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(9), Column(3)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(9), Column(3)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(0)..Line(size.0 as i32)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(0)..Line(size.0 as i32)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(0), Column(2)),
+-            end: Point::new(Line(5), Column(3)),
+-            is_block: false,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(0), Column(2)),
++                end: Point::new(Line(5), Column(3)),
++                is_block: false,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:565:
+     fn block_selection() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Block, Point::new(Line(9), Column(3)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Block,
++            Point::new(Line(9), Column(3)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(0)..Line(size.0 as i32)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(0)..Line(size.0 as i32)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(0), Column(2)),
+-            end: Point::new(Line(5), Column(3)),
+-            is_block: true
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(0), Column(2)),
++                end: Point::new(Line(5), Column(3)),
++                is_block: true
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:580:
+     fn simple_is_empty() {
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(1), Column(0)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(1), Column(0)),
++            Side::Right,
++        );
+         assert!(selection.is_empty());
+         selection.update(Point::new(Line(1), Column(1)), Side::Left);
+         assert!(selection.is_empty());
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:589:
+ 
+     #[test]
+     fn block_is_empty() {
+-        let mut selection =
+-            Selection::new(SelectionType::Block, Point::new(Line(1), Column(0)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Block,
++            Point::new(Line(1), Column(0)),
++            Side::Right,
++        );
+         assert!(selection.is_empty());
+         selection.update(Point::new(Line(1), Column(1)), Side::Left);
+         assert!(selection.is_empty());
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:607:
+     #[test]
+     fn rotate_in_region_up() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(7), Column(3)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(7), Column(3)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(1), Column(0)),
+-            end: Point::new(Line(3), Column(3)),
+-            is_block: false,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(1), Column(0)),
++                end: Point::new(Line(3), Column(3)),
++                is_block: false,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:623:
+     fn rotate_in_region_down() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Simple, Point::new(Line(4), Column(3)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Simple,
++            Point::new(Line(4), Column(3)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(1), Column(1)), Side::Left);
+-        selection = selection.rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), -5).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), -5)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(6), Column(1)),
+-            end: Point::new(Line(8), size.last_column()),
+-            is_block: false,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(6), Column(1)),
++                end: Point::new(Line(8), size.last_column()),
++                is_block: false,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:638:
+     fn rotate_in_region_up_block() {
+         let size = (10, 5);
+-        let mut selection =
+-            Selection::new(SelectionType::Block, Point::new(Line(7), Column(3)), Side::Right);
++        let mut selection = Selection::new(
++            SelectionType::Block,
++            Point::new(Line(7), Column(3)),
++            Side::Right,
++        );
+         selection.update(Point::new(Line(4), Column(1)), Side::Right);
+-        selection = selection.rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), 4).unwrap();
++        selection = selection
++            .rotate(&size, &(Line(1)..Line(size.0 as i32 - 1)), 4)
++            .unwrap();
+ 
+-        assert_eq!(selection.to_range(&term(size.0, size.1)).unwrap(), SelectionRange {
+-            start: Point::new(Line(1), Column(2)),
+-            end: Point::new(Line(3), Column(3)),
+-            is_block: true,
+-        });
++        assert_eq!(
++            selection.to_range(&term(size.0, size.1)).unwrap(),
++            SelectionRange {
++                start: Point::new(Line(1), Column(2)),
++                end: Point::new(Line(3), Column(3)),
++                is_block: true,
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/selection.rs:653:
+     fn range_intersection() {
+-        let mut selection =
+-            Selection::new(SelectionType::Lines, Point::new(Line(3), Column(1)), Side::Left);
++        let mut selection = Selection::new(
++            SelectionType::Lines,
++            Point::new(Line(3), Column(1)),
++            Side::Left,
++        );
+         selection.update(Point::new(Line(6), Column(1)), Side::Right);
+ 
+         assert!(selection.intersects_range(..));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/sync.rs:18:
+ impl<T> FairMutex<T> {
+     /// Create a new fair mutex.
+     pub fn new(data: T) -> FairMutex<T> {
+-        FairMutex { data: Mutex::new(data), next: Mutex::new(()) }
++        FairMutex {
++            data: Mutex::new(data),
++            next: Mutex::new(()),
++        }
+     }
+ 
+     /// Acquire a lease to reserve the mutex lock.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/cell.rs:68:
+ 
+ impl From<Hyperlink> for VteHyperlink {
+     fn from(val: Hyperlink) -> Self {
+-        VteHyperlink { id: Some(val.id().to_owned()), uri: val.uri().to_owned() }
++        VteHyperlink {
++            id: Some(val.id().to_owned()),
++            uri: val.uri().to_owned(),
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/cell.rs:87:
+         let id = match id {
+             Some(id) => id.to_string(),
+             None => {
+-                let mut id = HYPERLINK_ID_SUFFIX.fetch_add(1, Ordering::Relaxed).to_string();
++                let mut id = HYPERLINK_ID_SUFFIX
++                    .fetch_add(1, Ordering::Relaxed)
++                    .to_string();
+                 id.push_str("_alacritty");
+                 id
+-            },
++            }
+         };
+ 
+         Self { id, uri }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/cell.rs:250:
+ 
+     #[inline]
+     fn reset(&mut self, template: &Self) {
+-        *self = Cell { bg: template.bg, ..Cell::default() };
++        *self = Cell {
++            bg: template.bg,
++            ..Cell::default()
++        };
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/cell.rs:257:
+ impl From<Color> for Cell {
+     #[inline]
+     fn from(color: Color) -> Self {
+-        Self { bg: color, ..Cell::default() }
++        Self {
++            bg: color,
++            ..Cell::default()
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:123:
+ #[inline]
+ pub fn point_to_viewport(display_offset: usize, point: Point) -> Option<Point<usize>> {
+     let viewport_line = point.line.0 + display_offset as i32;
+-    usize::try_from(viewport_line).ok().map(|line| Point::new(line, point.column))
++    usize::try_from(viewport_line)
++        .ok()
++        .map(|line| Point::new(line, point.column))
+ }
+ 
+ /// Convert a viewport relative point to a terminal point.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:153:
+ 
+     #[inline]
+     pub fn undamaged(line: usize, num_cols: usize) -> Self {
+-        Self { line, left: num_cols, right: 0 }
++        Self {
++            line,
++            left: num_cols,
++            right: 0,
++        }
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:195:
+         let num_lines = line_damage.len();
+         // Filter out invisible damage.
+         let line_damage = &line_damage[..num_lines.saturating_sub(display_offset)];
+-        Self { display_offset, line_damage: line_damage.iter() }
++        Self {
++            display_offset,
++            line_damage: line_damage.iter(),
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:227:
+ 
+ impl TermDamageState {
+     fn new(num_cols: usize, num_lines: usize) -> Self {
+-        let lines =
+-            (0..num_lines).map(|line| LineDamageBounds::undamaged(line, num_cols)).collect();
++        let lines = (0..num_lines)
++            .map(|line| LineDamageBounds::undamaged(line, num_cols))
++            .collect();
+ 
+-        Self { full: true, lines, last_cursor: Default::default() }
++        Self {
++            full: true,
++            lines,
++            last_cursor: Default::default(),
++        }
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:369:
+ 
+ /// OSC 52 behavior.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
++#[cfg_attr(
++    feature = "serde",
++    derive(Serialize, Deserialize),
++    serde(rename_all = "lowercase")
++)]
+ pub enum Osc52 {
+     /// The handling of the escape sequence is disabled.
+     Disabled,
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:512:
+         self.event_proxy.send_event(title_event);
+ 
+         if self.mode.contains(TermMode::ALT_SCREEN) {
+-            self.inactive_grid.update_history(self.config.scrolling_history);
++            self.inactive_grid
++                .update_history(self.config.scrolling_history);
+         } else {
+             self.grid.update_history(self.config.scrolling_history);
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:535:
+         let mut res = String::new();
+ 
+         match self.selection.as_ref() {
+-            Some(Selection { ty: SelectionType::Block, .. }) => {
++            Some(Selection {
++                ty: SelectionType::Block,
++                ..
++            }) => {
+                 for line in (start.line.0..end.line.0).map(Line::from) {
+                     res += self
+                         .line_to_string(line, start.column..end.column, start.column.0 != 0)
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:543:
+                     res += "\n";
+                 }
+ 
+-                res += self.line_to_string(end.line, start.column..end.column, true).trim_end();
+-            },
+-            Some(Selection { ty: SelectionType::Lines, .. }) => {
++                res += self
++                    .line_to_string(end.line, start.column..end.column, true)
++                    .trim_end();
++            }
++            Some(Selection {
++                ty: SelectionType::Lines,
++                ..
++            }) => {
+                 res = self.bounds_to_string(start, end) + "\n";
+-            },
++            }
+             _ => {
+                 res = self.bounds_to_string(start, end);
+-            },
++            }
+         }
+ 
+         Some(res)
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:561:
+         let mut res = String::new();
+ 
+         for line in (start.line.0..=end.line.0).map(Line::from) {
+-            let start_col = if line == start.line { start.column } else { Column(0) };
+-            let end_col = if line == end.line { end.column } else { self.last_column() };
++            let start_col = if line == start.line {
++                start.column
++            } else {
++                Column(0)
++            };
++            let end_col = if line == end.line {
++                end.column
++            } else {
++                self.last_column()
++            };
+ 
+             res += &self.line_to_string(line, start_col..end_col, line == end.line);
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:583:
+         let line_length = cmp::min(grid_line.line_length(), cols.end + 1);
+ 
+         // Include wide char when trailing spacer is selected.
+-        if grid_line[cols.start].flags.contains(Flags::WIDE_CHAR_SPACER) {
++        if grid_line[cols.start]
++            .flags
++            .contains(Flags::WIDE_CHAR_SPACER)
++        {
+             cols.start -= 1;
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:604:
+                 tab_mode = true;
+             }
+ 
+-            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
++            if !cell
++                .flags
++                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
++            {
+                 // Push cells primary character.
+                 text.push(cell.c);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:617:
+ 
+         if cols.end >= self.columns() - 1
+             && (line_length.0 == 0
+-                || !self.grid[line][line_length - 1].flags.contains(Flags::WRAPLINE))
++                || !self.grid[line][line_length - 1]
++                    .flags
++                    .contains(Flags::WRAPLINE))
+         {
+             text.push('\n');
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:625:
+         // If wide char is not part of the selection, but leading spacer is, include it.
+         if line_length == self.columns()
+             && line_length.0 >= 2
+-            && grid_line[line_length - 1].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
++            && grid_line[line_length - 1]
++                .flags
++                .contains(Flags::LEADING_WIDE_CHAR_SPACER)
+             && include_wrapped_wide
+         {
+             text.push(self.grid[line - 1i32][Column(0)].c);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:653:
+         &mut self.grid
+     }
+ 
+-    pub fn set_compatibility_width(&mut self, width: fn(char) -> Option<usize>) { self.compatibility_width = Some(width); }
+-    pub fn inactive_grid(&self) -> &Grid<Cell> { &self.inactive_grid }
++    pub fn set_compatibility_width(&mut self, width: fn(char) -> Option<usize>) {
++        self.compatibility_width = Some(width);
++    }
++    pub fn inactive_grid(&self) -> &Grid<Cell> {
++        &self.inactive_grid
++    }
+     /// Resize terminal to new dimensions.
+-    pub fn resize<S: Dimensions>(&mut self, size: S) { self.resize_with_reflow(size, true); }
++    pub fn resize<S: Dimensions>(&mut self, size: S) {
++        self.resize_with_reflow(size, true);
++    }
+     pub fn resize_with_reflow<S: Dimensions>(&mut self, size: S, reflow: bool) {
+-        let compatibility_cursor_x = self.grid.cursor.point.column.0 + usize::from(self.grid.cursor.input_needs_wrap);
+-        let compatibility_inactive_x = self.inactive_grid.cursor.point.column.0 + usize::from(self.inactive_grid.cursor.input_needs_wrap);
++        let compatibility_cursor_x =
++            self.grid.cursor.point.column.0 + usize::from(self.grid.cursor.input_needs_wrap);
++        let compatibility_inactive_x = self.inactive_grid.cursor.point.column.0
++            + usize::from(self.inactive_grid.cursor.input_needs_wrap);
+         let old_cols = self.columns();
+         let old_lines = self.screen_lines();
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:682:
+ 
+         let is_alt = self.mode.contains(TermMode::ALT_SCREEN);
+         self.grid.resize(!is_alt && reflow, num_lines, num_cols);
+-        self.inactive_grid.resize(is_alt && reflow, num_lines, num_cols);
++        self.inactive_grid
++            .resize(is_alt && reflow, num_lines, num_cols);
+         if !reflow {
+             self.grid.cursor.point.column = Column(compatibility_cursor_x.min(num_cols - 1));
+             self.grid.cursor.input_needs_wrap = false;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:689:
+-            self.inactive_grid.cursor.point.column = Column(compatibility_inactive_x.min(num_cols - 1));
++            self.inactive_grid.cursor.point.column =
++                Column(compatibility_inactive_x.min(num_cols - 1));
+             self.inactive_grid.cursor.input_needs_wrap = false;
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:736:
+             self.inactive_grid.reset_region(..);
+         }
+ 
+-        mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
+-        let keyboard_mode =
+-            self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE).into();
++        mem::swap(
++            &mut self.keyboard_mode_stack,
++            &mut self.inactive_keyboard_mode_stack,
++        );
++        let keyboard_mode = self
++            .keyboard_mode_stack
++            .last()
++            .copied()
++            .unwrap_or(KeyboardModes::NO_MODE)
++            .into();
+         self.set_keyboard_mode(keyboard_mode, KeyboardModesApplyBehavior::Replace);
+ 
+         mem::swap(&mut self.grid, &mut self.inactive_grid);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:755:
+     fn scroll_down_relative(&mut self, origin: Line, mut lines: usize) {
+         trace!("Scrolling down relative: origin={origin}, lines={lines}");
+ 
+-        lines = cmp::min(lines, (self.scroll_region.end - self.scroll_region.start).0 as usize);
++        lines = cmp::min(
++            lines,
++            (self.scroll_region.end - self.scroll_region.start).0 as usize,
++        );
+         lines = cmp::min(lines, (self.scroll_region.end - origin).0 as usize);
+ 
+         let region = origin..self.scroll_region.end;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:762:
+ 
+         // Scroll selection.
+-        self.selection =
+-            self.selection.take().and_then(|s| s.rotate(self, &region, -(lines as i32)));
++        self.selection = self
++            .selection
++            .take()
++            .and_then(|s| s.rotate(self, &region, -(lines as i32)));
+ 
+         // Scroll vi mode cursor.
+         let line = &mut self.vi_mode_cursor.point.line;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:783:
+     fn scroll_up_relative(&mut self, origin: Line, mut lines: usize) {
+         trace!("Scrolling up relative: origin={origin}, lines={lines}");
+ 
+-        lines = cmp::min(lines, (self.scroll_region.end - self.scroll_region.start).0 as usize);
++        lines = cmp::min(
++            lines,
++            (self.scroll_region.end - self.scroll_region.start).0 as usize,
++        );
+ 
+         let region = origin..self.scroll_region.end;
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:790:
+         // Scroll selection.
+-        self.selection = self.selection.take().and_then(|s| s.rotate(self, &region, lines as i32));
++        self.selection = self
++            .selection
++            .take()
++            .and_then(|s| s.rotate(self, &region, lines as i32));
+ 
+         self.grid.scroll_up(&region, lines);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:795:
+         // Scroll vi mode cursor.
+         let viewport_top = Line(-(self.grid.display_offset() as i32));
+-        let top = if region.start == 0 { viewport_top } else { region.start };
++        let top = if region.start == 0 {
++            viewport_top
++        } else {
++            region.start
++        };
+         let line = &mut self.vi_mode_cursor.point.line;
+         if (top <= *line) && region.end > *line {
+             *line = cmp::max(*line - lines, top);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:918:
+             Direction::Right if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) => {
+                 point.column = Column(1);
+                 point.line += 1;
+-            },
++            }
+             Direction::Right if flags.contains(Flags::WIDE_CHAR) => {
+                 point.column = cmp::min(point.column + 1, self.last_column());
+-            },
++            }
+             Direction::Left if flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER) => {
+                 if flags.contains(Flags::WIDE_CHAR_SPACER) {
+                     point.column -= 1;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:928:
+                 }
+ 
+                 let prev = point.sub(self, Boundary::Grid, 1);
+-                if self.grid[prev].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
++                if self.grid[prev]
++                    .flags
++                    .contains(Flags::LEADING_WIDE_CHAR_SPACER)
++                {
+                     point = prev;
+                 }
+-            },
++            }
+             _ => (),
+         }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:953:
+     /// While vi mode is active, this will automatically return the vi mode cursor style.
+     #[inline]
+     pub fn cursor_style(&self) -> CursorStyle {
+-        let cursor_style = self.cursor_style.unwrap_or(self.config.default_cursor_style);
++        let cursor_style = self
++            .cursor_style
++            .unwrap_or(self.config.default_cursor_style);
+ 
+         if self.mode.contains(TermMode::VI) {
+             self.config.vi_mode_cursor_style.unwrap_or(cursor_style)
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1004:
+         let mut cursor_cell = self.grid.cursor_cell();
+ 
+         // Clear all related cells when overwriting a fullwidth cell.
+-        if cursor_cell.flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER) {
++        if cursor_cell
++            .flags
++            .intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
++        {
+             // Remove wide char and spacer.
+             let wide = cursor_cell.flags.contains(Flags::WIDE_CHAR);
+             let point = self.grid.cursor.point;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1011:
+             if wide && point.column < self.last_column() {
+-                self.grid[point.line][point.column + 1].flags.remove(Flags::WIDE_CHAR_SPACER);
++                self.grid[point.line][point.column + 1]
++                    .flags
++                    .remove(Flags::WIDE_CHAR_SPACER);
+             } else if point.column > 0 {
+                 self.grid[point.line][point.column - 1].clear_wide();
+             }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1017:
+             // Remove leading spacers.
+             if point.column <= 1 && point.line != self.topmost_line() {
+                 let column = self.last_column();
+-                self.grid[point.line - 1i32][column].flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
++                self.grid[point.line - 1i32][column]
++                    .flags
++                    .remove(Flags::LEADING_WIDE_CHAR_SPACER);
+             }
+ 
+             cursor_cell = self.grid.cursor_cell();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1033:
+     #[inline]
+     fn damage_cursor(&mut self) {
+         // The normal cursor coordinates are always in viewport.
+-        let point =
+-            Point::new(self.grid.cursor.point.line.0 as usize, self.grid.cursor.point.column);
++        let point = Point::new(
++            self.grid.cursor.point.line.0 as usize,
++            self.grid.cursor.point.column,
++        );
+         self.damage.damage_point(point);
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1074:
+     #[inline(never)]
+     fn input(&mut self, c: char) {
+         // Number of cells the char will occupy.
+-        let width = match self.compatibility_width.map_or_else(|| c.width(), |width| width(c)) {
++        let width = match self
++            .compatibility_width
++            .map_or_else(|| c.width(), |width| width(c))
++        {
+             Some(width) => width,
+             None => return,
+         };
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1089:
+ 
+             // Put zerowidth characters over first fullwidth character cell.
+             let line = self.grid.cursor.point.line;
+-            if self.grid[line][column].flags.contains(Flags::WIDE_CHAR_SPACER) {
++            if self.grid[line][column]
++                .flags
++                .contains(Flags::WIDE_CHAR_SPACER)
++            {
+                 column.0 = column.saturating_sub(1);
+             }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1120:
+             if self.grid.cursor.point.column + 1 >= columns {
+                 if self.mode.contains(TermMode::LINE_WRAP) {
+                     // Insert placeholder before wide char if glyph does not fit in this row.
+-                    self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
++                    self.grid
++                        .cursor
++                        .template
++                        .flags
++                        .insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                     self.write_at_cursor(' ');
+-                    self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
++                    self.grid
++                        .cursor
++                        .template
++                        .flags
++                        .remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                     self.wrapline();
+                 } else {
+                     // Prevent out of bounds crash when linewrapping is disabled.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1138:
+ 
+             // Write spacer to cell following the wide glyph.
+             self.grid.cursor.point.column += 1;
+-            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR_SPACER);
++            self.grid
++                .cursor
++                .template
++                .flags
++                .insert(Flags::WIDE_CHAR_SPACER);
+             self.write_at_cursor(' ');
+-            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR_SPACER);
++            self.grid
++                .cursor
++                .template
++                .flags
++                .remove(Flags::WIDE_CHAR_SPACER);
+         }
+ 
+         if self.grid.cursor.point.column + 1 < columns {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1209:
+         let num_cells = self.columns() - destination;
+ 
+         let line = cursor.point.line;
+-        self.damage.damage_line(line.0 as usize, 0, self.columns() - 1);
++        self.damage
++            .damage_line(line.0 as usize, 0, self.columns() - 1);
+ 
+         let row = &mut self.grid[line][..];
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1248:
+         let last_column = cmp::min(self.grid.cursor.point.column + cols, self.last_column());
+ 
+         let cursor_line = self.grid.cursor.point.line.0 as usize;
+-        self.damage.damage_line(cursor_line, self.grid.cursor.point.column.0, last_column.0);
++        self.damage
++            .damage_line(cursor_line, self.grid.cursor.point.column.0, last_column.0);
+ 
+         self.grid.cursor.point.column = last_column;
+         self.grid.cursor.input_needs_wrap = false;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1260:
+         let column = self.grid.cursor.point.column.saturating_sub(cols);
+ 
+         let cursor_line = self.grid.cursor.point.line.0 as usize;
+-        self.damage.damage_line(cursor_line, column, self.grid.cursor.point.column.0);
++        self.damage
++            .damage_line(cursor_line, column, self.grid.cursor.point.column.0);
+ 
+         self.grid.cursor.point.column = Column(column);
+         self.grid.cursor.input_needs_wrap = false;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1273:
+                 trace!("Reporting primary device attributes");
+                 let text = String::from("\x1b[?6c");
+                 self.event_proxy.send_event(Event::PtyWrite(text));
+-            },
++            }
+             Some('>') => {
+                 trace!("Reporting secondary device attributes");
+                 let version = version_number(env!("CARGO_PKG_VERSION"));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1280:
+                 let text = format!("\x1b[>0;{version};1c");
+                 self.event_proxy.send_event(Event::PtyWrite(text));
+-            },
++            }
+             _ => debug!("Unsupported device attributes intermediate"),
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1291:
+         }
+ 
+         trace!("Reporting active keyboard mode");
+-        let current_mode =
+-            self.keyboard_mode_stack.last().unwrap_or(&KeyboardModes::NO_MODE).bits();
++        let current_mode = self
++            .keyboard_mode_stack
++            .last()
++            .unwrap_or(&KeyboardModes::NO_MODE)
++            .bits();
+         let text = format!("\x1b[?{current_mode}u");
+         self.event_proxy.send_event(Event::PtyWrite(text));
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1324:
+         }
+ 
+         trace!("Attempting to pop {to_pop} keyboard modes from the stack");
+-        let new_len = self.keyboard_mode_stack.len().saturating_sub(to_pop as usize);
++        let new_len = self
++            .keyboard_mode_stack
++            .len()
++            .saturating_sub(to_pop as usize);
+         self.keyboard_mode_stack.truncate(new_len);
+ 
+         // Reload active mode.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1331:
+-        let mode = self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE);
++        let mode = self
++            .keyboard_mode_stack
++            .last()
++            .copied()
++            .unwrap_or(KeyboardModes::NO_MODE);
+         self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1348:
+             5 => {
+                 let text = String::from("\x1b[0n");
+                 self.event_proxy.send_event(Event::PtyWrite(text));
+-            },
++            }
+             6 => {
+                 let pos = self.grid.cursor.point;
+                 let text = format!("\x1b[{};{}R", pos.line + 1, pos.column + 1);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1355:
+                 self.event_proxy.send_event(Event::PtyWrite(text));
+-            },
++            }
+             _ => debug!("unknown device status query: {arg}"),
+         };
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1426:
+         trace!("Carriage return");
+         let new_col = 0;
+         let line = self.grid.cursor.point.line.0 as usize;
+-        self.damage.damage_line(line, new_col, self.grid.cursor.point.column.0);
++        self.damage
++            .damage_line(line, new_col, self.grid.cursor.point.column.0);
+         self.grid.cursor.point.column = Column(new_col);
+         self.grid.cursor.input_needs_wrap = false;
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1532:
+     fn erase_chars(&mut self, count: usize) {
+         let cursor = &self.grid.cursor;
+ 
+-        trace!("Erasing chars: count={}, col={}", count, cursor.point.column);
++        trace!(
++            "Erasing chars: count={}, col={}",
++            count, cursor.point.column
++        );
+ 
+         let start = cursor.point.column;
+         let end = cmp::min(start + count, Column(self.columns()));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1561:
+         let num_cells = columns - end;
+ 
+         let line = cursor.point.line;
+-        self.damage.damage_line(line.0 as usize, 0, self.columns() - 1);
++        self.damage
++            .damage_line(line.0 as usize, 0, self.columns() - 1);
+         let row = &mut self.grid[line][..];
+ 
+         for offset in 0..num_cells {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1598:
+         }
+ 
+         let line = self.grid.cursor.point.line.0 as usize;
+-        self.damage.damage_line(line, self.grid.cursor.point.column.0, old_col);
++        self.damage
++            .damage_line(line, self.grid.cursor.point.column.0, old_col);
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1625:
+         }
+ 
+         let line = self.grid.cursor.point.line.0 as usize;
+-        self.damage.damage_line(line, old_col, self.grid.cursor.point.column.0);
++        self.damage
++            .damage_line(line, old_col, self.grid.cursor.point.column.0);
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1659:
+             ansi::LineClearMode::All => (Column(0), Column(self.columns())),
+         };
+ 
+-        self.damage.damage_line(point.line.0 as usize, left.0, right.0 - 1);
++        self.damage
++            .damage_line(point.line.0 as usize, left.0, right.0 - 1);
+ 
+         let row = &mut self.grid[point.line];
+         for cell in &mut row[left..right] {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1729:
+ 
+         if let Ok(bytes) = Base64.decode(base64) {
+             if let Ok(text) = String::from_utf8(bytes) {
+-                self.event_proxy.send_event(Event::ClipboardStore(clipboard_type, text));
++                self.event_proxy
++                    .send_event(Event::ClipboardStore(clipboard_type, text));
+             }
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1784:
+ 
+                 let range = Line(0)..=cursor.line;
+                 self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
+-            },
++            }
+             ansi::ClearMode::Below => {
+                 let cursor = self.grid.cursor.point;
+                 for cell in &mut self.grid[cursor.line][cursor.column..] {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1797:
+ 
+                 let range = cursor.line..Line(screen_lines as i32);
+                 self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
+-            },
++            }
+             ansi::ClearMode::All => {
+                 if self.mode.contains(TermMode::ALT_SCREEN) {
+                     self.grid.reset_region(..);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1814:
+                 }
+ 
+                 self.selection = None;
+-            },
++            }
+             ansi::ClearMode::Saved if self.history_size() > 0 => {
+                 self.grid.clear_history();
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1821:
+-                self.vi_mode_cursor.point.line =
+-                    self.vi_mode_cursor.point.line.grid_clamp(self, Boundary::Cursor);
++                self.vi_mode_cursor.point.line = self
++                    .vi_mode_cursor
++                    .point
++                    .line
++                    .grid_clamp(self, Boundary::Cursor);
+ 
+-                self.selection = self.selection.take().filter(|s| !s.intersects_range(..Line(0)));
+-            },
++                self.selection = self
++                    .selection
++                    .take()
++                    .filter(|s| !s.intersects_range(..Line(0)));
++            }
+             // We have no history to clear.
+             ansi::ClearMode::Saved => (),
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1836:
+         match mode {
+             ansi::TabulationClearMode::Current => {
+                 self.tabs[self.grid.cursor.point.column] = false;
+-            },
++            }
+             ansi::TabulationClearMode::All => {
+                 self.tabs.clear_all();
+-            },
++            }
+         }
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1886:
+     #[inline]
+     fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
+         trace!("Setting hyperlink: {hyperlink:?}");
+-        self.grid.cursor.template.set_hyperlink(hyperlink.map(|e| e.into()));
++        self.grid
++            .cursor
++            .template
++            .set_hyperlink(hyperlink.map(|e| e.into()));
+     }
+ 
+     /// Set a terminal attribute.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1903:
+                 cursor.template.bg = Color::Named(NamedColor::Background);
+                 cursor.template.flags = Flags::empty();
+                 cursor.template.set_underline_color(None);
+-            },
++            }
+             Attr::Reverse => cursor.template.flags.insert(Flags::INVERSE),
+             Attr::CancelReverse => cursor.template.flags.remove(Flags::INVERSE),
+             Attr::Bold => cursor.template.flags.insert(Flags::BOLD),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1915:
+             Attr::Underline => {
+                 cursor.template.flags.remove(Flags::ALL_UNDERLINES);
+                 cursor.template.flags.insert(Flags::UNDERLINE);
+-            },
++            }
+             Attr::DoubleUnderline => {
+                 cursor.template.flags.remove(Flags::ALL_UNDERLINES);
+                 cursor.template.flags.insert(Flags::DOUBLE_UNDERLINE);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1922:
+-            },
++            }
+             Attr::Undercurl => {
+                 cursor.template.flags.remove(Flags::ALL_UNDERLINES);
+                 cursor.template.flags.insert(Flags::UNDERCURL);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1926:
+-            },
++            }
+             Attr::DottedUnderline => {
+                 cursor.template.flags.remove(Flags::ALL_UNDERLINES);
+                 cursor.template.flags.insert(Flags::DOTTED_UNDERLINE);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1930:
+-            },
++            }
+             Attr::DashedUnderline => {
+                 cursor.template.flags.remove(Flags::ALL_UNDERLINES);
+                 cursor.template.flags.insert(Flags::DASHED_UNDERLINE);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1934:
+-            },
++            }
+             Attr::CancelUnderline => cursor.template.flags.remove(Flags::ALL_UNDERLINES),
+             Attr::Hidden => cursor.template.flags.insert(Flags::HIDDEN),
+             Attr::CancelHidden => cursor.template.flags.remove(Flags::HIDDEN),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1939:
+             Attr::CancelStrike => cursor.template.flags.remove(Flags::STRIKEOUT),
+             _ => {
+                 debug!("Term got unhandled attr: {attr:?}");
+-            },
++            }
+         }
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1950:
+             PrivateMode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in set_private_mode");
+                 return;
+-            },
++            }
+         };
+ 
+         trace!("Setting private mode: {mode:?}");
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1960:
+                 if !self.mode.contains(TermMode::ALT_SCREEN) {
+                     self.swap_alt();
+                 }
+-            },
++            }
+             NamedPrivateMode::ShowCursor => self.mode.insert(TermMode::SHOW_CURSOR),
+             NamedPrivateMode::CursorKeys => self.mode.insert(TermMode::APP_CURSOR),
+             // Mouse protocols are mutually exclusive.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1968:
+                 self.mode.remove(TermMode::MOUSE_MODE);
+                 self.mode.insert(TermMode::MOUSE_REPORT_CLICK);
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+-            },
++            }
+             NamedPrivateMode::ReportCellMouseMotion => {
+                 self.mode.remove(TermMode::MOUSE_MODE);
+                 self.mode.insert(TermMode::MOUSE_DRAG);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1975:
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+-            },
++            }
+             NamedPrivateMode::ReportAllMouseMotion => {
+                 self.mode.remove(TermMode::MOUSE_MODE);
+                 self.mode.insert(TermMode::MOUSE_MOTION);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1980:
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+-            },
++            }
+             NamedPrivateMode::ReportFocusInOut => self.mode.insert(TermMode::FOCUS_IN_OUT),
+             NamedPrivateMode::BracketedPaste => self.mode.insert(TermMode::BRACKETED_PASTE),
+             // Mouse encodings are mutually exclusive.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1985:
+             NamedPrivateMode::SgrMouse => {
+                 self.mode.remove(TermMode::UTF8_MOUSE);
+                 self.mode.insert(TermMode::SGR_MOUSE);
+-            },
++            }
+             NamedPrivateMode::Utf8Mouse => {
+                 self.mode.remove(TermMode::SGR_MOUSE);
+                 self.mode.insert(TermMode::UTF8_MOUSE);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1992:
+-            },
++            }
+             NamedPrivateMode::AlternateScroll => self.mode.insert(TermMode::ALTERNATE_SCROLL),
+             NamedPrivateMode::LineWrap => self.mode.insert(TermMode::LINE_WRAP),
+             NamedPrivateMode::Origin => {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:1996:
+                 self.mode.insert(TermMode::ORIGIN);
+                 self.goto(0, 0);
+-            },
++            }
+             NamedPrivateMode::ColumnMode => self.deccolm(),
+             NamedPrivateMode::BlinkingCursor => {
+-                let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
++                let style = self
++                    .cursor_style
++                    .get_or_insert(self.config.default_cursor_style);
+                 style.blinking = true;
+                 self.event_proxy.send_event(Event::CursorBlinkingChange);
+-            },
++            }
+             NamedPrivateMode::SyncUpdate => (),
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2013:
+             PrivateMode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in unset_private_mode");
+                 return;
+-            },
++            }
+         };
+ 
+         trace!("Unsetting private mode: {mode:?}");
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2023:
+                 if self.mode.contains(TermMode::ALT_SCREEN) {
+                     self.swap_alt();
+                 }
+-            },
++            }
+             NamedPrivateMode::ShowCursor => self.mode.remove(TermMode::SHOW_CURSOR),
+             NamedPrivateMode::CursorKeys => self.mode.remove(TermMode::APP_CURSOR),
+             NamedPrivateMode::ReportMouseClicks => {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2030:
+                 self.mode.remove(TermMode::MOUSE_REPORT_CLICK);
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+-            },
++            }
+             NamedPrivateMode::ReportCellMouseMotion => {
+                 self.mode.remove(TermMode::MOUSE_DRAG);
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2036:
+-            },
++            }
+             NamedPrivateMode::ReportAllMouseMotion => {
+                 self.mode.remove(TermMode::MOUSE_MOTION);
+                 self.event_proxy.send_event(Event::MouseCursorDirty);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2040:
+-            },
++            }
+             NamedPrivateMode::ReportFocusInOut => self.mode.remove(TermMode::FOCUS_IN_OUT),
+             NamedPrivateMode::BracketedPaste => self.mode.remove(TermMode::BRACKETED_PASTE),
+             NamedPrivateMode::SgrMouse => self.mode.remove(TermMode::SGR_MOUSE),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2047:
+             NamedPrivateMode::Origin => self.mode.remove(TermMode::ORIGIN),
+             NamedPrivateMode::ColumnMode => self.deccolm(),
+             NamedPrivateMode::BlinkingCursor => {
+-                let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
++                let style = self
++                    .cursor_style
++                    .get_or_insert(self.config.default_cursor_style);
+                 style.blinking = false;
+                 self.event_proxy.send_event(Event::CursorBlinkingChange);
+-            },
++            }
+             NamedPrivateMode::SyncUpdate => (),
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2064:
+                 NamedPrivateMode::Origin => self.mode.contains(TermMode::ORIGIN).into(),
+                 NamedPrivateMode::LineWrap => self.mode.contains(TermMode::LINE_WRAP).into(),
+                 NamedPrivateMode::BlinkingCursor => {
+-                    let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
++                    let style = self
++                        .cursor_style
++                        .get_or_insert(self.config.default_cursor_style);
+                     style.blinking.into()
+-                },
++                }
+                 NamedPrivateMode::ShowCursor => self.mode.contains(TermMode::SHOW_CURSOR).into(),
+                 NamedPrivateMode::ReportMouseClicks => {
+                     self.mode.contains(TermMode::MOUSE_REPORT_CLICK).into()
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2073:
+-                },
++                }
+                 NamedPrivateMode::ReportCellMouseMotion => {
+                     self.mode.contains(TermMode::MOUSE_DRAG).into()
+-                },
++                }
+                 NamedPrivateMode::ReportAllMouseMotion => {
+                     self.mode.contains(TermMode::MOUSE_MOTION).into()
+-                },
++                }
+                 NamedPrivateMode::ReportFocusInOut => {
+                     self.mode.contains(TermMode::FOCUS_IN_OUT).into()
+-                },
++                }
+                 NamedPrivateMode::Utf8Mouse => self.mode.contains(TermMode::UTF8_MOUSE).into(),
+                 NamedPrivateMode::SgrMouse => self.mode.contains(TermMode::SGR_MOUSE).into(),
+                 NamedPrivateMode::AlternateScroll => {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2086:
+                     self.mode.contains(TermMode::ALTERNATE_SCROLL).into()
+-                },
++                }
+                 NamedPrivateMode::UrgencyHints => {
+                     self.mode.contains(TermMode::URGENCY_HINTS).into()
+-                },
++                }
+                 NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                     self.mode.contains(TermMode::ALT_SCREEN).into()
+-                },
++                }
+                 NamedPrivateMode::BracketedPaste => {
+                     self.mode.contains(TermMode::BRACKETED_PASTE).into()
+-                },
++                }
+                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
+                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
+             },
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2114:
+             ansi::Mode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in set_mode");
+                 return;
+-            },
++            }
+         };
+ 
+         trace!("Setting public mode: {mode:?}");
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2131:
+             ansi::Mode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in unset_mode");
+                 return;
+-            },
++            }
+         };
+ 
+         trace!("Setting public mode: {mode:?}");
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2139:
+             NamedMode::Insert => {
+                 self.mode.remove(TermMode::INSERT);
+                 self.mark_fully_damaged();
+-            },
++            }
+             NamedMode::LineFeedNewLine => self.mode.remove(TermMode::LINE_FEED_NEW_LINE),
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2152:
+                 NamedMode::Insert => self.mode.contains(TermMode::INSERT).into(),
+                 NamedMode::LineFeedNewLine => {
+                     self.mode.contains(TermMode::LINE_FEED_NEW_LINE).into()
+-                },
++                }
+             },
+             ansi::Mode::Unknown(_) => ModeState::NotSupported,
+         };
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2226:
+     fn set_cursor_shape(&mut self, shape: CursorShape) {
+         trace!("Setting cursor shape {shape:?}");
+ 
+-        let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
++        let style = self
++            .cursor_style
++            .get_or_insert(self.config.default_cursor_style);
+         style.shape = shape;
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2270:
+ 
+     #[inline]
+     fn text_area_size_pixels(&mut self) {
+-        self.event_proxy.send_event(Event::TextAreaSizeRequest(Arc::new(move |window_size| {
+-            let height = window_size.num_lines * window_size.cell_height;
+-            let width = window_size.num_cols * window_size.cell_width;
+-            format!("\x1b[4;{height};{width}t")
+-        })));
++        self.event_proxy
++            .send_event(Event::TextAreaSizeRequest(Arc::new(move |window_size| {
++                let height = window_size.num_lines * window_size.cell_height;
++                let width = window_size.num_cols * window_size.cell_width;
++                format!("\x1b[4;{height};{width}t")
++            })));
+     }
+ 
+     #[inline]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2336:
+ impl TabStops {
+     #[inline]
+     fn new(columns: usize) -> TabStops {
+-        TabStops { tabs: (0..columns).map(|i| i % INITIAL_TABSTOPS == 0).collect() }
++        TabStops {
++            tabs: (0..columns).map(|i| i % INITIAL_TABSTOPS == 0).collect(),
++        }
+     }
+ 
+     /// Remove all tabstops.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2384:
+     fn new<T>(term: &Term<T>) -> Self {
+         // Cursor position.
+         let vi_mode = term.mode().contains(TermMode::VI);
+-        let mut point = if vi_mode { term.vi_mode_cursor.point } else { term.grid.cursor.point };
++        let mut point = if vi_mode {
++            term.vi_mode_cursor.point
++        } else {
++            term.grid.cursor.point
++        };
+         if term.grid[point].flags.contains(Flags::WIDE_CHAR_SPACER) {
+             point.column -= 1;
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2442:
+ 
+     impl TermSize {
+         pub fn new(columns: usize, screen_lines: usize) -> Self {
+-            Self { columns, screen_lines }
++            Self {
++                columns,
++                screen_lines,
++            }
+         }
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2483:
+         let lines: Vec<&str> = content.split('\n').collect();
+         let num_cols = lines
+             .iter()
+-            .map(|line| line.chars().filter(|c| *c != '\r').map(|c| c.width().unwrap()).sum())
++            .map(|line| {
++                line.chars()
++                    .filter(|c| *c != '\r')
++                    .map(|c| c.width().unwrap())
++                    .sum()
++            })
+             .max()
+             .unwrap_or(0);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2495:
+         for (line, text) in lines.iter().enumerate() {
+             let line = Line(line as i32);
+             if !text.ends_with('\r') && line + 1 != lines.len() {
+-                term.grid[line][Column(num_cols - 1)].flags.insert(Flags::WRAPLINE);
++                term.grid[line][Column(num_cols - 1)]
++                    .flags
++                    .insert(Flags::WRAPLINE);
+             }
+ 
+             let mut index = 0;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2505:
+                 // Handle fullwidth characters.
+                 let width = c.width().unwrap();
+                 if width == 2 {
+-                    term.grid[line][Column(index)].flags.insert(Flags::WIDE_CHAR);
+-                    term.grid[line][Column(index + 1)].flags.insert(Flags::WIDE_CHAR_SPACER);
++                    term.grid[line][Column(index)]
++                        .flags
++                        .insert(Flags::WIDE_CHAR);
++                    term.grid[line][Column(index + 1)]
++                        .flags
++                        .insert(Flags::WIDE_CHAR_SPACER);
+                 }
+ 
+                 index += width;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2613:
+         // Multiple lines contain an empty line.
+         term.selection = Some(Selection::new(
+             SelectionType::Simple,
+-            Point { line: Line(0), column: Column(0) },
++            Point {
++                line: Line(0),
++                column: Column(0),
++            },
+             Side::Left,
+         ));
+         if let Some(s) = term.selection.as_mut() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2620:
+-            s.update(Point { line: Line(2), column: Column(4) }, Side::Right);
++            s.update(
++                Point {
++                    line: Line(2),
++                    column: Column(4),
++                },
++                Side::Right,
++            );
+         }
+-        assert_eq!(term.selection_to_string(), Some(String::from("\"aaa\"\n\n aaa ")));
++        assert_eq!(
++            term.selection_to_string(),
++            Some(String::from("\"aaa\"\n\n aaa "))
++        );
+ 
+         // A wrapline.
+         term.selection = Some(Selection::new(
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2626:
+             SelectionType::Simple,
+-            Point { line: Line(2), column: Column(0) },
++            Point {
++                line: Line(2),
++                column: Column(0),
++            },
+             Side::Left,
+         ));
+         if let Some(s) = term.selection.as_mut() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2631:
+-            s.update(Point { line: Line(3), column: Column(4) }, Side::Right);
++            s.update(
++                Point {
++                    line: Line(3),
++                    column: Column(4),
++                },
++                Side::Right,
++            );
+         }
+-        assert_eq!(term.selection_to_string(), Some(String::from(" aaa  aaa\"")));
++        assert_eq!(
++            term.selection_to_string(),
++            Some(String::from(" aaa  aaa\""))
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2656:
+         {
+             term.selection = Some(Selection::new(
+                 SelectionType::Semantic,
+-                Point { line: Line(0), column: Column(1) },
++                Point {
++                    line: Line(0),
++                    column: Column(1),
++                },
+                 Side::Left,
+             ));
+             assert_eq!(term.selection_to_string(), Some(String::from("aa")));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2665:
+         {
+             term.selection = Some(Selection::new(
+                 SelectionType::Semantic,
+-                Point { line: Line(0), column: Column(4) },
++                Point {
++                    line: Line(0),
++                    column: Column(4),
++                },
+                 Side::Left,
+             ));
+             assert_eq!(term.selection_to_string(), Some(String::from("aaa")));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2674:
+         {
+             term.selection = Some(Selection::new(
+                 SelectionType::Semantic,
+-                Point { line: Line(1), column: Column(1) },
++                Point {
++                    line: Line(1),
++                    column: Column(1),
++                },
+                 Side::Left,
+             ));
+             assert_eq!(term.selection_to_string(), Some(String::from("aaa")));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2696:
+ 
+         term.selection = Some(Selection::new(
+             SelectionType::Lines,
+-            Point { line: Line(0), column: Column(3) },
++            Point {
++                line: Line(0),
++                column: Column(3),
++            },
+             Side::Left,
+         ));
+         assert_eq!(term.selection_to_string(), Some(String::from("\"aa\"a\n")));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2722:
+ 
+         term.selection = Some(Selection::new(
+             SelectionType::Block,
+-            Point { line: Line(0), column: Column(3) },
++            Point {
++                line: Line(0),
++                column: Column(3),
++            },
+             Side::Left,
+         ));
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2729:
+         // The same column.
+         if let Some(s) = term.selection.as_mut() {
+-            s.update(Point { line: Line(3), column: Column(3) }, Side::Right);
++            s.update(
++                Point {
++                    line: Line(3),
++                    column: Column(3),
++                },
++                Side::Right,
++            );
+         }
+         assert_eq!(term.selection_to_string(), Some(String::from("\na\na\na")));
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2735:
+         // The first column.
+         if let Some(s) = term.selection.as_mut() {
+-            s.update(Point { line: Line(3), column: Column(0) }, Side::Left);
++            s.update(
++                Point {
++                    line: Line(3),
++                    column: Column(0),
++                },
++                Side::Left,
++            );
+         }
+-        assert_eq!(term.selection_to_string(), Some(String::from("\n\"aa\n\"a\n\"aa")));
++        assert_eq!(
++            term.selection_to_string(),
++            Some(String::from("\n\"aa\n\"a\n\"aa"))
++        );
+ 
+         // The last column.
+         if let Some(s) = term.selection.as_mut() {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2743:
+-            s.update(Point { line: Line(3), column: Column(4) }, Side::Right);
++            s.update(
++                Point {
++                    line: Line(3),
++                    column: Column(4),
++                },
++                Side::Right,
++            );
+         }
+-        assert_eq!(term.selection_to_string(), Some(String::from("\na\"\na\"\na")));
++        assert_eq!(
++            term.selection_to_string(),
++            Some(String::from("\na\"\na\"\na"))
++        );
+     }
+ 
+     /// Check that the grid can be serialized back and forth losslessly.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:2764:
+         let size = TermSize::new(7, 17);
+         let mut term = Term::new(Config::default(), &size, VoidListener);
+         let cursor = Point::new(Line(0), Column(0));
+-        term.configure_charset(CharsetIndex::G0, StandardCharset::SpecialCharacterAndLineDrawing);
++        term.configure_charset(
++            CharsetIndex::G0,
++            StandardCharset::SpecialCharacterAndLineDrawing,
++        );
+         term.input('a');
+ 
+         assert_eq!(term.grid()[cursor].c, '▒');
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3020:
+             TermDamage::Full => panic!("Expected partial damage, however got Full"),
+             TermDamage::Partial(damaged_lines) => damaged_lines,
+         };
+-        assert_eq!(damaged_lines.next(), Some(LineDamageBounds { line: 0, left, right }));
++        assert_eq!(
++            damaged_lines.next(),
++            Some(LineDamageBounds {
++                line: 0,
++                left,
++                right
++            })
++        );
+         assert_eq!(damaged_lines.next(), None);
+         term.reset_damage();
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3063:
+         };
+         assert_eq!(
+             damaged_lines.next(),
+-            Some(LineDamageBounds { line: display_offset, left: 0, right: 0 })
++            Some(LineDamageBounds {
++                line: display_offset,
++                left: 0,
++                right: 0
++            })
+         );
+         assert_eq!(
+             damaged_lines.next(),
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3070:
+-            Some(LineDamageBounds { line: display_offset + 1, left: 0, right: 0 })
++            Some(LineDamageBounds {
++                line: display_offset + 1,
++                left: 0,
++                right: 0
++            })
+         );
+         assert_eq!(damaged_lines.next(), None);
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3086:
+         // following tests we will be accessing `term.damage.lines` directly to avoid adding extra
+         // damage information (like cursor and Vi cursor), which we're not testing.
+ 
+-        assert_eq!(term.damage.lines[0], LineDamageBounds { line: 0, left: 0, right: 0 });
+-        assert_eq!(term.damage.lines[1], LineDamageBounds { line: 1, left: 1, right: 1 });
++        assert_eq!(
++            term.damage.lines[0],
++            LineDamageBounds {
++                line: 0,
++                left: 0,
++                right: 0
++            }
++        );
++        assert_eq!(
++            term.damage.lines[1],
++            LineDamageBounds {
++                line: 1,
++                left: 1,
++                right: 1
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.move_forward(3);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3094:
+-        assert_eq!(term.damage.lines[1], LineDamageBounds { line: 1, left: 1, right: 4 });
++        assert_eq!(
++            term.damage.lines[1],
++            LineDamageBounds {
++                line: 1,
++                left: 1,
++                right: 4
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.move_backward(8);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3098:
+-        assert_eq!(term.damage.lines[1], LineDamageBounds { line: 1, left: 0, right: 4 });
++        assert_eq!(
++            term.damage.lines[1],
++            LineDamageBounds {
++                line: 1,
++                left: 0,
++                right: 4
++            }
++        );
+         term.goto(5, 5);
+         term.damage.reset(num_cols);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3102:
+         term.backspace();
+         term.backspace();
+-        assert_eq!(term.damage.lines[5], LineDamageBounds { line: 5, left: 3, right: 5 });
++        assert_eq!(
++            term.damage.lines[5],
++            LineDamageBounds {
++                line: 5,
++                left: 3,
++                right: 5
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.move_up(1);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3108:
+-        assert_eq!(term.damage.lines[5], LineDamageBounds { line: 5, left: 3, right: 3 });
+-        assert_eq!(term.damage.lines[4], LineDamageBounds { line: 4, left: 3, right: 3 });
++        assert_eq!(
++            term.damage.lines[5],
++            LineDamageBounds {
++                line: 5,
++                left: 3,
++                right: 3
++            }
++        );
++        assert_eq!(
++            term.damage.lines[4],
++            LineDamageBounds {
++                line: 4,
++                left: 3,
++                right: 3
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.move_down(1);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3113:
+         term.move_down(1);
+-        assert_eq!(term.damage.lines[4], LineDamageBounds { line: 4, left: 3, right: 3 });
+-        assert_eq!(term.damage.lines[5], LineDamageBounds { line: 5, left: 3, right: 3 });
+-        assert_eq!(term.damage.lines[6], LineDamageBounds { line: 6, left: 3, right: 3 });
++        assert_eq!(
++            term.damage.lines[4],
++            LineDamageBounds {
++                line: 4,
++                left: 3,
++                right: 3
++            }
++        );
++        assert_eq!(
++            term.damage.lines[5],
++            LineDamageBounds {
++                line: 5,
++                left: 3,
++                right: 3
++            }
++        );
++        assert_eq!(
++            term.damage.lines[6],
++            LineDamageBounds {
++                line: 6,
++                left: 3,
++                right: 3
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.wrapline();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3120:
+-        assert_eq!(term.damage.lines[6], LineDamageBounds { line: 6, left: 3, right: 3 });
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 0 });
++        assert_eq!(
++            term.damage.lines[6],
++            LineDamageBounds {
++                line: 6,
++                left: 3,
++                right: 3
++            }
++        );
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right: 0
++            }
++        );
+         term.move_forward(3);
+         term.move_up(1);
+         term.damage.reset(num_cols);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3125:
+ 
+         term.linefeed();
+-        assert_eq!(term.damage.lines[6], LineDamageBounds { line: 6, left: 3, right: 3 });
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 3, right: 3 });
++        assert_eq!(
++            term.damage.lines[6],
++            LineDamageBounds {
++                line: 6,
++                left: 3,
++                right: 3
++            }
++        );
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 3,
++                right: 3
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.carriage_return();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3132:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 3 });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right: 3
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.erase_chars(5);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3136:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 5 });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right: 5
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.delete_chars(3);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3140:
+         let right = term.columns() - 1;
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right
++            }
++        );
+         term.move_forward(term.columns());
+         term.damage.reset(num_cols);
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3145:
+         term.move_backward_tabs(1);
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 8, right });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 8,
++                right
++            }
++        );
+         term.save_cursor_position();
+         term.goto(1, 1);
+         term.damage.reset(num_cols);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3150:
+ 
+         term.restore_cursor_position();
+-        assert_eq!(term.damage.lines[1], LineDamageBounds { line: 1, left: 1, right: 1 });
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 8, right: 8 });
++        assert_eq!(
++            term.damage.lines[1],
++            LineDamageBounds {
++                line: 1,
++                left: 1,
++                right: 1
++            }
++        );
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 8,
++                right: 8
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.clear_line(ansi::LineClearMode::All);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3157:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.clear_line(ansi::LineClearMode::Left);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3161:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 8 });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 0,
++                right: 8
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.clear_line(ansi::LineClearMode::Right);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3165:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 8, right });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 8,
++                right
++            }
++        );
+         term.damage.reset(num_cols);
+ 
+         term.reverse_index();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/mod.rs:3169:
+-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 8, right: 8 });
+-        assert_eq!(term.damage.lines[6], LineDamageBounds { line: 6, left: 8, right: 8 });
++        assert_eq!(
++            term.damage.lines[7],
++            LineDamageBounds {
++                line: 7,
++                left: 8,
++                right: 8
++            }
++        );
++        assert_eq!(
++            term.damage.lines[6],
++            LineDamageBounds {
++                line: 6,
++                left: 8,
++                right: 8
++            }
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:38:
+         // https://github.com/rust-lang/regex/blob/061ee815ef2c44101dba7b0b124600fcb03c1912/regex-automata/src/meta/wrappers.rs#L581-L599
+         let has_uppercase = search.chars().any(|c| c.is_uppercase());
+         let syntax_config = SyntaxConfig::new().case_insensitive(!has_uppercase);
+-        let config =
+-            Config::new().minimum_cache_clear_count(Some(3)).minimum_bytes_per_state(Some(10));
++        let config = Config::new()
++            .minimum_cache_clear_count(Some(3))
++            .minimum_bytes_per_state(Some(10));
+         let max_size = config.get_cache_capacity();
+         let thompson_config = ThompsonConfig::new().nfa_size_limit(Some(max_size));
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:71:
+             Direction::Right,
+             has_empty,
+         )?;
+-        let right_rdfa =
+-            LazyDfa::new(search, config, syntax_config, thompson_config, Direction::Left, true)?;
++        let right_rdfa = LazyDfa::new(
++            search,
++            config,
++            syntax_config,
++            thompson_config,
++            Direction::Left,
++            true,
++        )?;
+ 
+-        Ok(RegexSearch { left_fdfa, left_rdfa, right_fdfa, right_rdfa })
++        Ok(RegexSearch {
++            left_fdfa,
++            left_rdfa,
++            right_fdfa,
++            right_rdfa,
++        })
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:107:
+         };
+ 
+         // Create the DFA.
+-        let dfa =
+-            Builder::new().configure(config).syntax(syntax).thompson(thompson).build(search)?;
++        let dfa = Builder::new()
++            .configure(config)
++            .syntax(syntax)
++            .thompson(thompson)
++            .build(search)?;
+ 
+         let cache = dfa.create_cache();
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:115:
+-        Ok(Self { direction, cache, dfa, match_all })
++        Ok(Self {
++            direction,
++            cache,
++            dfa,
++            match_all,
++        })
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:152:
+             Some(max_lines) => {
+                 let line = (start.line + max_lines).grid_clamp(self, Boundary::None);
+                 Point::new(line, self.last_column())
+-            },
++            }
+             _ => end.sub(self, Boundary::None, 1),
+         };
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:191:
+             Some(max_lines) => {
+                 let line = (start.line - max_lines).grid_clamp(self, Boundary::None);
+                 Point::new(line, Column(0))
+-            },
++            }
+             _ => end.add(self, Boundary::None, 1),
+         };
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:264:
+                 warn!("Regex exceeded complexity limit");
+                 debug!("    {err}");
+                 None
+-            },
++            }
+         }
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:288:
+         };
+ 
+         // Get start state for the DFA.
+-        let regex_anchored = if regex.match_all { Anchored::Yes } else { Anchored::No };
++        let regex_anchored = if regex.match_all {
++            Anchored::Yes
++        } else {
++            Anchored::No
++        };
+         let input = Input::new(&[]).anchored(regex_anchored);
+-        let mut state = regex.dfa.start_state_forward(&mut regex.cache, &input).unwrap();
++        let mut state = regex
++            .dfa
++            .start_state_forward(&mut regex.cache, &input)
++            .unwrap();
+ 
+         let mut iter = self.grid.iter_from(start);
+         let mut regex_match = None;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:393:
+                     let start = Point::new(line, last_column - point.column);
+                     iter = self.grid.iter_from(start);
+                     iter.cell()
+-                },
++                }
+             };
+ 
+             // Check for completion before potentially skipping over fullwidth characters.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:421:
+                     // Stop if we found a non-empty match before the linebreak.
+                     Some(_) if (!state.is_dead() || consumed_bytes > 1) && consumed_bytes != 0 => {
+                         break;
+-                    },
++                    }
+                     _ => reset_state!(),
+                 }
+             }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:447:
+                     && iter.point().column < self.last_column() =>
+             {
+                 iter.next();
+-            },
++            }
+             Direction::Right if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) => {
+                 if let Some(Indexed { cell: new_cell, .. }) = iter.next() {
+                     *cell = new_cell;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:454:
+                 }
+                 iter.next();
+-            },
++            }
+             Direction::Left if cell.flags.contains(Flags::WIDE_CHAR_SPACER) => {
+                 if let Some(Indexed { cell: new_cell, .. }) = iter.prev() {
+                     *cell = new_cell;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:460:
+                 }
+ 
+                 let prev = iter.point().sub(self, Boundary::Grid, 1);
+-                if self.grid[prev].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
++                if self.grid[prev]
++                    .flags
++                    .contains(Flags::LEADING_WIDE_CHAR_SPACER)
++                {
+                     iter.prev();
+                 }
+-            },
++            }
+             _ => (),
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:523:
+                     .iter_from(point)
+                     .find(|cell| !cell.flags.intersects(wide_spacer))
+                     .map_or(point, |cell| cell.point)
+-            },
++            }
+             Err(point) => point,
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:532:
+     #[must_use]
+     pub fn semantic_search_right(&self, point: Point) -> Point {
+         match self.inline_search_right(point, self.semantic_escape_chars()) {
+-            Ok(point) => self.grid.iter_from(point).prev().map_or(point, |cell| cell.point),
++            Ok(point) => self
++                .grid
++                .iter_from(point)
++                .prev()
++                .map_or(point, |cell| cell.point),
+             Err(point) => point,
+         }
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:592:
+     /// Find the beginning of the current line across linewraps.
+     pub fn line_search_left(&self, mut point: Point) -> Point {
+         while point.line > self.topmost_line()
+-            && self.grid[point.line - 1i32][self.last_column()].flags.contains(Flags::WRAPLINE)
++            && self.grid[point.line - 1i32][self.last_column()]
++                .flags
++                .contains(Flags::WRAPLINE)
+         {
+             point.line -= 1;
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:605:
+     /// Find the end of the current line across linewraps.
+     pub fn line_search_right(&self, mut point: Point) -> Point {
+         while point.line + 1 < self.screen_lines()
+-            && self.grid[point.line][self.last_column()].flags.contains(Flags::WRAPLINE)
++            && self.grid[point.line][self.last_column()]
++                .flags
++                .contains(Flags::WRAPLINE)
+         {
+             point.line += 1;
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:634:
+         term: &'a Term<T>,
+         regex: &'a mut RegexSearch,
+     ) -> Self {
+-        Self { point: start, done: false, end, direction, term, regex }
++        Self {
++            point: start,
++            done: false,
++            end,
++            direction,
++            term,
++            regex,
++        }
+     }
+ 
+     /// Skip one cell, advancing the origin point to the next one.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:650:
+     /// Get the next match in the specified direction.
+     fn next_match(&mut self) -> Option<Match> {
+         match self.direction {
+-            Direction::Right => self.term.regex_search_right(self.regex, self.point, self.end),
+-            Direction::Left => self.term.regex_search_left(self.regex, self.point, self.end),
++            Direction::Right => self
++                .term
++                .regex_search_right(self.regex, self.point, self.end),
++            Direction::Left => self
++                .term
++                .regex_search_left(self.regex, self.point, self.end),
+         }
+     }
+ }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:709:
+         let end = Point::new(Line(4), Column(2));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(2), Column(2));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:729:
+         let end = Point::new(Line(1), Column(0));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(2), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:744:
+         let mut regex = RegexSearch::new("Ala.*critty").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(25));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+ 
+         // Greedy stopped at dead state.
+         let mut regex = RegexSearch::new("Ala[^y]*critty").unwrap();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:751:
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(15));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:797:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(0), Column(0));
+         let match_end = Point::new(Line(0), Column(9));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:813:
+         let start = Point::new(Line(0), Column(2));
+         let end = Point::new(Line(1), Column(9));
+         let match_start = Point::new(Line(1), Column(0));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:824:
+         let mut regex = RegexSearch::new("alacrit").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(6));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:837:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(0), Column(0));
+         let match_end = Point::new(Line(0), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:847:
+         let mut regex = RegexSearch::new("te.*ing").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(11));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+ 
+         let mut regex = RegexSearch::new("te.*ing").unwrap();
+         let start = Point::new(Line(0), Column(11));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:854:
+         let end = Point::new(Line(0), Column(0));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(end..=start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(end..=start)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:863:
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(8));
+         let match_end = Point::new(Line(0), Column(7));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:873:
+         let mut regex = RegexSearch::new("[^ ]*").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(5));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+ 
+         let mut regex = RegexSearch::new("[^ ]*").unwrap();
+         let start = Point::new(Line(0), Column(5));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:880:
+         let end = Point::new(Line(0), Column(0));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(end..=start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(end..=start)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:888:
+         let mut regex = RegexSearch::new("🦇").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(1));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+ 
+         let mut regex = RegexSearch::new("🦇").unwrap();
+         let start = Point::new(Line(0), Column(1));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:895:
+         let end = Point::new(Line(0), Column(0));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(end..=start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(end..=start)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:913:
+ 
+         // Ensure match is captured when only partially inside range.
+         let mut regex = RegexSearch::new("jarr🦇").unwrap();
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:928:
+         let start = Point::new(Line(0), Column(2));
+         let end = Point::new(Line(1), Column(2));
+         let match_start = Point::new(Line(1), Column(0));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=end)
++        );
+ 
+         let mut regex = RegexSearch::new("xxx").unwrap();
+         let start = Point::new(Line(1), Column(0));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:935:
+         let end = Point::new(Line(0), Column(0));
+         let match_end = Point::new(Line(0), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(end..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(end..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:950:
+         let end = Point::new(Line(1), Column(3));
+         let match_start = Point::new(Line(0), Column(0));
+         let match_end = Point::new(Line(0), Column(2));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("x🦇").unwrap();
+         let start = Point::new(Line(1), Column(2));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:957:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(1), Column(1));
+         let match_end = Point::new(Line(1), Column(3));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:973:
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(3));
+         let match_start = Point::new(Line(0), Column(0));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=end)
++        );
+ 
+         let mut regex = RegexSearch::new(PATTERN).unwrap();
+         let start = Point::new(Line(0), Column(4));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:980:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(1), Column(3));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:994:
+         let end = Point::new(Line(0), Column(4));
+         let match_start = Point::new(Line(0), Column(1));
+         let match_end = Point::new(Line(0), Column(3));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1020:
+         let end = Point::new(Line(1), Column(2));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(1), Column(2));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1030:
+             xxx \n\
+             🦇xx\
+         ");
+-        term.grid[Line(0)][Column(3)].flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
++        term.grid[Line(0)][Column(3)]
++            .flags
++            .insert(Flags::LEADING_WIDE_CHAR_SPACER);
+ 
+         let mut regex = RegexSearch::new("🦇x").unwrap();
+         let start = Point::new(Line(0), Column(0));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1037:
+         let end = Point::new(Line(1), Column(3));
+         let match_start = Point::new(Line(0), Column(3));
+         let match_end = Point::new(Line(1), Column(2));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("🦇x").unwrap();
+         let start = Point::new(Line(1), Column(3));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1044:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(0), Column(3));
+         let match_end = Point::new(Line(1), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("x🦇").unwrap();
+         let start = Point::new(Line(0), Column(0));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1051:
+         let end = Point::new(Line(1), Column(3));
+         let match_start = Point::new(Line(0), Column(2));
+         let match_end = Point::new(Line(1), Column(1));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("x🦇").unwrap();
+         let start = Point::new(Line(1), Column(3));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1058:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(0), Column(2));
+         let match_end = Point::new(Line(1), Column(1));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1092:
+         let end = Point::new(Line(0), Column(2));
+         let match_start = Point::new(Line(0), Column(0));
+         let match_end = Point::new(Line(0), Column(2));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         // Top to bottom.
+         let mut regex = RegexSearch::new("def").unwrap();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1100:
+         let end = Point::new(Line(1), Column(0));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(1), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1127:
+         let mut regex = RegexSearch::new("/github.com|https://github.com").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(17));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1139:
+         let mut regex = RegexSearch::new(";*|rust").unwrap();
+         let start = Point::new(Line(0), Column(0));
+         let end = Point::new(Line(0), Column(3));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(start..=end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(start..=end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1176:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(0), Column(20));
+         let match_end = Point::new(Line(1), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1200:
+         let end = Point::new(Line(1), Column(2));
+         let match_start = Point::new(Line(0), Column(1));
+         let match_end = Point::new(Line(1), Column(1));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("🦇🦇").unwrap();
+         let start = Point::new(Line(1), Column(2));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1207:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(1), Column(1));
+         let match_end = Point::new(Line(0), Column(1));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_end..=match_start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_end..=match_start)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1219:
+         let end = Point::new(Line(1), Column(2));
+         let match_start = Point::new(Line(0), Column(1));
+         let match_end = Point::new(Line(1), Column(0));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("🦇x").unwrap();
+         let start = Point::new(Line(1), Column(2));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1226:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(0), Column(1));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_end..=match_start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_end..=match_start)
++        );
+     }
+ 
+     #[test]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1239:
+         let end = Point::new(Line(1), Column(2));
+         let match_start = Point::new(Line(0), Column(2));
+         let match_end = Point::new(Line(1), Column(0));
+-        assert_eq!(term.regex_search_right(&mut regex, start, end), Some(match_start..=match_end));
++        assert_eq!(
++            term.regex_search_right(&mut regex, start, end),
++            Some(match_start..=match_end)
++        );
+ 
+         let mut regex = RegexSearch::new("🦇x").unwrap();
+         let start = Point::new(Line(1), Column(2));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/term/search.rs:1246:
+         let end = Point::new(Line(0), Column(0));
+         let match_start = Point::new(Line(1), Column(0));
+         let match_end = Point::new(Line(0), Column(2));
+-        assert_eq!(term.regex_search_left(&mut regex, start, end), Some(match_end..=match_start));
++        assert_eq!(
++            term.regex_search_left(&mut regex, start, end),
++            Some(match_end..=match_start)
++        );
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/thread.rs:7:
+     T: Send + 'static,
+     S: Into<String>,
+ {
+-    Builder::new().name(name.into()).spawn(f).expect("thread spawn works")
++    Builder::new()
++        .name(name.into())
++        .spawn(f)
++        .expect("thread spawn works")
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/mod.rs:101:
+     // Default to 'alacritty' terminfo if it is available, otherwise
+     // default to 'xterm-256color'. May be overridden by user's config
+     // below.
+-    let terminfo = if terminfo_exists("alacritty") { "alacritty" } else { "xterm-256color" };
++    let terminfo = if terminfo_exists("alacritty") {
++        "alacritty"
++    } else {
++        "xterm-256color"
++    };
+     unsafe { env::set_var("TERM", terminfo) };
+ 
+     // Advertise 24-bit color support.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/unix.rs:52:
+         libc::ioctl(fd, TIOCSCTTY as _, 0)
+     };
+ 
+-    if res == 0 { Ok(()) } else { Err(Error::last_os_error()) }
++    if res == 0 {
++        Ok(())
++    } else {
++        Err(Error::last_os_error())
++    }
+ }
+ 
+ #[derive(Debug)]
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/unix.rs:76:
+     // Try and read the pw file.
+     let uid = unsafe { libc::getuid() };
+     let status = unsafe {
+-        libc::getpwuid_r(uid, entry.as_mut_ptr(), buf.as_mut_ptr() as *mut _, buf.len(), &mut res)
++        libc::getpwuid_r(
++            uid,
++            entry.as_mut_ptr(),
++            buf.as_mut_ptr() as *mut _,
++            buf.len(),
++            &mut res,
++        )
+     };
+     let entry = unsafe { entry.assume_init() };
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/unix.rs:293:
+                 set_nonblocking(master_fd);
+             }
+ 
+-            Ok(Pty { child, file: File::from(master), signals, sig_id })
+-        },
++            Ok(Pty {
++                child,
++                file: File::from(master),
++                signals,
++                sig_id,
++            })
++        }
+         Err(err) => Err(Error::new(
+             err.kind(),
+             format!(
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/unix.rs:396:
+             Err(err) => {
+                 error!("Error checking child process termination: {err}");
+                 None
+-            },
++            }
+             Ok(None) => None,
+             Ok(exit_status) => Some(ChildEvent::Exited(exit_status)),
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/unix.rs:432:
+ 
+         let ws_xpixel = ws_col * self.cell_width as libc::c_ushort;
+         let ws_ypixel = ws_row * self.cell_height as libc::c_ushort;
+-        Winsize { ws_row, ws_col, ws_xpixel, ws_ypixel }
++        Winsize {
++            ws_row,
++            ws_col,
++            ws_xpixel,
++            ws_ypixel,
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:71:
+                         // Either the pipe is closed or the reader is at its EOF.
+                         // In any case, we are done.
+                         return;
+-                    },
++                    }
+ 
+                     Poll::Ready(Ok(_)) => {
+                         // Keep reading.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:78:
+                         continue;
+-                    },
++                    }
+ 
+                     Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                         // We were interrupted; continue.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:83:
+                         continue;
+-                    },
++                    }
+ 
+                     Poll::Ready(Err(e)) => {
+                         log::error!("error writing to pipe: {}", e);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:88:
+                         return;
+-                    },
++                    }
+ 
+                     Poll::Pending => {
+                         // We are now waiting on the other end to advance. Park the
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:93:
+                         // thread until they do.
+                         thread::park();
+-                    },
++                    }
+                 }
+             }
+         });
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:99:
+ 
+-        Self { interest, pipe: reader, first_register: true, _reader: PhantomData }
++        Self {
++            interest,
++            pipe: reader,
++            first_register: true,
++            _reader: PhantomData,
++        }
+     }
+ 
+     /// Register interest in the reader.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:104:
+     pub fn register(&mut self, poller: &Arc<Poller>, event: Event, mode: PollMode) {
+         let mut interest = self.interest.interest.lock().unwrap();
+-        *interest = Some(Interest { event, poller: poller.clone(), mode });
++        *interest = Some(Interest {
++            event,
++            poller: poller.clone(),
++            mode,
++        });
+ 
+         // Send the event to start off with if we have any data.
+         if (!self.pipe.is_empty() && event.readable) || self.first_register {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:122:
+     pub fn try_read(&mut self, buf: &mut [u8]) -> usize {
+         let waker = Waker::from(self.interest.clone());
+ 
+-        match self.pipe.poll_drain_bytes(&mut Context::from_waker(&waker), buf) {
++        match self
++            .pipe
++            .poll_drain_bytes(&mut Context::from_waker(&waker), buf)
++        {
+             Poll::Pending => 0,
+             Poll::Ready(n) => n,
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:169:
+                         // Either the pipe is closed or the writer is full.
+                         // In any case, we are done.
+                         return;
+-                    },
++                    }
+ 
+                     Poll::Ready(Ok(_)) => {
+                         // Keep writing.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:176:
+                         continue;
+-                    },
++                    }
+ 
+                     Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                         // We were interrupted; continue.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:181:
+                         continue;
+-                    },
++                    }
+ 
+                     Poll::Ready(Err(e)) => {
+                         log::error!("error writing to pipe: {}", e);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:186:
+                         return;
+-                    },
++                    }
+ 
+                     Poll::Pending => {
+                         // We are now waiting on the other end to advance. Park the
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:191:
+                         // thread until they do.
+                         thread::park();
+-                    },
++                    }
+                 }
+             }
+         });
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:197:
+ 
+-        Self { interest, pipe: writer, _reader: PhantomData }
++        Self {
++            interest,
++            pipe: writer,
++            _reader: PhantomData,
++        }
+     }
+ 
+     /// Register interest in the writer.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:202:
+     pub fn register(&self, poller: &Arc<Poller>, event: Event, mode: PollMode) {
+         let mut interest = self.interest.interest.lock().unwrap();
+-        *interest = Some(Interest { event, poller: poller.clone(), mode });
++        *interest = Some(Interest {
++            event,
++            poller: poller.clone(),
++            mode,
++        });
+ 
+         // Send the event to start off with if we have room for data.
+         if !self.pipe.is_full() && event.writable {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:219:
+     pub fn try_write(&mut self, buf: &[u8]) -> usize {
+         let waker = Waker::from(self.interest.clone());
+ 
+-        match self.pipe.poll_fill_bytes(&mut Context::from_waker(&waker), buf) {
++        match self
++            .pipe
++            .poll_fill_bytes(&mut Context::from_waker(&waker), buf)
++        {
+             Poll::Pending => 0,
+             Poll::Ready(n) => n,
+         }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/blocking.rs:264:
+             };
+ 
+             if send_event {
+-                interest.poller.post(CompletionPacket::new(interest.event)).ok();
++                interest
++                    .poller
++                    .post(CompletionPacket::new(interest.event))
++                    .ok();
+ 
+                 // Clear the event if we're in oneshot mode.
+                 if matches!(interest.mode, PollMode::Oneshot | PollMode::EdgeOneshot) {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/child.rs:40:
+     let mut exit_code = 0_u32;
+     let child_handle = event_tx.child_handle.load(Ordering::Relaxed) as HANDLE;
+     let status = unsafe { GetExitCodeProcess(child_handle, &mut exit_code) };
+-    let exit_status = if status == FALSE { None } else { Some(ExitStatus::from_raw(exit_code)) };
++    let exit_status = if status == FALSE {
++        None
++    } else {
++        Some(ExitStatus::from_raw(exit_code))
++    };
+     event_tx.sender.send(ChildEvent::Exited(exit_status)).ok();
+ 
+     let interest = event_tx.interest.lock().unwrap();
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/child.rs:47:
+     if let Some(interest) = interest.as_ref() {
+-        interest.poller.post(CompletionPacket::new(interest.event)).ok();
++        interest
++            .poller
++            .post(CompletionPacket::new(interest.event))
++            .ok();
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/child.rs:99:
+     }
+ 
+     pub fn register(&self, poller: &Arc<Poller>, event: Event) {
+-        *self.interest.lock().unwrap() = Some(Interest { poller: poller.clone(), event });
++        *self.interest.lock().unwrap() = Some(Interest {
++            poller: poller.clone(),
++            event,
++        });
+     }
+ 
+     pub fn deregister(&self) {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/conpty.rs:54:
+             Some(conpty) => {
+                 info!("Using conpty.dll for pseudoconsole");
+                 conpty
+-            },
++            }
+             None => {
+                 // Cannot load conpty.dll - use the standard Windows API.
+                 info!("Using Windows API for pseudoconsole");
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/conpty.rs:63:
+                     resize: ResizePseudoConsole,
+                     close: ClosePseudoConsole,
+                 }
+-            },
++            }
+         }
+     }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/conpty.rs:210:
+         Some(custom_env_block) => {
+             creation_flags |= CREATE_UNICODE_ENVIRONMENT;
+             custom_env_block.as_ptr() as *mut std::ffi::c_void
+-        },
++        }
+         None => ptr::null_mut(),
+     };
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/conpty.rs:238:
+     let conout = UnblockedReader::new(conout, PIPE_CAPACITY);
+ 
+     let child_watcher = ChildExitWatcher::new(proc_info.hProcess)?;
+-    let conpty = Conpty { handle: pty_handle as HPCON, api };
++    let conpty = Conpty {
++        handle: pty_handle as HPCON,
++        api,
++    };
+ 
+     Ok(Pty::new(conpty, conout, conin, child_watcher))
+ }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/conpty.rs:311:
+     fn from(window_size: WindowSize) -> Self {
+         let lines = window_size.num_lines;
+         let columns = window_size.num_cols;
+-        COORD { X: columns as i16, Y: lines as i16 }
++        COORD {
++            X: columns as i16,
++            Y: lines as i16,
++        }
+     }
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/mod.rs:44:
+         conin: impl Into<WritePipe>,
+         child_watcher: ChildExitWatcher,
+     ) -> Self {
+-        Self { backend: backend.into(), conout: conout.into(), conin: conin.into(), child_watcher }
++        Self {
++            backend: backend.into(),
++            conout: conout.into(),
++            conin: conin.into(),
++            child_watcher,
++        }
+     }
+ 
+     pub fn child_watcher(&self) -> &ChildExitWatcher {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/mod.rs:68:
+         interest: polling::Event,
+         poll_opts: polling::PollMode,
+     ) -> io::Result<()> {
+-        self.conin.register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
+-        self.conout.register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
+-        self.child_watcher.register(poll, with_key(interest, PTY_CHILD_EVENT_TOKEN));
++        self.conin
++            .register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
++        self.conout
++            .register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
++        self.child_watcher
++            .register(poll, with_key(interest, PTY_CHILD_EVENT_TOKEN));
+ 
+         Ok(())
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/tty/windows/mod.rs:82:
+         interest: polling::Event,
+         poll_opts: polling::PollMode,
+     ) -> io::Result<()> {
+-        self.conin.register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
+-        self.conout.register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
+-        self.child_watcher.register(poll, with_key(interest, PTY_CHILD_EVENT_TOKEN));
++        self.conin
++            .register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
++        self.conout
++            .register(poll, with_key(interest, PTY_READ_WRITE_TOKEN), poll_opts);
++        self.child_watcher
++            .register(poll, with_key(interest, PTY_CHILD_EVENT_TOKEN));
+ 
+         Ok(())
+     }
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:11:
+ 
+ /// Possible vi mode motion movements.
+ #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
++#[cfg_attr(
++    feature = "serde",
++    derive(Serialize, Deserialize),
++    serde(rename_all = "lowercase")
++)]
+ pub enum ViMotion {
+     /// Move up.
+     Up,
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:77:
+                 if self.point.line > term.topmost_line() {
+                     self.point.line -= 1;
+                 }
+-            },
++            }
+             ViMotion::Down => {
+                 if self.point.line + 1 < term.screen_lines() as i32 {
+                     self.point.line += 1;
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:84:
+                 }
+-            },
++            }
+             ViMotion::Left => {
+                 self.point = term.expand_wide(self.point, Direction::Left);
+                 let wrap_point = Point::new(self.point.line - 1, term.last_column());
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:94:
+                 } else {
+                     self.point.column = Column(self.point.column.saturating_sub(1));
+                 }
+-            },
++            }
+             ViMotion::Right => {
+                 self.point = term.expand_wide(self.point, Direction::Right);
+                 if is_wrap(term, self.point) {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:102:
+                 } else {
+                     self.point.column = min(self.point.column + 1, term.last_column());
+                 }
+-            },
++            }
+             ViMotion::First => {
+                 self.point = term.expand_wide(self.point, Direction::Left);
+                 while self.point.column == 0
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:112:
+                     self.point.line -= 1;
+                 }
+                 self.point.column = Column(0);
+-            },
++            }
+             ViMotion::Last => self.point = last(term, self.point),
+             ViMotion::FirstOccupied => self.point = first_occupied(term, self.point),
+             ViMotion::High => {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:119:
+                 let line = Line(-(term.grid().display_offset() as i32));
+-                let col = first_occupied_in_line(term, line).unwrap_or_default().column;
++                let col = first_occupied_in_line(term, line)
++                    .unwrap_or_default()
++                    .column;
+                 self.point = Point::new(line, col);
+-            },
++            }
+             ViMotion::Middle => {
+                 let display_offset = term.grid().display_offset() as i32;
+                 let line = Line(-display_offset + term.screen_lines() as i32 / 2 - 1);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:126:
+-                let col = first_occupied_in_line(term, line).unwrap_or_default().column;
++                let col = first_occupied_in_line(term, line)
++                    .unwrap_or_default()
++                    .column;
+                 self.point = Point::new(line, col);
+-            },
++            }
+             ViMotion::Low => {
+                 let display_offset = term.grid().display_offset() as i32;
+                 let line = Line(-display_offset + term.screen_lines() as i32 - 1);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:132:
+-                let col = first_occupied_in_line(term, line).unwrap_or_default().column;
++                let col = first_occupied_in_line(term, line)
++                    .unwrap_or_default()
++                    .column;
+                 self.point = Point::new(line, col);
+-            },
++            }
+             ViMotion::SemanticLeft => {
+                 self.point = semantic(term, self.point, Direction::Left, Side::Left);
+-            },
++            }
+             ViMotion::SemanticRight => {
+                 self.point = semantic(term, self.point, Direction::Right, Side::Left);
+-            },
++            }
+             ViMotion::SemanticLeftEnd => {
+                 self.point = semantic(term, self.point, Direction::Left, Side::Right);
+-            },
++            }
+             ViMotion::SemanticRightEnd => {
+                 self.point = semantic(term, self.point, Direction::Right, Side::Right);
+-            },
++            }
+             ViMotion::WordLeft => {
+                 self.point = word(term, self.point, Direction::Left, Side::Left);
+-            },
++            }
+             ViMotion::WordRight => {
+                 self.point = word(term, self.point, Direction::Right, Side::Left);
+-            },
++            }
+             ViMotion::WordLeftEnd => {
+                 self.point = word(term, self.point, Direction::Left, Side::Right);
+-            },
++            }
+             ViMotion::WordRightEnd => {
+                 self.point = word(term, self.point, Direction::Right, Side::Right);
+-            },
++            }
+             ViMotion::Bracket => self.point = term.bracket_search(self.point).unwrap_or(self.point),
+             ViMotion::ParagraphUp => {
+                 // Skip empty lines until we find the next paragraph,
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:167:
+                     .find(|line| term.grid()[Line(*line)].is_clear())
+                     .map_or(topmost_line, Line);
+                 self.point.column = Column(0);
+-            },
++            }
+             ViMotion::ParagraphDown => {
+                 // Skip empty lines until we find the next paragraph,
+                 // then skip over the paragraph until we reach the next empty line.
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:177:
+                     .find(|line| term.grid()[Line(*line)].is_clear())
+                     .map_or(bottommost_line, Line);
+                 self.point.column = Column(0);
+-            },
++            }
+         }
+ 
+         term.scroll_to_point(self.point);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:192:
+         let line = (self.point.line - lines).grid_clamp(term, Boundary::Grid);
+ 
+         // Find the first occupied cell after scrolling has been performed.
+-        let column = first_occupied_in_line(term, line).unwrap_or_default().column;
++        let column = first_occupied_in_line(term, line)
++            .unwrap_or_default()
++            .column;
+ 
+         // Move cursor.
+         self.point = Point::new(line, column);
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:282:
+         // Do not expand when currently on a semantic escape char.
+         let cell = &term.grid()[point];
+         if term.semantic_escape_chars().contains(cell.c)
+-            && !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
++            && !cell
++                .flags
++                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+         {
+             point
+         } else if direction == Direction::Left {
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:392:
+ /// Check if cell at point contains whitespace.
+ fn is_space<T>(term: &Term<T>, point: Point) -> bool {
+     let cell = &term.grid()[point.line][point.column];
+-    !cell.flags().intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
++    !cell
++        .flags()
++        .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+         && (cell.c == ' ' || cell.c == '\t')
+ }
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:448:
+         let mut term = term();
+         term.grid_mut()[Line(0)][Column(0)].c = 'a';
+         term.grid_mut()[Line(0)][Column(1)].c = '汉';
+-        term.grid_mut()[Line(0)][Column(1)].flags.insert(Flags::WIDE_CHAR);
++        term.grid_mut()[Line(0)][Column(1)]
++            .flags
++            .insert(Flags::WIDE_CHAR);
+         term.grid_mut()[Line(0)][Column(2)].c = ' ';
+-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR_SPACER);
++        term.grid_mut()[Line(0)][Column(2)]
++            .flags
++            .insert(Flags::WIDE_CHAR_SPACER);
+         term.grid_mut()[Line(0)][Column(3)].c = 'a';
+ 
+         let mut cursor = ViModeCursor::new(Point::new(Line(0), Column(1)));
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:482:
+         term.grid_mut()[Line(0)][Column(1)].c = 'x';
+         term.grid_mut()[Line(0)][Column(2)].c = ' ';
+         term.grid_mut()[Line(0)][Column(3)].c = 'y';
+-        term.grid_mut()[Line(0)][Column(19)].flags.insert(Flags::WRAPLINE);
+-        term.grid_mut()[Line(1)][Column(19)].flags.insert(Flags::WRAPLINE);
++        term.grid_mut()[Line(0)][Column(19)]
++            .flags
++            .insert(Flags::WRAPLINE);
++        term.grid_mut()[Line(1)][Column(19)]
++            .flags
++            .insert(Flags::WRAPLINE);
+         term.grid_mut()[Line(2)][Column(0)].c = 'z';
+         term.grid_mut()[Line(2)][Column(1)].c = ' ';
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:693:
+         term.grid_mut()[Line(0)][Column(0)].c = 'a';
+         term.grid_mut()[Line(0)][Column(1)].c = ' ';
+         term.grid_mut()[Line(0)][Column(2)].c = '汉';
+-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
++        term.grid_mut()[Line(0)][Column(2)]
++            .flags
++            .insert(Flags::WIDE_CHAR);
+         term.grid_mut()[Line(0)][Column(3)].c = ' ';
+-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
++        term.grid_mut()[Line(0)][Column(3)]
++            .flags
++            .insert(Flags::WIDE_CHAR_SPACER);
+         term.grid_mut()[Line(0)][Column(4)].c = ' ';
+         term.grid_mut()[Line(0)][Column(5)].c = 'a';
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:769:
+         term.grid_mut()[Line(0)][Column(0)].c = 'a';
+         term.grid_mut()[Line(0)][Column(1)].c = ' ';
+         term.grid_mut()[Line(0)][Column(2)].c = '汉';
+-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
++        term.grid_mut()[Line(0)][Column(2)]
++            .flags
++            .insert(Flags::WIDE_CHAR);
+         term.grid_mut()[Line(0)][Column(3)].c = ' ';
+-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
++        term.grid_mut()[Line(0)][Column(3)]
++            .flags
++            .insert(Flags::WIDE_CHAR_SPACER);
+         term.grid_mut()[Line(0)][Column(4)].c = ' ';
+         term.grid_mut()[Line(0)][Column(5)].c = 'a';
+ 
+Diff in /workspaces/sodashiitsu-rust/third_party/alacritty_terminal/src/vi_mode.rs:860:
+         term.grid_mut()[Line(0)][Column(0)].c = 'x';
+         term.grid_mut()[Line(0)][Column(1)].c = 'x';
+         term.grid_mut()[Line(0)][Column(2)].c = '－';
+-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
++        term.grid_mut()[Line(0)][Column(2)]
++            .flags
++            .insert(Flags::WIDE_CHAR);
+         term.grid_mut()[Line(0)][Column(3)].c = ' ';
+-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
++        term.grid_mut()[Line(0)][Column(3)]
++            .flags
++            .insert(Flags::WIDE_CHAR_SPACER);
+         term.grid_mut()[Line(0)][Column(4)].c = 'x';
+         term.grid_mut()[Line(0)][Column(5)].c = 'x';
+ 
+Error: file `/workspaces/sodashiitsu-rust/third_party/alacritty_terminal/tests/ref.rs` does not exist

@@ -26,3 +26,4 @@ fixtures/perf/*.bin binary
 tools/compat/terminal/kernel.patch -text whitespace=-blank-at-eol
 third_party/alacritty_terminal/** -text
 tools/compat/terminal/*.json -text
+.aidev/works/20261114-terminal-core-adoption/workspace-fmt.txt -text whitespace=-blank-at-eol,-blank-at-eof
