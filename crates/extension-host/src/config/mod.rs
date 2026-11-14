@@ -1,6 +1,6 @@
 //! Strict extension configuration. A ValidatedEntry proves only schema validity,
 //! never project approval or permission to spawn. The host must recheck those.
-mod fields;
+pub(crate) mod fields;
 mod schema;
 pub mod unicode;
 pub use crate::launch::Scope;

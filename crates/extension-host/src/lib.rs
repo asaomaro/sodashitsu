@@ -13,3 +13,8 @@ pub mod request;
 
 #[cfg(feature = "config")]
 pub mod config;
+
+#[cfg(feature = "config")]
+pub mod approval;
+#[cfg(feature = "config")]
+pub mod state;

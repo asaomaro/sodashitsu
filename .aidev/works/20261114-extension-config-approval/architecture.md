@@ -53,7 +53,7 @@ stateDiagram-v2
 ## 設計判断 / 未検証
 - JSON grammarはRawValueへ委譲し、schemaの有限な深さだけ歩く。未知deep fieldでstack/treeを増やさない。
 - Unicode rangeを原典Node17に固定、暗号はsha2/getrandomの既存実装を使う。Nodeをbackendのschema/hash実行に呼ばない。
-- arbitrary legacy atのICU照合順は同等と主張せず、256超の自動間引きではD3により保持/明示拒否。ISO時刻と有効な従来ファイルの通常操作を実証する。
+- arbitrary legacy atのICU照合順は同等と主張せず、256超の自動間引きで原典のUTF16 maxが選んだstampが非ISOならD3により保持/明示拒否。比較に使われない片側atが非ISOでも、選択stampが全て固定ISOなら通常通り比較する。ISO時刻と有効な従来ファイルの通常操作を実証する。
 - F11の遅延write windowはcommit/cancelの所有を下位で分離することで閉じる。開始済syscallを後から取消すこと、OS hard realtimeの2s上限を保証するとは言わない。
 - 共通persistのAPI名/型は別workで最終確定する。変更があればこのworkのdesign/architectureへ決定記録を追加してからstoreを実装する。別workでschemaを重複させない。
 

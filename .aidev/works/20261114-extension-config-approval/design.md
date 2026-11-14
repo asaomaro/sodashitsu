@@ -35,7 +35,7 @@ root discoveryはworkspace cwdから.git/HEAD/gitdir/bare configを走査し、g
 - lockはcreate-new0600/random mark。bounded/no-followで自分のmarkとidentityを確かめ、所有を失ったらcommitしない。staleはmtime/ino/contentを再確認し、他ownerのlockや置換されたlockを削除しない。
 - operationはPreparing/Cancelled/Committing/DoneのCASでcancelと最終renameの権利を一意にする。cancelが先なら以降commit不可。commitが先なら開始済syscallは取り消せないため、2sの待機期限ではCommitInProgressを返しPendingWriteで結果を追う。busy/lock/workerは実完了まで解放しない。準備中の遅いread/atomic準備の後に、取消を無視して新しいrenameを始めない。
 - approvalはlock後にloadし直しfuture/unreadableを上書きしない。corrupt/missingは再作成可。revokeの変更なしは書かず成功、corruptの修復は省略しない。stateは元のsession単一writer前提を明示し、同じinstanceの同時変更はserializeまたはBusyで失わない。
-- 正常なstore生成のISO atはUTF16順でtrimし256件、同順位はstable。非ISO atを伴う自動trimが必要ならD3により書換えを明示拒否し全recordを保持する。read/lookup/revokeは対応する。任意外部atのICU順同等を達成済みとしない。
+- 正常なstore生成のISO atはUTF16順でtrimし256件、同順位はstable。原典のUTF16 maxで選ばれた比較用stampが非ISOとなる自動trimならD3により書換えを明示拒否し全recordを保持する。read/lookup/revokeは対応する。任意外部atのICU順同等を達成済みとしない。
 
 ## 上位hostの責務 / エラー
 このworkはspawnしない。hostは現在のroot/設定/承認/無効記録を起動直前に再読込し、ValidatedEntry/対応digest/approval一致/無効でないことを確認する。古いcacheだけで実行しない。承認/取消の保存が未確定なら新しい起動を見送り、取消対象runは隔離/停止する。別process/sandboxの代用ではない。問題の値やコマンドをDebug/server診断へ出さない。

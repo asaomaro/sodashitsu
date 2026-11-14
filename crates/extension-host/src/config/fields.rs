@@ -33,6 +33,11 @@ impl<'a> Fields<'a> {
     pub fn get(&self, name: &str) -> Option<RawJson<'a>> {
         self.0.iter().find(|f| f.key.matches(name)).map(|f| f.value)
     }
+    pub fn has_unknown(&self, allowed: &[&str]) -> bool {
+        self.0
+            .iter()
+            .any(|f| !allowed.iter().any(|s| f.key.matches(s)))
+    }
     pub fn unknown_names(&self, allowed: &[&str]) -> Vec<String> {
         self.0
             .iter()

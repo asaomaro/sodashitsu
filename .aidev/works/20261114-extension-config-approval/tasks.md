@@ -16,8 +16,8 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       依存: T1
       AC: AC1
       点検: 独立taskcheck（設定/許可入力）、local commit
-- [ ] T3: digest/instance key/ApprovalSet/ordered Stateの純粋model
-      対象: crates/extension-host/src/approval.rs/state.rs/lib.rs/Cargo.toml、tests/approval.rs/state.rs、Cargo.lock。research A3/F7–F9/F12。
+- [x] T3: digest/instance key/ApprovalSet/ordered Stateの純粋model
+      対象: crates/extension-host/src/approval.rs/state.rs/lib.rs/Cargo.toml、tests/approval.rs/state.rs、config/fields.rs共用判定、Cargo.lock。research A3/F7–F9/F12。
       依存: T2
       AC: AC3, AC4
       点検: 独立taskcheck（承認鍵/保存schema）、local commit

@@ -23,3 +23,9 @@
 - 決定: 設定/保存schemaのstring min/maxはcode points、request headerやroot/logの手書きlengthはUTF16。UTF16保有/escapeは変更しない。
 - 理由 / 代替案: 一律UTF16上限にすると旧環境で有効なemoji設定を拒否する。
 - 影響: 初稿researchの長さ断定を追加記録で訂正し、design/requirementsを更新。追加20edgeCasesで区別を検証。
+
+## D6: 補助APIの入力不変条件とretention対象を明記
+- 背景: taskcheck中にstate setterの長さ制約とD3の対象stampについてrootへ一次事実の質問があった。指摘件数は0。
+- 決定: 旧setDisabledに直接の長さ検査はなく、旧file schemaはZod codepoint160。新plan_setには同じfile制約のInvalidKey guardを追加し、書いた直後に読めないstateを作らない。通常instance keyはASCII最大137で影響なし。D3はUTF16 maxで選んだ比較用stampだけが対象、選ばれない非ISO atは保持したまま通常比較する。
+- 理由 / 代替案: 不要なAPI上の入力差を隠さず、元のstamp選択とlocale比較を混同しない。
+- 影響: 混在atを原典で追加採取して検証し文書表現を明確化。Zod prototype strict branchもrootで追加確認し、unplanned lookup累計は3（Scope再利用/Zod長さ/Zod strict branch）。

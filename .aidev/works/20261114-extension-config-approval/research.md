@@ -47,3 +47,6 @@ Rust serde Valueでgolden全体を読むtest harnessがstateの孤立surrogate�
 
 ## T2一次確認: Zod文字数はcode point
 追加emoji oracleでdescription101個がacceptedになり、初稿F1の「JS UTF16長」が誤りと判明。rootが原典依存Zod4.6.5のv4/core/checks.js:265–312とutil.js:604 codePointLengthを直読。Zod string min/maxはUnicode code points（有効surrogate pairは1、孤立unitは1）。手書きparseExtRequestのlength/log slice/root discoveryのreal.lengthはUTF16のまま。この違いを実装/文書へ反映する。fixtureにZod2source hashと追加6境界、計20edgeCasesを採取。unplanned lookupはScope再利用の探索とZod内部確認の2件。
+
+## T3追加oracle
+原典private trimを型消去後のmoduleからexportするだけで呼び、257件のISO/legacy 2系列（expected retained ids、legacyはD3でRust拒否）を採取。原典ApprovalStoreのapprove/deny/revokeApproved/reapprove/revoke 5操作とStateStoreのprune/enable/corrupt・future再作成/上限7操作を自前tempだけで実行し、結果と次状態を保存する。関数bodyは無改変、trim sourcehashと変換方法をfixtureへ記録。
