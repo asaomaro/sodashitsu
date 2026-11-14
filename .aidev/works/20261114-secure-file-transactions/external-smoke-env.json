@@ -1,0 +1,12 @@
+{
+  "head": "03b2f879b7f2b712110629f2ec84f0d86067d761",
+  "external_worktree": "/tmp/soda-persist-external-6sg919_8/worktree",
+  "root": "/workspaces/sodashiitsu-rust",
+  "commands": 9,
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "temp_fs": "ext2/ext3",
+  "config_sha256": "65e68b206eb0cec9ccafbbf77d6d043713527c0517a3c56587bd424ecc0495d6",
+  "cargo_target_dir": "/workspaces/sodashiitsu-rust/target",
+  "exit": 0,
+  "config_restored": true
+}

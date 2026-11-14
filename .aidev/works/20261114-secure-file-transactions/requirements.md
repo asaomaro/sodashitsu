@@ -20,11 +20,11 @@ Cancelと最終commit権は一意に決まり、cancelが先なら以後rename�
 Atomicはcreate時0600、同parentのprivate tempからrenameし、自分のtempだけcleanup。lockはcreate-new0600/random mark、bounded/no-followでmarkとidentityを検査し、別のowner/置換lockを削除しない。実装時にfsync/永続保証の範囲を明記する。
 
 ## 完了条件
-- [ ] AC1: 実一時fileと注入IOでmissing/symlink/非通常/owner/mode/size/growth/短読みに対するsame-fd bounded readを検証し、file bytesの複製と保持を有限にする。
-- [ ] AC2: 2 workerまでの上限とbusy/permitの実完了までの保持、待機/遅延read中のtimeout/drop/cancelを確認し、取り残した仕事を無限に追加しない。
-- [ ] AC3: atomic replaceがcreate時0600で部分fileを公開せず、cancelがcommit権より先なら後続renameしない。commitが先ならInProgressから成功/失敗を確認でき、虚偽の取消成功を返さない。原典probeと同じ遅延窓を回帰試験にする。
-- [ ] AC4: 複数instanceのlock競合、mark/identity/owner喪失、stale二重確認、途中失敗/取消時cleanupを試験し、他のlock/tempや新しい対象を消さない。
-- [ ] AC5: 一時dirのみのrelease persistence_smoke、workspace fmt/clippy/tests/build/外部worktreeの全smoke、独立taskcheck/cross/final reviewを通す。public契約/制約/証跡をconfig-approvalのT4へ渡し、task別local commit後も作業を続ける。
+- [x] AC1: 実一時fileと注入IOでmissing/symlink/非通常/owner/mode/size/growth/短読みに対するsame-fd bounded readを検証し、file bytesの複製と保持を有限にする。
+- [x] AC2: 2 workerまでの上限とbusy/permitの実完了までの保持、待機/遅延read中のtimeout/drop/cancelを確認し、取り残した仕事を無限に追加しない。
+- [x] AC3: atomic replaceがcreate時0600で部分fileを公開せず、cancelがcommit権より先なら後続renameしない。commitが先ならInProgressから成功/失敗を確認でき、虚偽の取消成功を返さない。原典probeと同じ遅延窓を回帰試験にする。
+- [x] AC4: 複数instanceのlock競合、mark/identity/owner喪失、stale二重確認、途中失敗/取消時cleanupを試験し、他のlock/tempや新しい対象を消さない。
+- [x] AC5: 一時dirのみのrelease persistence_smoke、workspace fmt/clippy/tests/build/外部worktreeの全smoke、独立taskcheck/cross/final reviewを通す。public契約/制約/証跡をconfig-approvalのT4へ渡し、task別local commit後も作業を続ける。
 
 ## 未確定事項
 原典と既存Rust/nix/stdのAPI、実fd/parent/renameの所有、operation outcome/worker/dropの責任をresearch/design/architectureで固定する。UI変更なし。

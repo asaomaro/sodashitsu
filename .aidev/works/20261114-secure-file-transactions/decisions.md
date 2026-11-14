@@ -29,3 +29,9 @@
 - 決定: test工程の不足test追加として5件目file/9件目lock/owner検査unitを追加。製品logicは変更しない。owner変更の実chownは行わずmetadata注入で拒否分岐を検証、実owner変更競合は未検証とする。
 - 理由 / 代替案: 元source/live/stateへの書込みや権限変更を必要としない試験で、受入に対応する観測を増やす。
 - 影響: 全workspace 121 tests/0 failed/0 ignored（compile-fail 2を含む）。このtest差分も最終独立reviewへ渡す。crossは製品差分101b1beまで0件で完了済み。
+
+## D6: task履歴を保持してlocal deliverし、config-approvalへ戻る
+- 背景: 全体121tests/外部9smoke/最終独立review0で本共通層の受入が完了。
+- 決定: bb352a0/b56ed94/1f27de8/01578a9/101b1be/03b2f87のtask履歴を保持し、local deliverする。直後にextension-config-approval T4へ進む。途中push/PR/squash/rebaseはしない。
+- 理由 / 代替案: 利用者の全task自律進行/最後にまとめてpush指示が優先。tracker none、remote未設定のため外部issue/default remote照合は省略。推測してremoteを作らない。
+- 影響: parent全体T4/T6は未完了。公開contractはdocs/compat.md「共通persistと保存結果」、証跡test-result.md/external-smoke-env.json。storeは同一pool共有/lease下再読込/commit結果追跡を結線する。

@@ -31,7 +31,7 @@ operation→same-fd file→atomic single owner→lockとatomic結線→smoke/doc
       依存: T4
       AC: AC5
       点検: cross/finalへ集約、targeted smoke後local commit
-- [ ] T6: 全体検証/独立review/着地（test/review工程で消化）
+- [x] T6: 全体検証/独立review/着地（test/review工程で消化）
       対象: 現work test-result/review/evidence、fmt/clippy/allfeatures tests/default+release/外部worktree全smoke、dependency/source pin、config-approvalへのcontract引継ぎ記録。
       依存: T5
       AC: AC1, AC2, AC3, AC4, AC5
