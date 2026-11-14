@@ -3,6 +3,7 @@
 pub mod flow;
 pub mod launch;
 pub mod lines;
+pub mod logs;
 
 #[cfg(feature = "process")]
 pub mod process;

@@ -1,0 +1,19 @@
+# 決定記録
+
+## D1: W2aの受信流量と標準エラーログを次の結合単位にする
+- 背景: line/process/flow/requestの独立部品は着地したが実readへrateが未結線。
+- 決定: byte/request/stderrの制限をprocessへ結線し、表示可能な有限ログを追加するfull/autonomous workを進める。
+- 理由 / 代替案: 非改行floodもread時点で課金する必要があり、header後の制御では不足する。登録/承認等のhost全体は別に扱う。
+- 影響: 基点76d1340。task別local commit、途中pushなし、履歴保持、完了後も停止せず次workへ。原典/live/state不変更。
+
+## D2: 原典定数の確認
+- 背景: requirements草稿のring500行は誤記。
+- 決定: 原典extension.ts:72をrootが直読し200行へ訂正。
+- 理由 / 代替案: 既存互換を優先する。
+- 影響: design/oracle/testは200行を固定。
+
+## D3: Node固有の未完UTF8保留を保持
+- 背景: 初回oracle比較でED A0をstdが即置換、Nodeが保留していた。
+- 決定: 原典StringDecoderの広告幅による末尾保留を実装し、完成列/EOFはlossy復号する。
+- 理由 / 代替案: stdのvalid_up_toだけではログ出力の時点が変わる。
+- 影響: designの復号方式を追記し、UTF16/carry/ringの上限は不変。再探索1件として計上する。
