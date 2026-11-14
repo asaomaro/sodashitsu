@@ -1,5 +1,6 @@
 //! Extension framing, launch preparation and opt-in process transport.
 //! Registry, authorization and routing controllers are not implemented yet.
+pub mod flow;
 pub mod launch;
 pub mod lines;
 
