@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 
 import terminal_engine_memory as p
+from compare_cells import summarize_pairs
 
 
 def ready(implementation='candidate'):
@@ -35,6 +36,38 @@ def manifest_for(artifact):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_rich_ready_requires_actual_combining_text_and_encoded_input_bytes(self):
+        value = dict(ready(), state='rich', histories=[5000], inputBytes=len(p.RICH_INPUT),
+                     firstLine='e\u0301漢字 LINK', cursor=[0, 42])
+        p.validate_ready(value, 'candidate', 1, 6, 'rich')
+        value['firstLine'] = r'\x1b[38;2;12;34;56m'
+        with self.assertRaisesRegex(p.ProtocolError, 'firstLine'):
+            p.validate_ready(value, 'candidate', 1, 6, 'rich')
+
+    def test_ready_cost_records_are_process_counters_not_idle_sample_cpu(self):
+        result = p.run_trial(child(), 'candidate', 1, 6, 'empty', 0, sampler=sample)
+        self.assertIsNone(result['failure'])
+        self.assertGreater(result['readyElapsedSeconds'], 0)
+        self.assertGreater(result['clockTicksPerSecond'], 0)
+        self.assertGreaterEqual(result['cpuTicksAtReady'], 0)
+        self.assertGreater(result['processStartTime'], 0)
+
+    def test_paired_stats_keep_artifact_roles_and_repetitions_distinct(self):
+        trials = []
+        for role, memory, ticks in [('baseline', 200, 20), ('candidate', 100, 10)]:
+            for repetition in range(3):
+                fragment = sample([], 5)
+                for item in fragment['trial']['samples']:
+                    item['memoryBytes'] = memory
+                trials.append({'profile': 6, 'panes': 32, 'state': 'rich', 'comparisonRole': role,
+                               'repetition': repetition, 'failure': None, 'exit': 0,
+                               'phases': {'natural': fragment}, 'cpuTicksAtReady': ticks,
+                               'clockTicksPerSecond': 100, 'readyElapsedSeconds': .5})
+        result = summarize_pairs(trials, 3)[0]
+        self.assertEqual(result['candidateToBaselinePssRatio'], .5)
+        self.assertEqual(result['candidateToBaselineReadyCpuRatio'], .5)
+        with self.assertRaisesRegex(p.ProtocolError, 'repetitions'):
+            summarize_pairs(trials[:-1], 3)
     def test_observation_types_and_real_history_cannot_be_faked(self):
         value = ready()
         p.validate_ready(value, 'candidate', 1, 6, 'empty')

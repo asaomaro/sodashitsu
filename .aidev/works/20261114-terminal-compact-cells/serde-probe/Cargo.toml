@@ -1,0 +1,8 @@
+[workspace]
+[package]
+name="cell-serde-baseline"
+version="0.0.0"
+edition="2024"
+[dependencies]
+alacritty_terminal={path="/workspaces/sodashiitsu-rust/third_party/alacritty_terminal",default-features=false,features=["serde"]}
+serde_json="1"

@@ -8,17 +8,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.len() != 3
         || !["1", "9", "32"].contains(&args[0].as_str())
         || !["6", "11"].contains(&args[1].as_str())
-        || !["empty", "history"].contains(&args[2].as_str())
+        || !["empty", "history", "rich"].contains(&args[2].as_str())
     {
-        return Err("expected panes(1|9|32) profile(6|11) state(empty|history)".into());
+        return Err("expected panes(1|9|32) profile(6|11) state(empty|history|rich)".into());
     }
     let panes: usize = args[0].parse()?;
     let profile: u8 = args[1].parse()?;
     let state = &args[2];
-    let input = if state == "history" {
-        ("x".repeat(120) + "\r\n").repeat(6000)
-    } else {
-        String::new()
+    let input = match state.as_str() {
+        "history" => ("x".repeat(120) + "\r\n").repeat(6000),
+        "rich" => "\x1b[38;2;12;34;56m\x1b]8;id=shared;https://example.test/\x1b\\e\u{301}漢字 LINK\x1b[0m\x1b]8;;\x1b\\\r\n".repeat(6000),
+        _ => String::new(),
     };
     let mut sessions = Vec::with_capacity(panes);
     for _ in 0..panes {

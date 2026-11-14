@@ -1,0 +1,2 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `release` profile [optimized] target(s) in 2.25s

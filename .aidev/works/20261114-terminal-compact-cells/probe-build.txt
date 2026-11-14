@@ -1,0 +1,6 @@
+   Compiling smallvec v1.16.5
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling compact-cell-research v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-compact-cells/probe)
+    Finished `release` profile [optimized] target(s) in 1.74s

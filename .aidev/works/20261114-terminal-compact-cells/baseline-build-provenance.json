@@ -1,0 +1,14 @@
+{
+  "root_verified": true,
+  "source_checkout": "a5a0695928adb660ce5eda70a649a1ce89483132",
+  "scope": "rich-capable example built before Cell/storage change; benchmark preparation only",
+  "retained_binary": "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+  "artifact_sha256": "99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+  "example_source_sha256": "a445e2e85a1c72e84ad2be19c1291f154dc2afe0e3d6ad220526cbdb0fe9b7ab",
+  "kernel_cell_source_sha256": "fd869130176c809ac0cf9ef4be44d5d4478ce1d5a621ad5b9be5fbb42ac2e733",
+  "kernel_baseline_semantic_gold_sha256": "be8b58264ec3034d5b2218fdf4414fc002ec0a31b4639166f06dddda38ee86dd",
+  "build_log": "t1-engine-build-r3.txt",
+  "reference_child": "/tmp/soda-compact-reference-r3.mjs",
+  "reference_manifest": "/tmp/soda-compact-reference-r3.json",
+  "rich_input_bytes": 480000
+}

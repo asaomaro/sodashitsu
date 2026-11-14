@@ -1,0 +1,16 @@
+{
+  "product_base": "a5a0695928adb660ce5eda70a649a1ce89483132",
+  "files": {
+    "third_party/alacritty_terminal/src/term/cell.rs": "fd869130176c809ac0cf9ef4be44d5d4478ce1d5a621ad5b9be5fbb42ac2e733",
+    "third_party/alacritty_terminal/src/grid/mod.rs": "e523b4702a62c699461586955d54a441b86edc3c0f753a30c05493d75b2e2caa",
+    "third_party/alacritty_terminal/src/term/mod.rs": "9bd3ada9105ddea772de22e55aa5e8d62f21cbf720abc2b9618c28950e775b81",
+    "third_party/vte/src/ansi.rs": "cddf3f7ecf73bb88c26d408c4b3327cf462ca834dfd527df95abe6bbdba93fb5",
+    "crates/terminal/src/view.rs": "c577a19d2dc8bf3104490931107ffc71898391c193b010e0bab867062bfc3861"
+  },
+  "primary_docs": [
+    "https://doc.rust-lang.org/stable/std/ptr/fn.with_exposed_provenance.html",
+    "https://doc.rust-lang.org/std/sync/struct.Arc.html",
+    "https://github.com/rust-lang/miri/"
+  ],
+  "toolchain": "rustc 1.102.0-nightly (5f4effd57 2026-11-13)"
+}

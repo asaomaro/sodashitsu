@@ -57,6 +57,7 @@ for (const [name, loader] of [['@xterm/headless', require], ['@xterm/addon-seria
     resolvedEntry: entry, sha256: sha(await readFile(entry)),
   };
 }
+const richLine = '\x1b[38;2;12;34;56m\x1b]8;id=shared;https://example.test/\x1b\\e\u0301漢字 LINK\x1b[0m\x1b]8;;\x1b\\\r\n';
 const source = `// Generated frozen declarations; source and license provenance are in the adjacent manifest.
 import {createRequire} from 'node:module';
 import {win32} from 'node:path';
@@ -65,8 +66,9 @@ ${moduleImports(join(ref, 'packages/server/package.json'), packageArtifacts)}
 ${plain}
 const [count,profile,state]=process.argv.slice(2);
 const panes=Number(count);
-if(!['1','9','32'].includes(count)||!['6','11'].includes(profile)||!['empty','history'].includes(state))throw Error('invalid scenario');
-const input=state==='history'?('x'.repeat(120)+'\\r\\n').repeat(6000):'';
+if(!['1','9','32'].includes(count)||!['6','11'].includes(profile)||!['empty','history','rich'].includes(state))throw Error('invalid scenario');
+const rich=${JSON.stringify(richLine)};
+const input=state==='history'?('x'.repeat(120)+'\\r\\n').repeat(6000):state==='rich'?rich.repeat(6000):'';
 const sessions=[];
 for(let i=0;i<panes;i++){
  const m=new XtermMirror(132,43,5000);

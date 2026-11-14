@@ -13,10 +13,11 @@ import sys
 import tempfile
 import time
 
-from sample_linux import collect
+from sample_linux import collect, parse_stat
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT = (('x' * 120 + '\r\n') * 6000).encode()
+RICH_INPUT = ('\x1b[38;2;12;34;56m\x1b]8;id=shared;https://example.test/\x1b\\e\u0301漢字 LINK\x1b[0m\x1b]8;;\x1b\\\r\n' * 6000).encode()
 
 
 def digest(path):
@@ -55,13 +56,16 @@ class Lines:
 
 
 def validate_ready(ready, implementation, panes, profile, state):
+    if state not in ['empty', 'history', 'rich']:
+        raise ProtocolError('unknown scenario')
+    populated = state != 'empty'
     expected = {
         'schemaVersion': 1, 'implementation': implementation, 'panes': panes,
         'profile': profile, 'state': state, 'columns': 132, 'rows': 43, 'scrollback': 5000,
-        'histories': [5000 if state == 'history' else 0] * panes,
-        'inputBytes': len(INPUT) if state == 'history' else 0,
-        'firstLine': 'x' * 120 if state == 'history' else '',
-        'cursor': [0, 42 if state == 'history' else 0], 'alternateActive': False,
+        'histories': [5000 if populated else 0] * panes,
+        'inputBytes': {'empty': 0, 'history': len(INPUT), 'rich': len(RICH_INPUT)}[state],
+        'firstLine': {'empty': '', 'history': 'x' * 120, 'rich': 'e\u0301漢字 LINK'}[state],
+        'cursor': [0, 42 if populated else 0], 'alternateActive': False,
     }
     # JSON true compares equal to Python 1; compare canonical JSON to retain exact types.
     for key, value in expected.items():
@@ -81,6 +85,7 @@ def run_trial(command, implementation, panes, profile, state, repetition,
     process = None
     with tempfile.TemporaryFile() as stderr:
         try:
+            started = time.monotonic()
             process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=stderr, env=env)
             record['pid'] = process.pid
@@ -88,6 +93,11 @@ def run_trial(command, implementation, panes, profile, state, repetition,
             ready = lines.read(timeout)
             record['ready'] = ready
             validate_ready(ready, implementation, panes, profile, state)
+            record['readyElapsedSeconds'] = time.monotonic() - started
+            ticks, identity = parse_stat(Path('/proc', str(process.pid), 'stat').read_text())
+            record['cpuTicksAtReady'] = ticks
+            record['processStartTime'] = identity
+            record['clockTicksPerSecond'] = os.sysconf('SC_CLK_TCK')
             # Retain failed collector fragments too, rather than discarding their partial samples.
             count, interval, warmup = (2, .05, .05) if smoke else (5, .1, .2)
             def sample(phase):
@@ -175,6 +185,7 @@ def main():
     parser.add_argument('--candidate', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--rich', action='store_true', help='also compare RGB/link/combining-character history')
     args = parser.parse_args()
     if sys.platform != 'linux':
         parser.error('Linux proc PSS required')
@@ -189,10 +200,12 @@ def main():
             parser.error('reference dependency artifact differs from manifest')
     candidate = args.candidate.resolve()
     settings = {'columns': 132, 'rows': 43, 'scrollback': 5000, 'panes': [1] if args.smoke else [1, 9, 32],
-                'profiles': [6, 11], 'states': ['empty', 'history'],
+                'profiles': [6, 11], 'states': ['empty', 'history'] + (['rich'] if args.rich else []),
                 'repetitions': 1 if args.smoke else 3, 'smoke': args.smoke,
                 'sampleCount': 2 if args.smoke else 5, 'intervalSeconds': .05 if args.smoke else .1,
-                'warmupSeconds': .05 if args.smoke else .2, 'inputSha256': hashlib.sha256(INPUT).hexdigest()}
+                'warmupSeconds': .05 if args.smoke else .2, 'inputSha256': hashlib.sha256(INPUT).hexdigest(),
+                'richInputSha256': hashlib.sha256(RICH_INPUT).hexdigest() if args.rich else None,
+                'readyCostScope': 'process startup plus construction/parse; not formal load CPU'}
     record = {'schemaVersion': 1, 'kind': 'preliminary-terminal-engine-memory',
               'formalPerformancePass': False, 'settings': settings, 'reference': manifest,
               'candidate': {'artifactSha256': digest(candidate), 'checkoutHeadAtMeasurement': subprocess.check_output(

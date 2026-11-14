@@ -1,0 +1,46 @@
+Preparing a sysroot for Miri (target: x86_64-unknown-linux-gnu)... done
+   Compiling libc v0.2.191
+   Compiling rustix v1.1.6
+   Compiling bitflags v2.13.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling parking_lot_core v0.9.12
+   Compiling smallvec v1.16.5
+   Compiling scopeguard v1.2.0
+   Compiling signal-hook v0.4.6
+   Compiling log v0.4.35
+   Compiling arrayvec v0.7.8
+   Compiling cursor-icon v1.2.0
+   Compiling regex-syntax v0.8.11
+   Compiling unicode-width v0.2.3
+   Compiling home v0.5.12
+   Compiling base64 v0.22.1
+   Compiling lock_api v0.4.14
+   Compiling aho-corasick v1.1.5
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling regex-automata v0.4.18
+   Compiling errno v0.3.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling polling v3.11.0
+   Compiling rustix-openpty v0.2.0
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling compact-cell-research v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-compact-cells/probe)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.62s
+     Running unittests src/lib.rs (target/miri-compact/miri/x86_64-unknown-linux-gnu/debug/build/compact-cell-research/7c116e74705fd824/out/compact_cell_research-7c116e74705fd824)
+
+running 4 tests
+test tests::cloned_cells_can_mutate_on_other_threads ... ok
+test tests::common_size_and_all_flag_bits ... ok
+test tests::guard_restores_valid_arc_after_panicking_shared_mutation ... ok
+test tests::shared_payload_isolation_drop_and_unknown_flags ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+   Doc-tests compact_cell_research
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

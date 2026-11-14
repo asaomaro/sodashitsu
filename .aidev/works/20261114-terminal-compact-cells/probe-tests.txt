@@ -1,0 +1,22 @@
+    Updating crates.io index
+     Locking 49 packages to highest Rust 1.100.0 compatible versions
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling compact-cell-research v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-compact-cells/probe)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.84s
+     Running unittests src/lib.rs (target/debug/build/compact-cell-research/e6183a86d77b18e2/out/compact_cell_research-e6183a86d77b18e2)
+
+running 4 tests
+test tests::common_size_and_all_flag_bits ... ok
+test tests::shared_payload_isolation_drop_and_unknown_flags ... ok
+test tests::guard_restores_valid_arc_after_panicking_shared_mutation ... ok
+test tests::cloned_cells_can_mutate_on_other_threads ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests compact_cell_research
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

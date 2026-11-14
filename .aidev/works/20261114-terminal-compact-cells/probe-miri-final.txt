@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/miri-compact/miri/x86_64-unknown-linux-gnu/debug/build/compact-cell-research/7c116e74705fd824/out/compact_cell_research-7c116e74705fd824)
+
+running 5 tests
+test tests::cloned_cells_can_mutate_on_other_threads ... ok
+test tests::common_size_and_all_flag_bits ... ok
+test tests::guard_restores_valid_arc_after_panicking_shared_mutation ... ok
+test tests::known_flags_are_local_without_unsharing_rare_attributes ... ok
+test tests::shared_payload_isolation_drop_and_unknown_flags ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+

@@ -1,0 +1,8 @@
+{
+  "root_verified": true,
+  "source_commit": "a5a0695",
+  "cell_source_sha256": "fd869130176c809ac0cf9ef4be44d5d4478ce1d5a621ad5b9be5fbb42ac2e733",
+  "gold_sha256": "be8b58264ec3034d5b2218fdf4414fc002ec0a31b4639166f06dddda38ee86dd",
+  "cases": 330,
+  "semantics": "original Cell logical serde; each named color, all256indices, RGB boundaries, all32flag bits, unknown masks, extras/empty/None"
+}

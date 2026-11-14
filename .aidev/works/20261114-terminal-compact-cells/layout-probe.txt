@@ -1,0 +1,4 @@
+   Compiling compact-cell-research v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-compact-cells/probe)
+    Finished `release` profile [optimized] target(s) in 0.26s
+     Running `target/release/layout`
+native=24, safe_enum=24, provenance_preserving_union=16

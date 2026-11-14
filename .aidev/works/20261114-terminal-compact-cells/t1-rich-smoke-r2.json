@@ -1,0 +1,542 @@
+{
+  "schemaVersion": 1,
+  "kind": "preliminary-terminal-engine-memory",
+  "formalPerformancePass": false,
+  "settings": {
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "panes": [
+      1
+    ],
+    "profiles": [
+      6,
+      11
+    ],
+    "states": [
+      "empty",
+      "history",
+      "rich"
+    ],
+    "repetitions": 1,
+    "smoke": true,
+    "sampleCount": 2,
+    "intervalSeconds": 0.05,
+    "warmupSeconds": 0.05,
+    "inputSha256": "b2974d0cef112d13844b4dabe784be97dd3dd4fa792c399f3ab941c81e9afd2e",
+    "richInputSha256": "0e1dd9dd2ec82c52620efc97f3138cee96831e1783424b3381c5b9710e4016bd",
+    "readyCostScope": "process startup plus construction/parse; not formal load CPU"
+  },
+  "reference": {
+    "schemaVersion": 1,
+    "kind": "prepared-terminal-reference",
+    "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+    "sources": {
+      "packages/server/src/terminal/Mirror.ts": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+      "packages/server/src/terminal/Mirror.test.ts": "844cd200e21be08100ad5fa87480e0698d3f05ccce632c3e73d1e98b4c0d8174",
+      "packages/server/src/terminal/TerminalHost.ts": "4b4f6faed6d20901e10eb4cb63441e971d6ab750bb19464ef96748242d562699",
+      "packages/server/src/terminal/cellPixels.ts": "7c7da65ecc5c70c977b01af91651884bff562fb6f888dee65a01f5cc7296bf42",
+      "packages/protocol/src/theme.ts": "01c0f1dda869c656bf6e7af8b2c5db0ac886958c8029e855b0d95c844578f63f",
+      "packages/tui/src/term/PaneTerminal.ts": "2e7b767f2cfe34c970e85f81e6035e62b4f2a41d6afb3b4127c726747a09ab1e",
+      "packages/web/src/term/QueryFilter.ts": "a0e1fd3eb5de1de7fb4234fdd6546bbcc4f138840f65158b6e3adfc75b8d15a4"
+    },
+    "bundleSha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed",
+    "mapSha256": "780e782badc8189491a469c9277b783e01911882ea84417b31e71294ea927d98",
+    "declarationSha256": [
+      "0d6cf19084b459bf744845be9b22bc5c4a407c05c3b548ea11126d7dea5a8e0a",
+      "f437d60b2a177f02adb8133dd129d1fa45966b113b9b00a6289833c44604b1ce",
+      "036d8ea861a0e383a9bd4f57ff24371e1564b85ebf2d4fa34b8de3c40e76795b",
+      "a5644221704e63a61a66793bd91d06b444fc35ded91b26025952a98ebf9c9ee3",
+      "443579e43cab5ec1f7edaf8e5bd08629913cec011edf373c1cae1cba09e0e74e",
+      "9ede65e2161261534fa1a2d9b0a7fd354f3a06ef271f9af5cf3e7097e8cc6eec",
+      "1e0bb5e12f33950ec247022858805bc993df91b0350c3877bb288076e6956f95",
+      "e980476b7be1a74c532ae0f02108478266fdde54a156ef589360671f70823fae",
+      "47ecbeff37bad4d82f54add868b8fe5fc227edb1c674cee82df0823e918cda9c",
+      "5c123a9981dede5a2dc605471f880f77a76aa6f1513a44fa4c1865fe096b9701",
+      "fcd2e89d0f2d0feb2e8546eb539215ad9556f24797c1c918e5fa74e6ba75ba64",
+      "d0d6d423fc6347e7f9b5d7bd2891fd41b160c19eeed4dee61984f3b77a77f1b0"
+    ],
+    "artifactSha256": "c0482aa94adeda5503b35978d8118b01b79f6c2b9562d6ebb2e922d49d9df7db",
+    "childPath": "/tmp/soda-compact-reference-r2.mjs",
+    "sourceLicense": "Original repository license; @xterm packages retain their installed MIT licenses. No server entrypoint executed.",
+    "node": "v26.13.1",
+    "typescript": "5.9.3",
+    "packages": {
+      "headless": "6.0.0",
+      "serialize": "0.14.0"
+    },
+    "profile11": "Mirror plus Unicode11Addon; width proxy, not a product TUI process",
+    "packageArtifacts": {
+      "@xterm/headless": {
+        "version": "6.0.0",
+        "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+        "sha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed"
+      },
+      "@xterm/addon-serialize": {
+        "version": "0.14.0",
+        "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+addon-serialize@0.14.0/node_modules/@xterm/addon-serialize/lib/addon-serialize.js",
+        "sha256": "65d8dd7c2b3b37a77f583ea5e0d14a23bbcc846e4ae0d6bb534ae12a380aea0d"
+      },
+      "@xterm/addon-unicode11": {
+        "version": "0.9.0",
+        "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+addon-unicode11@0.9.0/node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js",
+        "sha256": "72353b5178e1a7382716df1cfedf8ab070eea655d38995bb9f4f284fe56e2f2b"
+      }
+    }
+  },
+  "candidate": {
+    "artifactSha256": "bd8b6780cd7a26c9580b8da97e7dac0a1f1c31d5c50828fec8c5f9cb189d9ce6",
+    "checkoutHeadAtMeasurement": "a5a0695928adb660ce5eda70a649a1ce89483132",
+    "buildProvenance": "not inferred from checkout HEAD; verify the build separately",
+    "finiteJournalIncluded": true
+  },
+  "environment": {
+    "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "node": "v26.13.1",
+    "memAvailableBeforeBytes": 10439892992,
+    "cgroup": "0::/init.scope\n",
+    "nodeAmbientPreloadRemoved": true
+  },
+  "trials": [
+    {
+      "implementation": "reference",
+      "panes": 1,
+      "profile": 6,
+      "state": "empty",
+      "repetition": 0,
+      "command": [
+        "node",
+        "--expose-gc",
+        "/tmp/soda-compact-reference-r2.mjs",
+        "1",
+        "6",
+        "empty"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401150
+          ],
+          "startTimes": {
+            "3401150": 7543664
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 51.22151599789504,
+                "memoryBytes": 26497024,
+                "rssBytes": 57315328,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 101.21503099799156,
+                "memoryBytes": 26497024,
+                "rssBytes": 57315328,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        },
+        "postGC": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401150
+          ],
+          "startTimes": {
+            "3401150": 7543664
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 51.21189799683634,
+                "memoryBytes": 26546176,
+                "rssBytes": 57364480,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 101.23600499355234,
+                "memoryBytes": 26546176,
+                "rssBytes": 57364480,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3401150,
+      "ready": {
+        "schemaVersion": 1,
+        "implementation": "reference",
+        "panes": 1,
+        "profile": 6,
+        "state": "empty",
+        "columns": 132,
+        "rows": 43,
+        "scrollback": 5000,
+        "histories": [
+          0
+        ],
+        "inputBytes": 0,
+        "firstLine": "",
+        "cursor": [
+          0,
+          0
+        ],
+        "alternateActive": false
+      },
+      "readyElapsedSeconds": 0.04341866000322625,
+      "cpuTicksAtReady": 4,
+      "processStartTime": 7543664,
+      "clockTicksPerSecond": 100,
+      "stderr": ""
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "empty",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "6",
+        "empty"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401176
+          ],
+          "startTimes": {
+            "3401176": 7543701
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.51710999396164,
+                "memoryBytes": 1285120,
+                "rssBytes": 2920448,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.42503300064709,
+                "memoryBytes": 1285120,
+                "rssBytes": 2920448,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3401176,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          0
+        ],
+        "firstLine": "",
+        "histories": [
+          0
+        ],
+        "implementation": "candidate",
+        "inputBytes": 0,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "empty"
+      },
+      "readyElapsedSeconds": 0.0010511860018596053,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7543701,
+      "clockTicksPerSecond": 100,
+      "stderr": ""
+    },
+    {
+      "implementation": "reference",
+      "panes": 1,
+      "profile": 6,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "node",
+        "--expose-gc",
+        "/tmp/soda-compact-reference-r2.mjs",
+        "1",
+        "6",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401177
+          ],
+          "startTimes": {
+            "3401177": 7543716
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 51.49921499832999,
+                "memoryBytes": 44497920,
+                "rssBytes": 80019456,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 101.40366699488368,
+                "memoryBytes": 44497920,
+                "rssBytes": 80019456,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        },
+        "postGC": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401177
+          ],
+          "startTimes": {
+            "3401177": 7543716
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 51.50790199695621,
+                "memoryBytes": 44727296,
+                "rssBytes": 80248832,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 101.45926299446728,
+                "memoryBytes": 44727296,
+                "rssBytes": 80248832,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3401177,
+      "ready": {
+        "schemaVersion": 1,
+        "implementation": "reference",
+        "panes": 1,
+        "profile": 6,
+        "state": "history",
+        "columns": 132,
+        "rows": 43,
+        "scrollback": 5000,
+        "histories": [
+          5000
+        ],
+        "inputBytes": 732000,
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "cursor": [
+          0,
+          42
+        ],
+        "alternateActive": false
+      },
+      "readyElapsedSeconds": 0.07191605200932827,
+      "cpuTicksAtReady": 9,
+      "processStartTime": 7543716,
+      "clockTicksPerSecond": 100,
+      "stderr": ""
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "6",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3401186
+          ],
+          "startTimes": {
+            "3401186": 7543757
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.74220499955118,
+                "memoryBytes": 18852864,
+                "rssBytes": 20488192,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 101.00346199760679,
+                "memoryBytes": 18852864,
+                "rssBytes": 20488192,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3401186,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 732000,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "history"
+      },
+      "readyElapsedSeconds": 0.013154232990927994,
+      "cpuTicksAtReady": 1,
+      "processStartTime": 7543757,
+      "clockTicksPerSecond": 100,
+      "stderr": ""
+    },
+    {
+      "implementation": "reference",
+      "panes": 1,
+      "profile": 6,
+      "state": "rich",
+      "repetition": 0,
+      "command": [
+        "node",
+        "--expose-gc",
+        "/tmp/soda-compact-reference-r2.mjs",
+        "1",
+        "6",
+        "rich"
+      ],
+      "failure": "child observation differs: firstLine",
+      "phases": {},
+      "exit": -15,
+      "cleanupErrors": [],
+      "pid": 3401187,
+      "ready": {
+        "schemaVersion": 1,
+        "implementation": "reference",
+        "panes": 1,
+        "profile": 6,
+        "state": "rich",
+        "columns": 132,
+        "rows": 43,
+        "scrollback": 5000,
+        "histories": [
+          5000
+        ],
+        "inputBytes": 486000,
+        "firstLine": "e\u0301\u6f22\u5b57 LINK ",
+        "cursor": [
+          0,
+          42
+        ],
+        "alternateActive": false
+      },
+      "stderr": ""
+    }
+  ],
+  "summary": [],
+  "failure": "trial failed; raw record retained"
+}

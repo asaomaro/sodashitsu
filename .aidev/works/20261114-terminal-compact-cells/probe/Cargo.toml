@@ -1,0 +1,7 @@
+[workspace]
+[package]
+name="compact-cell-research"
+version="0.0.0"
+edition="2024"
+[dependencies]
+alacritty_terminal={path="/workspaces/sodashiitsu-rust/third_party/alacritty_terminal",default-features=false}

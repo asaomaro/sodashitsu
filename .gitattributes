@@ -35,3 +35,9 @@ tools/compat/terminal/*.json -text
 .aidev/works/20261114-terminal-attributes-modes/prototype-*.patch -text whitespace=-blank-at-eol
 third_party/vte/** -text
 tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
+
+# Compact-cell research records retain original test output and hashed JSON bytes.
+.aidev/works/20261114-terminal-compact-cells/*.json -text
+.aidev/works/20261114-terminal-compact-cells/kernel-baseline-tests.txt whitespace=-blank-at-eof
+.aidev/works/20261114-terminal-compact-cells/probe-*.txt whitespace=-blank-at-eof
+.aidev/works/20261114-terminal-compact-cells/t1-cell-check.txt whitespace=-blank-at-eof
