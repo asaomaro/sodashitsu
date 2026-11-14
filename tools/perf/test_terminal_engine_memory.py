@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+import copy
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+import unittest
+
+import terminal_engine_memory as p
+
+
+def ready(implementation='candidate'):
+    return {'schemaVersion': 1, 'implementation': implementation, 'panes': 1, 'profile': 6,
+            'state': 'empty', 'columns': 132, 'rows': 43, 'scrollback': 5000,
+            'histories': [0], 'inputBytes': 0, 'firstLine': '', 'cursor': [0, 0],
+            'alternateActive': False}
+
+
+def sample(pids, count, **kwargs):
+    return {'trial': {'failure': None, 'samples': [
+        {'memoryBytes': 100, 'rssBytes': 200} for _ in range(count)]}}
+
+
+def child(value=None, after=''):
+    return [sys.executable, '-u', '-c',
+            'import json,sys\nprint(' + repr(json.dumps(ready() if value is None else value)) +
+            ',flush=True)\n' + after + '\nsys.stdin.readline()\n']
+
+
+class RunnerTests(unittest.TestCase):
+    def test_observation_types_and_real_history_cannot_be_faked(self):
+        value = ready()
+        p.validate_ready(value, 'candidate', 1, 6, 'empty')
+        for key, bad in [('schemaVersion', True), ('histories', [5000]), ('cursor', [0, 42]),
+                         ('firstLine', 'x'), ('inputBytes', 732000), ('alternateActive', 0)]:
+            wrong = dict(value, **{key: bad})
+            with self.assertRaisesRegex(p.ProtocolError, key):
+                p.validate_ready(wrong, 'candidate', 1, 6, 'empty')
+
+    def test_partial_stdout_timeout_and_eof_are_collected_and_reaped(self):
+        for code, expected in [('import sys;sys.stdout.write("{");sys.stdout.flush();sys.stdin.read()', 'timeout'),
+                               ('print("{bad}",flush=True)', 'JSON'),
+                               ('pass', 'EOF')]:
+            result = p.run_trial([sys.executable, '-u', '-c', code], 'candidate', 1, 6, 'empty', 0,
+                                 sampler=sample, timeout=.15)
+            self.assertIn(expected, result['failure'])
+            self.assertIsNotNone(result['exit'])
+            self.assertEqual(result['phases'], {})
+
+    def test_failed_collector_fragment_is_retained_and_never_summarized(self):
+        def failed(pids, count, **kwargs):
+            return {'trial': {'failure': 'identity changed', 'samples': [{'memoryBytes': 100}]}}
+        result = p.run_trial(child(), 'candidate', 1, 6, 'empty', 0, sampler=failed)
+        self.assertIn('collector', result['failure'])
+        self.assertEqual(result['phases']['natural']['trial']['failure'], 'identity changed')
+        with self.assertRaises(p.ProtocolError):
+            p.summarize([result], 1)
+
+    def test_closed_child_stdin_cannot_erase_ready_and_collector_evidence(self):
+        command = [sys.executable, '-u', '-c',
+                   'import os,sys,time;os.close(0);print(' + repr(json.dumps(ready())) +
+                   ',flush=True);time.sleep(5)']
+        result = None
+        try:
+            result = p.run_trial(command, 'candidate', 1, 6, 'empty', 0, sampler=sample)
+        except BrokenPipeError:
+            pass
+        self.assertIsNotNone(result, 'cleanup must not erase a failed trial record')
+        self.assertIsNotNone(result['failure'])
+        self.assertEqual(result['ready'], ready())
+        self.assertIn('natural', result['phases'])
+        self.assertIsNotNone(result['exit'])
+
+    def test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures(self):
+        nonzero = p.run_trial(child(after='sys.stdin.readline();sys.exit(7)'),
+                             'candidate', 1, 6, 'empty', 0, sampler=sample)
+        self.assertEqual(nonzero['exit'], 7)
+        self.assertIsNotNone(nonzero['failure'])
+        wrong_gc = p.run_trial(child(ready('reference'), 'sys.stdin.readline();print("{}",flush=True)'),
+                              'reference', 1, 6, 'empty', 0, sampler=sample)
+        self.assertIn('acknowledgment', wrong_gc['failure'])
+        self.assertIn('natural', wrong_gc['phases'])
+        self.assertNotIn('postGC', wrong_gc['phases'])
+
+    def test_gc_phases_and_repetition_medians_are_kept_separate(self):
+        trials = []
+        for implementation in ['reference', 'candidate']:
+            for repetition in range(3):
+                phases = {'natural': sample([], 5)}
+                if implementation == 'reference':
+                    phases['postGC'] = sample([], 5)
+                    phases['natural']['trial']['samples'] = [
+                        {'memoryBytes': 1000, 'rssBytes': 2000}] * 5
+                    phases['postGC']['trial']['samples'] = [
+                        {'memoryBytes': (repetition + 1) * 100, 'rssBytes': 400}] * 5
+                trials.append({'profile': 6, 'panes': 1, 'state': 'empty', 'implementation': implementation,
+                               'repetition': repetition, 'failure': None, 'exit': 0, 'phases': phases})
+        result = p.summarize(trials, 3)[0]
+        self.assertEqual(result['reference_natural']['medianPssBytes'], 1000)
+        self.assertEqual(result['reference_postGC']['medianPssBytes'], 200)
+        self.assertEqual(result['candidateToReferencePssRatio'], .5)
+        with self.assertRaisesRegex(p.ProtocolError, 'repetitions'):
+            p.summarize(trials[:-1], 3)
+        duplicate = copy.deepcopy(trials); duplicate[-1]['repetition'] = 1
+        with self.assertRaisesRegex(p.ProtocolError, 'repetitions'):
+            p.summarize(duplicate, 3)
+
+    def test_previous_output_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); artifact = root / 'child.mjs'; artifact.write_text('// artifact')
+            manifest = root / 'manifest.json'; manifest.write_text(json.dumps({'artifactSha256': p.digest(artifact)}))
+            output = root / 'previous.json'; output.write_text('retained failure evidence')
+            result = subprocess.run([sys.executable, str(Path(p.__file__)), '--reference-child', str(artifact),
+                                     '--reference-manifest', str(manifest), '--candidate', sys.executable,
+                                     '--out', str(output), '--smoke'], capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(output.read_text(), 'retained failure evidence')
+
+
+if __name__ == '__main__':
+    unittest.main()

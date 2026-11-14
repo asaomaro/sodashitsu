@@ -1,0 +1,11 @@
+test_failed_collector_fragment_is_retained_and_never_summarized (test_terminal_engine_memory.RunnerTests.test_failed_collector_fragment_is_retained_and_never_summarized) ... ok
+test_gc_phases_and_repetition_medians_are_kept_separate (test_terminal_engine_memory.RunnerTests.test_gc_phases_and_repetition_medians_are_kept_separate) ... ok
+test_observation_types_and_real_history_cannot_be_faked (test_terminal_engine_memory.RunnerTests.test_observation_types_and_real_history_cannot_be_faked) ... ok
+test_partial_stdout_timeout_and_eof_are_collected_and_reaped (test_terminal_engine_memory.RunnerTests.test_partial_stdout_timeout_and_eof_are_collected_and_reaped) ... ok
+test_previous_output_is_never_replaced (test_terminal_engine_memory.RunnerTests.test_previous_output_is_never_replaced) ... ok
+test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures (test_terminal_engine_memory.RunnerTests.test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.459s
+
+OK

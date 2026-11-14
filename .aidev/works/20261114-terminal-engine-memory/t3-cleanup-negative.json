@@ -1,0 +1,8 @@
+{
+  "fix_only_reverted": true,
+  "negative_exit": 1,
+  "runtime_assertion": "cleanup must not erase a failed trial record",
+  "positive_exit": 0,
+  "exact_bytes_restored": true,
+  "restored_sha256": "dc503a71ac9f24ff6c510aabac2d6a630aacd70beb5f7e9410d2f52c1f909b9b"
+}

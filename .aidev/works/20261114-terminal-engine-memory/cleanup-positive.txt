@@ -1,0 +1,6 @@
+test_closed_child_stdin_cannot_erase_ready_and_collector_evidence (test_terminal_engine_memory.RunnerTests.test_closed_child_stdin_cannot_erase_ready_and_collector_evidence) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.012s
+
+OK

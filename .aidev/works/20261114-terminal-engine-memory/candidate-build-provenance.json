@@ -1,0 +1,10 @@
+{
+  "root_verified": true,
+  "source_commit": "c614989",
+  "source_file": "crates/terminal/examples/engine_memory.rs",
+  "source_sha256": "3e33bb4241b6613db08cc7f9c97d13b7bc13ed44d832b3ab571d1e463829137e",
+  "artifact_sha256": "21f8c04c11bbe43e626c479991722cf6eef7602cdb247599bc1685c422535182",
+  "build_command": "/home/asaomaro/.cargo/bin/cargo build --release -p sodashitsu-terminal --example engine_memory",
+  "observed_build_log": "t2-build.txt",
+  "scope": "Root observed build; example source bytes match c614989. Measurement checkout HEAD is a separate field, not embedded binary provenance."
+}

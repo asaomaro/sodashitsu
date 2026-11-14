@@ -1,0 +1,35 @@
+test_cli_wrong_root_has_exit_two (test_protocol.ProtocolTests.test_cli_wrong_root_has_exit_two) ... ok
+test_corpus_exact_size_valid_utf8_and_deterministic (test_protocol.ProtocolTests.test_corpus_exact_size_valid_utf8_and_deterministic) ... ok
+test_failed_timing_does_not_emit_partial_percentiles (test_protocol.ProtocolTests.test_failed_timing_does_not_emit_partial_percentiles) ... ok
+test_failure_retained_is_not_eligible (test_protocol.ProtocolTests.test_failure_retained_is_not_eligible) ... ok
+test_idle_exact_schedule_and_no_burst_samples (test_protocol.ProtocolTests.test_idle_exact_schedule_and_no_burst_samples) ... ok
+test_load_requires_exact_corpus_rate_and_drain (test_protocol.ProtocolTests.test_load_requires_exact_corpus_rate_and_drain) ... ok
+test_load_sample_window_must_cover_replay_and_drain (test_protocol.ProtocolTests.test_load_sample_window_must_cover_replay_and_drain) ... ok
+test_nonfinite_negative_boolean_metrics_rejected (test_protocol.ProtocolTests.test_nonfinite_negative_boolean_metrics_rejected) ... ok
+test_p95_is_nearest_rank_and_timings_need_30_samples (test_protocol.ProtocolTests.test_p95_is_nearest_rank_and_timings_need_30_samples) ... ok
+test_platform_metric_and_pane_boolean_rejected (test_protocol.ProtocolTests.test_platform_metric_and_pane_boolean_rejected) ... ok
+test_preliminary_warmup_is_rejected (test_protocol.ProtocolTests.test_preliminary_warmup_is_rejected) ... ok
+test_stability_constant_workload_and_corpus_are_required (test_protocol.ProtocolTests.test_stability_constant_workload_and_corpus_are_required) ... ok
+test_stability_sampling_phase_drift_with_same_duration_rejected (test_protocol.ProtocolTests.test_stability_sampling_phase_drift_with_same_duration_rejected) ... ok
+test_stability_wrong_rate_or_duration_and_sampling_phase_rejected (test_protocol.ProtocolTests.test_stability_wrong_rate_or_duration_and_sampling_phase_rejected) ... ok
+test_synthetic_record_never_claims_formal_pass (test_protocol.ProtocolTests.test_synthetic_record_never_claims_formal_pass) ... ok
+test_wrong_dimensions_units_protocol_and_sample_order_rejected (test_protocol.ProtocolTests.test_wrong_dimensions_units_protocol_and_sample_order_rejected) ... ok
+test_wrong_roles_do_not_become_eligible (test_protocol.ProtocolTests.test_wrong_roles_do_not_become_eligible) ... ok
+test_wrong_root_trial_and_sample_types_rejected (test_protocol.ProtocolTests.test_wrong_root_trial_and_sample_types_rejected) ... ok
+test_cpu_one_core_scale_and_group_sums (test_sample_linux.SamplerTests.test_cpu_one_core_scale_and_group_sums) ... ok
+test_duplicates_and_bad_schedules_rejected (test_sample_linux.SamplerTests.test_duplicates_and_bad_schedules_rejected) ... ok
+test_pid_reuse_fails_and_keeps_previous_samples (test_sample_linux.SamplerTests.test_pid_reuse_fails_and_keeps_previous_samples) ... ok
+test_read_cost_does_not_accumulate_sampling_drift (test_sample_linux.SamplerTests.test_read_cost_does_not_accumulate_sampling_drift) ... ok
+test_stat_fields_and_memory_units (test_sample_linux.SamplerTests.test_stat_fields_and_memory_units) ... ok
+test_closed_child_stdin_cannot_erase_ready_and_collector_evidence (test_terminal_engine_memory.RunnerTests.test_closed_child_stdin_cannot_erase_ready_and_collector_evidence) ... ok
+test_failed_collector_fragment_is_retained_and_never_summarized (test_terminal_engine_memory.RunnerTests.test_failed_collector_fragment_is_retained_and_never_summarized) ... ok
+test_gc_phases_and_repetition_medians_are_kept_separate (test_terminal_engine_memory.RunnerTests.test_gc_phases_and_repetition_medians_are_kept_separate) ... ok
+test_observation_types_and_real_history_cannot_be_faked (test_terminal_engine_memory.RunnerTests.test_observation_types_and_real_history_cannot_be_faked) ... ok
+test_partial_stdout_timeout_and_eof_are_collected_and_reaped (test_terminal_engine_memory.RunnerTests.test_partial_stdout_timeout_and_eof_are_collected_and_reaped) ... ok
+test_previous_output_is_never_replaced (test_terminal_engine_memory.RunnerTests.test_previous_output_is_never_replaced) ... ok
+test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures (test_terminal_engine_memory.RunnerTests.test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 0.477s
+
+OK

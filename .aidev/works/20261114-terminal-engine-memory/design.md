@@ -15,7 +15,7 @@ stdin/stdoutはNDJSONに限定せず1行JSONのREADYと短い制御command。chi
 ## 計測 / 結果
 tools/perf/terminal_engine_memory.pyは1/9/32×empty/history×6/11×reference/candidateを各3反復、反復ごとに新旧の順を反転。各childは準備後warmup0.2秒/5sample×0.1秒（既存sample_linux.collect）でnatural PSS/RSS/CPUを観測。NodeだけGC2回後も同じ条件で追加観測。GC前/後は混ぜず、candidate natural対reference postGCを保持量寄りの保守的比較として主表へ、reference naturalも別表へ出す。全体formalのwarmup60/180秒は未実施であると固定表記する。
 
-record schemaVersion1/kind=preliminary-terminal-engine-memory、設定・inputSHA・元/候補HEAD・artifactSHA・OS/runtime・MemAvailable/cgroup・raw collector fragments・readiness・exit・failureを保持する。sample不足/collector.failure/child非zeroをpassにしない。途中でも各trialを保存し、再実行先の既存outputは上書き拒否。medianは各trial sample medianから3反復medianを作り、空/満historyごとに絶対PSS/RSSと差・比を示す。engineの傾向以外の削減率を示さない。共有baselineを差し引いた参考傾向は明確に推論と記す。
+record schemaVersion1/kind=preliminary-terminal-engine-memory、設定・inputSHA・元HEAD/候補build証跡と測定時checkoutHeadAtMeasurement・artifactSHA・OS/runtime・MemAvailable/cgroup・raw collector fragments・readiness・exit・failureを保持する。sample不足/collector.failure/child非zeroをpassにしない。途中でも各trialを保存し、再実行先の既存outputは上書き拒否。medianは各trial sample medianから3反復medianを作り、空/満historyごとに絶対PSS/RSSと差・比を示す。engineの傾向以外の削減率を示さない。共有baselineを差し引いた参考傾向は明確に推論と記す。
 
 ## API / 実行
 reference_engine.mjs <frozen-repo> <output-child.mjs> <manifest.json>（生成先は双方参照repo外/別path、既存出力拒否）。terminal_engine_memory.py --reference-child PATH --reference-manifest PATH --candidate PATH --out PATH、内部mainの設定は固定し、--smokeだけ1端末/両profile/両state/1反復/短いsampleへ縮小する。smokeも正式値と混同しない。測定対象は専用artifactのみ、任意の既存PIDは引数に取らない。

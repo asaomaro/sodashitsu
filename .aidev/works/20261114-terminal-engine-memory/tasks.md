@@ -17,7 +17,7 @@ frozen/outside/hashと測定childへのcompiler混入、実履歴数/幅proxyの
       依存: T1
       AC: AC1, AC2, AC4
       点検: taskcheck（readiness実保持/入力/journal/終了）、local commit
-- [ ] T3: 逐次測定supervisor・raw/統計・境界tests
+- [x] T3: 逐次測定supervisor・raw/統計・境界tests
       対象: tools/perf/terminal_engine_memory.py/test_terminal_engine_memory.py（新規）、sample_linux.py（参照のみ）、必要.gitattributes。research A1/A4。
       依存: T1, T2
       AC: AC1, AC2, AC4

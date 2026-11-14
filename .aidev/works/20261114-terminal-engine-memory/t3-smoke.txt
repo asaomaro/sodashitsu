@@ -1,0 +1,9 @@
+reference 1 6 empty 0 recorded
+candidate 1 6 empty 0 recorded
+reference 1 6 history 0 recorded
+candidate 1 6 history 0 recorded
+reference 1 11 empty 0 recorded
+candidate 1 11 empty 0 recorded
+reference 1 11 history 0 recorded
+candidate 1 11 history 0 recorded
+preliminary engine comparison; not a formal product performance result

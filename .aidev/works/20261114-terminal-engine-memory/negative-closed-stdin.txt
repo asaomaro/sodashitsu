@@ -1,0 +1,17 @@
+test_closed_child_stdin_cannot_erase_ready_and_collector_evidence (test_terminal_engine_memory.RunnerTests.test_closed_child_stdin_cannot_erase_ready_and_collector_evidence) ... /workspaces/sodashiitsu-rust/tools/perf/test_terminal_engine_memory.py:68: ResourceWarning: unclosed file <_io.BufferedReader name=6>
+  pass
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+FAIL
+
+======================================================================
+FAIL: test_closed_child_stdin_cannot_erase_ready_and_collector_evidence (test_terminal_engine_memory.RunnerTests.test_closed_child_stdin_cannot_erase_ready_and_collector_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_terminal_engine_memory.py", line 69, in test_closed_child_stdin_cannot_erase_ready_and_collector_evidence
+    self.assertIsNotNone(result, 'cleanup must not erase a failed trial record')
+AssertionError: unexpectedly None : cleanup must not erase a failed trial record
+
+----------------------------------------------------------------------
+Ran 1 test in 0.014s
+
+FAILED (failures=1)
