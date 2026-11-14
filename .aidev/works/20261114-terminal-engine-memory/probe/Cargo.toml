@@ -1,0 +1,7 @@
+[workspace]
+[package]
+name="soda-engine-memory-probe"
+version="0.0.0"
+edition="2024"
+[dependencies]
+sodashitsu-terminal={path="/workspaces/sodashiitsu-rust/crates/terminal"}

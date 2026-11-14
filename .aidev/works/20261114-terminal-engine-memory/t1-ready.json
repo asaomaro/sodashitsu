@@ -1,0 +1,82 @@
+[
+  {
+    "schemaVersion": 1,
+    "implementation": "reference",
+    "panes": 1,
+    "profile": 6,
+    "state": "empty",
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "histories": [
+      0
+    ],
+    "inputBytes": 0,
+    "firstLine": "",
+    "cursor": [
+      0,
+      0
+    ],
+    "alternateActive": false
+  },
+  {
+    "schemaVersion": 1,
+    "implementation": "reference",
+    "panes": 1,
+    "profile": 6,
+    "state": "history",
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "histories": [
+      5000
+    ],
+    "inputBytes": 732000,
+    "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "cursor": [
+      0,
+      42
+    ],
+    "alternateActive": false
+  },
+  {
+    "schemaVersion": 1,
+    "implementation": "reference",
+    "panes": 1,
+    "profile": 11,
+    "state": "empty",
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "histories": [
+      0
+    ],
+    "inputBytes": 0,
+    "firstLine": "",
+    "cursor": [
+      0,
+      0
+    ],
+    "alternateActive": false
+  },
+  {
+    "schemaVersion": 1,
+    "implementation": "reference",
+    "panes": 1,
+    "profile": 11,
+    "state": "history",
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "histories": [
+      5000
+    ],
+    "inputBytes": 732000,
+    "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "cursor": [
+      0,
+      42
+    ],
+    "alternateActive": false
+  }
+]

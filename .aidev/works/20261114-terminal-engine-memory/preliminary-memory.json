@@ -1,0 +1,240 @@
+{
+  "note": "research probe only; not formal performance; Mirror6 only; finite candidate includes journal",
+  "results": [
+    {
+      "implementation": "reference",
+      "panes": 1,
+      "command": [
+        "node",
+        "--expose-gc",
+        "/tmp/soda-engine-memory-node.mjs",
+        "1"
+      ],
+      "gc": "two explicit full GCs before readiness",
+      "ready": "READY 1 5000 732000",
+      "measurement": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          3213967
+        ],
+        "startTimes": {
+          "3213967": 7144652
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 0.1,
+          "sampleIntervalMs": 50.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 52.049384990823455,
+              "memoryBytes": 44537856,
+              "rssBytes": 79798272,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 102.68231699592434,
+              "memoryBytes": 44537856,
+              "rssBytes": 79798272,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 151.58744899963494,
+              "memoryBytes": 44537856,
+              "rssBytes": 79798272,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "exit": 0,
+      "artifact_sha256": "e3c7554f37a52d45d23a52a92d3529e9c9a3342046234303944949b299670654"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/soda-engine-memory-probe",
+        "1"
+      ],
+      "gc": "not applicable",
+      "ready": "READY 1 5000 732000",
+      "measurement": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          3213974
+        ],
+        "startTimes": {
+          "3213974": 7144687
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 0.1,
+          "sampleIntervalMs": 50.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 51.31887200695928,
+              "memoryBytes": 18754560,
+              "rssBytes": 20389888,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 101.01473500253633,
+              "memoryBytes": 18754560,
+              "rssBytes": 20389888,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 155.72361799422652,
+              "memoryBytes": 18754560,
+              "rssBytes": 20389888,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "exit": 0,
+      "artifact_sha256": "236e6c10d564876df74f41da845e1ec00965cb08bbf2715566a666d5d8f47316"
+    },
+    {
+      "implementation": "reference",
+      "panes": 32,
+      "command": [
+        "node",
+        "--expose-gc",
+        "/tmp/soda-engine-memory-node.mjs",
+        "32"
+      ],
+      "gc": "two explicit full GCs before readiness",
+      "ready": "READY 32 5000 732000",
+      "measurement": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          3213975
+        ],
+        "startTimes": {
+          "3213975": 7144715
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 0.1,
+          "sampleIntervalMs": 50.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 55.53579400293529,
+              "memoryBytes": 436869120,
+              "rssBytes": 472178688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 105.71602699928917,
+              "memoryBytes": 436869120,
+              "rssBytes": 472178688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 182.844405004289,
+              "memoryBytes": 436869120,
+              "rssBytes": 472178688,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "exit": 0,
+      "artifact_sha256": "e3c7554f37a52d45d23a52a92d3529e9c9a3342046234303944949b299670654"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 32,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/soda-engine-memory-probe",
+        "32"
+      ],
+      "gc": "not applicable",
+      "ready": "READY 32 5000 732000",
+      "measurement": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          3214014
+        ],
+        "startTimes": {
+          "3214014": 7144818
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 0.1,
+          "sampleIntervalMs": 50.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 68.85621399851516,
+              "memoryBytes": 550173696,
+              "rssBytes": 551809024,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 106.57925099076238,
+              "memoryBytes": 550173696,
+              "rssBytes": 551809024,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 156.35325699986424,
+              "memoryBytes": 550173696,
+              "rssBytes": 551809024,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "exit": 0,
+      "artifact_sha256": "236e6c10d564876df74f41da845e1ec00965cb08bbf2715566a666d5d8f47316"
+    }
+  ],
+  "environment": {
+    "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "node": "v26.13.1",
+    "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "candidate_head": "08b220dd0de8cfc8c7489e7f2b4de0898e468034",
+    "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+    "input_sha256": "b2974d0cef112d13844b4dabe784be97dd3dd4fa792c399f3ab941c81e9afd2e",
+    "free_memory_before": "MemAvailable 10194360 kB",
+    "cgroup": "v2 /init.scope memory.max=max; global memory.max absent",
+    "collector": "tools/perf/sample_linux.py",
+    "measured_gc_policy": "Node --expose-gc, twice immediately before READY; candidate none",
+    "profile": "Mirror6",
+    "finite_candidate_journal": "732000 bytes accepted per session, same source input also retained once in each probe process",
+    "sampling": "3 x 50ms after100ms warmup; research only"
+  }
+}

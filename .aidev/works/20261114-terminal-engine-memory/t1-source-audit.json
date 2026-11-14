@@ -1,0 +1,8 @@
+{
+  "root_verified": true,
+  "all_extracted_declarations_exact_hashes_match_previous_oracle": true,
+  "artifact_sha256": "f3e18a092c39de3c1fa0e7e1302c1093d8976709cc7ae77cc84ac94d4e570589",
+  "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "source_compiler_in_parent_only": true
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "child": "/workspaces/sodashitsu-main-live-assistant-agents/.soda-probe-never-create",
+    "exit": 1,
+    "stderr": "node:internal/modules/run_main:111\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: output must be outside reference checkout\n    at checkOutputBoundary (file:///workspaces/sodashiitsu-rust/tools/compat/output.mjs:8:2)\n    at async file:///workspaces/sodashiitsu-rust/tools/perf/reference_engine.mjs:15:3 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: false,\n  expected: true,\n  operator: '==',\n  diff: 'simple'\n}\n\nNode.js v26.13.1\n"
+  },
+  {
+    "child": "/tmp/soda-memory-output-guard-fuzrupiz/existing",
+    "exit": 1,
+    "stderr": "file:///workspaces/sodashiitsu-rust/tools/perf/reference_engine.mjs:16\n  try { await access(path); throw new Error('output already exists: ' + path); }\n                                  ^\n\nError: output already exists: /tmp/soda-memory-output-guard-fuzrupiz/existing\n    at file:///workspaces/sodashiitsu-rust/tools/perf/reference_engine.mjs:16:35\n\nNode.js v26.13.1\n"
+  }
+]
