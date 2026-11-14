@@ -1,7 +1,6 @@
-# Requirements/research only: no executable product exists yet.
-# Replace `none` with a real build/start/login/PTY round-trip command before coding.
-smokeCommand: none
+# Binary codec stage: release CLI against external fixtures; server smoke comes later.
+smokeCommand: ./scripts/smoke
 smokeTimeoutSec: 180
 tracker: none
-sharedFiles: [AGENTS.md, Cargo.toml, Cargo.lock, .aidev/config.yml]
+sharedFiles: [AGENTS.md, .aidev/config.yml]
 

@@ -1,0 +1,7 @@
+{
+  "worktree": "/tmp/soda-rust-smoke-s61hc8tb/worktree",
+  "base": "0a287a274cb83a7d88964eb2f51eaf9422b7522a",
+  "stagedPatchSha256": "9832d84812257f02132a3c68de6df7458d48459ca54e4266ffd6a91fc47e21d4",
+  "exitCode": 0,
+  "artifactTargetDir": "/workspaces/sodashiitsu-rust/target"
+}

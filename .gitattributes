@@ -5,4 +5,4 @@
 
 
 # Archived measurements must retain the exact bytes referenced by SHA-256.
-docs/migration/evidence/** -text
+docs/migration/evidence/** -text whitespace=cr-at-eol

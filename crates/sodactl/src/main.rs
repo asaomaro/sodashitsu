@@ -1,0 +1,118 @@
+use serde_json::{Value, json};
+use sodashitsu_protocol::{Frame, decode_frame};
+use std::{
+    env,
+    ffi::OsString,
+    fs::File,
+    io::{self, Read, Write},
+    process::ExitCode,
+};
+
+const MAX_INPUT: usize = 16 * 1024 * 1024;
+const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl compat frame-inspect --hex HEX\n       sodactl compat frame-inspect --file PATH";
+
+struct Failure {
+    name: &'static str,
+    message: String,
+    code: u8,
+}
+impl Failure {
+    fn input(message: impl Into<String>) -> Self {
+        Self {
+            name: "InputError",
+            message: message.into(),
+            code: 2,
+        }
+    }
+    fn io(error: io::Error) -> Self {
+        Self {
+            name: "IOError",
+            message: error.to_string(),
+            code: 1,
+        }
+    }
+}
+
+fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
+    if args.len() != 4 || args[0] != "compat" || args[1] != "frame-inspect" {
+        return Err(Failure::input(USAGE));
+    }
+    if args[2] == "--hex" {
+        let hex = args[3]
+            .to_str()
+            .ok_or_else(|| Failure::input("hex must be ASCII hexadecimal"))?;
+        if hex.len() > MAX_INPUT * 2 {
+            return Err(Failure::input("input exceeds 16 MiB"));
+        }
+        if hex.len() % 2 != 0 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Failure::input(
+                "hex must contain an even number of ASCII hexadecimal digits",
+            ));
+        }
+        Ok(hex
+            .as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| {
+                // Validation above guarantees both ASCII hex digits and UTF-8 boundaries.
+                u8::from_str_radix(std::str::from_utf8(c).expect("validated ASCII"), 16)
+                    .expect("validated hex")
+            })
+            .collect())
+    } else if args[2] == "--file" {
+        let file = File::open(&args[3]).map_err(Failure::io)?;
+        let mut bytes = Vec::new();
+        file.take((MAX_INPUT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(Failure::io)?;
+        if bytes.len() > MAX_INPUT {
+            return Err(Failure::input("input exceeds 16 MiB"));
+        }
+        Ok(bytes)
+    } else {
+        Err(Failure::input(USAGE))
+    }
+}
+
+fn inspect(bytes: &[u8]) -> Result<Value, Failure> {
+    let frame = decode_frame(bytes).map_err(|e| Failure {
+        name: "RangeError",
+        message: e.to_string(),
+        code: 2,
+    })?;
+    Ok(match frame {
+        Frame::Output { pane_id, chunk } => json!({"type":1,"paneId":pane_id,"chunk":chunk}),
+        Frame::Input { pane_id, bytes } => json!({"type":3,"paneId":pane_id,"bytes":bytes}),
+        Frame::Snapshot {
+            pane_id,
+            cols,
+            rows,
+            text,
+        } => json!({"type":2,"paneId":pane_id,"cols":cols,"rows":rows,"text":text}),
+    })
+}
+
+fn run() -> Result<(), Failure> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let mut stdout = io::stdout().lock();
+    if args.len() == 1 && args[0] == "--help" {
+        writeln!(stdout, "{USAGE}").map_err(Failure::io)?;
+        return stdout.flush().map_err(Failure::io);
+    }
+    let bytes = input(&args)?;
+    let result = inspect(&bytes)?;
+    writeln!(stdout, "{result}").map_err(Failure::io)?;
+    stdout.flush().map_err(Failure::io)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let value = json!({"error":{"name":error.name,"message":error.message}});
+            let _ = writeln!(io::stderr().lock(), "{value}");
+            ExitCode::from(error.code)
+        }
+    }
+}

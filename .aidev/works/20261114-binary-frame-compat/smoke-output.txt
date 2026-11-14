@@ -1,0 +1,4 @@
+smoke: 20261114-binary-frame-compat
+$ cd /tmp/soda-rust-smoke-s61hc8tb/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+smoke: pass (exit 0)
