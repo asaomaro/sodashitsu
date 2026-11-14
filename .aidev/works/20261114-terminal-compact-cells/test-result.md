@@ -15,7 +15,7 @@
 - AC2: pass — 133×2/50path/元47/92とserde330不変、default/opt-in/kernel142/既存facade・両buffer/resize/checkpoint/query/budgetsを検証。
 - AC3: pass — private union/guard/Arc count/COW/全32flags/NoneSome/URI/marks/Weak/thread/unwind、logical serde/forged pointer fields拒否（無視してlogical値のみdecode）、Miri strict/ASAN/負対照で確認。
 - AC4: pass — ASCII/richのPSS/RSS、Ready wallとCPUticksを旧新比較。Ready CPUは起動＋生成/parseで、正式load CPUではない。正式製品性能は未判定。
-- AC5: 検証中 — 重要taskchecksとworkspace/owned audit通過。cross、外部13smoke/rich benchmark、fresh最終review/local着地を記録する。親T3は未完了。
+- AC5: pass — 重要taskchecks/cross指摘0、workspace/owned audit/外部13smokeとrich12trial/paired8trial成功。最終独立review R1指摘0、タスク単位local commitと着地を記録。親T3は未完了。
 
 ## 失敗の証跡
 T1新benchmarkのrich生成で二重escape、次に末尾印字spaceの観測条件を検出。JSON.stringifyと新旧共通の末尾space無し入力へ修正し12trial成功。既存機能fixtureを変更して失敗を隠していない。T3最初のcheckで不要になったGridCell import2件のwarningを削除してclippy成功。
@@ -146,7 +146,79 @@ error: test failed, to rerun pass `--lib`
 負対照のclone retain省略はMiri内の所有mutation controlで、前の製品bugではない。restore-extra/logical-high-flagは変更箇所だけを外し、対象runtime assertionで失敗→source exact bytes/hash復旧→対象positive成功を確認（t2-clone-negative.json/t3-negative-controls.json）。
 
 ## 起動確認（smoke）
-committed product HEADを外部detached worktreeで実行する。既存13smokeと開発用rich benchmarkの実Node/Rust12trial/paired8trialを確認する。
+committed HEAD 07a11aa、外部detached worktree /tmp/soda-compact-external-56ol5d8g/worktree、13entrypoints成功。設定はfinallyでexact bytes復元（external-smoke-env.json）。開発用benchmarkの新入力は製品CLI入口を増やさないためsmokeCommandsを追加せず、ここで実Node/Rust rich12trial/paired8trialを別実行した。
+
+### external-smoke.txt
+
+```text
+smoke: 20261114-terminal-compact-cells
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --requests
+request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --input
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --persist
+persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
+persistence_smoke: release two-process read/modify/write passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-compact-external-56ol5d8g/worktree && ./scripts/smoke --terminal
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications; finite adoption only
+smoke: pass (exit 0, 13 本)
+```
+
+### external-benchmark-smoke.txt
+
+```text
+   Compiling sodashitsu-terminal v0.1.0 (/tmp/soda-compact-external-56ol5d8g/worktree/crates/terminal)
+    Finished `release` profile [optimized] target(s) in 2.34s
+reference 1 6 empty 0 recorded
+candidate 1 6 empty 0 recorded
+reference 1 6 history 0 recorded
+candidate 1 6 history 0 recorded
+reference 1 6 rich 0 recorded
+candidate 1 6 rich 0 recorded
+reference 1 11 empty 0 recorded
+candidate 1 11 empty 0 recorded
+reference 1 11 history 0 recorded
+candidate 1 11 history 0 recorded
+reference 1 11 rich 0 recorded
+candidate 1 11 rich 0 recorded
+preliminary engine comparison; not a formal product performance result
+```
+
+### external-paired-smoke.txt
+
+```text
+baseline 1 6 history 0 recorded
+candidate 1 6 history 0 recorded
+baseline 1 6 rich 0 recorded
+candidate 1 6 rich 0 recorded
+baseline 1 11 history 0 recorded
+candidate 1 11 history 0 recorded
+baseline 1 11 rich 0 recorded
+candidate 1 11 rich 0 recorded
+paired engine diagnostics; no formal performance pass
+```
+
 
 ## 未検証の穴（skip / 環境不足）
 - server/TUI/live/実PTY/ConPTY/画像/ANSI wire/全OS・正式性能予算の完成は対象外。Root実利用state/pane/元repoは不変更。

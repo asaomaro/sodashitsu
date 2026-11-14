@@ -1,0 +1,781 @@
+{
+  "schemaVersion": 1,
+  "kind": "preliminary paired finite Rust engines",
+  "formalPerformancePass": false,
+  "artifacts": {
+    "baseline": {
+      "path": "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+      "sha256": "99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984"
+    },
+    "candidate": {
+      "path": "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+      "sha256": "9101eff9e4dcab38c067a193cb000d7f434492a1627503a8e31d5c99583cc21f"
+    }
+  },
+  "settings": {
+    "panes": [
+      1
+    ],
+    "profiles": [
+      6,
+      11
+    ],
+    "states": [
+      "history",
+      "rich"
+    ],
+    "repetitions": 1,
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "smoke": true,
+    "historyInputSha256": "b2974d0cef112d13844b4dabe784be97dd3dd4fa792c399f3ab941c81e9afd2e",
+    "richInputSha256": "d94ac1680e4623b98c3c931ec4fc83af70ca6a51e44c1e4d8771befc47bdbb0d",
+    "readyCostScope": "startup plus construction/parse; not formal load CPU"
+  },
+  "trials": [
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+        "1",
+        "6",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548361
+          ],
+          "startTimes": {
+            "3548361": 7919523
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.78449500433635,
+                "memoryBytes": 18862080,
+                "rssBytes": 20471808,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.74681600963231,
+                "memoryBytes": 18862080,
+                "rssBytes": 20471808,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548361,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 732000,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "history"
+      },
+      "readyElapsedSeconds": 0.01373972800502088,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919523,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "baseline"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "6",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548362
+          ],
+          "startTimes": {
+            "3548362": 7919540
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.79043899604585,
+                "memoryBytes": 13507584,
+                "rssBytes": 15142912,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.69514598581009,
+                "memoryBytes": 13507584,
+                "rssBytes": 15142912,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548362,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 732000,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "history"
+      },
+      "readyElapsedSeconds": 0.012017278000712395,
+      "cpuTicksAtReady": 1,
+      "processStartTime": 7919540,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "candidate"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "rich",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+        "1",
+        "6",
+        "rich"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548363
+          ],
+          "startTimes": {
+            "3548363": 7919557
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.740303995553404,
+                "memoryBytes": 19909632,
+                "rssBytes": 21544960,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.8808280021185,
+                "memoryBytes": 19909632,
+                "rssBytes": 21544960,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548363,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "e\u0301\u6f22\u5b57 LINK",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 480000,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "rich"
+      },
+      "readyElapsedSeconds": 0.009093977001612075,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919557,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "baseline"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 6,
+      "state": "rich",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "6",
+        "rich"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548383
+          ],
+          "startTimes": {
+            "3548383": 7919573
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.731044000713155,
+                "memoryBytes": 14695424,
+                "rssBytes": 16330752,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.68632199545391,
+                "memoryBytes": 14695424,
+                "rssBytes": 16330752,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548383,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "e\u0301\u6f22\u5b57 LINK",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 480000,
+        "panes": 1,
+        "profile": 6,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "rich"
+      },
+      "readyElapsedSeconds": 0.007235980010591447,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919573,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "candidate"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 11,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+        "1",
+        "11",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548384
+          ],
+          "startTimes": {
+            "3548384": 7919589
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.810519998776726,
+                "memoryBytes": 18857984,
+                "rssBytes": 20492288,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.75330900144763,
+                "memoryBytes": 18857984,
+                "rssBytes": 20492288,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548384,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 732000,
+        "panes": 1,
+        "profile": 11,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "history"
+      },
+      "readyElapsedSeconds": 0.013694503009901382,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919589,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "baseline"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 11,
+      "state": "history",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "11",
+        "history"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548385
+          ],
+          "startTimes": {
+            "3548385": 7919606
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.5871740024304,
+                "memoryBytes": 13512704,
+                "rssBytes": 15147008,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.64826099551283,
+                "memoryBytes": 13512704,
+                "rssBytes": 15147008,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548385,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 732000,
+        "panes": 1,
+        "profile": 11,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "history"
+      },
+      "readyElapsedSeconds": 0.01243688199610915,
+      "cpuTicksAtReady": 1,
+      "processStartTime": 7919606,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "candidate"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 11,
+      "state": "rich",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-baseline/99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+        "1",
+        "11",
+        "rich"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548386
+          ],
+          "startTimes": {
+            "3548386": 7919623
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 51.07687899726443,
+                "memoryBytes": 19902464,
+                "rssBytes": 21536768,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.73470599309076,
+                "memoryBytes": 19902464,
+                "rssBytes": 21536768,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548386,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "e\u0301\u6f22\u5b57 LINK",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 480000,
+        "panes": 1,
+        "profile": 11,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "rich"
+      },
+      "readyElapsedSeconds": 0.008778151997830719,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919623,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "baseline"
+    },
+    {
+      "implementation": "candidate",
+      "panes": 1,
+      "profile": 11,
+      "state": "rich",
+      "repetition": 0,
+      "command": [
+        "/workspaces/sodashiitsu-rust/target/release/examples/engine_memory",
+        "1",
+        "11",
+        "rich"
+      ],
+      "failure": null,
+      "phases": {
+        "natural": {
+          "schemaVersion": 1,
+          "kind": "collector-fragment; not a formal result",
+          "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+          "pids": [
+            3548387
+          ],
+          "startTimes": {
+            "3548387": 7919640
+          },
+          "memoryMetric": "pss",
+          "memoryUnit": "bytes",
+          "cpuUnit": "one-core-percent",
+          "clockTicksPerSecond": 100,
+          "trial": {
+            "index": 0,
+            "warmupSeconds": 0.05,
+            "sampleIntervalMs": 50.0,
+            "failure": null,
+            "noise": [],
+            "samples": [
+              {
+                "elapsedMs": 50.78100999526214,
+                "memoryBytes": 14688256,
+                "rssBytes": 16322560,
+                "cpuPercent": 0.0
+              },
+              {
+                "elapsedMs": 100.68566800327972,
+                "memoryBytes": 14688256,
+                "rssBytes": 16322560,
+                "cpuPercent": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "exit": 0,
+      "cleanupErrors": [],
+      "pid": 3548387,
+      "ready": {
+        "alternateActive": false,
+        "columns": 132,
+        "cursor": [
+          0,
+          42
+        ],
+        "firstLine": "e\u0301\u6f22\u5b57 LINK",
+        "histories": [
+          5000
+        ],
+        "implementation": "candidate",
+        "inputBytes": 480000,
+        "panes": 1,
+        "profile": 11,
+        "rows": 43,
+        "schemaVersion": 1,
+        "scrollback": 5000,
+        "state": "rich"
+      },
+      "readyElapsedSeconds": 0.007221137988381088,
+      "cpuTicksAtReady": 0,
+      "processStartTime": 7919640,
+      "clockTicksPerSecond": 100,
+      "stderr": "",
+      "comparisonRole": "candidate"
+    }
+  ],
+  "summary": [
+    {
+      "profile": 6,
+      "panes": 1,
+      "state": "history",
+      "baseline": {
+        "medianPssBytes": 18862080.0,
+        "medianRssBytes": 20471808.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.01373972800502088,
+        "minTrialPssBytes": 18862080.0,
+        "maxTrialPssBytes": 18862080.0
+      },
+      "candidate": {
+        "medianPssBytes": 13507584.0,
+        "medianRssBytes": 15142912.0,
+        "medianReadyCpuSeconds": 0.01,
+        "medianReadyWallSeconds": 0.012017278000712395,
+        "minTrialPssBytes": 13507584.0,
+        "maxTrialPssBytes": 13507584.0
+      },
+      "candidateToBaselinePssRatio": 0.7161237785016287,
+      "candidateToBaselineReadyCpuRatio": null
+    },
+    {
+      "profile": 6,
+      "panes": 1,
+      "state": "rich",
+      "baseline": {
+        "medianPssBytes": 19909632.0,
+        "medianRssBytes": 21544960.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.009093977001612075,
+        "minTrialPssBytes": 19909632.0,
+        "maxTrialPssBytes": 19909632.0
+      },
+      "candidate": {
+        "medianPssBytes": 14695424.0,
+        "medianRssBytes": 16330752.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.007235980010591447,
+        "minTrialPssBytes": 14695424.0,
+        "maxTrialPssBytes": 14695424.0
+      },
+      "candidateToBaselinePssRatio": 0.738106259322121,
+      "candidateToBaselineReadyCpuRatio": null
+    },
+    {
+      "profile": 11,
+      "panes": 1,
+      "state": "history",
+      "baseline": {
+        "medianPssBytes": 18857984.0,
+        "medianRssBytes": 20492288.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.013694503009901382,
+        "minTrialPssBytes": 18857984.0,
+        "maxTrialPssBytes": 18857984.0
+      },
+      "candidate": {
+        "medianPssBytes": 13512704.0,
+        "medianRssBytes": 15147008.0,
+        "medianReadyCpuSeconds": 0.01,
+        "medianReadyWallSeconds": 0.01243688199610915,
+        "minTrialPssBytes": 13512704.0,
+        "maxTrialPssBytes": 13512704.0
+      },
+      "candidateToBaselinePssRatio": 0.7165508253692441,
+      "candidateToBaselineReadyCpuRatio": null
+    },
+    {
+      "profile": 11,
+      "panes": 1,
+      "state": "rich",
+      "baseline": {
+        "medianPssBytes": 19902464.0,
+        "medianRssBytes": 21536768.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.008778151997830719,
+        "minTrialPssBytes": 19902464.0,
+        "maxTrialPssBytes": 19902464.0
+      },
+      "candidate": {
+        "medianPssBytes": 14688256.0,
+        "medianRssBytes": 16322560.0,
+        "medianReadyCpuSeconds": 0.0,
+        "medianReadyWallSeconds": 0.007221137988381088,
+        "minTrialPssBytes": 14688256.0,
+        "maxTrialPssBytes": 14688256.0
+      },
+      "candidateToBaselinePssRatio": 0.7380119366124717,
+      "candidateToBaselineReadyCpuRatio": null
+    }
+  ],
+  "failure": null
+}

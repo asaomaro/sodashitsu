@@ -1,0 +1,14 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-compact-external-56ol5d8g/worktree",
+  "product_head": "07a11aa0146fa5f0485d8fd9e438ee9ea3d07af9",
+  "config_original_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "benchmark_smoke_exit": 0,
+  "paired_smoke_exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f"
+}

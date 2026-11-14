@@ -27,7 +27,7 @@ tag/論理bit31・COW/clone/drop/guard unwind/SendSync、NoneとSome(empty)、cu
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5
       点検: source照合/実測はroot、test/doc/evidenceのみcross/final。もし実装修正が必要ならT3へ戻し、その変更を独立点検。local commit
-- [ ] T5: workspace/外部smoke/最終review/local着地（test/review工程）
+- [x] T5: workspace/外部smoke/最終review/local着地（test/review工程）
       対象: 現work test-result/review/metrics/evidence、committed外部worktree。
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5

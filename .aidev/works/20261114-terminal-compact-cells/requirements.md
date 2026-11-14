@@ -30,11 +30,11 @@
 Node拡張/Python/Vue/既存UI方針は維持。public Session/CellRefの意味とwire/snapshotは変えない。新規実体IDは作らない。原典照合はrootのみ。内部pointer/unsafeを使うなら不変条件を局所化・文書化し、clone/drop/共有/serde/全color/flags/多様な文字で実行検証する。unsafe無し案も研究で比較する。owned source/hash/patch/licenseを更新し、変更が数十fileを超えるなら独立sliceに分ける。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 前workと同条件の32履歴端末で候補PSSを旧候補比0.70以下へ減らし、旧Nodeを超える退行を解消する（両幅profile・反復rawで確認）。これは内部の改善目標で親の正式server/TUI予算を代替しない。
-- [ ] AC2: 133case×2幅/50pathと元47/92不変、default/opt-inと両buffer/history/resize/checkpoint/予算/query/metadataの振る舞いが維持される。
-- [ ] AC3: Cellの意味/clone/COW/drop/結合文字/色/全flags/serdeの契約を検証し、内部状態やpointerを外部値として復元しない。必要なメモリ安全検査を実施する。
-- [ ] AC4: 実PSS/RSSと負荷処理コストを旧候補/旧Nodeと比較して効果・悪化の有無・未検証範囲を示し、正式性能を未判定で維持する。
-- [ ] AC5: owned監査/重要taskcheck/cross/workspace checks/外部smoke/最終独立review・修正再reviewとtaskごとlocal commitを通過し、親T3を未完了のまま次へ進む。
+- [x] AC1: 前workと同条件の32履歴端末で候補PSSを旧候補比0.70以下へ減らし、旧Nodeを超える退行を解消する（両幅profile・反復rawで確認）。これは内部の改善目標で親の正式server/TUI予算を代替しない。
+- [x] AC2: 133case×2幅/50pathと元47/92不変、default/opt-inと両buffer/history/resize/checkpoint/予算/query/metadataの振る舞いが維持される。
+- [x] AC3: Cellの意味/clone/COW/drop/結合文字/色/全flags/serdeの契約を検証し、内部状態やpointerを外部値として復元しない。必要なメモリ安全検査を実施する。
+- [x] AC4: 実PSS/RSSと負荷処理コストを旧候補/旧Nodeと比較して効果・悪化の有無・未検証範囲を示し、正式性能を未判定で維持する。
+- [x] AC5: owned監査/重要taskcheck/cross/workspace checks/外部smoke/最終独立review・修正再reviewとtaskごとlocal commitを通過し、親T3を未完了のまま次へ進む。
 
 ## 未確定事項 / 調査
 Cellの直接field access/GridCell flags参照API/Color表現/unknown flagsのserde、rare属性の共有と寿命、12/16byte等の表現案・unsafe無し案・ツール検査可用性、実CPU影響をresearchで確定する。型サイズから効果を推定して実装方式を決めない。
