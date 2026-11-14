@@ -7,6 +7,10 @@ fn main() {
         time::Duration,
     };
     let mode = std::env::args().nth(1).unwrap_or_else(|| "echo".into());
+    if mode == "controller" {
+        controller_peer();
+        return;
+    }
     if matches!(
         mode.as_str(),
         "ignore" | "grandchild" | "descendants" | "orphan"
@@ -201,4 +205,55 @@ fn main() {
 fn main() {
     eprintln!("process fixture: unsupported platform");
     std::process::exit(2);
+}
+
+#[cfg(target_os = "linux")]
+fn controller_peer() {
+    use serde_json::Value;
+    use std::io::{self, BufRead, Write};
+    let mut input = io::stdin().lock().lines();
+    let hello: Value = serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+    assert_eq!(hello["type"], "ext.hello");
+    assert_eq!(hello["v"], 1);
+    assert_eq!(
+        hello["runId"],
+        std::env::var("SODA_EXTENSION_RUN_ID").unwrap()
+    );
+    assert_eq!(
+        hello["extension"]["id"],
+        std::env::var("SODA_EXTENSION_ID").unwrap()
+    );
+    assert_eq!(
+        hello["methods"],
+        serde_json::json!(["ext.features", "ext.panes"])
+    );
+    let panes: Value = serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+    assert_eq!(panes["type"], "ext.panes");
+    for (id, method) in [
+        ("features", "ext.features"),
+        ("panes", "ext.panes"),
+        ("unsupported", "fixture.unsupported"),
+    ] {
+        println!("{}", serde_json::json!({"id":id,"method":method}));
+        io::stdout().flush().unwrap();
+        loop {
+            let result: Value = serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+            if result["type"] == "ext.panes" {
+                continue;
+            }
+            assert_eq!(result["type"], "ext.result");
+            assert_eq!(result["id"], id);
+            match id {
+                "features" => assert_eq!(result["result"]["methods"], hello["methods"]),
+                "panes" => assert_eq!(
+                    result["result"][0]["id"],
+                    "00000000-0000-4000-8000-000000000002"
+                ),
+                _ => assert_eq!(result["error"]["code"], "unsupported"),
+            }
+            break;
+        }
+    }
+    eprintln!("controller peer verified");
+    while input.next().is_some() {}
 }

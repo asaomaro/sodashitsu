@@ -113,3 +113,9 @@
 - 決定: Stateにroots_uncertainを保持し、明示forceはread前に立て、次回以降の全reconcileへforceを伝える。saw_timeoutを含む未完了passでは維持し、完了passだけ解除する。config timeoutでもrootを追加で再確認する保守的仕様。stop中はtimerを置かずNotifyだけ、start/stop/lastDropでwakeする。手動maintain_onceはpoll前に管理try permitを確保し、同じpassまで保持してbackgroundへの待機中の取り負けを防ぐ。
 - 理由 / 代替案: retry時だけforceにすると、approval変更/publish/write完了の別入口が先に古いbindingを有効扱いする。stop中に2秒/5秒へ間隔だけ延ばすより通知待機にする。
 - 影響: rootflagの書換えはState取得後epoch検査し、古い世代は新世代を解除しない。real alias self-loopの継続と復旧、paused 60秒のclock活動0を負対照込みで検証する。初回pool競合も、最初のreconcile終了後にdriverを起動して避ける。これらの規則全体をT5 round2で再点検する。
+
+## D20: 実Node/nativeのrelease controller確認は独立tempとNoServicesに限定
+- 背景: pump単独のrelease確認だけでは、設定→最終認可→実行→管理操作→終了の結線を証明できない。実サービスやpackageを未移植のまま広告してはいけない。
+- 決定: controller_smokeは明示resolverで2件のuser登録を実Node/nativeへ結び、両者がhello/実pane列挙/features/unsupported応答と環境runIdを検証後にstderrへ完了印を出す。controller側は有限logで確認し、native再起動のUUID変更、agentの保存拒否、screenのdisable/確定保存/再read/全体終了を検査する。tempは既存smoke_process.pyで作り、15秒上限を継承する。
+- 理由 / 代替案: NoServicesの広告と実装の一致を試験し、未移植display/task等の成功stubを置かない。Node/nativeを同時に動かして共有pool/流量/停止も通す。外部ソースと実利用stateへ触らない。
+- 影響: configured smokeは12件へ追加。T6 targeted release smoke/clippy/fmt成功。fixture/docsは予定通りcross/finalへ集約し、このtaskで個別taskcheckは増やさない。親T4の実service/packageは引き続き未完了。

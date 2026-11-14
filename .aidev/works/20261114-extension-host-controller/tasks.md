@@ -31,7 +31,7 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck（screen/stale/commit uncertainty/失効/poll/Drop）、local commit
-- [ ] T6: 実Node/nativeのrelease controller smokeと制約文書
+- [x] T6: 実Node/nativeのrelease controller smokeと制約文書
       対象: crates/extension-host/examples/controller_smoke.rs/src/bin/fixture.rs/Cargo.toml、fixtures/process/controller.mjs（新規）、scripts/smokeとsmoke_process.py（必要時）、.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A5。
       依存: T5
       AC: AC1, AC2, AC3, AC4, AC5, AC6

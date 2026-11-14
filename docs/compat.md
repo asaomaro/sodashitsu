@@ -227,3 +227,19 @@ writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認�
 `extension-host/json-values`のreplyはidなしの要求には応答せず、欠落resultと明示nullを区別します。完成した行だけをOutboxへ渡し、LFはqueue/transportで一度だけ加算します。business errorや生成予算の失敗はbad-lineを増やしません。既定incomingは4MiB、outbound値は8MiB、最終応答はLF込み8MiBです。scratch既定64MiB、work既定512Mi単位。予算超過時のhost判断は後続controllerで扱います。
 
 `./scripts/smoke --json-boundary`は独立tempのNode/native子プロセスに90ケースの要求を出させ、原典の応答bytesとの一致、生成上限超過後の応答、不正行通知とreset、LFと子の終了まで確認します。このfixture dispatcherはサービスrouting/認可を実装していません。原典比較は数値4119・文字列47・container143・deep10・応答90・通知9。Rust追加の深さ500000は資源/stack試験で、原典互換の主張とは分けます。
+
+### 拡張ホストのcontroller（opt-in / Linux）
+
+`controller::Controller`は、設定・canonical root・digest・project承認・disabledの有限read、起動準備後の再確認、同じ権限fence内の同期spawnとUUID登録、停止/再起動、stdout request/replyとstderr logを結びます。snapshotはworkspace/paneのUUID・対応・量を検証し、不正時は全操作権を失効します。新しい正常snapshotだけでは復活せず明示startが必要です。旧run/旧epochの処理・exitは新runへ適用しません。scope付きpanes/action/replyはqueue内でも証明を保持し、transportが行を受け取る直前に再検査します。既に承認したNDJSON行をOSの書込み途中で撤回する保証ではありません。
+
+`Ports`は信頼するRust側のサービスadapterです。非同期処理はawait後にも`Authority`で現在run/pane/allowを確認して副作用を行い、guard内からcontrollerへ再入しません。owned_eventの投稿は専用mailboxに入り、callback内からcloseを再入しません。現時点の`NoServices`は`ext.features`/`ext.panes`だけを広告します。display/task/app/plugin等の実サービスは未接続です。特に長時間task/app処理は現在の2worker/2秒の要求経路へそのまま載せず、後続のサービス移植で非同期完了と制御処理を設計・検証してから広告します。
+
+管理保存はtrusted `Ports::is_screen`でscreenだけを認めます。`set_enabled`/`decide`/`revoke`の返す`Ok(WriteTicket)`は**保存開始の受付**で、保存成功ではありません。adapterは`wait()`の`Finished(Ok(...))`を確認して従来Web APIの成功へ変換します。途中の`Uncertain`、取消/timeoutを成功扱いしません。slotは全体1件、全新規起動を止め、APIの待機をやめても独立trackerがcommit/settlementまで所有します。disable/revokeは受付直後に対象を保守的に隔離し、保存が失敗しても確定再readまで復帰させません。stopはfence内で保存を取消し、その時点のticketを`StopReport.write`へ残します。`StopReport.complete`はcontrolled childrenの回収結果だけで、移行前には未確定writeとworkerも別途完了確認します。開始したOS syscallを強制中断する保証はありません。
+
+明示root再確認が失敗したときは、旧bindingを既存scope維持に残しても、新規起動は見送ります。必要状態を以後の全再読込みへ保持し、再確認成功までcacheだけに戻しません。確定したdisabled破損は、他readの一時失敗より優先して全disabledとします。これらは原典より保守的な追加拒否です。root削除による承認整理も同じ保存slotを使い、admission時の現在folder/root/cwdを再検査、approvedのみを取り消しdeniedは保持します。
+
+監視はworkspace/panes変更を100ms（最長500ms）でまとめ、2秒で所有pane範囲、5秒で承認signature、timeoutの5秒再試行は3回、異常終了は1秒から倍増して5回でfailedへ移します。正常終了は自動再起動しません。停止中は通知待ちで定期起床せず、最後のuser handleを落とすと失効・子停止を要求します。同期spawn/信頼adapterの同期処理はstopのfence取得を遅らせ得ます。3秒は同期失効後のprocess manager待機部分の上限です。
+
+追加上限は実子active+closing32、workspace1024/pane8192/snapshot4MiB、IO worker2/要求worker2、run mailbox32/全体8MiB、終了log32件/全体8MiB、各log200行×4096 UTF16 unitsです。上限やdeadlineに達した処理は拒否/待機/失効し、部分JSONを応答しません。完全なOS sandboxや全RSSの保証ではありません。単一controller/session writerが前提です。
+
+`./scripts/smoke --controller`は独立tempで実Node/nativeを同時起動し、hello/filtered panes/features/error、UUID/runIdと環境、再起動、screen限定の無効化と保存、終了を通します。製品server/Vue/TUIや実サービスrouting、配布package、Linux以外、formal資源比較はこの確認の対象外であり、親移行タスクは未完了です。
