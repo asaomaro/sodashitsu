@@ -26,8 +26,8 @@ operation→same-fd file→atomic single owner→lockとatomic結線→smoke/doc
       依存: T3
       AC: AC3, AC4
       点検: 独立taskcheck（所有/同時更新/別process/stale/cleanup）、local commit
-- [ ] T5: release persistence_smokeと公開契約/制約の文書
-      対象: crates/persist/examples/persistence_smoke.rs/Cargo.toml、scripts/smoke/.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A4/A5。
+- [x] T5: release persistence_smokeと公開契約/制約の文書
+      対象: crates/persist/examples/persistence_smoke.rs/Cargo.toml、operation private tests（開始前closure破棄の追加検証）、scripts/smoke/.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A4/A5。
       依存: T4
       AC: AC5
       点検: cross/finalへ集約、targeted smoke後local commit

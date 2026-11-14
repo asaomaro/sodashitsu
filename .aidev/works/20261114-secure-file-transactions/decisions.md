@@ -17,3 +17,9 @@
 - 決定: Cancelled/TimedOut outcomeにもCancellation monitorを添え、settledでtarget effect/cleanup結果を返す。FS guardはContextを借用するlifetimeも持ち、Send+'static result/別thread/globalへ逃がさない。
 - 理由 / 代替案: 取消成功をcleanup完了と誤認させず、slot解放前に自前resourceが閉じる構造を型で支える。
 - 影響: design/architectureの所有方針を具体化。operationのstatusにはDoneと取消原因を同じatomic wordで保持し、原因をfinishで消さない。Tokio runtimeはtime有効が前提。
+
+## D4: 開始前closure破棄を実runtimeでも検証する
+- 背景: T1のguardは開始前破棄へ対応するが、その実runtime試験が未追加だった。T5の最終AC照合で補完する。
+- 決定: 終了済runtimeのhandle内でstartし、Tokioによる開始前closure破棄、callback未実行、WorkerLost/settled/slot/busy解放を確認するtestのみをT5へ追加。製品logicは変更しない。
+- 理由 / 代替案: started syscallのabort保証と区別して、guard lifecycleの実際の破棄経路を確認する。
+- 影響: T5対象のtest追加を明記しcross/final点検対象へ。根拠補完としてpinned Tokio runtime/blocking/pool.rsのshutdown/drainを主担当が直読（research A3の関連実装への追加lookup 1）。

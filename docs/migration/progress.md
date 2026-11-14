@@ -9,7 +9,7 @@
 | W1b / T3 | terminal/PTY採用試験 | 未着手 |
 | W2a / T4 | extension host | line/process/launch/flow/request/logのlibrary、明示policyの受信rate結線と実Node/native fixtureを検証済み。paramsのJS正規化/routing/approval/scope/上位controller/restartは未完了 |
 | W2b / T5 | JS/native package | 未着手 |
-| W3a / T6 | domain/persist/auth/read-only server | 未着手 |
+| W3a / T6 | domain/persist/auth/read-only server | 共通persist library（有限read・取消/commit・atomic replace・協調lock）を先行実装。domain/store結線・auth/serverは未完了 |
 | W3b / T7 | PTY所有/更新/再接続 | 未着手 |
 | W3c / T8 | agent/graph/usage/ask/display/schedule/workspace/remote | 未着手 |
 | W4 / T9 | CLI/TUI機能群 | 診断CLIのみ。製品のCLI/TUIは未移植 |

@@ -25,3 +25,7 @@ getrandom = { version = "=0.4.3", optional = true }
 name = "soda-persist-fixture"
 path = "src/bin/fixture.rs"
 required-features = ["test-support"]
+
+[[example]]
+name = "persistence_smoke"
+required-features = ["test-support"]

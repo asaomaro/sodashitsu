@@ -158,3 +158,35 @@ std `logs::LogBuffer`はStderrPacketを保持したまま`push(bytes)`し、EOF�
 ```
 
 実Node/native子で5行/sの短い試験policyを使い、consumerを800ms遅らせた後、goの送信から6要求がburstを超えて待機すること、invalidUTF8/制御文字/末尾ログ、EOF/回収と、長いrate待機中の非改行flood子の停止も確認します。shared total/非改行read/最小課金/stderr/取消/receiver閉鎖はTokio paused clockの実IO試験でも確認します。これはアプリのformal性能比較ではありません。
+
+## 共通persistと保存結果
+
+`sodashitsu-persist`はdefaultでstdのみ、`runtime`でTokio、`io`でLinux向け有限read/atomic replace/協調lockを選びます。常駐する追加プロセスは不要です。`test-support`のfixtureは試験用です。Windows/macOSのIO入口はUnsupportedで、実装/検証を後続へ残します。確認済み環境はLinux x86_64のlocal filesystemです。
+
+```sh
+cargo test -p sodashitsu-persist --all-features
+./scripts/smoke --persist
+```
+
+hostは全storeへ単一`OperationPool::new()`（最大2件）を共有します。`start(timeout, |ctx| ...)`は内部待ちqueueを作らず、満杯ならPoolFullです。time有効のTokio runtimeで呼びます。単一storeのwriterには`WriterGate`を共有します。タイムアウトやfuture dropでも、開始済syscallを中断できません。workerが実際に終わるまでslotとwriter busyを保持し、詰まった処理を無制限に追加しません。
+
+`BoundedFile`はNOFOLLOW/NONBLOCKでopenした同じfdのregular/uid/mode/sizeを検査し、上限+1までのreadで増大も検出します。`ReadPolicy::private(max)`は現在uidとgroup/other write禁止を指定します。UTF8/JSONは上位domainの責任です。handleはContextを借用しworker外へ返せません。親directoryはcanonical pathとinodeをpinし、現在uid/group-other write不可を要求します。project ancestor全体の信頼性は上位storeの責任です。
+
+保存は`ParentDir`→必要時`LockLease::acquire(ctx, &parent, target, options)`→同lease下で再読込/新bytes生成→`PreparedWrite::prepare`→`commit(ctx, Some(&lease))`です。対象は単一basenameに限定し、leaseは同じparent inode/targetで有効なものだけを受けます。lease不要の保存はNoneを明示します。一時directory0700/file0600で準備し、同じfilesystem内のrenameで置き換えます。cleanupはinode/所有markが一致する既知entryだけで、未知entryやtargetを削除しません。既存parentのchmod/removeは行いません。fsyncは追加しておらず、電源断のdurability保証ではありません。
+
+結果を起動許可と混同しないでください。
+
+| 結果 | 意味 / 呼出側の対応 |
+|---|---|
+| Finished(Ok) | workerと自前cleanupが完了 |
+| Cancelled / TimedOut | 取消がcommit権より先に確定し、対象renameを開始しない。添付monitorのsettledで残るcleanupを追う |
+| CommitInProgress | commit権取得後の期限。取消済みと扱わずPendingWrite::waitで最終結果を追う |
+| Error effect=None | 対象rename前の失敗。準備directory作成まで無かったという意味ではない |
+| Error effect=Unknown | renameを試みたが結果を断定できない。対象を再読込し、許可判定には使わない |
+| Error effect=Replaced | rename成功後のエラー/panic/cleanup失敗。成功済みの対象を消さず結果を確認する |
+
+cleanup失敗はerror/settledの`cleanup_incomplete`に残り、取消直後をcleanup完了とは表示しません。commit/cancelは同じ排他区間でdeadlineを確認して一方だけに決まり、1 operationでvisible commitは1回です。async側の受取りをdropしても取消要求が出ます。worker panicは固定Errorへ変換しますが、runtime終了や開始済syscallの有限停止まで保証しません。
+
+lockはpid+乱数markとinodeを確かめてreleaseします。既存lockは128bytesまでで、古い候補のmtime/ctime/size/inode/contentと現在pathを再確認し、nonblocking flockを取れた場合だけ除去します。活動中の協調Rust leaseは時間だけで奪いません。旧Nodeはflockを使わないため、新旧writer同時稼働の全競合は保証しません。初回の計画停止と同時writerの整理は後続の切替検証へ引き継ぎます。非協調same-UID/rootやnetwork filesystemに対する完全防御ではありません。
+
+smokeは独立temp内でrelease APIのread/lock/replace、prepare後取消、commit後にresultを遅らせたPendingWrite/cleanupと、release fixture二プロセス各12回のread-modify-writeを確認します。実rename開始権直後にgateを置いた期限競合、crash後lock回収等はunit/integration試験にあります。設定/承認schemaやserverを完成したものではなく、次のextension-config-approval workでstoreへ結線します。

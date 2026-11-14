@@ -1,4 +1,4 @@
-# Codec and opt-in Linux process transport; server smoke comes later.
+# Codec and opt-in Linux process/persistence; server smoke comes later.
 smokeCommands:
   - ./scripts/smoke
   - ./scripts/smoke --lines
@@ -8,6 +8,7 @@ smokeCommands:
   - ./scripts/smoke --contracts
   - ./scripts/smoke --requests
   - ./scripts/smoke --input
+  - ./scripts/smoke --persist
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

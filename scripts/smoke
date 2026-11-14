@@ -36,9 +36,13 @@ case "${1:-frames}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example request_smoke
     python3 scripts/smoke_process.py "$soda_target/release/examples/request_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/requests.mjs
     ;;
+  --persist)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-persist --features test-support --bin soda-persist-fixture --example persistence_smoke
+    python3 scripts/smoke_persist.py "$soda_target/release/examples/persistence_smoke" "$soda_target/release/soda-persist-fixture"
+    ;;
   --contracts)
     python3 tools/compat/check.py
     python3 tools/perf/protocol.py generate fixtures/perf --check
     ;;
-  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input or --contracts' >&2; exit 2 ;;
+  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input, --persist or --contracts' >&2; exit 2 ;;
 esac

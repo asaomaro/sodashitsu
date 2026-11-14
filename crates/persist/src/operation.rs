@@ -566,6 +566,46 @@ mod tests {
         assert_eq!(ctx.state.cause(), Some(CancelCause::Deadline));
     }
     #[test]
+    fn stopped_runtime_discards_callback_and_releases_guards_before_start() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let handle = runtime.handle().clone();
+        runtime.shutdown_background();
+        let pool = OperationPool::new();
+        let writer = WriterGate::new();
+        let called = Arc::new(AtomicBool::new(false));
+        let flag = called.clone();
+        let op = {
+            let _entered = handle.enter();
+            writer
+                .start(&pool, LONG, move |_| {
+                    flag.store(true, Ordering::Release);
+                    Ok(())
+                })
+                .unwrap()
+        };
+        let monitor = op.cancellation();
+        let observer = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        observer.block_on(async {
+            let settled = tokio::time::timeout(Duration::from_secs(2), monitor.settled())
+                .await
+                .unwrap();
+            assert_eq!(settled.effect, TargetEffect::None);
+            let Outcome::Finished(Err(e)) = op.wait().await else {
+                panic!("expected discarded worker")
+            };
+            assert_eq!(e.kind, Kind::WorkerLost);
+        });
+        assert!(!called.load(Ordering::Acquire));
+        assert!(!writer.is_busy());
+        assert_eq!(pool.in_flight(), 0);
+    }
+    #[test]
     fn validates_admission_without_leaking_writer() {
         assert_eq!(
             OperationPool::with_limit(0).err().unwrap().kind,
