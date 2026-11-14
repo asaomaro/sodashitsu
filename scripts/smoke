@@ -15,5 +15,9 @@ case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 case "${1:-frames}" in
   frames) python3 scripts/smoke_frames.py "$soda_target/release/sodactl" fixtures/binary-frames.json ;;
   --lines) python3 scripts/smoke_lines.py "$soda_target/release/sodactl" fixtures/extension-lines.json ;;
-  *) echo 'smoke: expected no argument or --lines' >&2; exit 2 ;;
+  --process)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example process_smoke
+    python3 scripts/smoke_process.py "$soda_target/release/examples/process_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/echo.mjs
+    ;;
+  *) echo 'smoke: expected no argument, --lines or --process' >&2; exit 2 ;;
 esac

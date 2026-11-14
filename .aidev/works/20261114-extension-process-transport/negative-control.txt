@@ -1,0 +1,133 @@
+$ cargo test -p sodashitsu-extension-host --all-features cleanup_handles_one_reader -- --nocapture
+
+running 1 test
+test process::io::tests::cleanup_handles_one_reader_finishing_before_the_other ... FAILED
+
+failures:
+
+failures:
+    process::io::tests::cleanup_handles_one_reader_finishing_before_the_other
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+warning: associated function `new` is never used
+   --> crates/extension-host/src/process/mod.rs:123:8
+    |
+122 | impl Budget {
+    | ----------- associated function in this implementation
+123 |     fn new(max: usize) -> Self {
+    |        ^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated function `new` is never used
+   --> crates/extension-host/src/process/mod.rs:141:8
+    |
+140 | impl Budgets {
+    | ------------ associated function in this implementation
+141 |     fn new() -> Self {
+    |        ^^^
+
+warning: field `data` is never read
+   --> crates/extension-host/src/process/mod.rs:151:5
+    |
+150 | struct PendingLine {
+    |        ----------- field in this struct
+151 |     data: Vec<u8>,
+    |     ^^^^
+
+warning: struct `Wiring` is never constructed
+   --> crates/extension-host/src/process/mod.rs:268:8
+    |
+268 | struct Wiring {
+    |        ^^^^^^
+
+warning: function `channels` is never used
+   --> crates/extension-host/src/process/mod.rs:278:4
+    |
+278 | fn channels(id: u32) -> (Process, Wiring) {
+    |    ^^^^^^^^
+
+warning: constant `WRITE_STALL` is never used
+ --> crates/extension-host/src/process/io.rs:8:18
+  |
+8 | pub(super) const WRITE_STALL: Duration = Duration::from_secs(30);
+  |                  ^^^^^^^^^^^
+
+warning: function `cancelled` is never used
+ --> crates/extension-host/src/process/io.rs:9:21
+  |
+9 | pub(super) async fn cancelled(rx: &mut watch::Receiver<bool>) {
+  |                     ^^^^^^^^^
+
+warning: function `fault` is never used
+  --> crates/extension-host/src/process/io.rs:19:4
+   |
+19 | fn fault(tx: &mpsc::Sender<Cause>, cause: Cause) {
+   |    ^^^^^
+
+warning: function `writer` is never used
+  --> crates/extension-host/src/process/io.rs:23:21
+   |
+23 | pub(super) async fn writer<W: AsyncWrite + Unpin>(
+   |                     ^^^^^^
+
+warning: function `stdout` is never used
+  --> crates/extension-host/src/process/io.rs:55:21
+   |
+55 | pub(super) async fn stdout<R: AsyncRead + Unpin>(
+   |                     ^^^^^^
+
+warning: function `stderr` is never used
+  --> crates/extension-host/src/process/io.rs:93:21
+   |
+93 | pub(super) async fn stderr<R: AsyncRead + Unpin>(
+   |                     ^^^^^^
+
+warning: struct `IoTasks` is never constructed
+   --> crates/extension-host/src/process/io.rs:116:19
+    |
+116 | pub(super) struct IoTasks {
+    |                   ^^^^^^^
+
+warning: method `finish` is never used
+   --> crates/extension-host/src/process/io.rs:122:18
+    |
+121 | impl IoTasks {
+    | ------------ method in this implementation
+122 |     pub async fn finish(&mut self, deadline: Instant) -> bool {
+    |                  ^^^^^^
+
+warning: multiple fields are never read
+   --> crates/extension-host/src/process/mod.rs:270:5
+    |
+268 | struct Wiring {
+    |        ------ fields in this struct
+269 |     input: mpsc::Receiver<PendingLine>,
+270 |     stop: mpsc::Receiver<()>,
+    |     ^^^^
+271 |     eof: watch::Receiver<bool>,
+    |     ^^^
+272 |     exit: watch::Sender<Option<ExitReport>>,
+    |     ^^^^
+273 |     closed: Arc<AtomicBool>,
+    |     ^^^^^^
+274 |     budgets: Budgets,
+    |     ^^^^^^^
+275 |     stdout: mpsc::Sender<OutputPacket>,
+    |     ^^^^^^
+276 |     stderr: mpsc::Sender<StderrPacket>,
+    |     ^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-host` (lib) generated 13 warnings
+warning: `sodashitsu-extension-host` (lib test) generated 3 warnings (2 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/a2eced8c691f548a/out/sodashitsu_extension_host-a2eced8c691f548a)
+
+thread 'process::io::tests::cleanup_handles_one_reader_finishing_before_the_other' (596985) panicked at /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/runtime/task/core.rs:427:22:
+JoinHandle polled after completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

@@ -1,7 +1,8 @@
-# Binary codec stage: release CLI against external fixtures; server smoke comes later.
+# Codec and opt-in Linux process transport; server smoke comes later.
 smokeCommands:
   - ./scripts/smoke
   - ./scripts/smoke --lines
+  - ./scripts/smoke --process
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

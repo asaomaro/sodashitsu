@@ -1,0 +1,10 @@
+{
+  "root": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "commit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "trackedStatus": "",
+  "sha256": {
+    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+    "packages/server/src/extensions/extensionLaunch.ts": "4450df7b767ad7c6e04d7b8f0112901a1850416151adfe13276ab6eb9910414a",
+    "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832"
+  }
+}

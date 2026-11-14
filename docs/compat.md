@@ -57,5 +57,43 @@ BOMを除去するがbytesには含める。CRLFはCR除去後の行長を数え
 Rustテストではpush/next/drainごとの結果とheldBytesを照合し、分割で変わる境界挙動も維持する。
 `capture-oracle.mjs`（extension-line-codec work）でhashを確認して再採取できる。
 
-現在のextension-host crateは行codecのみ。JSONのメソッド検証、拡張の起動/停止/承認/scope/流量/逆圧/再起動は未実装。
-完成行のqueue全体をこのcodecだけで制限するものではない。上限管理とprocess制御は次のhost実装で扱う。
+既定featureのextension-host crateは行codecのみ。opt-inのprocess transportは次節を参照。
+JSONのメソッド検証、設定済み拡張の承認/scope/流量/coalesce/再起動を担うhost controllerは未実装。
+完成行のqueue全体をこのcodecだけで制限するものではない。基本のqueue制限・process起動/停止は次節のprocess featureで扱う。設定済み拡張の承認/scope/rate/coalesce/restartは上位host controllerの後続実装で扱う。
+
+## Linux の拡張process transport
+
+`crates/extension-host` の `process` featureで、明示したprogram/args/cwd/envの子を起動し、
+有界stdin/stdout/stderrと停止/終了を扱える。既存拡張の設定を自動で読んで動かすhost controllerは未実装。
+承認/scope、環境フィルタ/Node探索、JSON API、rate/coalesce/restart、配布は後続。
+
+```sh
+cargo test --workspace --all-features --locked
+cargo clippy --workspace --all-features --all-targets -- -D warnings
+cargo build --release --locked
+./scripts/smoke --process
+```
+
+`process`はTokio1.54.1/nix0.31.3のoptional依存。通常のcodec/診断利用はこのfeatureを要求しない。
+`test-support`はnative試験用fixtureとsmokeをbuildするためのfeatureで、製品拡張の配布形式ではない。
+開発/相互運用テストとprocess smokeにはNodeが必要。PATHから見つからなければ`SODA_TEST_NODE`へ絶対パスを指定する。
+Rust/native子の通常実行にNodeは不要。
+
+APIはTokioのIO/time付きruntimeを要求する。LaunchSpecのprogram/cwdは絶対パス、envは完全な指定集合。
+transportはambient envを継承しない。上位hostが承認/環境解決を済ませてから呼ぶ必要がある。
+`try_send_line`の成功はqueue受付であり、子側の処理完了ではない。LFを含む入力は拒否する。
+`close_stdin`は受理済み行を流してEOF、`stop`は途中のqueueを打ち切って終了できる。
+
+入力は512行/8MiBで書込中も含める。stdoutは64packet/8MiB、stderrは64packet/256KiB。
+packetを利用側が保持する間もpermitを保持する。これらは予約byte量で、RSS/PSSそのものではない。
+readerの最大4MiB tailと処理中packet/read bufferは別の有界作業領域。
+
+Linuxではsetsid後、leaderをWNOWAITで未回収に保ち、SIGTERM→2秒grace→SIGKILLを送ってからreapする。
+cleanup期限は3秒、読残しdrainは最大200ms。出力queueを利用側が読まなくてもstopできる。
+終了reportのleader_reaped/io_drained/group_signal_error/timed_outを確認し、未完了を成功扱いにしない。
+現在のbackendは短時間で終了したleaderにもgroupの2秒graceを適用する。正式な起動/停止/性能受入は未実施。
+
+Process dropは停止要求を出し、runtime終了/manager dropでもguardが所有groupを強制終了する。
+runtimeがなくなる場合はasyncでの完全reapを保証できない。孤立zombieの最終回収はinitの責任。
+別コードがwaitpid(-1)等で本childを回収することは禁止。意図的にsetsidでgroupを離れる子孫は封じ込めず、OS sandboxではない。
+Windows/macOSはbackend未実装で起動を拒否する。最終製品の対応対象から外したものではない。

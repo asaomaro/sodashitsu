@@ -1,0 +1,11 @@
+schema: 11
+slug: extension-process-transport
+current: deliver
+approved: [requirements, research, design, architecture, tasks, coding, test, review, deliver]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261114-extension-line-codec]
+harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

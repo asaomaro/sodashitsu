@@ -1,0 +1,8 @@
+sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+├── serde_json v1.0.154
+│   ├── itoa v1.0.19
+│   ├── memchr v2.8.3
+│   ├── serde_core v1.0.229
+│   └── zmij v1.0.23
+├── sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+└── sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)

@@ -1,0 +1,20 @@
+$ cargo test -p sodashitsu-extension-host --all-features --test process dropping_a_receiver -- --nocapture
+
+running 1 test
+test dropping_a_receiver_cancels_even_an_idle_child ... FAILED
+
+failures:
+
+failures:
+    dropping_a_receiver_cancels_even_an_idle_child
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 4.00s
+
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.60s
+     Running tests/process.rs (target/debug/build/sodashitsu-extension-host/f1b7d0de82415f48/out/process-f1b7d0de82415f48)
+
+thread 'dropping_a_receiver_cancels_even_an_idle_child' (620800) panicked at crates/extension-host/tests/process.rs:73:53:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test process`
