@@ -1,0 +1,14 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running tests/linux.rs (target/debug/build/sodashitsu-pty/2a94c0f4b9586688/out/linux-2a94c0f4b9586688)
+
+running 6 tests
+test nonreading_child_input_is_bounded_and_stop_releases_pending_packets ... ok
+test paused_saturated_output_backpressures_the_child_and_resumes_without_loss ... ok
+test signal_exit_is_reported_without_fabricating_a_numeric_exit_code ... ok
+test resize_changes_kernel_pixels_and_delivers_winch_but_invalid_resize_is_inert ... ok
+test tty_controlling_session_argv_cwd_env_and_raw_bytes_are_exact ... ok
+test term_ignored_leader_and_normal_group_descendant_are_stopped ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+

@@ -1,0 +1,9 @@
+error: unexpected closing delimiter: `}`
+  --> /workspaces/sodashiitsu-rust/crates/pty/examples/pty_smoke.rs:84:1
+   |
+56 |         if fd.parse::<u32>()?>2 { assert!(!target.as_str().unwrap().starts_with("/dev/pts"))); }
+   |                                 - the nearest open delimiter                                - missing open `(` for this delimiter
+...
+84 | }
+   | ^ unexpected closing delimiter
+

@@ -1,7 +1,7 @@
 # テスト結果: Linux PTY採用
 
 ## 実行したもの
-T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。全体/外部smoke/最終reviewは後工程。
+T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。T3の実PTY6casesと新release --pty smoke、clippyも成功。全体/外部smoke/最終reviewは後工程。
 
 ## 受け入れ基準ごとの判定
 AC1–AC5は後続matrix/監査/全体/外部smoke/最終reviewを含めて検証中。
@@ -267,6 +267,27 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.10s
 
 error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+### t3-tests.txt（新example宣言に実file追加前のmanifest check）
+
+```text
+error: crates/pty/Cargo.toml: can't find `pty_smoke` example at `examples/pty_smoke.rs` or `examples/pty_smoke/main.rs`. Please specify example.path if you want to use a non-default path.
+error: could not parse `sodashitsu-pty` (manifest) due to 1 previous error
+```
+
+### t3-fmt-initial.txt（新exampleの括弧誤り）
+
+```text
+error: unexpected closing delimiter: `}`
+  --> /workspaces/sodashiitsu-rust/crates/pty/examples/pty_smoke.rs:84:1
+   |
+56 |         if fd.parse::<u32>()?>2 { assert!(!target.as_str().unwrap().starts_with("/dev/pts"))); }
+   |                                 - the nearest open delimiter                                - missing open `(` for this delimiter
+...
+84 | }
+   | ^ unexpected closing delimiter
+
 ```
 
 ## 起動確認（smoke）

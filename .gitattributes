@@ -49,4 +49,6 @@ tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
 .aidev/works/20261114-pty-linux-adoption/*.json -text
 .aidev/works/20261114-pty-linux-adoption/probes/** -text
 .aidev/works/20261114-pty-linux-adoption/positive-*.txt -text whitespace=-blank-at-eof
-.aidev/works/20261114-pty-linux-adoption/t2-tests-r*.txt -text whitespace=-blank-at-eof
+.aidev/works/20261114-pty-linux-adoption/t*-tests*.txt -text whitespace=-blank-at-eof
+
+.aidev/works/20261114-pty-linux-adoption/t3-fmt-initial.txt -text whitespace=-blank-at-eof

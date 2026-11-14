@@ -23,7 +23,7 @@ FD漏れ/CLOEXECとpre_exec signal状態、native tty/geometry、partial/EAGAIN/
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck（全所有/queue/EOF/partial/pause/cancel/counter/stop/drain/Drop/default unsupported）、基本実PTYとunit、local commit
-- [ ] T3: 実PTY matrix・負対照・release smoke入口
+- [x] T3: 実PTY matrix・負対照・release smoke入口
       対象: crates/pty/tests/linux.rs、fixtures/pty/child.py、crates/pty/examples/pty_smoke.rs、scripts/smoke、.aidev/config.yml（--pty追加）、必要unit test補完、現work raw。research A4
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5

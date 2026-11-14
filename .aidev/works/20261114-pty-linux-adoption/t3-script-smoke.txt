@@ -1,0 +1,1 @@
+PTY smoke: real Linux TTY/session/group, exact argv boundary, raw ff00, inherited ignored signals/mask reset, WINCH/pixel resize, exit23/0 and all-FD cleanup; no server/live/adoption integration

@@ -1,0 +1,2 @@
+error: crates/pty/Cargo.toml: can't find `pty_smoke` example at `examples/pty_smoke.rs` or `examples/pty_smoke/main.rs`. Please specify example.path if you want to use a non-default path.
+error: could not parse `sodashitsu-pty` (manifest) due to 1 previous error

@@ -56,9 +56,13 @@ case "${1:-frames}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-terminal --example terminal_smoke
     "$soda_target/release/examples/terminal_smoke"
     ;;
+  --pty)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
+    "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
+    ;;
   --contracts)
     python3 tools/compat/check.py
     python3 tools/perf/protocol.py generate fixtures/perf --check
     ;;
-  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal or --contracts' >&2; exit 2 ;;
+  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --contracts' >&2; exit 2 ;;
 esac

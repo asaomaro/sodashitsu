@@ -682,6 +682,7 @@ dependencies = [
  "nix",
  "rustix",
  "rustix-openpty",
+ "serde_json",
  "tokio",
 ]
 

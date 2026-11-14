@@ -19,3 +19,5 @@ T2 R1 CHECK findings/FINDINGS2（修正前にreport）。
 T2 R1の2should対応: read/write readinessのInterruptedは同じFD/bytesのまま再試行し、実raw往復の注入回帰を追加。io finishはdrained/timed_outを独立に返し、OwnershipLostでも飽和queueのdrain期限をreportする。3箇所＋最終timeout式のfix-only負対照は狙ったruntime failure/再build/exact復旧/positive成功。D5のstd Child所有とDrop非blocking回収も実子で追加検証し、修正後18tests/clippy成功。r5 compile/clippy失敗rawもtest-resultへ全文保持。
 
 T2 R2 CHECK ok/FINDINGS0。2shouldの解消と、D5で変更したstd Child/pre-spawn登録/GroupGuard/非blocking回収/FD/取消/queueの全不変条件を独立再点検。taskcheck上限2回内で完了。修正後18allfeatures/4defaultとclippy-Dwarnings成功。
+
+T3 root確認: 6実PTY casesでTTY/session/foreground/cwd/argv/env（非UTF8含む）/FD継承、pixel/WINCH/invalid resize不変、paused bulk262144bytesの逆圧とresume後完全一致、nonreading入力上限/取消残量、TERM無視leaderと通常同group子孫停止、signal/codeの区別を検証。release新--pty smokeでは親のignored HUP/INT・blocked TERMを子でリセットし、成功/失敗反復で全FD数不変を検査。grandchildは停止を確認し、zombieの回収は新親の責務でadapterのleader_reapedと混同しない。T3はtest/smokeのみでcross/finalへ。新example作成途中のmanifest/fmt失敗rawも保持。

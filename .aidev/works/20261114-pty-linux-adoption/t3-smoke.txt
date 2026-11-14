@@ -1,0 +1,9 @@
+   Compiling rustix v1.1.6
+   Compiling socket2 v0.6.5
+   Compiling nix v0.31.3
+   Compiling tokio v1.54.1
+   Compiling rustix-openpty v0.2.0
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `release` profile [optimized] target(s) in 5.11s
+     Running `target/release/examples/pty_smoke /workspaces/sodashiitsu-rust/fixtures/pty/child.py`
+PTY smoke: real Linux TTY/session/group, exact argv boundary, raw ff00, inherited ignored signals/mask reset, WINCH/pixel resize, exit23/0 and all-FD cleanup; no server/live/adoption integration
