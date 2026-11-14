@@ -17,3 +17,9 @@
 - 決定: 原典StringDecoderの広告幅による末尾保留を実装し、完成列/EOFはlossy復号する。
 - 理由 / 代替案: stdのvalid_up_toだけではログ出力の時点が変わる。
 - 影響: designの復号方式を追記し、UTF16/carry/ringの上限は不変。再探索1件として計上する。
+
+## D4: 起動確認の計時を開始handshakeへ固定
+- 背景: crossでreadyのqueue待ち時間に依存する誤失敗が見つかった。
+- 決定: consumerを800ms遅らせ、ready後にgoを送ってから6要求のburst5超過を確認。
+- 理由 / 代替案: producerが計時前に全送信できないようにする。
+- 影響: 旧fixだけをrevert/rebuildして実失敗、byte復元/rebuild後pass。実flood子のrate待機中stopも追加。

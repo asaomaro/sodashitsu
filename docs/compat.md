@@ -144,3 +144,17 @@ cargo test -p sodashitsu-extension-host --features json --test requests
 `RequestDecoder`は連続不正行を20まで数え、停止要求をstickyにします。有効headerを解析した時点で0へ戻し、その後の内部handler障害だけを1加算します。通常の未知methodや業務エラーで加算するAPIではありません。4つの旧実装traceの全stepを比較しています。実Node/native fixtureもinvalid UTF8/4MiB超/不正JSON/reset/停止後の無視を通します。停止実行は上位controllerの責任で、smokeは判定後の子のEOFと回収を確認します。
 
 paramsは元の行を借用したraw JSONです。overflow→null等のJS stringify正規化や重複fieldの除去は行いません。forward/replyへの直結は未実装です。RawJsonの構文検証はtreeを展開せず、32,768階層を検証します。直接APIの入力上限は呼出側の責任です。processでは既存4MiB LineReaderを通し、借用中はpacket/byte予算を保持します。request部品の追加をhost全体のrouting/承認/scope/pump/restart完成とは扱いません。
+
+## 明示policyの受信rateとstderrログ
+
+`process::spawn_limited(spec, ReadLimits::standard(shared.clone()))`は実stdout/stderr readへbyte桶、stdout packetへ行枠を掛けます。`SharedInput::new()`をhost全拡張へ共有すると合計桶を共有します。stdout2MiB/s burst8MiB、合計8MiB/s burst16MiB、stderr256KiB/s burst1MiB、要求50/s burst100、read片は最低1024byte課金。現在片を処理し、次read前に残る待機を取ります。16行または8msでyieldします。制御はOS sandboxではありません。
+
+低level `spawn`は以前通りrate無指定です。将来の承認済みhostは必ずstandard policyと共有totalを選ぶ責任があり、登録/承認controllerは未実装です。`ReadLimits::new`/`SharedInput::with_rate`は明示調整用で、製品設定の自動解決ではありません。待機はcancel/receiver閉鎖を監視し、mutexをawait中に保持しません。byte permitは既存通りpacket保持中も予約します。EOFまでのrate待機が既存の200ms drain期限に収まらない場合はio_drained=falseを確認し、読残しなしと表示しないでください。
+
+std `logs::LogBuffer`はStderrPacketを保持したまま`push(bytes)`し、EOFで`finish()`してからsnapshotを取ります。push上限4096bytes、ログ200行・1行4096 UTF16 units、途中行も表示、古い行はdroppedへ加算。制御文字/DEL/bidiを?へ置換します。元JSは名前MAX_BYTESと異なりUTF16 unitsで切るため、surrogateペアを跨ぐ切断も維持します。snapshotはUTF16 unitsであり、将来のJSON/表示境界で対応が必要です。BOMを保持し、Node StringDecoderと同じ時点で未完バイトを保留/EOF復号します。45原典traceを全step比較しています。Debugには本文を出しません。
+
+```sh
+./scripts/smoke --input
+```
+
+実Node/native子で5行/sの短い試験policyを使い、consumerを800ms遅らせた後、goの送信から6要求がburstを超えて待機すること、invalidUTF8/制御文字/末尾ログ、EOF/回収と、長いrate待機中の非改行flood子の停止も確認します。shared total/非改行read/最小課金/stderr/取消/receiver閉鎖はTokio paused clockの実IO試験でも確認します。これはアプリのformal性能比較ではありません。

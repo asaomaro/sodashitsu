@@ -13,7 +13,7 @@
       依存: T1
       AC: AC1, AC2
       点検: 独立taskcheck（非同期/取消/流量/所有）、local commit
-- [ ] T3: 実processでrate/ログ/停止検証、smoke/config/docs更新
+- [x] T3: 実processでrate/ログ/停止検証、smoke/config/docs更新
       対象: crates/extension-host/src/bin/fixture.rs、examples/input_smoke.rs、Cargo.toml、fixtures/process/input.mjs、scripts/smoke、.aidev/config.yml、AGENTS.md、README.md、docs/compat.md、docs/migration/progress.md。research A4/A5。
       依存: T2
       AC: AC1, AC2, AC3, AC4

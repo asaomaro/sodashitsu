@@ -1,0 +1,19 @@
+
+thread 'main' (1092000) panicked at crates/extension-host/examples/input_smoke.rs:69:9:
+line rate was bypassed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+process smoke failed
+
+$ revert only handshake fix, rebuild and run delayed-consumer smoke
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.41s
+
+thread 'main' (1093977) panicked at crates/extension-host/examples/input_smoke.rs:69:9:
+line rate was bypassed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+process smoke failed
+exit=1
+restored fixed sources byte-for-byte; hashes: {"crates/extension-host/examples/input_smoke.rs": "0cef15d2689461d11ff551527928360a437abbc7b26157c98cb4302627bd8419", "crates/extension-host/src/bin/fixture.rs": "fd9c61c99719b4696216cdc15794a628e9fd1d089d2719c6c844b06762131bd5", "fixtures/process/input.mjs": "c45628ea8f26c3a891817339c5bd45b44205fc29109048a4a9bbb69398e0192f"}
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.37s
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and cleanup passed

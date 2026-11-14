@@ -78,6 +78,25 @@ fn main() {
                 io::stdout().flush().unwrap();
             }
         }
+        "input" => {
+            let stdin = io::stdin();
+            let mut lines = stdin.lock().lines();
+            assert_eq!(lines.next().unwrap().unwrap(), "go");
+            let mut err = io::stderr().lock();
+            err.write_all(&[0xe6, 0x93]).unwrap();
+            err.flush().unwrap();
+            err.write_all(&[0x8d, b'\n', 0xff, b'\n']).unwrap();
+            err.write_all("\x1bsafe\u{202e}\ntail".as_bytes()).unwrap();
+            err.flush().unwrap();
+            drop(err);
+            for i in 0..6 {
+                println!("{}", json!({"method":"m","id":i}));
+            }
+            io::stdout().flush().unwrap();
+            for line in lines {
+                let _ = line.unwrap();
+            }
+        }
         "requests" => {
             let mut out = io::stdout().lock();
             out.write_all(b"\xff\nx\n").unwrap();

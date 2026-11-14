@@ -44,3 +44,7 @@ required-features = ["test-support"]
 [[example]]
 name = "request_smoke"
 required-features = ["test-support"]
+
+[[example]]
+name = "input_smoke"
+required-features = ["test-support"]
