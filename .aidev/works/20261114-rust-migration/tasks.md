@@ -46,6 +46,7 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
       依存: T1, T2
       AC: AC5, AC13
       点検: terminal/PTY は担当 work の taskcheck。
+      部分証跡: 20261114-terminal-core-adoption、有限入力state adapter/width6と11/non-reflow/read-only両buffer/checkpoint。47case各38一致/9既知残差、無期限live/ANSI wire/query/metadata/images/PTY/OS実機が残るためT3は未完了。
 - [ ] T4: NDJSON host、Node resolver、停止/逆圧/承認/scope を実装する（W2a）。
       対象: `crates/extension-host`（新規） / research A2、A11〜A13
       依存: T1, T2

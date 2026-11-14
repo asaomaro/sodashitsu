@@ -1,0 +1,1 @@
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset; native diagnostics only

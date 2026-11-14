@@ -1,4 +1,5 @@
 // Generated from tools/compat/terminal/widths.json; original providers 6 and 11.
+// Copyright (c) 2019 The xterm.js authors. MIT; see tools/compat/terminal/LICENSE-xterm.
 // Scalar width only, not grapheme or renderer equivalence.
 const WIDTH_6: &[(u32, u32, u8)] = &[
     (0, 31, 0),
@@ -1214,4 +1215,33 @@ pub(crate) fn mirror(c: char) -> Option<usize> {
 }
 pub(crate) fn replica(c: char) -> Option<usize> {
     lookup(c, WIDTH_11)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_original_width_run_and_scalar_matches() {
+        let source: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tools/compat/terminal/widths.json"))
+                .unwrap();
+        for (version, actual) in [
+            ("6", super::mirror as fn(char) -> Option<usize>),
+            ("11", super::replica as fn(char) -> Option<usize>),
+        ] {
+            for range in source["profiles"][version].as_array().unwrap() {
+                let start = range[0].as_u64().unwrap() as u32;
+                let end = range[1].as_u64().unwrap() as u32;
+                let expected = range[2].as_u64().unwrap() as usize;
+                for cp in start..=end {
+                    if let Some(c) = char::from_u32(cp) {
+                        assert_eq!(
+                            actual(c),
+                            if c.is_control() { None } else { Some(expected) },
+                            "profile{version} U+{cp:04x}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

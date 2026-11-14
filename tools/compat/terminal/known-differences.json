@@ -1,0 +1,139 @@
+{
+  "note": "Exact active diagnostic projection differences, not full xterm compatibility. Blank null/space normalized. Missing blink/overline shown false only in diagnostic comparison. Query responses are native, not compatible PTY replies.",
+  "Mirror6": {
+    "empty": [],
+    "plain": [],
+    "wrap": [],
+    "history": [],
+    "tabs-cr-bs": [],
+    "erase": [],
+    "cursor-save": [],
+    "scroll-region": [],
+    "attributes": [
+      "attrs"
+    ],
+    "underline": [],
+    "alt": [],
+    "alt-roundtrip": [],
+    "modes": [],
+    "origin": [],
+    "title-progress-cwd": [],
+    "osc9-cwd": [],
+    "osc8-link": [
+      "attrs"
+    ],
+    "queries": [
+      "responses"
+    ],
+    "unanswered": [
+      "responses"
+    ],
+    "pixel-queries": [
+      "responses"
+    ],
+    "color-queries": [
+      "responses"
+    ],
+    "appearance-grouped": [
+      "responses"
+    ],
+    "ris": [],
+    "decstr": [],
+    "cjk": [],
+    "emoji": [],
+    "combining": [],
+    "zwj": [],
+    "regional": [],
+    "variation": [],
+    "resize-reflow": [],
+    "resize-alt": [],
+    "insert-write": [],
+    "wrap-disabled": [],
+    "reverse-wrap": [
+      "cells",
+      "cursor"
+    ],
+    "focus": [],
+    "erase-attributes": [],
+    "wide-border": [],
+    "metadata-reset": [],
+    "width-growth": [],
+    "grow-pending-wrap": [],
+    "rows-grow-pending-wrap": [],
+    "rows-shrink": [],
+    "overline": [
+      "attrs"
+    ],
+    "indexed-low": [],
+    "one-column-wide": [],
+    "split-controls": []
+  },
+  "Replica11": {
+    "empty": [],
+    "plain": [],
+    "wrap": [],
+    "history": [],
+    "tabs-cr-bs": [],
+    "erase": [],
+    "cursor-save": [],
+    "scroll-region": [],
+    "attributes": [
+      "attrs"
+    ],
+    "underline": [],
+    "alt": [],
+    "alt-roundtrip": [],
+    "modes": [],
+    "origin": [],
+    "title-progress-cwd": [],
+    "osc9-cwd": [],
+    "osc8-link": [
+      "attrs"
+    ],
+    "queries": [
+      "responses"
+    ],
+    "unanswered": [
+      "responses"
+    ],
+    "pixel-queries": [
+      "responses"
+    ],
+    "color-queries": [
+      "responses"
+    ],
+    "appearance-grouped": [
+      "responses"
+    ],
+    "ris": [],
+    "decstr": [],
+    "cjk": [],
+    "emoji": [],
+    "combining": [],
+    "zwj": [],
+    "regional": [],
+    "variation": [],
+    "resize-reflow": [],
+    "resize-alt": [],
+    "insert-write": [],
+    "wrap-disabled": [],
+    "reverse-wrap": [
+      "cells",
+      "cursor"
+    ],
+    "focus": [],
+    "erase-attributes": [],
+    "wide-border": [],
+    "metadata-reset": [],
+    "width-growth": [],
+    "grow-pending-wrap": [],
+    "rows-grow-pending-wrap": [],
+    "rows-shrink": [],
+    "overline": [
+      "attrs"
+    ],
+    "indexed-low": [],
+    "one-column-wide": [],
+    "split-controls": []
+  }
+}

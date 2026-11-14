@@ -4,7 +4,7 @@
 
 作業フォルダは利用者指定の `/workspaces/sodashiitsu-rust`。既存 TypeScript リポジトリとは独立して管理する。
 全体設計・構造設計・段階分割を作成し、**autonomous で実装を進めています**。
-現在の Rust 成果物は binary codec・拡張の行 codec と診断用 CLI。opt-inのLinux process transportと、Node/native/legacy拡張の起動準備、流量制御/通知キュー、opt-in JSON header解析と不正行制御、受信rateのIO結線と有界stderrログを追加しました。共通persistの有限IO/取消とatomic replace/協調lock、opt-inの設定/ルート探索・承認/無効状態storeを追加。opt-inの承認/scope/起動直前再確認・通信・保存追跡・監視を結ぶhost controllerも追加しました。実サービスとpackageの結線は未完了です。server/TUI/desktop はまだ未実装です。
+現在の Rust 成果物は binary codec・拡張の行 codec と診断用 CLI。opt-inのLinux process transportと、Node/native/legacy拡張の起動準備、流量制御/通知キュー、opt-in JSON header解析と不正行制御、受信rateのIO結線と有界stderrログを追加しました。共通persistの有限IO/取消とatomic replace/協調lock、opt-inの設定/ルート探索・承認/無効状態storeを追加。opt-inの承認/scope/起動直前再確認・通信・保存追跡・監視を結ぶhost controllerも追加しました。実サービスとpackageの結線は未完了です。有限入力のRust端末状態コアも追加しましたが、長時間pane/原典snapshot/問い合わせ互換への結線は未完了です。server/TUI/desktop はまだ未実装です。
 
 ## 現在の方針
 
@@ -52,3 +52,5 @@ cargo build --release --locked
 [互換検証・開発手順](docs/compat.md)。実利用の soda/sodactl へ置換しないでください。
 
 JSON値・拡張応答のlibrary境界は `./scripts/smoke --json-boundary` でNode/nativeの往復を検証できます。承認に基づく製品hostの起動・routingは引き続き移植中です。
+
+端末状態コアの段階受入と既知差は[端末コア](docs/terminal-core.md)。`./scripts/smoke --terminal`でNodeを起動せずrelease成果物を検証できます。

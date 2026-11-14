@@ -33,7 +33,7 @@
       依存: T3
       AC: AC2, AC3, AC5
       点検: taskcheck（両grid/履歴/不変性/restore応答/分割input）、local commit
-- [ ] T5: 原典比較matrix/既知差、release smoke、利用制約と親台帳
+- [x] T5: 原典比較matrix/既知差、release smoke、利用制約と親台帳
       対象: crates/terminal/tests/compat.rs/examples/terminal_smoke.rs、tools/compat/terminal/known-differences.json、scripts/smoke、.aidev/config.yml、docs/terminal-core.md/docs/migration/progress.md/README.md/AGENTS.md、親tasks.md。research最終evidenceとdesign比較。
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5, AC6

@@ -11,7 +11,7 @@
 - 最新利用者指示: 全タスクをaidevで管理し、検証・独立点検後にタスク単位でlocal commitする。途中pushはせず、全タスク完了時にlocal履歴をそのまままとめてpushする。squash/rebaseしない。方針確認が必要な場合以外はworkのdeliverでも停止せず次の未完了タスクへ進む。
 - 状態・承認・メトリクスは aidev CLI で更新する。承認を捏造せず、未承認の工程を越えて実装しない。
 - 現在の Rust 実装は binary codec・拡張の行 codec・診断用 CLI とopt-inのLinux process transportと起動準備、同期のrate/outbox、opt-in JSON header/不正行状態、受信rateのIO結線と有界stderrログ。共通persistの有限IO/取消とatomic replace/協調lock、opt-inの設定/ルート探索・承認/無効状態storeを追加。opt-inの承認/scope/起動直前再確認・通信・保存追跡・監視を結ぶhost controllerを追加。実サービスとpackageの結線は未完了。server/TUI/desktop の完成と混同しない。
-- 起動確認は `scripts/smoke`・`scripts/smoke --lines`・`scripts/smoke --process`・`scripts/smoke --launch`・`scripts/smoke --flow`・`scripts/smoke --input`・`scripts/smoke --requests`・`scripts/smoke --contracts`・`scripts/smoke --persist`・`scripts/smoke --config`・`scripts/smoke --json-boundary`・`scripts/smoke --controller`（release CLI と外部 fixture）。server 導入後は login/PTY/Vue 操作の smoke へ拡張する。省略して合格扱いにしない。
+- 起動確認は `scripts/smoke`・`scripts/smoke --lines`・`scripts/smoke --process`・`scripts/smoke --launch`・`scripts/smoke --flow`・`scripts/smoke --input`・`scripts/smoke --requests`・`scripts/smoke --contracts`・`scripts/smoke --persist`・`scripts/smoke --config`・`scripts/smoke --json-boundary`・`scripts/smoke --controller`・`scripts/smoke --terminal`（release CLI と外部 fixture）。server 導入後は login/PTY/Vue 操作の smoke へ拡張する。省略して合格扱いにしない。
 
 ## 移行の不変条件
 
@@ -39,3 +39,5 @@
 <!-- /aidev:conventions -->
 
 JSON境界を変更するときは `docs/compat.md` の「JSON値と応答の境界」を確認する。nativeでの数値検証とwire正規化を混同せず、replyの生成失敗でbad-lineやqueueを変更しない。Node/nativeのrelease往復は `./scripts/smoke --json-boundary`。
+
+端末状態コアは `docs/terminal-core.md` を先に読む。finite input Sessionをlive paneへ接続しない。native query出力を互換PTY応答として送らない。原典47case/2width profileの既知差は tools/compat/terminal/known-differences.json。差が増減したら原典をrootで確認してから改訂する。

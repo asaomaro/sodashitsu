@@ -1,0 +1,75 @@
+{
+  "note": "Passed fixed_original_matrix_and_split_checkpoint_replay; exact fields from actual adapter asserted against original fixture and fixed known differences. Not full xterm parity.",
+  "profiles": {
+    "Mirror6": {
+      "cases": 47,
+      "projection_exact": 38,
+      "known_residual": {
+        "attributes": [
+          "attrs"
+        ],
+        "osc8-link": [
+          "attrs"
+        ],
+        "queries": [
+          "responses"
+        ],
+        "unanswered": [
+          "responses"
+        ],
+        "pixel-queries": [
+          "responses"
+        ],
+        "color-queries": [
+          "responses"
+        ],
+        "appearance-grouped": [
+          "responses"
+        ],
+        "reverse-wrap": [
+          "cells",
+          "cursor"
+        ],
+        "overline": [
+          "attrs"
+        ]
+      },
+      "split_native_full_and_checkpoint_replay": "47 cases asserted"
+    },
+    "Replica11": {
+      "cases": 47,
+      "projection_exact": 38,
+      "known_residual": {
+        "attributes": [
+          "attrs"
+        ],
+        "osc8-link": [
+          "attrs"
+        ],
+        "queries": [
+          "responses"
+        ],
+        "unanswered": [
+          "responses"
+        ],
+        "pixel-queries": [
+          "responses"
+        ],
+        "color-queries": [
+          "responses"
+        ],
+        "appearance-grouped": [
+          "responses"
+        ],
+        "reverse-wrap": [
+          "cells",
+          "cursor"
+        ],
+        "overline": [
+          "attrs"
+        ]
+      },
+      "split_native_full_and_checkpoint_replay": "47 cases asserted"
+    }
+  }
+}

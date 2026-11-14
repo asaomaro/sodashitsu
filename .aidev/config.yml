@@ -12,6 +12,7 @@ smokeCommands:
   - ./scripts/smoke --config
   - ./scripts/smoke --json-boundary
   - ./scripts/smoke --controller
+  - ./scripts/smoke --terminal
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]
