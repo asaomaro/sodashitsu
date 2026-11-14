@@ -79,7 +79,15 @@ name = "sodactl"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sodashitsu-extension-host",
  "sodashitsu-protocol",
+]
+
+[[package]]
+name = "sodashitsu-extension-host"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

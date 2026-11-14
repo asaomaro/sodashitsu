@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::{Frame, decode_frame};
 use std::{
     env,
@@ -9,7 +10,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl compat frame-inspect --hex HEX\n       sodactl compat frame-inspect --file PATH";
+const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl compat frame-inspect --hex HEX\n       sodactl compat frame-inspect --file PATH\n       sodactl compat line-inspect --hex HEX\n       sodactl compat line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -34,7 +35,10 @@ impl Failure {
 }
 
 fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
-    if args.len() != 4 || args[0] != "compat" || args[1] != "frame-inspect" {
+    if args.len() != 4
+        || args[0] != "compat"
+        || (args[1] != "frame-inspect" && args[1] != "line-inspect")
+    {
         return Err(Failure::input(USAGE));
     }
     if args[2] == "--hex" {
@@ -101,8 +105,21 @@ fn run() -> Result<(), Failure> {
         return stdout.flush().map_err(Failure::io);
     }
     let bytes = input(&args)?;
-    let result = inspect(&bytes)?;
-    writeln!(stdout, "{result}").map_err(Failure::io)?;
+    if args[1] == "line-inspect" {
+        let mut reader = LineReader::default();
+        reader.push(&bytes);
+        while let Some(item) = reader.next_item() {
+            let result = match item {
+                LineItem::Line { text, bytes } => json!({"kind":"line","text":text,"bytes":bytes}),
+                LineItem::TooLong { bytes } => json!({"kind":"too_long","bytes":bytes}),
+                LineItem::BadUtf8 { bytes } => json!({"kind":"bad_utf8","bytes":bytes}),
+            };
+            writeln!(stdout, "{result}").map_err(Failure::io)?;
+        }
+    } else {
+        let result = inspect(&bytes)?;
+        writeln!(stdout, "{result}").map_err(Failure::io)?;
+    }
     stdout.flush().map_err(Failure::io)
 }
 

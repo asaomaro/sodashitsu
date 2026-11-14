@@ -37,3 +37,25 @@ node .aidev/works/20261114-binary-frame-compat/capture-oracle.mjs
 
 検証済みOSはこの作業時点では WSL2/Linux x86_64 のみ。Windows/macOS の build/実機検証は未実施。
 この結果から server/TUI/desktop の互換性や性能改善を達成済みとは判断しない。
+
+## 拡張NDJSONの行診断
+
+```sh
+./target/release/sodactl compat line-inspect --hex 7b7d0aff0a
+# {"bytes":2,"kind":"line","text":"{}"}
+# {"bytes":1,"kind":"bad_utf8"}
+./target/release/sodactl compat line-inspect --file /path/to/extension-stdout.bin
+./scripts/smoke --lines
+```
+
+stdoutは行ごとのframingイベントを1行JSONで返す。既定の行上限は4 MiB。
+不正UTF8/長すぎる行も診断結果としてexit0。hex/IO/引数の失敗はframe-inspectと同じ終了コード。
+この入口では入力fileを1chunkとして扱う。未完成の末尾はEOFでflushせず、結果を出さない。
+BOMを除去するがbytesには含める。CRLFはCR除去後の行長を数える。
+
+[行fixture](../fixtures/extension-lines.json) は現行LineReaderの148ケース/2,199ステップ。
+Rustテストではpush/next/drainごとの結果とheldBytesを照合し、分割で変わる境界挙動も維持する。
+`capture-oracle.mjs`（extension-line-codec work）でhashを確認して再採取できる。
+
+現在のextension-host crateは行codecのみ。JSONのメソッド検証、拡張の起動/停止/承認/scope/流量/逆圧/再起動は未実装。
+完成行のqueue全体をこのcodecだけで制限するものではない。上限管理とprocess制御は次のhost実装で扱う。

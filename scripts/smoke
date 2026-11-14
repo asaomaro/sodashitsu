@@ -12,4 +12,8 @@ fi
 "$soda_cargo" build --release --locked --quiet
 soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
-python3 scripts/smoke_frames.py "$soda_target/release/sodactl" fixtures/binary-frames.json
+case "${1:-frames}" in
+  frames) python3 scripts/smoke_frames.py "$soda_target/release/sodactl" fixtures/binary-frames.json ;;
+  --lines) python3 scripts/smoke_lines.py "$soda_target/release/sodactl" fixtures/extension-lines.json ;;
+  *) echo 'smoke: expected no argument or --lines' >&2; exit 2 ;;
+esac

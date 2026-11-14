@@ -4,7 +4,7 @@
 
 作業フォルダは利用者指定の `/workspaces/sodashiitsu-rust`。既存 TypeScript リポジトリとは独立して管理する。
 全体設計・構造設計・段階分割を作成し、**autonomous で実装を進めています**。
-最初の Rust 成果物は binary codec と診断用 CLI のみ。server/TUI/desktop はまだ未実装です。
+現在の Rust 成果物は binary codec・拡張の行 codec と診断用 CLI。拡張 process host は未実装です。server/TUI/desktop はまだ未実装です。
 
 ## 現在の方針
 

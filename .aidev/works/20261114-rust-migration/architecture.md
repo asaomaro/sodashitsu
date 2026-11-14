@@ -122,9 +122,9 @@ sequenceDiagram
 
 ### 更新と初回切替
 
-Node→Rust の計画停止/無停止は D7 の回答待ち。broker 方式は Rust の将来更新の責任境界であり、
+Node→Rust の初回切替は計画停止を採用する（D9、利用者承認）。broker 方式は Rust の将来更新の責任境界であり、
 Node→Rust の既存 handle 引継ぎが実装済みという意味ではない。
-W6 は利用者回答に応じた専用 work と障害試験がなければ進めない。
+W6 は計画停止・最終保存・停止後コピー・復元/切戻しの専用 work と障害試験がなければ進めない。
 更新の `Preparing` で版/能力/保存読込を検査し、`Quiescing` で新規 mutation を止め、
 `Transferring` で broker lease を一方へだけ移す。`Resuming` 成功までは旧 reader/writer を同時有効化しない。
 rollback は保存と live handle を別々に確認する。

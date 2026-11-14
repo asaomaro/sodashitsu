@@ -133,11 +133,12 @@ UpdateState = Running | Preparing | Quiescing | Transferring | Resuming | Rolled
 Rust 配下の将来更新は安定した OS broker を境界とする。Unix fd adoption と Windows handle/broker の
 実装は adapter を分ける。broker 接続は user-local IPC + nonce/version + OS peer 検証を持つ。
 実装済み能力を capability として交渉し、未実装時は更新を明示的に拒否する。
-Node→Rust 初回移行の方式は利用者へ確認中（D7）。回答までは二つの経路を記載する。
+Node→Rust 初回移行は計画停止方式を採用する（D9、利用者承認）。将来の Rust 更新とは分ける。
 
-- 計画停止を許す場合: 新規受付停止→実行中作業の完了確認→コピー/backup→旧 server 停止→新 server 起動。
+- 初回の採用経路: 新規受付停止→実行中作業の完了確認→旧 server の保存完了/静止を確認→停止→整合した state のコピー/backup→新 server 起動。
+  稼働中に採ったコピーだけで移行せず、停止後の最終保存と整合させる。
   通常 session restore はプロセスを引き継がない旨を明示する。
-- 無停止必須の場合: Node fd/worker bridge と Rust broker の受渡し専用 work を追加し、実プロセスを使う障害試験に合格するまで切替不可。
+- Node→Rust の無停止 fd/worker bridge は初回の必須範囲から外す。将来の Rust 更新能力の検証/拒否/切戻しは引き続き必要。
 
 いずれも切替失敗時に二重所有しない。quiesce 前失敗は旧版が継続、受渡し後失敗は broker の ownership を確認して
 一方だけへ戻す。保存ファイルの backup だけで動作中プロセスを復旧できるとは扱わない。
@@ -306,7 +307,7 @@ noise と外れ値/失敗を保存し、合格まで値を捨てて測り直さ�
 | native target 不一致 / Node不在 | 実行せず診断。別 ABI や Rust CLI で代替起動しない |
 | WebView crash/permission denied | native UI は継続。権限分離を保ち、再表示/再認証可能。PTY stop と連動しない |
 | 録音取消と完了の競合 | 世代/lease を確認し、取消後の送信・再生を抑止。必ずデバイス停止 |
-| update/rollback failure | ownership を記録し、二重起動せず明示停止。初回移行方式未決時は稼働切替を拒否 |
+| update/rollback failure | ownership を記録し、二重起動せず明示停止。保存保全・計画停止/切戻しの検証未完了なら稼働切替を拒否 |
 
 ## 段階 / 独立 work / 検証
 
@@ -354,7 +355,7 @@ server 導入後は隔離 state/port で login→hello→workspace→subscribe�
 - AC12: 入力は利用者の Python 維持指示と E10。W5c で既存音声 service client を維持し、合成/録音/OS音声を別 adapter として接続/停止を検証。
 - AC13: 入力は research の OS 制約と E4/E8/E13。W1b/W5/W6 の対象 OS/feature 表に verified/blocked/unverified と実機条件を残す。
 - AC14: 入力は E12 と隔離 baseline/corpus。上記数値予算を固定し、W0/W6 で同条件3回比較、起動/latency30回とプロセス群別の結果を保存。
-- AC15: 入力は E3/E4 と初回方式への利用者回答。Node→Rust/将来Rust更新/保存復旧を分け、W3b/W6 で ownership/失敗/切戻しを検証。未回答なら稼働適用不可。
+- AC15: 入力は E3/E4 と計画停止を許容する利用者回答（D9）。Node→Rust/将来Rust更新/保存復旧を分け、W3b/W6 で ownership/失敗/切戻しを検証。停止/切戻し検証未完了なら稼働適用不可。
 - AC16: 入力は AGENTS.md の分割/点検規約と本段階表。各 work で実 smoke/test/独立レビューを通し、全体台帳へ根拠を戻す。
 - AC17: 入力は配布成果物、残存依存表、OS 実機結果。W2b/W4/W6 で導入・Node/Python・移行・切戻し・制約を docs 化。
 - AC-I1: 入力は E8 の openBubble/openPanel と pane/instance ID。W5a/b で再表示時の同じ対象/会話復帰、窓 close 後の継続を検証。
@@ -363,8 +364,8 @@ server 導入後は隔離 state/port で login→hello→workspace→subscribe�
 - AC-I4: 入力は E8 の showInactive/前面設定と research の UI 規範。W5a/b で他アプリ入力中の通知、明示 open/close/modal の focus を検証。
 - AC-I5: 入力は E8 の透過窓/role/入力分離。W5a/b で hit test、key/wheel/paste、複数 DPI/monitor 座標を実機検証。
 
-## 未決の方針と進行可能な範囲
+## 初回移行方針と進行可能な範囲
 
-D7: 初回 Node→Rust の停止可否だけは利用者へ確認中。回答前に方式を採用済みとせず、W6 の稼働切替と
-受渡し方式に依存する実装判断を保留する。契約・codec・保存コピー・拡張・表示の隔離検証は依存せず進行する。
+D9: 初回 Node→Rust は計画停止を許容する。実行中作業の完了確認、最終保存、停止後の整合コピー、復元/切戻しを検証して適用する。
+この回答を、今すぐ稼働中 server を停止する指示とは扱わない。開発・比較は引き続き隔離環境で実施する。
 数値予算は設計目標として自律決定した。性能改善の目的を弱める変更や既存機能の削除が必要になれば利用者に確認する。
