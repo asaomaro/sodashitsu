@@ -500,6 +500,12 @@ pub trait Handler {
         false
     }
 
+    /// Optional C0 LF/VT/FF handler, distinct from ESC D (IND).
+    /// False retains the original linefeed callback; true consumes the control.
+    fn xterm_c0_linefeed(&mut self) -> bool {
+        false
+    }
+
     /// Optional DECSTR handler. The default retains the original no-op behavior.
     fn xterm_soft_reset(&mut self) {}
 
@@ -1308,7 +1314,11 @@ where
             C0::HT => self.handler.put_tab(1),
             C0::BS => self.handler.backspace(),
             C0::CR => self.handler.carriage_return(),
-            C0::LF | C0::VT | C0::FF => self.handler.linefeed(),
+            C0::LF | C0::VT | C0::FF => {
+                if !self.handler.xterm_c0_linefeed() {
+                    self.handler.linefeed();
+                }
+            },
             C0::BEL => self.handler.bell(),
             C0::SUB => self.handler.substitute(),
             C0::SI => self.handler.set_active_charset(CharsetIndex::G0),

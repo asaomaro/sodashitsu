@@ -1,5 +1,7 @@
 # 調査: 端末属性とreverse-wrap
 
+現在のcorpusは91case。F13–F18はoracle-85.jsonに対応する初期試作の履歴であり、F19以降のRow状態修正後の達成値ではない。
+
 ## 調査の問い
 Q1 原典のSGR/URL下線/保存復元。Q2 mode45/BS/CUB/margin。Q3 最小のparser/kernel補完と資源/依存。
 
@@ -29,8 +31,8 @@ Q1 原典のSGR/URL下線/保存復元。Q2 mode45/BS/CUB/margin。Q3 最小のp
 - F11: alacritty backspace:1411はcol>0でcol--してwrap_pendingをclearする。mode45/soft-wrap条件を持たない。pending-wrap時も原典mode45有効のBSと差が出る。WRAPLINEは前行末flagであり原典の現在行isWrappedと同じindexではない。
 - F12: vte0.15.0のmanifestはApache-2.0 OR MIT、MSRV1.62.1、ansiはlog/cursor-icon/bitflags。SGR21→CancelBoldは原典のDoubleUnderlineと異なるので追加caseを83件目として採取する。既存bold/underlineへ退行を入れず新属性との組合せを確認する。
 
-## 最終観測 / 実現性
-- F13: 最終85case（既存47+追加38）×Mirror6/Replica11。実製品core d7cd8e1のbaselineは各50一致、研究用owned prototypeは各80一致、残る5caseはquery/unanswered/pixel/color/appearanceのresponsesだけ。baseline.pyはpinned製品commitのclean worktreeを要求する。prototypeは本番の置換や全面互換の証拠ではない。
+## 初期85caseの観測 / 実現性
+- F13: 初期85case（既存47+追加38）×Mirror6/Replica11。実製品core d7cd8e1のbaselineは各50一致、研究用owned prototypeは各80一致、残る5caseはquery/unanswered/pixel/color/appearanceのresponsesだけ。baseline.pyはpinned製品commitのclean worktreeを要求する。prototypeは本番の置換や全面互換の証拠ではない。
 - F14: prototypeはvte Handlerの既定falseなSGR callbackと既定no-opなsoft-reset callbackの2hook。既存SGR/color解析のiteratorを再利用し、color引数へ属性を誤適用しない。rootは最初3callback案を試したが、colon付きSGRとSGR0/21を扱える1つの任意SGR hookへ整理して再実行した（prototype-vte.patch）。
 - F15: alacritty側のopt-in属性/mode、Flags u32のblink/overline、reverse-wrap、DECSTR、cursor復元時のcurrent extended attrs保持とpending-wrap解除で最終85caseの対象差を解消。独自差分はprototype-alacritty_terminal.patch。既定native behavior/明示opt-inを実Termで検査（prototype-defaults.txt）。Cell sizeofはLinux実行環境で24bytesのまま。heap/RSS/他OS ABIや正式性能の保証ではない。
 - F16: prototype generatorはbase d7cd8e1のgit objectから元terminal/kernelを読み、registryの固定vte0.15.0からowned copyを作る。既存/protected出力を拒否する。別tempで再生成して全file byte一致。oracleも再採取して全byte一致、既存47caseは同じまま（prototype-regeneration.json）。root product/source/liveへの変更なし。
@@ -46,3 +48,13 @@ Q1 原典のSGR/URL下線/保存復元。Q2 mode45/BS/CUB/margin。Q3 最小のp
 
 ## designへの申し送り（確定）
 既定native behaviorを保つopt-in補完を設計できる。公開層はblink/overline/論理underlineを追加しnative_flagsのu32を明示、rootの有限Session/各上限を維持する。source patch/固定依存/全byte再生成/既知5残差を台帳化する。試作の全画面damageをそのまま使う必要はなく、BSの実装は影響cursor/行のdirty更新で済ませる。新VTE importは3source+manifest/licenseで独立監査できる規模。技術的採否/正式APIとタスク分割はdesignへ回す。
+
+実装時追補: rootがreference/InputHandler.ts:861 _restrictCursorを再直読し、保存復元後のcursorをviewport/origin marginへclampすることを明記。SGRの全color format（例えばcolon-indexed）は本85caseで全面検証したとは扱わず、query/ANSI serializerの後続でさらに照合する。既存color iteratorの引数消費は本workで維持する。
+
+## Codingで検出した行状態の不変条件
+- F19: T3 root自己点検で原典へ前行末erase/space上書き/全行clearを追加投入したところ、研究用旧prototypeも実production T3 kernelもcursor/cellsが不一致。edge-prototype.json/negative-wrap-row-before.txt。元の85caseで成功しても、WRAPLINE cell flagと原典の行isWrappedは同じ寿命ではなかった。
+- F20: 原典InputHandler.ts:1147/1165/1289は行wrapをcurrent rowの独立状態として扱う。前行のcellを消す/上書きしても次行のisWrappedは残る。Row単位のboolが必要。source buffer cellではnull charsと明示spaceが異なり、末尾のBS判定で使われる。既存nativeはどちらもc=' 'になり得るため、固定bitで明示spaceを区別する必要がある。
+- F21: native grid/row.rs Row::new/from_vec/resetが初期化境界。Rowのclone/回転/移動へboolを乗せれば、別mapを作らず履歴/resizeの状態を運べる。原典sourceはC0 LFで新しい行のisWrappedを解除するが、ESC D/indexは解除しない（InputHandler.ts:714/3265）。nativeではnewlineとlinefeedを区別して更新する。
+- F22: 行末erase/space上書き/前行全clearの3caseに、width resize/現在行erase/明示LFの3caseを加えて最終91caseへ拡張する。既知query5caseを除く86case一致を正式受入目標とする。既存47caseは不変。以前の85case/80一致は初期試作の履歴で、最終達成値として使わない。
+
+- F23: 実装時、VTE ansi.rs:1306 executeをrootが直読し、C0 LF/VT/FFがlinefeedでありnewlineではないと確認。初期F21のnative newline区別の想定を訂正する。任意C0 hook（default false）を追加してINDを区別する。negative-wrap-lf-before.txtは実testの失敗。

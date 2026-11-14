@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "row-marker",
+    "exit": 101,
+    "restored_sha256": "dfeff9fc72dbd220cf6043ea290d20949e47194549c39758037d3dd6faa6a238",
+    "fix_only_reverted": true,
+    "runtime_assertion_failed": true,
+    "expected_failed_case": "edge-erase-wrapped-end"
+  },
+  {
+    "kind": "explicit-space",
+    "exit": 101,
+    "restored_sha256": "dfeff9fc72dbd220cf6043ea290d20949e47194549c39758037d3dd6faa6a238",
+    "fix_only_reverted": true,
+    "runtime_assertion_failed": true,
+    "expected_failed_case": "edge-write-wrapped-end"
+  },
+  {
+    "kind": "c0-route",
+    "exit": 101,
+    "restored_sha256": "364521a96fc1a1d5fb834ebbc9dcb7cac2b92560854575b93a4c3feed61f4ee3",
+    "fix_only_reverted": true,
+    "runtime_assertion_failed": true,
+    "expected_failed_case": "edge-wrap-hard-lf"
+  }
+]

@@ -1,0 +1,19 @@
+    Updating crates.io index
+     Locking 59 packages to highest Rust 1.100.0 compatible versions
+   Compiling serde_core v1.0.229
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling serde v1.0.229
+   Compiling syn v3.0.10
+   Compiling bitflags v2.13.2
+   Compiling serde_json v1.0.154
+   Compiling rustix v1.1.6
+   Compiling serde_derive v1.0.229
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling soda-row-serde-check v0.0.0 (/tmp/soda-row-serde-check-ajzn_3p6)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.39s
+     Running `target/debug/soda-row-serde-check`
+serde default omission/legacy decode/metadata Eq passed; cell_bytes=24,row_bytes=40 (this ABI only, not RSS)

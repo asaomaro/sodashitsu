@@ -7,7 +7,7 @@
 下の依存に従う。原典/外部の照合はrootだけが行い、独立点検は内部差分/契約に限定する。
 
 ## リスク / テスト方針
-- VTE default false/no-opとnative enable前の挙動をgeneric Handler trace/実Termで検査する。色引数をSGRに誤解しない。元の47caseを保った85case×2profileでactive projection80一致/5query残差を固定する。
+- VTE default false/no-opとnative enable前の挙動をgeneric Handler trace/実Termで検査する。色引数をSGRに誤解しない。元の47caseを保った91case×2profileでactive projection86一致/5query残差を固定する。
 - 新flagsの保持・解除・cursor復元current extended attrs/pending wrap・DECSTR/RIS・soft wrapのnative前行marker・wide gap・scroll margins・分割/checkpointを確認する。
 - budgets/admission無変更/Poisoned/owned projection増幅防止を維持。fix-only負対照とexact bytes/hash復旧を保存する。
 - fmt全workspace member、clippy全features全targets、workspace tests/default/release、外部detached worktree既存13smoke。foreign codeはhash/patchで監査する。
@@ -18,21 +18,21 @@
       依存: なし
       AC: AC1, AC3, AC4
       点検: fixture/docsとしてcross/final、全byte再生成確認後local commit
-- [x] T2: VTE所有importと既定無効の2hook、generic default trace
+- [x] T2: VTE所有importと既定無効の3hook、generic default trace
       対象: third_party/vte/{Cargo.toml,src/ansi.rs,src/lib.rs,src/params.rs,LICENSE-*等}、alacritty Cargo.tomlのpath、Cargo.toml/lock、tools/compat/terminal/{vte-sha256.json,vte.patch,kernel-sha256.jsonのmanifest同期}、crates/terminal/tests/parser_defaults.rs（新規）。research A3/F12/F14/F18、architecture parser。
       依存: T1
       AC: AC2, AC3, AC4, AC5
       点検: taskcheck（既定callback同一/色iterator/soft reset/依存固定）、local commit
-- [ ] T3: opt-in kernel flags/mode/BS/reset/cursor restore
-      対象: third_party/alacritty_terminal/src/term/{mod,cell}.rs、view.rsのnative_flags u32への最小型同期、同SODASHITSU.md、tools/compat/terminal/{kernel-sha256.json,kernel.patch}、crates/terminal/tests/kernel_compat.rs（新規）。research A1/A2/F3–F11/F15、architecture kernel。
+- [x] T3: opt-in kernel flags/mode/BS/reset/cursor restore（Row lifecycleに必要なC0 parser hookを含む）
+      対象: third_party/alacritty_terminal/src/term/{mod,cell}.rsとgrid/{row,storage}.rs、view.rsのnative_flags u32への最小型同期、同SODASHITSU.md、vte/src/ansi.rsのC0 hookとparser_defaults.rs、tools/compat/terminal/{kernel-sha256.json,kernel.patch}、crates/terminal/tests/kernel_compat.rs（新規）。research A1/A2/F3–F11/F15、architecture kernel。
       依存: T2
       AC: AC2, AC3, AC4, AC5
-      点検: taskcheck（default/opt-in/属性/45/margin/wide/pending/復元/dirty）、local commit
-- [ ] T4: Session/View結線、85case比較とrelease smoke/制約台帳
+      点検: taskcheck（default/opt-in/属性/45/独立row wrap/明示space/lifecycle/resize/margin/wide/pending/復元/dirty）、local commit
+- [ ] T4: Session/View結線、91case比較とrelease smoke/制約台帳
       対象: crates/terminal/src/{lib,view}.rs/tests/{session,compat}.rs/examples/terminal_smoke.rs、tools/compat/terminal/known-differences.json、docs/terminal-core.md/docs/migration/progress.md/AGENTS.md/README.md、親tasks.md、必要な監査README。research F13/F17/F18、design公開API/資源、architecture facade。
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5
-      点検: taskcheck（新属性/型幅/論理下線/予算/partial parser/checkpoint）、local commit。--terminalを拡張し入口13本は維持
+      点検: taskcheck（新属性/型幅/canonical row getter/論理下線/予算/partial parser/checkpoint）、local commit。--terminalを拡張し入口13本は維持
 - [ ] T5: 全体checks/外部13smoke/最終reviewとlocal着地（test/review工程）
       対象: 現work test-result/review/evidence、workspace checks、source再採取/各vendor監査、外部worktree artifacts。
       依存: T4

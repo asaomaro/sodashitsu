@@ -1,7 +1,7 @@
 schema: 11
 slug: terminal-attributes-modes
 current: tasks
-approved: [requirements, research, design, architecture, tasks]
+approved: [requirements, research, architecture, tasks, design]
 mode: autonomous
 profile: full
 humanGates: []

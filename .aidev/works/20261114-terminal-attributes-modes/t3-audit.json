@@ -1,0 +1,15 @@
+{
+  "alacritty_terminal": {
+    "files_verified": 27,
+    "all_hashes_match": true
+  },
+  "vte": {
+    "files_verified": 8,
+    "all_hashes_match": true
+  },
+  "oracle": {
+    "cases": 91,
+    "whole_byte_reproduction": true,
+    "base_47_objects_unchanged": true
+  }
+}

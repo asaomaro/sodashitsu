@@ -108,6 +108,12 @@ add('reverse-decstr', '0123456789\x1b[?45h\x1b[!p\x1b[2;1H\bX', 8, 3);
 add('reverse-alt-roundtrip', '0123456789\x1b[?45h\x1b[?1049h0123456789\x1b[2;1H\bX\x1b[?1049l\x1b[2;1H\bY', 8, 3);
 add('reverse-origin', '0123456789abcdefghijkl\x1b[2;3r\x1b[?6;45h\x1b[1;1H\bX', 8, 3);
 
+add('edge-erase-wrapped-end', '0123456789\x1b[?45h\x1b[1;8H\x1b[K\x1b[2;1H\bX', 8, 3);
+add('edge-write-wrapped-end', '0123456789\x1b[?45h\x1b[1;8H \x1b[2;1H\bX', 8, 3);
+add('edge-clear-wrapped-prev', '0123456789\x1b[?45h\x1b[1;1H\x1b[2K\x1b[2;1H\bX', 8, 3);
+add('edge-wrap-resize', '0123456789\x1b[?45h', 8, 3, [{resize:[10,3]},{write:'\x1b[2;1H\bX'}]);
+add('edge-wrap-current-clear', '0123456789\x1b[?45h\x1b[2;1H\x1b[K\bX', 8, 3);
+add('edge-wrap-hard-lf', '0123456789\x1b[?45h\x1b[1;1H\n\bX', 8, 3);
 function buffer(b, cols) {
   return {type:b.type,cursorX:b.cursorX,cursorY:b.cursorY,baseY:b.baseY,viewportY:b.viewportY,lines:Array.from({length:b.length}, (_, y) => {
     const line = b.getLine(y);

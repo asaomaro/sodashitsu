@@ -7,3 +7,38 @@ requirements/design/architecture/tasksは各R1 CHECK ok/FINDINGS0。rootがprima
 T1はfixture/文書としてcross/finalへ集約。元47caseを不変で残すv2fixture85caseを追加、全byte再生成と試作43fileの再生成一致。
 
 T2 R1 CHECK ok/FINDINGS0（codec_taskcheck）。13terminal tests通過、generic default dispatch/色引数消費/hook true抑制/soft reset opt-inを確認。rootがansi.rs以外の2library source/manifest/license/README全byte一致を照合。
+
+T3 R1 CHECK ok/FINDINGS0（cli_taskcheck）。その後rootの追加primary照合で、前行末のerase/overwrite後にprev-cell WRAPLINEが失われ、3caseで原典と異なる問題を検出。negative-wrap-row-before.txtの実production kernel testが失敗したため、設計へ戻して独立した行wrap状態/明示spaceの保持を追加する。T3は未完了で、agent R1の0を完成扱いしない。
+
+```text
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running tests/kernel_compat.rs (target/debug/build/sodashitsu-terminal/31eaea8280eabf91/out/kernel_compat-31eaea8280eabf91)
+
+running 1 test
+test reverse_wrap_survives_previous_row_edits ... FAILED
+
+failures:
+
+---- reverse_wrap_survives_previous_row_edits stdout ----
+
+thread 'reverse_wrap_survives_previous_row_edits' (2693155) panicked at crates/terminal/tests/kernel_compat.rs:199:9:
+assertion `left == right` failed: "edge-erase-wrapped-end"
+  left: (1, 1)
+ right: (7, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reverse_wrap_survives_previous_row_edits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test kernel_compat`
+```
+
+Design R2: should1（Row true設定のopt-in条件を明記）、nit1（grid/row.rsを対象へ追加）をCLI記録してから修正。start時のsize差警告は委譲前の自己校正（AC3旧件数/表現修正）によるもので、R2指摘の修正を先に行ってはいない。doccheck上限2に達したため追加roundを作らず、修正済み内容と不変条件の最終確認を60reviewへ渡す。
+
+T3再実装検証: terminal20件成功・clippy警告なし。row-marker/explicit-space/C0-routeの3負対照は対象runtime assertionで失敗しexact hash復旧。optional serdeのfalse省略/legacy decode/metadata Eqも成功（t3-serde.txt）。Row40bytesに対するupstream固定32byte swapを安全なVec::swapへ置換。91case原典全byte再採取一致、旧47case object不変。R2独立点検へ渡した。
+
+T3 R2: CHECK ok / FINDINGS 0。Row独立metadata/C0 routing/safe swapを含む再実装全体を独立点検し受入。

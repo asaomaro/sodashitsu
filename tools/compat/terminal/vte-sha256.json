@@ -4,7 +4,7 @@
   "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
   "LICENSE-MIT": "e4c9b06fa850cb9b540a5e400e9f6394cf15efcf4098144de477d1d3dae10150",
   "README.md": "ff6200be737dfb4275b2cfbcd7742a7d7031f159908dd7799925733782341995",
-  "src/ansi.rs": "85268ce0183777783fd86ee040f43fc399915cabbcafb0caca271a1fb9bc262a",
+  "src/ansi.rs": "364521a96fc1a1d5fb834ebbc9dcb7cac2b92560854575b93a4c3feed61f4ee3",
   "src/lib.rs": "fac2b9feef901019e1fcb3d413238d3b032001395abd8e727c26b4cafffba758",
   "src/params.rs": "a305b112e6779d14537fd420aad45722b9cde756aba75153ac8560b7aa7d4c4a"
 }

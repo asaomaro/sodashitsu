@@ -1,0 +1,36 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.32s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/ce8df7f158182118/out/sodashitsu_terminal-ce8df7f158182118)
+
+running 3 tests
+test tests::budgets_preserve_grid_and_parser_state ... ok
+test tests::event_byte_and_count_caps_are_sticky ... ok
+test widths::tests::every_original_width_run_and_scalar_matches ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/compat.rs (target/debug/build/sodashitsu-terminal/249eefecbb47d14f/out/compat-249eefecbb47d14f)
+
+running 2 tests
+test profile_selection_and_ris_use_original_widths ... ok
+test fixed_original_matrix_and_split_checkpoint_replay ... FAILED
+
+failures:
+
+---- fixed_original_matrix_and_split_checkpoint_replay stdout ----
+
+thread 'fixed_original_matrix_and_split_checkpoint_replay' (2772410) panicked at third_party/alacritty_terminal/src/grid/storage.rs:154:9:
+assertion `left == right` failed
+  left: 40
+ right: 32
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fixed_original_matrix_and_split_checkpoint_replay
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test compat`

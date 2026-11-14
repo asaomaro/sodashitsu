@@ -3,5 +3,8 @@
   "source_tracked_clean": true,
   "product_crate": "/workspaces/sodashiitsu-rust/crates/terminal",
   "oracle": "/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-attributes-modes/oracle.json",
-  "harness": "baseline-main.rs"
+  "harness": "baseline-main.rs",
+  "retained_input": "oracle-85.json",
+  "input_sha256": "2cdfc3cb8b743790fdbedca8c5fbf30831b83ca6ab7a19dceba873e5b3d9a859",
+  "note": "Executed before corpus expansion; original path was oracle.json with 85 cases."
 }

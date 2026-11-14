@@ -43,7 +43,7 @@ pub struct Attributes {
     pub strikethrough: bool,
     pub underline_color: Option<Color>,
     /// Diagnostic native flags, including underline style/wide/wrap. Not a wire format.
-    pub native_flags: u16,
+    pub native_flags: u32,
 }
 /// Blink and overline are not stored by this kernel. They are intentionally absent here.
 #[derive(Clone, Copy)]

@@ -8,3 +8,15 @@
 
 ## D3: 段階consumerとimmutable baseline
 T1は新fixture/captureをattributes-modesの別名で追加し、元47caseのoracle/captureをそのまま保持する。T4で新fixtureをactive matrixへ結線する。T3でFlagsがu32になる際、compileに必要なview.native_flagsの型同期だけを同taskへ含め、新属性/enableはT4へ残す。各taskの中間commitをcompile可能に保つための実装順調整で、scope追加や機能削減ではない。
+
+## D4: 独立row wrapと明示spaceを保持するため設計へ戻す
+T3 R1独立点検0の後、rootがsource由来の追加入力で実不具合を検出。coding sent_backを記録してdesign以降をunapprove。native前行末flagに依存する案を撤回し、Rowの固定boolとFlags::EXPLICIT_SPACEへ置換する。新しいmap/workerは作らない。Rowの固定metadataが増えるため、Cell/Row ABIの観測と上限を明記し、RSS削減と混同しない。新たな機能削減や互換条件緩和ではなく、承認済みmode45機能を成立させる修正。原典Rowを追加探索したのでcoding unplanned_lookupsは1を記録する。
+
+## D5: design doccheckの上限
+R2のshould1/nit1をreportしてから文書へ最小修正した。上限2のため第三roundは行わず、protocol-checkの結果扱いに従い残る確認を最終reviewへ渡す。未解決の方針判断は無い。
+
+## D6: C0 LFとINDのdispatchを明示的に区別
+Row lifecycle testがLFで失敗し、rootが実VTE executeを直読したところC0 LF/VT/FFもESC Dもlinefeedへ入っていた。設計時にnewline methodへ入ると考えた点は誤り。既定falseのxterm_c0_linefeed hookを加え、compat時だけC0のrow解除を行い、false時は旧linefeed dispatchを保つ。任意hookは計3。文書点検は上限2のため新roundを増やさず、最小の追加APIと全体不変条件をT3 R2/cross/finalで点検する。VTE executeの追加探索でunplanned_lookupsは合計2。
+
+## D7: Row layout依存のswapを安全な全Row swapへ置換
+全terminal testsのresize caseでStorage.swapの旧32byte debug assertionが失敗（negative-row-layout-before.txt）。新Rowは実測40bytesなので、4word固定unsafeコピーを削除しVec::swapで全fieldを運ぶ。debugだけassertを消す対応はしない。追加探索はstorage.rsでunplanned_lookups合計3。独立T3 R2と最終reviewへ全Row移動不変条件を渡す。release実行前にdebug全体検証で検出した。

@@ -75,3 +75,37 @@ fn color_arguments_are_consumed_by_original_iterator_and_hook_true_skips_default
     );
     assert_eq!(trace.soft_resets, 1);
 }
+
+#[derive(Default)]
+struct ControlTrace {
+    handled: bool,
+    c0: usize,
+    linefeeds: usize,
+    newlines: usize,
+}
+impl Handler for ControlTrace {
+    fn xterm_c0_linefeed(&mut self) -> bool {
+        self.c0 += 1;
+        self.handled
+    }
+    fn linefeed(&mut self) {
+        self.linefeeds += 1;
+    }
+    fn newline(&mut self) {
+        self.newlines += 1;
+    }
+}
+#[test]
+fn c0_hook_keeps_default_linefeed_dispatch_and_never_intercepts_ind() {
+    for handled in [false, true] {
+        let mut trace = ControlTrace {
+            handled,
+            ..ControlTrace::default()
+        };
+        let mut p: Processor = Processor::new();
+        p.advance(&mut trace, b"\n\x0b\x0c\x1bD");
+        assert_eq!(trace.c0, 3);
+        assert_eq!(trace.linefeeds, if handled { 1 } else { 4 });
+        assert_eq!(trace.newlines, 0);
+    }
+}

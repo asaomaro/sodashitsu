@@ -53,6 +53,7 @@ const INITIAL_TABSTOPS: usize = 8;
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct TermMode: u32 {
+        const REVERSE_WRAP            = 1 << 23;
         const NONE                    = 0;
         const SHOW_CURSOR             = 1;
         const APP_CURSOR              = 1 << 1;
@@ -286,6 +287,7 @@ pub struct Term<T> {
     /// primary grid. Otherwise it is the alternate screen buffer.
     inactive_grid: Grid<Cell>,
     compatibility_width: Option<fn(char) -> Option<usize>>,
+    compatibility_extensions: bool,
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
@@ -425,6 +427,7 @@ impl<T> Term<T> {
 
         Term {
             compatibility_width: None,
+            compatibility_extensions: false,
             inactive_grid,
             scroll_region,
             event_proxy,
@@ -651,6 +654,12 @@ impl<T> Term<T> {
     /// Mutable access to the raw grid data structure.
     pub fn grid_mut(&mut self) -> &mut Grid<Cell> {
         &mut self.grid
+    }
+
+    /// Enable Sodashitsu's explicit xterm state compatibility before feeding input.
+    /// This setting is monotonic and survives RIS; native defaults stay unchanged.
+    pub fn enable_xterm_compatibility(&mut self) {
+        self.compatibility_extensions = true;
     }
 
     pub fn set_compatibility_width(&mut self, width: fn(char) -> Option<usize>) { self.compatibility_width = Some(width); }
@@ -989,6 +998,10 @@ impl<T> Term<T> {
 
         self.grid.cursor.point.column = Column(0);
         self.grid.cursor.input_needs_wrap = false;
+        if self.compatibility_extensions {
+            let line = self.grid.cursor.point.line;
+            self.grid[line].xterm_wrapped_from_previous = true;
+        }
         self.damage_cursor();
     }
 
@@ -996,6 +1009,7 @@ impl<T> Term<T> {
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
         let c = self.grid.cursor.charsets[self.active_charset].map(c);
+        let explicit_space = self.compatibility_extensions && c == ' ';
         let fg = self.grid.cursor.template.fg;
         let bg = self.grid.cursor.template.bg;
         let flags = self.grid.cursor.template.flags;
@@ -1027,6 +1041,9 @@ impl<T> Term<T> {
         cursor_cell.fg = fg;
         cursor_cell.bg = bg;
         cursor_cell.flags = flags;
+        if explicit_space {
+            cursor_cell.flags.insert(Flags::EXPLICIT_SPACE);
+        }
         cursor_cell.extra = extra;
     }
 
@@ -1155,6 +1172,9 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Decalnning");
 
         for line in (0..self.screen_lines()).map(Line::from) {
+            if self.compatibility_extensions {
+                self.grid[line].xterm_wrapped_from_previous = false;
+            }
             for column in 0..self.columns() {
                 let cell = &mut self.grid[line][Column(column)];
                 *cell = Cell::default();
@@ -1410,6 +1430,39 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn backspace(&mut self) {
         trace!("Backspace");
+        if self.compatibility_extensions && self.mode.contains(TermMode::REVERSE_WRAP) {
+            self.damage_cursor();
+            let point = self.grid.cursor.point;
+            if self.grid.cursor.input_needs_wrap {
+                // xterm's virtual x=cols becomes the last real column after BS.
+                self.grid.cursor.input_needs_wrap = false;
+            } else if point.column > Column(0) {
+                self.grid.cursor.point.column -= 1;
+            } else if point.line > self.scroll_region.start
+                && point.line < self.scroll_region.end
+                && self.grid[point.line].xterm_wrapped_from_previous
+            {
+                // Keep canonical row state independent of the optional native end-cell marker.
+                self.grid[point.line].xterm_wrapped_from_previous = false;
+                let previous = Line(point.line.0 - 1);
+                let last = self.last_column();
+                self.grid[previous][last].flags.remove(Flags::WRAPLINE);
+                self.damage.damage_line(previous.0 as usize, last.0, last.0);
+                self.grid.cursor.point.line = previous;
+                self.grid.cursor.point.column = last;
+                let cell = &self.grid[self.grid.cursor.point];
+                let has_content = !matches!(cell.c, ' ' | '\t')
+                    || cell.flags.contains(Flags::EXPLICIT_SPACE)
+                    || cell.zerowidth().is_some_and(|chars| !chars.is_empty());
+                if !cell.flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
+                    && !has_content
+                {
+                    self.grid.cursor.point.column -= 1;
+                }
+            }
+            self.damage_cursor();
+            return;
+        }
 
         if self.grid.cursor.point.column > Column(0) {
             let line = self.grid.cursor.point.line.0 as usize;
@@ -1435,6 +1488,9 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn linefeed(&mut self) {
         trace!("Linefeed");
+        if self.compatibility_extensions {
+            self.grid.cursor.input_needs_wrap = false;
+        }
         let next = self.grid.cursor.point.line + 1;
         if next == self.scroll_region.end {
             self.scroll_up(1);
@@ -1640,7 +1696,21 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Restoring cursor position");
 
         self.damage_cursor();
+        // xterm saves primary fg/bg attributes, keeping the current extended data.
+        let current_extra = self.compatibility_extensions
+            .then(|| self.grid.cursor.template.extra.clone());
         self.grid.cursor = self.grid.saved_cursor.clone();
+        if let Some(extra) = current_extra {
+            self.grid.cursor.template.extra = extra;
+            self.grid.cursor.input_needs_wrap = false;
+            self.grid.cursor.point.column = cmp::min(self.grid.cursor.point.column, self.last_column());
+            let (top, bottom) = if self.mode.contains(TermMode::ORIGIN) {
+                (self.scroll_region.start, Line(self.scroll_region.end.0 - 1))
+            } else {
+                (Line(0), self.bottommost_line())
+            };
+            self.grid.cursor.point.line = self.grid.cursor.point.line.clamp(top, bottom);
+        }
         self.damage_cursor();
     }
 
@@ -1662,6 +1732,12 @@ impl<T: EventListener> Handler for Term<T> {
         self.damage.damage_line(point.line.0 as usize, left.0, right.0 - 1);
 
         let row = &mut self.grid[point.line];
+        if self.compatibility_extensions
+            && (matches!(mode, ansi::LineClearMode::All)
+                || matches!(mode, ansi::LineClearMode::Right) && point.column == Column(0))
+        {
+            row.xterm_wrapped_from_previous = false;
+        }
         for cell in &mut row[left..right] {
             *cell = bg.into();
         }
@@ -1771,7 +1847,7 @@ impl<T: EventListener> Handler for Term<T> {
                 let cursor = self.grid.cursor.point;
 
                 // If clearing more than one line.
-                if cursor.line > 1 {
+                if cursor.line > 1 || self.compatibility_extensions && cursor.line.0 > 0 {
                     // Fully clear all lines before the current line.
                     self.grid.reset_region(..cursor.line);
                 }
@@ -1782,13 +1858,25 @@ impl<T: EventListener> Handler for Term<T> {
                     *cell = bg.into();
                 }
 
+                if self.compatibility_extensions {
+                    self.grid[cursor.line].xterm_wrapped_from_previous = false;
+                    if end.0 >= self.columns() && cursor.line.0 + 1 < screen_lines as i32 {
+                        self.grid[Line(cursor.line.0 + 1)].xterm_wrapped_from_previous = false;
+                    }
+                }
+
                 let range = Line(0)..=cursor.line;
                 self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
             },
             ansi::ClearMode::Below => {
                 let cursor = self.grid.cursor.point;
-                for cell in &mut self.grid[cursor.line][cursor.column..] {
-                    *cell = bg.into();
+                if !self.compatibility_extensions || !self.grid.cursor.input_needs_wrap {
+                    for cell in &mut self.grid[cursor.line][cursor.column..] {
+                        *cell = bg.into();
+                    }
+                }
+                if self.compatibility_extensions && cursor.column == Column(0) {
+                    self.grid[cursor.line].xterm_wrapped_from_previous = false;
                 }
 
                 if (cursor.line.0 as usize) < screen_lines - 1 {
@@ -1891,10 +1979,68 @@ impl<T: EventListener> Handler for Term<T> {
 
     /// Set a terminal attribute.
     #[inline]
+    fn xterm_sgr(&mut self, params: &[u16]) -> bool {
+        if !self.compatibility_extensions {
+            return false;
+        }
+        let Some(&value) = params.first() else { return false; };
+        match value {
+            0 => self.terminal_attribute(Attr::Reset),
+            5 => self.grid.cursor.template.flags.insert(Flags::BLINK),
+            21 => self.terminal_attribute(Attr::DoubleUnderline),
+            25 => self.grid.cursor.template.flags.remove(Flags::BLINK),
+            53 => self.grid.cursor.template.flags.insert(Flags::OVERLINE),
+            55 => self.grid.cursor.template.flags.remove(Flags::OVERLINE),
+            _ => return false,
+        }
+        true
+    }
+
+    fn xterm_c0_linefeed(&mut self) -> bool {
+        if !self.compatibility_extensions {
+            return false;
+        }
+        let next = self.grid.cursor.point.line + 1;
+        let clear_wrapped = next != self.scroll_region.end && next < self.screen_lines();
+        self.linefeed();
+        if clear_wrapped {
+            let line = self.grid.cursor.point.line;
+            self.grid[line].xterm_wrapped_from_previous = false;
+        }
+        true
+    }
+
+    fn xterm_soft_reset(&mut self) {
+        if !self.compatibility_extensions {
+            return;
+        }
+        // DECSTR keeps the current cursor and buffer contents, unlike RIS.
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.grid.cursor.template = Cell::default();
+        self.grid.cursor.charsets = Default::default();
+        self.grid.saved_cursor = Default::default();
+        self.active_charset = Default::default();
+        self.cursor_style = None;
+        self.mode.remove(
+            TermMode::APP_CURSOR | TermMode::APP_KEYPAD | TermMode::BRACKETED_PASTE
+                | TermMode::ORIGIN | TermMode::INSERT | TermMode::FOCUS_IN_OUT
+                | TermMode::REVERSE_WRAP,
+        );
+        self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        self.event_proxy.send_event(Event::CursorBlinkingChange);
+        self.mark_fully_damaged();
+    }
+
     fn terminal_attribute(&mut self, attr: Attr) {
         trace!("Setting attribute: {attr:?}");
         let cursor = &mut self.grid.cursor;
         match attr {
+            Attr::BlinkSlow if self.compatibility_extensions => {
+                cursor.template.flags.insert(Flags::BLINK);
+            },
+            Attr::CancelBlink if self.compatibility_extensions => {
+                cursor.template.flags.remove(Flags::BLINK);
+            },
             Attr::Foreground(color) => cursor.template.fg = color,
             Attr::Background(color) => cursor.template.bg = color,
             Attr::UnderlineColor(color) => cursor.template.set_underline_color(color),
@@ -1945,6 +2091,11 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn set_private_mode(&mut self, mode: PrivateMode) {
+        if self.compatibility_extensions && matches!(mode, PrivateMode::Unknown(45)) {
+            self.mode.insert(TermMode::REVERSE_WRAP);
+            return;
+        }
+
         let mode = match mode {
             PrivateMode::Named(mode) => mode,
             PrivateMode::Unknown(mode) => {
@@ -2008,6 +2159,11 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn unset_private_mode(&mut self, mode: PrivateMode) {
+        if self.compatibility_extensions && matches!(mode, PrivateMode::Unknown(45)) {
+            self.mode.remove(TermMode::REVERSE_WRAP);
+            return;
+        }
+
         let mode = match mode {
             PrivateMode::Named(mode) => mode,
             PrivateMode::Unknown(mode) => {

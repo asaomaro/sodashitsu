@@ -1,0 +1,30 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.39s
+     Running tests/kernel_compat.rs (target/debug/build/sodashitsu-terminal/31eaea8280eabf91/out/kernel_compat-31eaea8280eabf91)
+
+running 6 tests
+test decstr_preserves_screen_and_cursor_but_resets_state_ris_keeps_opt_in ... ok
+test attributes_and_sgr21_extend_only_explicit_opt_in ... ok
+test reverse_wrap_respects_pending_wide_and_scroll_boundaries ... ok
+test reverse_wrap_clears_marker_and_dirties_only_affected_rows ... ok
+test restore_preserves_current_extended_data_and_releases_pending_wrap ... ok
+test reverse_wrap_survives_previous_row_edits ... FAILED
+
+failures:
+
+---- reverse_wrap_survives_previous_row_edits stdout ----
+
+thread 'reverse_wrap_survives_previous_row_edits' (2750558) panicked at crates/terminal/tests/kernel_compat.rs:213:9:
+assertion `left == right` failed: "edge-wrap-hard-lf"
+  left: (8, 0)
+ right: (1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reverse_wrap_survives_previous_row_edits
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test kernel_compat`

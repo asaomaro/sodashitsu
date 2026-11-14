@@ -1,5 +1,9 @@
 # Owned alacritty_terminal 0.26.0
 
-Apache-2.0; original LICENSE-APACHE and Cargo.toml.orig retained. Source archive SHA-256 is recorded in tools/compat/terminal/sources.json. Rust source is unchanged except src/term/mod.rs: opt-in scalar width callback, readonly inactive grid, opt-in non-reflow resize with pending-wrap cursor clipping. Existing resize/default width paths keep upstream behavior.
+Apache-2.0; original license/manifests retained. Archive identity is in tools/compat/terminal/sources.json. Changes are restricted to Cargo.toml (owned sibling vte), src/term/mod.rs, src/term/cell.rs and src/grid/{row,storage}.rs; all other source remains pinned. Audit kernel-sha256.json/kernel.patch.
 
-Audit: tools/compat/terminal/kernel.patch and kernel-sha256.json; research generator .aidev/works/20261114-terminal-core-adoption/probe-kernel.py. A future update must regenerate the patch and rerun both profiles, resize and the full compatibility matrix. No PTY/clipboard/GUI operations are called by the finite session facade. This is not proof of full xterm or OS compatibility.
+Initial hooks: original-width callback, readonly inactive grid, opt-in non-reflow resize/pending-wrap clipping. Additional enable_xterm_compatibility is monotonic and survives RIS; default parsing/state semantics stay native. The opt-in supplies blink/overline/SGR21/DECSTR/reverse-wrap/cursor restore restrictions. Canonical wrapped-from-previous is fixed Row metadata independent of mutable end cells; EXPLICIT_SPACE distinguishes printed U+0020 from null blanks. Clone/move/resize/reset and erase/newline lifetimes follow the declared source contract. No side maps or new workers. Cell flags and diagnostic native_flags are u32; native binary serde/ABI is not a product persistence/wire format.
+
+The finite facade does not invoke PTY/GUI/clipboard services. Full xterm/OS/live/ANSI compatibility and resource savings are not implied by these hooks. Re-run both width profiles, row lifecycle/default dispatch, budgets, checkpoint and compatibility matrix on every update.
+
+Row storage uses safe Vec::swap rather than an upstream fixed-size swap. On the tested Linux ABI Cell is 24 bytes and Row is 40 bytes; these sizes are not an RSS estimate. Optional serde omits false row metadata and accepts older JSON with the field absent.
