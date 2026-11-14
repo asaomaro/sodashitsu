@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/a99fb22e339e2976/out/controller_model-a99fb22e339e2976)
+
+running 1 test
+test invalid_snapshot_revokes_non_pane_authority_and_blocks_admission ... FAILED
+
+failures:
+
+---- invalid_snapshot_revokes_non_pane_authority_and_blocks_admission stdout ----
+
+thread 'invalid_snapshot_revokes_non_pane_authority_and_blocks_admission' (1736101) panicked at crates/extension-host/tests/controller_model.rs:331:27:
+late non-pane mutation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    invalid_snapshot_revokes_non_pane_authority_and_blocks_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_model`

@@ -1,0 +1,603 @@
+//! Pure lifecycle and synchronized authority. No I/O or async work under locks.
+use crate::{
+    approval::Digest,
+    config::{Allow, Scope},
+};
+use sodashitsu_protocol::json_values::NormalizedJson;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::{Arc, Mutex, Weak},
+};
+
+pub const RUNS_MAX: usize = 32;
+pub const ROOTS_MAX: usize = 32;
+pub const WORKSPACES_MAX: usize = 1024;
+pub const PANES_MAX: usize = 8192;
+pub const SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
+pub const STABLE_MS: u64 = 60_000;
+pub const CRASH_MAX: u32 = 5;
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RunId(String);
+impl RunId {
+    pub fn new() -> Result<Self, ModelError> {
+        let mut b = [0u8; 16];
+        getrandom::fill(&mut b).map_err(|_| ModelError::Entropy)?;
+        b[6] = (b[6] & 15) | 0x40;
+        b[8] = (b[8] & 63) | 0x80;
+        let h: String = b.iter().map(|v| format!("{v:02x}")).collect();
+        Ok(Self(format!(
+            "{}-{}-{}-{}-{}",
+            &h[..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..]
+        )))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl fmt::Debug for RunId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("RunId").field(&self.0).finish()
+    }
+}
+pub fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                c == b'-'
+            } else {
+                c.is_ascii_digit() || (b'a'..=b'f').contains(&c)
+            }
+        })
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelError {
+    Entropy,
+    Timestamp,
+    InvalidSnapshot,
+    Stopped,
+    Stale,
+    OutOfScope,
+    Limit,
+}
+impl fmt::Display for ModelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "extension state rejected: {self:?}")
+    }
+}
+impl std::error::Error for ModelError {}
+
+/// Milliseconds since Unix epoch, restricted to four-digit UTC years.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timestamp(u64);
+impl Timestamp {
+    pub fn from_epoch_millis(value: u64) -> Result<Self, ModelError> {
+        if value > 253_402_300_799_999 {
+            return Err(ModelError::Timestamp);
+        }
+        Ok(Self(value))
+    }
+    pub fn as_millis(self) -> u64 {
+        self.0
+    }
+    pub fn to_iso(self) -> String {
+        // Gregorian civil date from the count of days since 1970-01-01.
+        // Bounds above keep every intermediate inside i64.
+        let z = (self.0 / 86_400_000) as i64 + 719468;
+        let era = z / 146097;
+        let doe = z - era * 146097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let mut year = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = mp + if mp < 10 { 3 } else { -9 };
+        year += i64::from(month <= 2);
+        let rem = self.0 % 86_400_000;
+        format!(
+            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+            rem / 3_600_000,
+            rem / 60_000 % 60,
+            rem / 1000 % 60,
+            rem % 1000
+        )
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    Eligible,
+    Disabled,
+    Pending,
+    Denied,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunState {
+    Running,
+    Backoff,
+    Failed,
+    Exited,
+    OverLimit,
+    Waiting,
+}
+impl RunState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Backoff => "backoff",
+            Self::Failed => "failed",
+            Self::Exited => "exited",
+            Self::OverLimit => "over_limit",
+            Self::Waiting => "waiting",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitReason {
+    Exited,
+    Crashed,
+    SpawnFailed,
+    BadLines,
+    NotReading,
+    Stopped,
+}
+impl ExitReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Exited => "exited",
+            Self::Crashed => "crashed",
+            Self::SpawnFailed => "spawn_failed",
+            Self::BadLines => "bad_lines",
+            Self::NotReading => "not_reading",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct LastExit {
+    pub run_id: RunId,
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    pub at: Timestamp,
+    pub reason: ExitReason,
+}
+#[derive(Clone, Debug)]
+pub struct Status {
+    pub state: RunState,
+    pub failures: u32,
+    pub digest: Digest,
+    pub next_retry_at: Option<u64>,
+    pub last_exit: Option<LastExit>,
+}
+impl Status {
+    pub fn new(digest: Digest) -> Self {
+        Self {
+            state: RunState::Backoff,
+            failures: 0,
+            digest,
+            next_retry_at: None,
+            last_exit: None,
+        }
+    }
+    pub fn reset(&mut self, digest: Digest) {
+        self.state = RunState::Backoff;
+        self.failures = 0;
+        self.digest = digest;
+        self.next_retry_at = None;
+    }
+    /// Monotonic milliseconds. Caller filters stale run IDs before this transition.
+    pub fn exited(&mut self, reason: ExitReason, uptime_ms: u64, now_ms: u64) {
+        self.next_retry_at = None;
+        if reason == ExitReason::Exited {
+            self.state = RunState::Exited;
+            return;
+        }
+        self.failures = if uptime_ms >= STABLE_MS {
+            1
+        } else {
+            self.failures.saturating_add(1)
+        };
+        if self.failures >= CRASH_MAX {
+            self.state = RunState::Failed;
+            return;
+        }
+        let delay = (1000u64 << (self.failures - 1)).min(60_000);
+        self.state = RunState::Backoff;
+        self.next_retry_at = Some(now_ms.saturating_add(delay));
+    }
+}
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct TimeoutRetries {
+    pub count: u8,
+    pub next_at: Option<u64>,
+}
+impl TimeoutRetries {
+    pub fn after_pass(&mut self, saw_timeout: bool, stopped: bool, now: u64) {
+        if !saw_timeout {
+            self.count = 0;
+            return;
+        }
+        if stopped || self.next_at.is_some() || self.count >= 3 {
+            return;
+        }
+        self.count += 1;
+        self.next_at = Some(now.saturating_add(5000));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub explicit_project: bool,
+    pub path: String,
+}
+impl Folder {
+    pub fn new(cwd: String, project_dir: Option<String>) -> Self {
+        Self {
+            explicit_project: project_dir.is_some(),
+            path: project_dir.unwrap_or(cwd),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Workspace {
+    pub id: String,
+    pub cwd: String,
+    pub project_dir: Option<String>,
+}
+impl Workspace {
+    pub fn folder(&self) -> Folder {
+        Folder::new(self.cwd.clone(), self.project_dir.clone())
+    }
+}
+/// The adapter supplies the full original ExtPane object. Registry validation
+/// checks its identity/references, and the host filters scope before forwarding.
+pub struct Pane {
+    pub id: String,
+    pub workspace_id: String,
+    pub wire: NormalizedJson,
+}
+impl fmt::Debug for Pane {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pane")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+#[derive(Default, Debug)]
+pub struct SessionSnapshot {
+    pub workspaces: Vec<Workspace>,
+    pub panes: Vec<Pane>,
+}
+impl SessionSnapshot {
+    pub fn validate(&self) -> Result<(), ModelError> {
+        use sodashitsu_protocol::raw_json::{Kind, parse_raw};
+        if self.workspaces.len() > WORKSPACES_MAX || self.panes.len() > PANES_MAX {
+            return Err(ModelError::InvalidSnapshot);
+        }
+        let mut workspaces = BTreeSet::new();
+        let mut panes = BTreeSet::new();
+        let mut bytes = 0usize;
+        for w in &self.workspaces {
+            let folder = w.project_dir.as_deref().unwrap_or(&w.cwd);
+            if !is_uuid(&w.id)
+                || !workspaces.insert(w.id.as_str())
+                || !std::path::Path::new(&w.cwd).is_absolute()
+                || !std::path::Path::new(folder).is_absolute()
+                || w.cwd.len() > 4096
+                || folder.len() > 4096
+            {
+                return Err(ModelError::InvalidSnapshot);
+            }
+            bytes = bytes
+                .checked_add(w.id.len() + w.cwd.len() + folder.len())
+                .ok_or(ModelError::InvalidSnapshot)?;
+        }
+        for p in &self.panes {
+            if !is_uuid(&p.id)
+                || !panes.insert(p.id.as_str())
+                || !workspaces.contains(p.workspace_id.as_str())
+            {
+                return Err(ModelError::InvalidSnapshot);
+            }
+            bytes = bytes
+                .checked_add(p.id.len() + p.workspace_id.len() + p.wire.as_str().len())
+                .ok_or(ModelError::InvalidSnapshot)?;
+            if bytes > SNAPSHOT_BYTES {
+                return Err(ModelError::InvalidSnapshot);
+            }
+            let raw = parse_raw(p.wire.as_str()).map_err(|_| ModelError::InvalidSnapshot)?;
+            if raw.kind() != Kind::Object {
+                return Err(ModelError::InvalidSnapshot);
+            }
+            let (mut id, mut ws) = (None, None);
+            raw.visit_object_fields(|k, v| {
+                if k.string_matches("id") {
+                    id = Some(v.string_matches(&p.id));
+                }
+                if k.string_matches("workspaceId") {
+                    ws = Some(v.string_matches(&p.workspace_id));
+                }
+            })
+            .map_err(|_| ModelError::InvalidSnapshot)?;
+            if id != Some(true) || ws != Some(true) {
+                return Err(ModelError::InvalidSnapshot);
+            }
+        }
+        if bytes > SNAPSHOT_BYTES {
+            return Err(ModelError::InvalidSnapshot);
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug)]
+pub struct RootBinding {
+    pub folder: Folder,
+    pub root: Option<String>,
+}
+/// Pure helper also used by the original's synthetic non-UUID oracle.
+pub fn in_scope(
+    scope: Scope,
+    root: Option<&str>,
+    has_pane: bool,
+    current_folder: Option<&Folder>,
+    binding: Option<&RootBinding>,
+) -> bool {
+    if !has_pane {
+        return false;
+    }
+    if scope == Scope::User {
+        return true;
+    }
+    let Some(root) = root else {
+        return false;
+    };
+    binding.is_some_and(|b| current_folder == Some(&b.folder) && b.root.as_deref() == Some(root))
+}
+
+struct Registered {
+    id: RunId,
+    scope: Scope,
+    root: Option<String>,
+    allow: Vec<Allow>,
+}
+struct Fence {
+    stopped: bool,
+    snapshot_valid: bool,
+    epoch: u64,
+    snapshot: Arc<SessionSnapshot>,
+    roots: BTreeMap<String, RootBinding>,
+    runs: BTreeMap<String, Registered>,
+}
+struct RegistryInner(Mutex<Fence>);
+/// Caller-owned authority domain. Creating a separate Registry cannot forge a
+/// capability in an existing controller's private domain.
+#[derive(Clone)]
+pub struct Registry(Arc<RegistryInner>);
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Registry {
+    pub fn new() -> Self {
+        Self(Arc::new(RegistryInner(Mutex::new(Fence {
+            stopped: true,
+            snapshot_valid: true,
+            epoch: 0,
+            snapshot: Arc::default(),
+            roots: BTreeMap::new(),
+            runs: BTreeMap::new(),
+        }))))
+    }
+    pub fn begin(&self) -> Result<u64, ModelError> {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if !f.snapshot_valid {
+            return Err(ModelError::InvalidSnapshot);
+        }
+        if f.stopped {
+            f.epoch = f.epoch.checked_add(1).ok_or(ModelError::Stale)?;
+            f.stopped = false;
+        }
+        Ok(f.epoch)
+    }
+    pub fn epoch(&self) -> u64 {
+        self.0.0.lock().unwrap_or_else(|p| p.into_inner()).epoch
+    }
+    pub fn stop(&self) {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        f.stopped = true;
+        f.epoch = f.epoch.saturating_add(1);
+        f.runs.clear();
+    }
+    pub fn publish(&self, snapshot: SessionSnapshot) -> Result<(), ModelError> {
+        let valid = snapshot.validate();
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if valid.is_err() {
+            f.snapshot = Arc::default();
+            f.roots.clear();
+            f.runs.clear();
+            f.snapshot_valid = false;
+            f.epoch = f.epoch.saturating_add(1);
+            return valid;
+        }
+        f.snapshot_valid = true;
+        f.roots.retain(|id, b| {
+            snapshot
+                .workspaces
+                .iter()
+                .any(|w| &w.id == id && w.folder() == b.folder)
+        });
+        f.snapshot = Arc::new(snapshot);
+        Ok(())
+    }
+    pub fn snapshot(&self) -> Arc<SessionSnapshot> {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .snapshot
+            .clone()
+    }
+    pub fn publish_roots(
+        &self,
+        epoch: u64,
+        roots: BTreeMap<String, RootBinding>,
+    ) -> Result<(), ModelError> {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if !f.snapshot_valid {
+            return Err(ModelError::InvalidSnapshot);
+        }
+        if f.stopped || f.epoch != epoch {
+            return Err(ModelError::Stale);
+        }
+        f.roots = roots
+            .into_iter()
+            .filter(|(id, b)| {
+                f.snapshot
+                    .workspaces
+                    .iter()
+                    .any(|w| &w.id == id && w.folder() == b.folder)
+            })
+            .collect();
+        Ok(())
+    }
+    pub fn register(
+        &self,
+        epoch: u64,
+        key: String,
+        id: RunId,
+        scope: Scope,
+        root: Option<String>,
+        allow: Vec<Allow>,
+    ) -> Result<Authority, ModelError> {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if !f.snapshot_valid {
+            return Err(ModelError::InvalidSnapshot);
+        }
+        if f.stopped || f.epoch != epoch {
+            return Err(ModelError::Stale);
+        }
+        if f.runs.contains_key(&key) {
+            return Err(ModelError::Stale);
+        }
+        if f.runs.len() >= RUNS_MAX {
+            return Err(ModelError::Limit);
+        }
+        if scope == Scope::Project && (root.is_none() || !f.roots.values().any(|b| b.root == root))
+        {
+            return Err(ModelError::OutOfScope);
+        }
+        f.runs.insert(
+            key.clone(),
+            Registered {
+                id: id.clone(),
+                scope,
+                root,
+                allow,
+            },
+        );
+        Ok(Authority {
+            registry: Arc::downgrade(&self.0),
+            epoch,
+            key,
+            id,
+        })
+    }
+    pub fn revoke(&self, key: &str, id: &RunId) -> bool {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.runs.get(key).is_some_and(|r| &r.id == id) {
+            f.runs.remove(key);
+            true
+        } else {
+            false
+        }
+    }
+}
+#[derive(Clone)]
+pub struct Authority {
+    registry: Weak<RegistryInner>,
+    epoch: u64,
+    key: String,
+    id: RunId,
+}
+impl fmt::Debug for Authority {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Authority")
+            .field("key", &self.key)
+            .field("run_id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+impl Authority {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+    pub fn run_id(&self) -> &RunId {
+        &self.id
+    }
+    pub fn is_current(&self) -> bool {
+        self.with_run(|| ()).is_ok()
+    }
+    pub fn with_run<T>(&self, mutation: impl FnOnce() -> T) -> Result<T, ModelError> {
+        self.guarded(None, None, mutation)
+    }
+    pub fn with_pane<T>(&self, pane: &str, mutation: impl FnOnce() -> T) -> Result<T, ModelError> {
+        self.guarded(Some(pane), None, mutation)
+    }
+    pub fn with_allow<T>(
+        &self,
+        pane: Option<&str>,
+        allow: Allow,
+        mutation: impl FnOnce() -> T,
+    ) -> Result<T, ModelError> {
+        self.guarded(pane, Some(allow), mutation)
+    }
+    fn guarded<T>(
+        &self,
+        pane: Option<&str>,
+        allow: Option<Allow>,
+        mutation: impl FnOnce() -> T,
+    ) -> Result<T, ModelError> {
+        let inner = self.registry.upgrade().ok_or(ModelError::Stopped)?;
+        let f = inner.0.lock().unwrap_or_else(|p| p.into_inner());
+        if !f.snapshot_valid || f.stopped || f.epoch != self.epoch {
+            return Err(ModelError::Stale);
+        }
+        let run = f
+            .runs
+            .get(&self.key)
+            .filter(|r| r.id == self.id)
+            .ok_or(ModelError::Stale)?;
+        if allow.is_some_and(|a| !run.allow.contains(&a)) {
+            return Err(ModelError::OutOfScope);
+        }
+        if let Some(pane) = pane {
+            let p = f
+                .snapshot
+                .panes
+                .iter()
+                .find(|p| p.id == pane)
+                .ok_or(ModelError::OutOfScope)?;
+            let w = f
+                .snapshot
+                .workspaces
+                .iter()
+                .find(|w| w.id == p.workspace_id)
+                .ok_or(ModelError::OutOfScope)?;
+            if !in_scope(
+                run.scope,
+                run.root.as_deref(),
+                true,
+                Some(&w.folder()),
+                f.roots.get(&w.id),
+            ) {
+                return Err(ModelError::OutOfScope);
+            }
+        }
+        Ok(mutation())
+    }
+}

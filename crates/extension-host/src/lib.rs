@@ -24,3 +24,6 @@ pub mod store;
 
 #[cfg(feature = "json-values")]
 pub mod reply;
+
+#[cfg(feature = "controller")]
+pub mod controller;

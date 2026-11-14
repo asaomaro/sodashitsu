@@ -1,0 +1,26 @@
+{
+  "reference": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "reference_sha256": {
+    "packages/server/src/extensions/ExtensionHost.ts": "5c70751a1b7d1354956f2b9190237c67efccc3dd485e6e2e393378cb31748dbc",
+    "packages/server/src/extensions/ExtensionHost.test.ts": "76eabcbb5a75a042655208ebf1de276c3ea3621a374a12784d29404d2916cc37",
+    "packages/server/src/extensions/ExtensionApi.ts": "5c397beeb48a7336abe26a68cfd66c6199113a924e1ea03efa47a3d4390d6ffe",
+    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+    "packages/server/src/extensions/approval.ts": "1dcff1f2d4fd863d6e2b9b1e4a119c3e5ff4c5d49508ab244206ea864f66be3e",
+    "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
+    "docs/extensions.md": "129ecffc97193e8e0d4f6bd346e8298f6f59e11be900087451b01eb48f29ffda"
+  },
+  "local_head": "20d6374",
+  "local_sha256": {
+    "crates/extension-host/src/process/mod.rs": "74f187b23efcc69cefed08be550d6d2e503e2a664bb26d0336c83571b2a539bc",
+    "crates/extension-host/src/process/linux.rs": "b0351ff39043f1e8c802e24f68030825ea6a48230456e67d53497df5d2eebc80",
+    "crates/extension-host/src/process/io.rs": "0e3de22025e680ef8a7b8b69b033cf528481fe545087ba66490cdca033eacc26",
+    "crates/extension-host/src/launch.rs": "bde6ccadbdab6f6c51f34fcc9adc759287630671a2cf1ab456eba92ca12866dd",
+    "crates/extension-host/src/store/config.rs": "95f9f5e0bac7455e52b854968497bad5b8e3109872d7e55e3961dcde20ef3e51",
+    "crates/extension-host/src/store/root.rs": "2d4d57658ef0dac625e2a2a9769751cdec202f144e61e949f5016de6ccea6aba",
+    "crates/extension-host/src/store/approval.rs": "e327a4c693ed841f5ba0373281c207669d6ca4b1a727a8a29edffb4066ea2a45",
+    "crates/extension-host/src/store/state.rs": "fd94d1beb5f5adfb8f3d7c5763439a37950c9c2dfb2cf4162488671a2dfffb21",
+    "crates/persist/src/operation.rs": "8bc4d5e06443ea96f71228935a39a3c1520625c0095b216c9425917e1a14ca26"
+  }
+}
