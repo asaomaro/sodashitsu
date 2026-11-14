@@ -11,7 +11,7 @@ operation→same-fd file→atomic single owner→lockとatomic結線→smoke/doc
       依存: なし
       AC: AC2, AC3
       点検: 独立taskcheck（非同期/取消/slot/busy/effect）、local commit
-- [ ] T2: same-fd bounded read/metadata/canonical parentとidentity
+- [x] T2: same-fd bounded read/metadata/canonical parentとidentity
       対象: crates/persist/src/file.rsとLinux内部、Cargo.toml（io/nix/getrandom）、tests/files.rs/tests/common/mod.rs。research A2/A3/F2/F3。
       依存: T1
       AC: AC1, AC2

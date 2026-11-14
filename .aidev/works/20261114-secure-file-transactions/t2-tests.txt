@@ -1,0 +1,36 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/0a0775da048f3636/out/sodashitsu_persist-0a0775da048f3636)
+
+running 10 tests
+test operation::tests::claim_rechecks_deadline_inside_serialized_transition ... ok
+test file::tests::short_reads_interrupts_and_growth_limit ... ok
+test file::tests::canceled_after_open_does_not_begin_stat ... ok
+test operation::tests::cancellation_retains_slot_and_busy_until_actual_completion ... ok
+test operation::tests::validates_admission_without_leaking_writer ... ok
+test operation::tests::commit_wins_deadline_and_explicit_cancel ... ok
+test operation::tests::deadline_prevents_late_commit_and_retains_slot ... ok
+test operation::tests::drop_cancels_and_wakes_retry_wait ... ok
+test operation::tests::panic_and_cleanup_preserve_target_effect ... ok
+test operation::tests::success_and_invalid_timeout ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/files.rs (target/debug/build/sodashitsu-persist/0d47b378d2988cf2/out/files-0d47b378d2988cf2)
+
+running 4 tests
+test cancellation_stops_new_file_io ... ok
+test rejects_symlink_fifo_directory_owner_and_writable_file ... ok
+test parent_creation_modes_and_identity_are_checked ... ok
+test same_descriptor_survives_path_replacement_and_limits ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_persist
+
+running 2 tests
+test crates/persist/src/operation.rs - operation::Context (line 166) - compile fail ... ok
+test crates/persist/src/file.rs - file::BoundedFile (line 222) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
