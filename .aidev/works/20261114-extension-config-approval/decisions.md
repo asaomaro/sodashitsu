@@ -29,3 +29,9 @@
 - 決定: 旧setDisabledに直接の長さ検査はなく、旧file schemaはZod codepoint160。新plan_setには同じfile制約のInvalidKey guardを追加し、書いた直後に読めないstateを作らない。通常instance keyはASCII最大137で影響なし。D3はUTF16 maxで選んだ比較用stampだけが対象、選ばれない非ISO atは保持したまま通常比較する。
 - 理由 / 代替案: 不要なAPI上の入力差を隠さず、元のstamp選択とlocale比較を混同しない。
 - 影響: 混在atを原典で追加採取して検証し文書表現を明確化。Zod prototype strict branchもrootで追加確認し、unplanned lookup累計は3（Scope再利用/Zod長さ/Zod strict branch）。
+
+## D7: T4の前に共通persistを別workで着地させる
+- 背景: T1–T3をf9bf048/024948b/dc09bc5でlocal commitした。T4以降はcommon IO/operation契約が前提で、このworkは未deliver。
+- 決定: secure-file-transactionsを独立full/autonomous workとして進め、完了後に本workへ戻る。
+- 理由 / 代替案: persistは単独で検証/再利用でき、全体を数十ファイルの単一reviewへまとめない。schema側へIOを重複させない。
+- 影響: common側は既着地input-runtimeに依存し、本workの未deliverに循環依存させない。本workのT4前提/親T4未完了を維持し、返ってきたpublic契約と証跡をrootが確認する。
