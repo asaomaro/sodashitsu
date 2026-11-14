@@ -1,0 +1,32 @@
+{
+  "original_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "bundle_path": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+  "bundle_sha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed",
+  "map_sha256": "780e782badc8189491a469c9277b783e01911882ea84417b31e71294ea927d98",
+  "files": {
+    "InputHandler.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/InputHandler.ts",
+      "sha256": "b03afd5d38dd708440699e81135f1735626d55ffdf24621fbd54cfbc41320925"
+    },
+    "AttributeData.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/buffer/AttributeData.ts",
+      "sha256": "3dae22272066c4d816177c9461fe0e0bb1070fc3870d5bb593f19123d832d16f"
+    },
+    "Buffer.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/buffer/Buffer.ts",
+      "sha256": "7d48cc12cf3c32b9cac1b6f6cfcee01215a1edb66e0dab48ceb3f87d9c25b422"
+    },
+    "BufferLine.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/buffer/BufferLine.ts",
+      "sha256": "e4b521b257c499f89c75d995bff9c14ae0d4fac21abece2f592e36d57be033d5"
+    },
+    "Constants.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/buffer/Constants.ts",
+      "sha256": "4c3c75114e7dc1c200971902ed80f75b76202af1255f7a728cb242c9741e288d"
+    },
+    "CoreService.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/services/CoreService.ts",
+      "sha256": "c6320a5a42790887b6806326fb4b8949d45bf58cb2e1526797d40c87ebe696e3"
+    }
+  }
+}

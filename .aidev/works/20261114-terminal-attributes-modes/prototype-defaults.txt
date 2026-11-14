@@ -1,0 +1,7 @@
+warning: resolver for the non root package will be ignored, specify resolver at the workspace root:
+package:   /workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-attributes-modes/probe/vendor/alacritty_terminal/Cargo.toml
+workspace: /workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-attributes-modes/probe/Cargo.toml
+   Compiling soda-terminal-attributes-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-attributes-modes/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running `/tmp/soda-terminal-attributes-prototype-target/debug/defaults`
+default behavior and explicit opt-in checked; native cell bytes=24

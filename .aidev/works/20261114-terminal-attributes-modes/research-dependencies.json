@@ -1,0 +1,15 @@
+{
+  "vte": {
+    "version": "0.15.0",
+    "license": "Apache-2.0 OR MIT",
+    "rust_version": "1.62.1",
+    "archive_sha256": "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd",
+    "original_manifest_sha256": "06bfdd57dec95f9172d84e867e9fcdd02c46eb5008b5d7e75848d76cbfaa96ef",
+    "source_files": 3
+  },
+  "official_api_urls_attempted": [
+    "https://docs.rs/vte/0.15.0/vte/ansi/trait.Handler.html",
+    "https://docs.rs/vte/0.15.0/vte/ansi/enum.Attr.html"
+  ],
+  "official_api_fetch": "unavailable through web tool; actual locked crate primary code/manifest and runtime probe used, no API guessed"
+}

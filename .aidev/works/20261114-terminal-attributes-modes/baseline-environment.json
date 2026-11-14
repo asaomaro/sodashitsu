@@ -1,0 +1,7 @@
+{
+  "source_head": "d7cd8e16ffdad5f2812d81724832b250bc8a7974",
+  "source_tracked_clean": true,
+  "product_crate": "/workspaces/sodashiitsu-rust/crates/terminal",
+  "oracle": "/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-attributes-modes/oracle.json",
+  "harness": "baseline-main.rs"
+}

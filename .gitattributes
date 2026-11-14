@@ -27,3 +27,9 @@ tools/compat/terminal/kernel.patch -text whitespace=-blank-at-eol
 third_party/alacritty_terminal/** -text
 tools/compat/terminal/*.json -text
 .aidev/works/20261114-terminal-core-adoption/workspace-fmt.txt -text whitespace=-blank-at-eol,-blank-at-eof
+
+# Preserve research inputs and exact prototype/source provenance across OS checkout.
+.aidev/works/20261114-terminal-attributes-modes/reference/** -text
+.aidev/works/20261114-terminal-attributes-modes/probe/vendor/** -text
+.aidev/works/20261114-terminal-attributes-modes/*.json -text
+.aidev/works/20261114-terminal-attributes-modes/prototype-*.patch -text whitespace=-blank-at-eol

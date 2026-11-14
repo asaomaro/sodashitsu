@@ -1,0 +1,28 @@
+--- before/vte/src/ansi.rs
++++ prototype/vte/src/ansi.rs
+@@ -493,6 +493,9 @@
+ /// XXX Should probably not provide default impls for everything, but it makes
+ /// writing specific handler impls for tests far easier.
+ pub trait Handler {
++    fn xterm_sgr(&mut self, _params: &[u16]) -> bool { false }
++    fn xterm_soft_reset(&mut self) {}
++
+     /// OSC to set window title.
+     fn set_title(&mut self, _: Option<String>) {}
+ 
+@@ -1700,6 +1703,7 @@
+             },
+             ('n', []) => handler.device_status(next_param_or(0) as usize),
+             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
++            ('p', [b'!']) => handler.xterm_soft_reset(),
+             ('p', [b'$']) => {
+                 let mode = next_param_or(0);
+                 handler.report_mode(Mode::new(mode));
+@@ -1830,6 +1834,7 @@
+ #[inline]
+ fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIter<'_>) {
+     while let Some(param) = params.next() {
++        if handler.xterm_sgr(param) { continue; }
+         let attr = match param {
+             [0] => Some(Attr::Reset),
+             [1] => Some(Attr::Bold),

@@ -1,0 +1,9 @@
+{
+  "pinned_base": "d7cd8e1",
+  "whole_vendor_file_count": 43,
+  "whole_bytes_identical": true,
+  "oracle_cases": 85,
+  "oracle_sha256": "2cdfc3cb8b743790fdbedca8c5fbf30831b83ca6ab7a19dceba873e5b3d9a859",
+  "oracle_whole_bytes_reproduced": true,
+  "original_47_cases_unchanged": true
+}

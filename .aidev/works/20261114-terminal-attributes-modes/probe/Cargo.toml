@@ -1,0 +1,18 @@
+[package]
+name = "soda-terminal-attributes-probe"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+resolver="3"
+[dependencies]
+sodashitsu-terminal = { path = "vendor/terminal" }
+serde_json = "=1.0.154"
+alacritty_terminal = {path="vendor/alacritty_terminal",default-features=false}
+
+[workspace.package]
+version="0.1.0"
+edition="2024"
+rust-version="1.100"
+publish=false
+[workspace.dependencies]
+serde_json="=1.0.154"

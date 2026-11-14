@@ -1,0 +1,11 @@
+warning: function `native_full` is never used
+  --> src/main.rs:68:4
+   |
+68 | fn native_full(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+   |    ^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `soda-terminal-attributes-probe` (bin "soda-terminal-attributes-probe") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running `/tmp/soda-terminal-attributes-probe-target/debug/soda-terminal-attributes-probe .aidev/works/20261114-terminal-attributes-modes/oracle.json`

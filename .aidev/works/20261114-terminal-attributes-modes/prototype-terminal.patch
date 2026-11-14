@@ -1,0 +1,55 @@
+--- before/terminal/Cargo.toml
++++ prototype/terminal/Cargo.toml
+@@ -6,7 +6,7 @@
+ publish.workspace = true
+ 
+ [dependencies]
+-alacritty_terminal = { version = "=0.26.0", path = "../../third_party/alacritty_terminal", default-features = false }
++alacritty_terminal = { version = "=0.26.0", path = "../alacritty_terminal", default-features = false }
+ 
+ [dev-dependencies]
+ serde_json.workspace = true
+--- before/terminal/src/lib.rs
++++ prototype/terminal/src/lib.rs
+@@ -208,6 +208,7 @@
+             &size,
+             events.clone(),
+         );
++        term.set_compatibility_extensions(true);
+         term.set_compatibility_width(match config.width {
+             WidthProfile::Mirror6 => widths::mirror,
+             WidthProfile::Replica11 => widths::replica,
+--- before/terminal/src/view.rs
++++ prototype/terminal/src/view.rs
+@@ -34,6 +34,8 @@
+ pub struct Attributes {
+     pub foreground: Color,
+     pub background: Color,
++    pub blink: bool,
++    pub overline: bool,
+     pub bold: bool,
+     pub dim: bool,
+     pub italic: bool,
+@@ -43,7 +45,7 @@
+     pub strikethrough: bool,
+     pub underline_color: Option<Color>,
+     /// Diagnostic native flags, including underline style/wide/wrap. Not a wire format.
+-    pub native_flags: u16,
++    pub native_flags: u32,
+ }
+ /// Blink and overline are not stored by this kernel. They are intentionally absent here.
+ #[derive(Clone, Copy)]
+@@ -81,10 +83,12 @@
+         Attributes {
+             foreground: color(c.fg),
+             background: color(c.bg),
++            blink: c.flags.contains(Flags::BLINK),
++            overline: c.flags.contains(Flags::OVERLINE),
+             bold: c.flags.contains(Flags::BOLD),
+             dim: c.flags.contains(Flags::DIM),
+             italic: c.flags.contains(Flags::ITALIC),
+-            underline: c.flags.intersects(Flags::ALL_UNDERLINES),
++            underline: c.flags.intersects(Flags::ALL_UNDERLINES) || c.hyperlink().is_some(),
+             inverse: c.flags.contains(Flags::INVERSE),
+             hidden: c.flags.contains(Flags::HIDDEN),
+             strikethrough: c.flags.contains(Flags::STRIKEOUT),
