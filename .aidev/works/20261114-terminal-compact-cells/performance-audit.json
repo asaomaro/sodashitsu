@@ -1,0 +1,16 @@
+{
+  "root_verified": true,
+  "paired_trials": 48,
+  "node_trials": 108,
+  "total_phases": 210,
+  "total_samples": 1050,
+  "all_child_exits_zero": true,
+  "all_measurements_success": true,
+  "both_32_history_pss_ratios_le_0_70": true,
+  "both_32_history_below_node": true,
+  "same_example_source_bytes_for_old_new": true,
+  "baseline_sha256": "99b41b4ea8cc750e78a347e59f5e4715d2494970ab056b9c8069a09f5bd76984",
+  "candidate_sha256": "9101eff9e4dcab38c067a193cb000d7f434492a1627503a8e31d5c99583cc21f",
+  "paired_raw_sha256": "e79d73b484d490244e7f83b79261b68e57bda5e6fc062dc9aa46e4e8bff773aa",
+  "node_raw_sha256": "7f318cb9a0645d2322504e108e6f85d106cae5506cfa371d80a20797e495e429"
+}

@@ -22,7 +22,7 @@ tag/論理bit31・COW/clone/drop/guard unwind/SendSync、NoneとSome(empty)、cu
       依存: T2
       AC: AC2, AC3, AC5
       点検: taskcheck（default/opt-in/whole template/restore-extra/未知flags/serde/budgets/全access）、functional/native/gold tests、fix-only負対照、local commit
-- [ ] T4: 統合安全検証・実PSS/処理コスト・受入台帳
+- [x] T4: 統合安全検証・実PSS/処理コスト・受入台帳
       対象: 現work raw/安全/evidence、docs/terminal-core.md、docs/migration/{terminal-engine-memory.md,progress.md,performance.md}、親tasksT3、必要な追加回帰test。research A5–A7。
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5

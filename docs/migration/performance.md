@@ -46,3 +46,5 @@ stabilityの30分は`workloadId=ansi-loop-v1`、corpus hash、64KiB/s、総入�
 ## 端末エンジンの予備比較
 
 [20261114-terminal-engine-memory](terminal-engine-memory.md)で有限engineだけを測定。履歴5000行・32端末ではRust PSS約525MiB、旧Node約417〜424MiB（幅6/11）であり、保持表現の最適化を先行する。正式server/TUI/製品性能の合否は未判定。
+
+16byte Cell（20261114-terminal-compact-cells）の反復比較で、32履歴端末は旧Rust約525→新約361MiB、PSS比約0.688（両幅）。固定rich条件も約564→405MiB。ReadyまでのCPU診断値も増えていない。[実測と条件](terminal-engine-memory.md)を参照。正式製品予算の合否は未判定。

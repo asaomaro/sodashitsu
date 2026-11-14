@@ -1,0 +1,18 @@
+{
+  "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "machine": "x86_64",
+  "cpu_model": "AMD Ryzen AI 9 HX 370 w/ Radeon 890M",
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "node": "v26.13.1",
+  "cgroup": "0::/init.scope\n",
+  "collector_sha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+  "paired_runner_sha256": "8732c45cd769516c5adb4a0dff82286953a3c5340a023d420a35cee7dda8883a",
+  "node_runner_sha256": "be5f974b2d9c3b45e419a69ea2c30be78c448c236a74e922200bc0673dd06dbf",
+  "only_one_measured_child_at_a_time": true,
+  "paired_then_node_sequential": true,
+  "memAvailableBeforeNodeComparisonBytes": 10546937856,
+  "cgroupLimitAtAudit": {
+    "/sys/fs/cgroup/memory.max": "absent",
+    "/sys/fs/cgroup/init.scope/memory.max": "max"
+  }
+}

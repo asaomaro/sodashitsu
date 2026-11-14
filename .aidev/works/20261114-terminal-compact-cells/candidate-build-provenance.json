@@ -1,0 +1,10 @@
+{
+  "root_verified": true,
+  "source_commit": "975083d",
+  "artifact_sha256": "9101eff9e4dcab38c067a193cb000d7f434492a1627503a8e31d5c99583cc21f",
+  "retained_binary": "/workspaces/sodashiitsu-rust/.aidev/tmp/compact-candidate/9101eff9e4dcab38c067a193cb000d7f434492a1627503a8e31d5c99583cc21f",
+  "example_source_sha256": "a445e2e85a1c72e84ad2be19c1291f154dc2afe0e3d6ad220526cbdb0fe9b7ab",
+  "kernel_manifest_sha256": "10435145e6d71193f9d5f9b6f2cad8b8a334361a2823074dfb8fc98db856c94d",
+  "build_log": "workspace-release.txt",
+  "baseline_example_source_identical": true
+}

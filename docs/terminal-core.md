@@ -31,8 +31,17 @@ checkpointはprivate op journalを同じparserへ再生する内部形式で、A
 
 admission拒否は状態を変更しません。共有response queueは64KiB/1024件、超過時は部分処理を伴うsticky Poisonedとなりresetまで変更/checkpointを拒否します。owned projectionはmetadataとコピーするtext/linkの論理payloadを先に数え8MiB超ならObservationBudget。選択OSC/DCS handlerには原典の10000000 UTF16 unit上限を適用します。raw parserの一時領域や既存Storageの各grid最大1000未使用行cache/Vec容量は論理admissionそのものではありません。sizeofやこれらの予算をRSS上限・削減率とは呼びません。継続liveの資源制御は別途必要です。
 
-所有kernelはalacritty_terminal0.26.0（Apache-2.0、宣言MSRV1.85.0）、VTE0.15.0（Apache-2.0 OR MIT、宣言MSRV1.62.1）。std opt-in constructors/borrowed hooks/u32 main32-sub32、属性/行wrap/query stateを所有し、default/nativeと非stdを独立検査します。Cell24bytes/Row40bytesは今回Linux ABIでの観測で、他OSやRSSの保証ではありません。Cell flagsはu32、native_flags/native_mode_bits/ABI/optional serdeは製品wire/persistence形式ではありません。元wrappedはnative末尾cell marker診断、wrapped_from_previousが独立Row状態です。query callbackにhost/GUI/clipboardサービスは持たせません。
+所有kernelはalacritty_terminal0.26.0（Apache-2.0、宣言MSRV1.85.0）、VTE0.15.0（Apache-2.0 OR MIT、宣言MSRV1.62.1）。std opt-in constructors/borrowed hooks/u32 main32-sub32、属性/行wrap/query stateを所有し、default/nativeと非stdを独立検査します。Cell16bytes/Row40bytesは今回Linux ABIでの観測で、他OSやRSSの保証ではありません。Cell flagsはu32、native_flags/native_mode_bits/ABI/optional serdeは製品wire/persistence形式ではありません。元wrappedはnative末尾cell marker診断、wrapped_from_previousが独立Row状態です。query callbackにhost/GUI/clipboardサービスは持たせません。
 
 URL解析はurl2.5.8を固定。packageのMSRV1.63とlocked transitive graphの最低版は別で、workspaceはRust1.100を使用します。依存license/lock/追加28packageの記録はquery workのt4-dependencies.json、所有source/hash/patch/更新noticeはtools/compat/terminalとvendor内にあります。width/parameter契約のxterm MIT noticeも保持しています。
 
-整形はcargo fmt -- --checkでworkspace memberを対象にします。--allは固定外部crateまで異なる規則で再整形するため付けません。foreign sourceはhash/patchで別途監査します。親T3は未完了。次にengineの実メモリ比較、継続session資源制御/Replica role/追加ANSI・history wire/PTYとOS検証を進め、正式性能は親T12で判定します。
+整形はcargo fmt -- --checkでworkspace memberを対象にします。--allは固定外部crateまで異なる規則で再整形するため付けません。foreign sourceはhash/patchで別途監査します。親T3は未完了。engine予備比較とcompact Cellの改善を反映し、次に継続session資源制御/Replica role/追加ANSI・history wire/PTYとOS検証を進め、正式性能は親T12で判定します。
+
+
+## セルの保持と意味
+
+通常cellはchar・lower31 flags・native Color2個を16byteへ保持し、結合文字/underline color/hyperlink等がある場合だけArcのrare dataを共有します。pointerの整数化は行わず、COW/clone/drop/unwindの所有をprivate moduleへ閉じています。論理flag31は私的tagから分離して保持するため、native_flagsの全u32が保存されます。
+
+native optional serdeは従来のc/fg/bg/flags/extraだけを読み書きし、私的tag/pointerは復元しません。NoneとSome(empty)も区別し、元の330caseで意味を比較します。これは製品の保存・移行形式の完成を意味しません。owned kernel内部のfg/bg/flagsはgetter/setterへ変わりますが、Session/CellRefの公開形は維持します。
+
+省メモリ化の実測と限界は[エンジン比較](migration/terminal-engine-memory.md)に記録します。有限journalは引き続き存在し、live用の資源設計と正式server/TUI性能は未完了です。
