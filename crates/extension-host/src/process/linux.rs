@@ -65,7 +65,10 @@ struct OwnedChild {
     child: Child,
 }
 
-pub(super) async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
+pub(super) async fn spawn(
+    spec: LaunchSpec,
+    limits: Option<ReadLimits>,
+) -> Result<Process, StartError> {
     if !spec.program.is_absolute() || !spec.cwd.is_absolute() {
         return Err(StartError::InvalidSpec);
     }
@@ -114,6 +117,7 @@ pub(super) async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
             w.budgets.output,
             read_rx.clone(),
             faults.clone(),
+            limits.clone(),
         )),
         stderr: tokio::spawn(pipes::stderr(
             stderr,
@@ -121,6 +125,7 @@ pub(super) async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
             w.budgets.stderr,
             read_rx,
             faults,
+            limits,
         )),
     };
     tokio::spawn(run(
@@ -231,7 +236,7 @@ mod tests {
             cwd: std::env::temp_dir(),
             env: BTreeMap::new(),
         };
-        let process = spawn(spec).await.unwrap();
+        let process = spawn(spec, None).await.unwrap();
         process.close_stdin();
         let report = tokio::time::timeout(Duration::from_secs(5), process.wait())
             .await

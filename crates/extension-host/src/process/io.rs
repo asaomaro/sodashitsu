@@ -1,3 +1,4 @@
+use super::limits::BytePacer;
 use super::*;
 use crate::lines::LineReader;
 use tokio::{
@@ -58,14 +59,31 @@ pub(super) async fn stdout<R: AsyncRead + Unpin>(
     budget: Budget,
     mut cancel: watch::Receiver<bool>,
     faults: mpsc::Sender<Cause>,
+    limits: Option<ReadLimits>,
 ) -> bool {
     let mut bytes = vec![0; 64 * 1024];
     let mut reader = LineReader::default();
     let mut count = 0usize;
+    let mut batch_start = Instant::now();
+    let mut byte_pacer = limits.as_ref().map(ReadLimits::stdout);
+    let mut line_pacer = limits.as_ref().map(ReadLimits::lines);
     loop {
+        if !wait_for_read(&byte_pacer, &mut cancel, &tx, &faults).await {
+            return false;
+        }
         let n = tokio::select! {biased;_=cancelled(&mut cancel)=>return false,_=tx.closed()=>{fault(&faults,Cause::ConsumerClosed);return false;},n=stream.read(&mut bytes)=>match n{Ok(0)=>return true,Ok(n)=>n,Err(_)=>{fault(&faults,Cause::OutputIo);return false;}}};
+        if let Some(pacer) = &mut byte_pacer {
+            pacer.charge(n);
+        }
         reader.push(&bytes[..n]);
         while let Some(item) = reader.next_item() {
+            if let Some(pacer) = &mut line_pacer {
+                while !pacer.take() {
+                    if !wait_or_closed(pacer.retry(), &mut cancel, &tx, &faults).await {
+                        return false;
+                    }
+                }
+            }
             let size = match &item {
                 LineItem::Line { bytes, .. }
                 | LineItem::TooLong { bytes }
@@ -84,8 +102,12 @@ pub(super) async fn stdout<R: AsyncRead + Unpin>(
                 return false;
             }
             count += 1;
-            if count.is_multiple_of(16) {
+            if count >= crate::flow::PUMP_LINES
+                || batch_start.elapsed() >= Duration::from_millis(crate::flow::PUMP_MS)
+            {
                 tokio::task::yield_now().await;
+                count = 0;
+                batch_start = Instant::now();
             }
         }
     }
@@ -96,10 +118,18 @@ pub(super) async fn stderr<R: AsyncRead + Unpin>(
     budget: Budget,
     mut cancel: watch::Receiver<bool>,
     faults: mpsc::Sender<Cause>,
+    limits: Option<ReadLimits>,
 ) -> bool {
     let mut bytes = vec![0; 4096];
+    let mut byte_pacer = limits.as_ref().map(ReadLimits::stderr);
     loop {
+        if !wait_for_read(&byte_pacer, &mut cancel, &tx, &faults).await {
+            return false;
+        }
         let n = tokio::select! {biased;_=cancelled(&mut cancel)=>return false,_=tx.closed()=>{fault(&faults,Cause::ConsumerClosed);return false;},n=stream.read(&mut bytes)=>match n{Ok(0)=>return true,Ok(n)=>n,Err(_)=>{fault(&faults,Cause::OutputIo);return false;}}};
+        if let Some(pacer) = &mut byte_pacer {
+            pacer.charge(n);
+        }
         let permit = tokio::select! {biased;_=cancelled(&mut cancel)=>return false,_=tx.closed()=>{fault(&faults,Cause::ConsumerClosed);return false;},p=budget.sem.clone().acquire_many_owned(n as u32)=>match p{Ok(p)=>p,Err(_)=>return false}};
         let packet = StderrPacket {
             data: bytes[..n].to_vec(),
@@ -204,5 +234,203 @@ mod tests {
             stderr: tokio::spawn(std::future::pending()),
         };
         assert!(!tasks.finish(Instant::now() + Duration::from_secs(1)).await);
+    }
+}
+
+async fn wait_or_closed<T>(
+    duration: Duration,
+    cancel: &mut watch::Receiver<bool>,
+    tx: &mpsc::Sender<T>,
+    faults: &mpsc::Sender<Cause>,
+) -> bool {
+    tokio::select! {biased;
+        _=cancelled(cancel)=>false,
+        _=tx.closed()=>{fault(faults,Cause::ConsumerClosed);false},
+        _=tokio::time::sleep(duration)=>true,
+    }
+}
+async fn wait_for_read<T>(
+    pacer: &Option<BytePacer>,
+    cancel: &mut watch::Receiver<bool>,
+    tx: &mpsc::Sender<T>,
+    faults: &mpsc::Sender<Cause>,
+) -> bool {
+    while let Some(pacer) = pacer {
+        let duration = pacer.remaining();
+        if duration.is_zero() {
+            break;
+        }
+        if !wait_or_closed(duration, cancel, tx, faults).await {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use crate::flow::Rate;
+    use std::{
+        pin::Pin,
+        sync::atomic::AtomicUsize,
+        task::{Context, Poll},
+    };
+    use tokio::io::ReadBuf;
+    struct Source {
+        data: Vec<u8>,
+        reads: Arc<AtomicUsize>,
+    }
+    impl AsyncRead for Source {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let n = self.data.len().min(buf.remaining());
+            buf.put_slice(&self.data[..n]);
+            Poll::Ready(Ok(()))
+        }
+    }
+    fn source(data: &[u8]) -> (Source, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        (
+            Source {
+                data: data.to_vec(),
+                reads: reads.clone(),
+            },
+            reads,
+        )
+    }
+    fn rate(n: u32) -> Rate {
+        Rate::new(n, n).unwrap()
+    }
+    fn limits(total: SharedInput) -> ReadLimits {
+        ReadLimits::new(rate(1024), rate(1024), rate(1), total)
+    }
+    #[tokio::test(start_paused = true)]
+    async fn non_newline_stdout_is_charged_before_next_read_and_cancelled() {
+        let (src, reads) = source(b"x");
+        let (tx, _rx) = mpsc::channel(64);
+        let (cancel, crx) = watch::channel(false);
+        let (ftx, _frx) = mpsc::channel(4);
+        let task = tokio::spawn(stdout(
+            src,
+            tx,
+            Budget::new(OUTPUT_BYTES),
+            crx,
+            ftx,
+            Some(limits(SharedInput::new())),
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        tokio::time::advance(Duration::from_millis(999)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+        cancel.send(true).unwrap();
+        assert!(!task.await.unwrap());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn stdout_and_stderr_receiver_close_interrupt_rate_waits() {
+        let (src, reads) = source(b"x");
+        let (tx, rx) = mpsc::channel(64);
+        let (_cancel, crx) = watch::channel(false);
+        let (ftx, mut frx) = mpsc::channel(4);
+        let task = tokio::spawn(stdout(
+            src,
+            tx,
+            Budget::new(OUTPUT_BYTES),
+            crx,
+            ftx,
+            Some(limits(SharedInput::new())),
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        drop(rx);
+        assert!(!task.await.unwrap());
+        assert_eq!(frx.recv().await, Some(Cause::ConsumerClosed));
+        let (src, reads) = source(b"e");
+        let (tx, rx) = mpsc::channel(64);
+        let (_cancel, crx) = watch::channel(false);
+        let (ftx, mut frx) = mpsc::channel(4);
+        let task = tokio::spawn(stderr(
+            src,
+            tx,
+            Budget::new(STDERR_BYTES),
+            crx,
+            ftx,
+            Some(limits(SharedInput::new())),
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        drop(rx);
+        assert!(!task.await.unwrap());
+        assert_eq!(frx.recv().await, Some(Cause::ConsumerClosed));
+    }
+    #[tokio::test(start_paused = true)]
+    async fn line_budget_keeps_item_and_byte_permit_until_cancel() {
+        let (src, reads) = source(b"{}\n");
+        let (tx, mut rx) = mpsc::channel(64);
+        let (cancel, crx) = watch::channel(false);
+        let (ftx, _frx) = mpsc::channel(4);
+        let budget = Budget::new(OUTPUT_BYTES);
+        let observed = budget.clone();
+        let policy = ReadLimits::new(rate(u32::MAX), rate(u32::MAX), rate(1), SharedInput::new());
+        let task = tokio::spawn(stdout(src, tx, budget, crx, ftx, Some(policy)));
+        tokio::task::yield_now().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        let packet = rx.try_recv().unwrap();
+        assert_eq!(observed.used(), 2);
+        assert!(rx.try_recv().is_err());
+        tokio::time::advance(Duration::from_millis(999)).await;
+        tokio::task::yield_now().await;
+        assert!(rx.try_recv().is_err());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        let second = rx.try_recv().unwrap();
+        assert_eq!(observed.used(), 4);
+        cancel.send(true).unwrap();
+        assert!(!task.await.unwrap());
+        assert_eq!(observed.used(), 4);
+        drop((packet, second));
+        assert_eq!(observed.used(), 0);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn shared_total_throttles_multiple_actual_readers() {
+        let total = SharedInput::with_rate(rate(1024));
+        let policy = ReadLimits::new(rate(u32::MAX), rate(u32::MAX), rate(u32::MAX), total);
+        let (a, ar) = source(b"x");
+        let (b, br) = source(b"x");
+        let (atx, _arx) = mpsc::channel(64);
+        let (btx, _brx) = mpsc::channel(64);
+        let (cancel, crx) = watch::channel(false);
+        let (ftx, _frx) = mpsc::channel(4);
+        let a = tokio::spawn(stdout(
+            a,
+            atx,
+            Budget::new(OUTPUT_BYTES),
+            crx.clone(),
+            ftx.clone(),
+            Some(policy.clone()),
+        ));
+        tokio::task::yield_now().await;
+        let b = tokio::spawn(stdout(
+            b,
+            btx,
+            Budget::new(OUTPUT_BYTES),
+            crx,
+            ftx,
+            Some(policy),
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(ar.load(Ordering::SeqCst), 2);
+        assert_eq!(br.load(Ordering::SeqCst), 1);
+        cancel.send(true).unwrap();
+        assert!(!a.await.unwrap());
+        assert!(!b.await.unwrap());
     }
 }

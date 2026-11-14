@@ -8,7 +8,7 @@
       依存: なし
       AC: AC3
       点検: 独立taskcheck（Unicode/上限/診断情報）、local commit
-- [ ] T2: 共有時計/rate pacerと実stdout/stderr read/行emitへの結線
+- [x] T2: 共有時計/rate pacerと実stdout/stderr read/行emitへの結線
       対象: crates/extension-host/src/process/{mod,linux,io,limits}.rs、既存process testsへの引数調整、新規private IO paused tests。research A1/A2。
       依存: T1
       AC: AC1, AC2

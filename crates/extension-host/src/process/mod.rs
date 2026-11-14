@@ -15,6 +15,8 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 mod io;
+mod limits;
+pub use limits::{ReadLimits, SharedInput};
 #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
 mod linux;
 
@@ -313,11 +315,25 @@ fn channels(id: u32) -> (Process, Wiring) {
 pub async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
     #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
     {
-        linux::spawn(spec).await
+        linux::spawn(spec, None).await
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {
         let _ = spec;
+        Err(StartError::UnsupportedPlatform)
+    }
+}
+
+/// Rate-controlled transport. Share one SharedInput among the host's runs.
+/// Authorization/scope checks still belong to the caller, as with spawn.
+pub async fn spawn_limited(spec: LaunchSpec, limits: ReadLimits) -> Result<Process, StartError> {
+    #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+    {
+        linux::spawn(spec, Some(limits)).await
+    }
+    #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
+    {
+        let _ = (spec, limits);
         Err(StartError::UnsupportedPlatform)
     }
 }
