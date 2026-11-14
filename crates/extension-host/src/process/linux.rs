@@ -65,10 +65,7 @@ struct OwnedChild {
     child: Child,
 }
 
-pub(super) async fn spawn(
-    spec: LaunchSpec,
-    limits: Option<ReadLimits>,
-) -> Result<Process, StartError> {
+pub(super) fn spawn(spec: LaunchSpec, limits: Option<ReadLimits>) -> Result<Process, StartError> {
     if !spec.program.is_absolute() || !spec.cwd.is_absolute() {
         return Err(StartError::InvalidSpec);
     }
@@ -236,7 +233,7 @@ mod tests {
             cwd: std::env::temp_dir(),
             env: BTreeMap::new(),
         };
-        let process = spawn(spec, None).await.unwrap();
+        let process = spawn(spec, None).unwrap();
         process.close_stdin();
         let report = tokio::time::timeout(Duration::from_secs(5), process.wait())
             .await

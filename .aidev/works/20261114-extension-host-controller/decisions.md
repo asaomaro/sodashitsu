@@ -47,3 +47,21 @@
 - 決定: StateLoad::Failが確定したpassは他のreadがtransientでも全disabledを適用する。State自体がtimeout/Busyならこの印を立てず現実行維持。root解決失敗は旧bindingを既存scope用に保持してもtransientにし新規起動を見送る。
 - 理由 / 代替案: 原典reconcileのtransient早期returnは組合せState破損を維持するが、Rust側では要件のfailclosedを保守的に優先する。root再検証に失敗した状態で新しいcommandを起動しない。
 - 影響: 原典との保守的な追加拒否としてdocsへ記す。2ケースのfix-only revertでそれぞれ失敗し、negative-transient-disabled.txtを保存、cmp復旧後files9/model8tests pass。designの確定StateLoad::Fail/期限切れ新規見送りを具体化。
+
+## D9: authority fenceとlifecycle台帳のlockを分離し順序を固定
+- 背景: T1のRegistryはopaque Authority domainとして独立検証済み。全てのstatus/view/logまで同じmutexへ入れるより、権限失効のcritical sectionを小さく保つ方がstop/guard契約を明確にできる。
+- 決定: authority/snapshot/root/controlled-child StopHandleとslotはRegistry fence一つ、desired/status/current runの管理台帳は別State mutexにする。nestはState→Registryだけ、stopはRegistryを解放してからState。唯一spawnはState内のdesired再確認後にRegistry内でepoch/root/枠→syncspawn→grant/child登録を不可分にする。
+- 理由 / 代替案: registry guard中にstatus/Portsへ逆向き再入しない。Coreを一つの巨大mutexに統合しない。public low-level asyncspawn APIは維持し、内部sync入口だけcontrollerに渡す。
+- 影響: T3 taskcheckで新しいlock規則全体を点検する。同期spawn/OS syscall/Authority内trusted closure自体の停止時間は保証できず、3秒はfence取得・失効後のprocess manager待機の上限である。未完了ExitReportではclosing slotを解放しない。
+
+## D10: 停止世代の管理operation結果もStaleにする
+- 背景: T3の実prepare gate testで、停止後spawnは防げたがreconcileがstartOneのStaleを捨ててOkを返していた。
+- 決定: 最終epochも再確認し、停止した世代のstart futureはStaleを返す。fixだけrevertのnegative-stop-generation.txtで失敗、cmp復旧後に成功。
+- 理由 / 代替案: 呼出側に停止済み世代の完了を成功と誤認させない。test gateはassert前に必ず解放し同期workerを残さない。
+- 影響: 初回失敗もt3-initial-stop-failure.txtに保存。spawn準備後の再認可でconfigが変わった場合のmarker非作成、最後のuser handle Dropの実子終了も検証する。
+
+## D11: stopで捕捉した世代とcompletionだけを後片付けする
+- 背景: T3 taskcheck round1 must1。Registry失効とState取得の間に新startが成立すると、無条件active.clearが新runを一覧から消してしまう。status更新にもlock前epoch確認の窓があった。
+- 決定: Registry.stop_cutは失効epochとその時点のcompletionsを同じfence内で捕捉する。State後片付けはauthority.epoch<=cutのrunのみ、status更新もState取得後にRegistryを確認。stop()は新世代のcompletionを後から取り込まない。不正snapshotも失効epochを返す内部入口を使い、古い失敗処理が新世代を止め直さない。
+- 理由 / 代替案: stopの2つの実際のphaseの間へ新startを置く決定的unit試験で再現し、新世代の実子/一覧を維持する。fixのepoch filterだけrevertでnegative-stop-cut.txtが失敗、cmp復旧後成功。
+- 影響: invalid snapshotはstoppedにして明示startまでadmissionしない。新しいvalid snapshotだけで古い操作権を復活させない。同期fenceとState→Registryの規則は不変、T3 round2で新規則を含め再点検。

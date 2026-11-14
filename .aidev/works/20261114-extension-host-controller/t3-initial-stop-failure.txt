@@ -1,0 +1,29 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.12s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/90018a62619156cd/out/controller_runtime-90018a62619156cd)
+
+running 5 tests
+test stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded ... FAILED
+test config_change_during_prepare_is_checked_again_before_spawn ... ok
+test last_user_handle_drop_stops_owned_process_even_with_monitor_alive ... ok
+test real_legacy_command_normal_exit_and_reload ... ok
+test explicit_native_start_repeat_restart_stop_and_restart_after_stop ... ok
+
+failures:
+
+---- stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded stdout ----
+
+thread 'stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded' (1786888) panicked at crates/extension-host/tests/controller_runtime.rs:142:5:
+assertion failed: matches!(start.await.unwrap(), Err(Error::Stale))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'tokio-rt-worker' (1786892) panicked at crates/extension-host/tests/controller_runtime.rs:108:47:
+called `Result::unwrap()` on an `Err` value: RecvError
+
+
+failures:
+    stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.02s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

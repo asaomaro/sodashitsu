@@ -173,6 +173,22 @@ impl StderrPacket {
     }
 }
 
+/// Non-owning stop capability. Dropping a clone does not stop the child.
+#[derive(Clone)]
+pub struct StopHandle {
+    stop: mpsc::Sender<()>,
+    closed: Arc<AtomicBool>,
+    completion: Completion,
+}
+impl StopHandle {
+    pub fn request_stop(&self) {
+        self.closed.store(true, Ordering::Release);
+        let _ = self.stop.try_send(());
+    }
+    pub fn completion(&self) -> Completion {
+        self.completion.clone()
+    }
+}
 pub struct Process {
     id: u32,
     input: mpsc::Sender<PendingLine>,
@@ -185,6 +201,13 @@ pub struct Process {
     stderr: Option<mpsc::Receiver<StderrPacket>>,
 }
 impl Process {
+    pub fn stop_handle(&self) -> StopHandle {
+        StopHandle {
+            stop: self.stop.clone(),
+            closed: self.closed.clone(),
+            completion: self.completion.clone(),
+        }
+    }
     pub fn id(&self) -> u32 {
         self.id
     }
@@ -315,7 +338,7 @@ fn channels(id: u32) -> (Process, Wiring) {
 pub async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
     #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
     {
-        linux::spawn(spec, None).await
+        linux::spawn(spec, None)
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {
@@ -329,7 +352,25 @@ pub async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
 pub async fn spawn_limited(spec: LaunchSpec, limits: ReadLimits) -> Result<Process, StartError> {
     #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
     {
-        linux::spawn(spec, Some(limits)).await
+        linux::spawn(spec, Some(limits))
+    }
+    #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
+    {
+        let _ = (spec, limits);
+        Err(StartError::UnsupportedPlatform)
+    }
+}
+
+/// Controller-only synchronous admission point. Its caller holds the final
+/// epoch/authority fence until the owned process has been registered.
+#[cfg(feature = "controller")]
+pub(crate) fn spawn_limited_now(
+    spec: LaunchSpec,
+    limits: ReadLimits,
+) -> Result<Process, StartError> {
+    #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+    {
+        linux::spawn(spec, Some(limits))
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {

@@ -1,0 +1,35 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+warning: method `epoch` is never used
+   --> crates/extension-host/src/controller/model.rs:666:19
+    |
+665 | impl Authority {
+    | -------------- method in this implementation
+666 |     pub(super) fn epoch(&self) -> u64 {
+    |                   ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-host` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.38s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/158a4fcbd5d6e9d9/out/sodashitsu_extension_host-158a4fcbd5d6e9d9)
+
+running 1 test
+test controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child ... FAILED
+
+failures:
+
+---- controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child stdout ----
+
+thread 'controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child' (1819780) panicked at crates/extension-host/src/controller/runtime.rs:726:9:
+assertion `left == right` failed
+  left: None
+ right: Some(RunId("50e05534-eb92-4214-a03f-428918b02684"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 4.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

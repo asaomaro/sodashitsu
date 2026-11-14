@@ -2,3 +2,5 @@
 //! by trusted Rust adapters; the transport never grants its own authorization.
 pub mod model;
 pub mod reconcile;
+pub mod runtime;
+pub use runtime::{Controller, Error, Options};

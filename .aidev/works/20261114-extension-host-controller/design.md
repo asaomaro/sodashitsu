@@ -15,9 +15,9 @@ research F1–F12/実装アンカーA1–A6、原典hashとoracle184行動ケー
 - `Authority`はkey/runId/epochのprivate共有capability。`is_current()`と`with_pane(pane_id, closure)`/`with_run(closure)`で直前検証し短い同期critical section内のmutationを保証する。closureは同期・nonreentrant・短時間、controller/Portsを再呼出ししない。async portはawait後にもguardを通す。public fieldsを偽造して権限を作れない。
 
 ## 直列操作 / 失効 / 実子所有
-Coreのstd mutexはstopped/epoch/current runs/closing/desired/status/root対応/snapshotを所有し、await/IO/一般Ports呼出しを含まない。Authority guardの同期closureだけは副作用と失効を直列化する。stopはmutex内でstopped=true/epoch増加/current run revoke/StopHandle.request_stop、外で所有資源closeを行う。worker cancellationも通知する。monitor完了は一致するrunIdだけ状態変更、古いexitは同じlastExitのcode/signal追記だけ。
+authority Coreのstd mutexはstopped/epoch/grants/controlled child handles/root対応/snapshotを所有し、desired/status/current runの台帳は別State mutexに置く。nestはState→Registryだけで、stopはRegistryを解放してからStateへ進む。await/一般Ports呼出しをlockへ含めない。最終sync spawnだけはRegistry内で行い、OSの起動syscall/guarded同期closure自体の停止時間は保証しない。Authority guardの同期closureだけは副作用と失効を直列化する。stopはmutex内でstopped=true/epoch増加/current run revoke/StopHandle.request_stop、外で所有資源closeを行う。worker cancellationも通知する。monitor完了は一致するrunIdだけ状態変更、古いexitは同じlastExitのcode/signal追記だけ。
 
-実子の予約+running+closingは32。slotはprocess completion確認まで保持し、rapid restartで上限を越えない。最後のhandle Dropでもstopし、background maintenanceはWeak参照を持って所有を延命しない。IO/portが止まらない場合stopは3秒で結果を返して未完了を明示し、slot/worker/monitorは終了まで保持する。古いpidへsignalする責任は既存process group guardに任せる。
+実子の予約+running+closingは32。slotはprocess completion確認まで保持し、rapid restartで上限を越えない。最後のhandle Dropでもstopし、background maintenanceはWeak参照を持って所有を延命しない。同期fence取得/失効後、IO/portが止まらない場合stopのmanager待機は3秒で未完了を明示し、slot/worker/monitorは終了まで保持する。古いpidへsignalする責任は既存process group guardに任せる。
 
 ## 読込み / reconciliation / 起動
 1. 同一IO pool2で各read2秒。共通storeのOutcome Finishedだけ採用し、Busy/timeout/cancel等は一時失敗。approval loadはどの不成功も空の承認へ。user/project ConfigLoadのproblemはそのfile0件、StateLoad::Failは全disabled。

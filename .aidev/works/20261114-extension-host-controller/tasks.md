@@ -16,7 +16,7 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（read分類/表公開/approval/disabled/認可再読）、local commit
-- [ ] T3: 最終認可とsync spawn/run登録、独立stop/closing/late exit
+- [x] T3: 最終認可とsync spawn/run登録、独立stop/closing/late exit
       対象: controller/runtime.rs（新規）、mod/model/reconcile結線、process/{mod,linux}.rs内部同期spawn/StopHandle、tests/controller_runtime.rs（新規）。research A1/A3/F1/F3/F8/F9、architecture spawn/slot/Drop。
       依存: T2
       AC: AC1, AC2, AC3

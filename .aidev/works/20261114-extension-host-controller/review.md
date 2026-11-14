@@ -10,3 +10,7 @@ T1 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。失効barrierとbo
 - T2 round1 should1: forced root探索失敗をtransientへ反映し、新規起動を抑止。real symlink loopで旧binding保持と新規抑止を検証。両fixだけrevertで2件failed、negative-transient-disabled.txt、cmp復旧後files9/model8pass。[conv:-]
 
 T2 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。状態破損と一時失敗の区別、root失敗時の新規抑止を再点検。files9/model8とworkspace clippy成功。
+
+- T3 round1 must1: old stopがnew epochのactive/statusを消す競合。stop_cutでepoch/completionを捕捉、旧epochのみretire、statusはState→Registry順で再確認。不正snapshotの遅い後片付けにも同じcutを使う。実phase間の新start試験、fix filterだけrevertのnegative-stop-cut.txt、cmp復旧を保存。[conv:-]
+
+T3 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。stop_cut/epoch別cleanup/State取得後再確認/invalid publish cutと新旧childの分離を再点検。lib generation1+runtime6（実32子上限）+model8/files9と全workspace clippy成功。旧transportを含む全extension-host testsも成功。stdin/stdout Ports pumpと所有service cleanupはT4へ。

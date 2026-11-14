@@ -358,6 +358,10 @@ pub fn in_scope(
     binding.is_some_and(|b| current_folder == Some(&b.folder) && b.root.as_deref() == Some(root))
 }
 
+pub(super) struct StopCapture {
+    pub epoch: u64,
+    pub completions: Vec<crate::process::Completion>,
+}
 struct Registered {
     id: RunId,
     scope: Scope,
@@ -371,6 +375,7 @@ struct Fence {
     snapshot: Arc<SessionSnapshot>,
     roots: BTreeMap<String, RootBinding>,
     runs: BTreeMap<String, Registered>,
+    children: BTreeMap<RunId, crate::process::StopHandle>,
 }
 struct RegistryInner(Mutex<Fence>, tokio::sync::watch::Sender<u64>);
 /// Caller-owned authority domain. Creating a separate Registry cannot forge a
@@ -392,6 +397,7 @@ impl Registry {
                 snapshot: Arc::default(),
                 roots: BTreeMap::new(),
                 runs: BTreeMap::new(),
+                children: BTreeMap::new(),
             }),
             tokio::sync::watch::channel(0).0,
         )))
@@ -411,23 +417,44 @@ impl Registry {
         self.0.0.lock().unwrap_or_else(|p| p.into_inner()).epoch
     }
     pub fn stop(&self) {
+        let _ = self.stop_cut();
+    }
+    pub(super) fn stop_cut(&self) -> StopCapture {
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
         f.stopped = true;
         f.epoch = f.epoch.saturating_add(1);
         f.runs.clear();
+        for child in f.children.values() {
+            child.request_stop();
+        }
+        let completions = f.children.values().map(|c| c.completion()).collect();
         self.0.1.send_replace(f.epoch);
+        StopCapture {
+            epoch: f.epoch,
+            completions,
+        }
     }
     pub fn publish(&self, snapshot: SessionSnapshot) -> Result<(), ModelError> {
+        self.publish_checked(snapshot).map_err(|(error, _)| error)
+    }
+    pub(super) fn publish_checked(
+        &self,
+        snapshot: SessionSnapshot,
+    ) -> Result<(), (ModelError, u64)> {
         let valid = snapshot.validate();
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
-        if valid.is_err() {
+        if let Err(error) = valid {
+            f.stopped = true;
             f.snapshot = Arc::default();
             f.roots.clear();
             f.runs.clear();
+            for child in f.children.values() {
+                child.request_stop();
+            }
             f.snapshot_valid = false;
             f.epoch = f.epoch.saturating_add(1);
             self.0.1.send_replace(f.epoch);
-            return valid;
+            return Err((error, f.epoch));
         }
         f.snapshot_valid = true;
         f.roots.retain(|id, b| {
@@ -535,10 +562,85 @@ impl Registry {
             id,
         })
     }
+    pub(super) fn admit(
+        &self,
+        epoch: u64,
+        d: &super::reconcile::Desired,
+        id: RunId,
+        spec: crate::process::LaunchSpec,
+        limits: crate::process::ReadLimits,
+    ) -> Result<(Authority, crate::process::Process), super::runtime::Error> {
+        use super::runtime::Error;
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.stopped || !f.snapshot_valid || f.epoch != epoch {
+            return Err(Error::Stale);
+        }
+        if d.decision != Decision::Eligible || f.runs.contains_key(&d.key) {
+            return Err(Error::Stale);
+        }
+        if f.children.len() >= RUNS_MAX || f.runs.len() >= RUNS_MAX {
+            return Err(Error::Limit);
+        }
+        if d.scope == Scope::Project
+            && (d.root.is_none() || !f.roots.values().any(|b| b.root == d.root))
+        {
+            return Err(Error::Scope);
+        }
+        let process = crate::process::spawn_limited_now(spec, limits).map_err(Error::Spawn)?;
+        f.children.insert(id.clone(), process.stop_handle());
+        f.runs.insert(
+            d.key.clone(),
+            Registered {
+                id: id.clone(),
+                scope: d.scope,
+                root: d.root.clone(),
+                allow: d.entry.entry().allow.clone(),
+            },
+        );
+        Ok((
+            Authority {
+                registry: Arc::downgrade(&self.0),
+                epoch,
+                key: d.key.clone(),
+                id,
+            },
+            process,
+        ))
+    }
+    pub(super) fn child_finished(&self, id: &RunId) {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .children
+            .remove(id);
+    }
+    pub fn live_children(&self) -> usize {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .children
+            .len()
+    }
+    pub fn completions(&self) -> Vec<crate::process::Completion> {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .children
+            .values()
+            .map(|c| c.completion())
+            .collect()
+    }
     pub fn revoke(&self, key: &str, id: &RunId) -> bool {
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
         if f.runs.get(key).is_some_and(|r| &r.id == id) {
             f.runs.remove(key);
+            if let Some(child) = f.children.get(id) {
+                child.request_stop();
+            }
+            self.0.1.send_replace(f.epoch);
             true
         } else {
             false
@@ -561,6 +663,9 @@ impl fmt::Debug for Authority {
     }
 }
 impl Authority {
+    pub(super) fn epoch(&self) -> u64 {
+        self.epoch
+    }
     pub fn key(&self) -> &str {
         &self.key
     }
