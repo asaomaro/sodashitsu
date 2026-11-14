@@ -1,0 +1,55 @@
+{
+  "root_verified": true,
+  "frozen_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "frozen_tracked_clean": true,
+  "frozen_source_hash_checks": {
+    "packages/server/src/pty/PtyBackend.ts": true,
+    "packages/server/src/pty/NodePtyBackend.ts": true
+  },
+  "registry_sources_match_cached_published_archives": {
+    "rustix-openpty-0.2.0/src/lib.rs": true,
+    "rustix-openpty-0.2.0/Cargo.toml": true,
+    "rustix-1.1.6/src/process/ioctl.rs": true,
+    "rustix-1.1.6/src/process/wait.rs": true,
+    "rustix-1.1.6/Cargo.toml": true,
+    "tokio-1.54.1/src/io/async_fd.rs": true,
+    "tokio-1.54.1/src/process/mod.rs": true,
+    "nix-0.31.3/src/sys/signal.rs": true,
+    "nix-0.31.3/Cargo.toml": true,
+    "tokio-1.54.1/Cargo.toml": true,
+    "socket2-0.6.5/Cargo.toml": true,
+    "tokio-1.54.1/src/process/unix/mod.rs": true
+  },
+  "archive_sha256_matches_lock": {
+    "rustix-openpty-0.2.0": true,
+    "rustix-1.1.6": true,
+    "tokio-1.54.1": true,
+    "nix-0.31.3": true,
+    "socket2-0.6.5": true
+  },
+  "checksum_method": "cached .crate archive SHA256 equals locked package checksum; selected archived bytes equal registry source. .cargo-checksum.json was absent in this Cargo extraction.",
+  "existing_locked_package_versions_checksums_unchanged": true,
+  "only_new_registry_package": "socket2 0.6.5",
+  "only_existing_dependency_change": "Tokio adds socket2",
+  "terminal_kernel_all_existing_fixtures_unchanged_since": "e4ff8d4",
+  "owned_sources": {
+    "crates/pty/src/unsupported.rs": "059dc2d3f3f095a2e09761143639726e389e611cbdb76d6bc2424f96510ff7b7",
+    "crates/pty/src/model.rs": "4beab86f769be91bed1c82b9428142b022f3eec254836a9995ea180ff4568f02",
+    "crates/pty/src/lib.rs": "ab6378012114bf30d20e31bcaf7f33be541aec28e5e041010e336bef28219662",
+    "crates/pty/src/linux/supervisor.rs": "8aea26bd882cb18e7b410217fcd2126c77792ec2c53d365da4c67f1c75ba4c9d",
+    "crates/pty/src/linux/mod.rs": "fe7e248c31579a51e6219206d1f77d1d18f9d84789186f989886529a1c37cfcb",
+    "crates/pty/src/linux/owned.rs": "a60129068a4a02e5ae870b31405a0591fff8398abadd85f8373d06043e80379a",
+    "crates/pty/src/linux/io.rs": "4bed760d7ce9607dceca4ddf8bf9257d5fe13af2d167959c2cc3d20254a72840"
+  },
+  "development_fixture_sha256": "458513691a9a0b538c2229a5a8338be127788e4c5d29a4858f23a59b11a52714",
+  "workspace_tests": {
+    "passed": 272,
+    "failed": 0,
+    "ignored": 0,
+    "suites": 51
+  },
+  "additional_unique_default_unsupported_test": 1,
+  "unique_tests": 273,
+  "unsafe_boundary": "OwnedFd AsyncFd registration and pre_exec only; standalone smoke signal guard separately tested",
+  "runtime_shutdown_precondition": "wait for stops/observers before closing runtime"
+}

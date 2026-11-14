@@ -28,8 +28,8 @@ FD漏れ/CLOEXECとpre_exec signal状態、native tty/geometry、partial/EAGAIN/
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5
       点検: test/smokeのみcross/final、root実子・負対照確認。もし製品修正を要したらT2へ戻し独立点検、local commit
-- [ ] T4: 依存/unsafe監査と全体検証・段階受入台帳
-      対象: docs/pty.md（新）、docs/migration/progress.md、AGENTS.md、親tasksT3、現work evidence/test-result、全workspace checks。research A5
+- [x] T4: 依存/unsafe監査と全体検証・段階受入台帳
+      対象: docs/pty.md（新）、docs/terminal-core.mdの参照、docs/migration/progress.md、AGENTS.md、親tasksT3、現work evidence/test-result、全workspace checks。research A5
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5
       点検: root一次hash/依存license/lock/MSRV/unsafe/fixturePID確認、文書/検証だけcross/final。親T3未完了/unsupportedとlive制約を維持、local commit

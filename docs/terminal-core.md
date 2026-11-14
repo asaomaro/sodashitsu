@@ -15,7 +15,7 @@ cargo test --locked -p sodashitsu-terminal
 | 状態 | 属性/link/blink/overline/OSC8論理下線、mode45/DECSTR、非reflow resize、両buffer/historyと入力分割/checkpoint |
 | query | DA/DSR/CPR/DECRQM/DECRQSS、色/pixel/appearanceの固定原典比較、順序と無応答。唯一のPTY応答所有者との実結線は次工程 |
 | metadata | immutable snapshotのtitle/progress/cwd、設定・通知・path helperの比較。pathの存在やアクセス許可は調べない |
-| 未移植 | 継続live/ANSI snapshot・history serializer/画像/ファイル/貼付け/clipboard/IME/実PTY/handoff/ConPTY/UI/実OS検証 |
+| 未移植 | 継続live/ANSI snapshot・history serializer/画像/ファイル/貼付け/clipboard/IME/PTYとの結線/handoff/ConPTY/UI/実OS検証 |
 
 frozen HEADは176b20258b2082fa92b70abebc07e08e3023caef。原典oracle.jsonの47case、attributes-modes.jsonの92caseを保持し、query-metadata.jsonの133case×2幅profileでactive診断projection・応答の順序/有無・typed metadataが一致します。文字分割/内部checkpointは両buffer/history/flags/行wrap/mode/metadata/応答を比較します。pathは原典34に追加16を含む50caseをLinux上で両platformの字句処理として検査しています。Windows/macOSの実PTY/GUI検証の代わりではありません。
 
@@ -55,3 +55,5 @@ Replicaは文字・属性・モード・metadataを解析し、compat query/明�
 checkpoint/restore/resetは役割を維持します。Replicaの明暗通知はoperation journalへ追加しないため、Ownerとのoperation数は必ずしも一致しません。元133caseを両幅・両役割・文字分割Replicaへ与え、各op後の両bufferの状態/native mode/metadata一致と、Ownerの元応答/Replicaの空応答を検証します。応答内部のlast-reported appearanceはrole間比較の対象外です。
 
 これはサーバだけが応答するためのlibrary準備です。TUI/PTYの実結線と継続liveの資源制御は未完了で、finite Sessionをそのままlive paneへ接続できません。
+
+Linuxのraw PTY primitivesは[独立adapter](pty.md)で採用試験を進めています。有限Sessionへ直接接続する許可ではなく、UTF8 streaming decoder・継続sessionの資源制御・ANSI再接続/保存と製品結線は後続です。

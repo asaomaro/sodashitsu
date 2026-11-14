@@ -47,7 +47,7 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
       AC: AC5, AC13
       点検: terminal/PTY は担当 work の taskcheck。
       部分証跡: 20261114-terminal-core-adoption、有限入力state adapter/width6と11/non-reflow/read-only両buffer/checkpoint。全体217tests/外部13smoke/独立最終review0。追加20261114-terminal-attributes-modesで92case各87一致/5query残差を段階受入（全体227tests/外部13smoke/最終review0）、無期限live/ANSI wire/query/metadata/images/PTY/OS実機が残るためT3は未完了。
-      続き: 20261114-terminal-query-metadataでfinite query/metadataを段階受入。133×2 active projection/応答/metadata、50path、context/notify/checkpointを検証済み（全体242tests/外部13smoke/独立最終review0）。engine予備比較20261114-terminal-engine-memoryの72trialでは履歴5000×32端末でRust約525MiB/旧Node417〜424MiB。20261114-terminal-compact-cellsで16byteへ切替、32履歴端末PSS約525→361MiB（旧比0.688）、richも約564→405MiB。serde330/既存133×2/50pathとnative142を検証。20261114-terminal-response-roleで明示Owner/Replicaを幅と独立に追加し、元133case×両幅の両buffer/metadata一致・応答抑止/復元/resetを検証。正式性能とlive/応答役割の製品結線/ANSI/PTY/OSは引き続き未完了。
+      続き: 20261114-terminal-query-metadataでfinite query/metadataを段階受入。133×2 active projection/応答/metadata、50path、context/notify/checkpointを検証済み（全体242tests/外部13smoke/独立最終review0）。engine予備比較20261114-terminal-engine-memoryの72trialでは履歴5000×32端末でRust約525MiB/旧Node417〜424MiB。20261114-terminal-compact-cellsで16byteへ切替、32履歴端末PSS約525→361MiB（旧比0.688）、richも約564→405MiB。serde330/既存133×2/50pathとnative142を検証。20261114-terminal-response-roleで明示Owner/Replicaを幅と独立に追加し、元133case×両幅の両buffer/metadata一致・応答抑止/復元/resetを検証。20261114-pty-linux-adoptionでLinux opt-in raw adapterの実TTY/制御端末/非UTF8 byte往復/pixel/逆圧/TERM-KILL停止/FD回収を独立検証。正式性能とlive/UTF8 decoder/応答役割の製品結線/ANSI/PTY統合/他OSは引き続き未完了。
 - [ ] T4: NDJSON host、Node resolver、停止/逆圧/承認/scope を実装する（W2a）。
       対象: `crates/extension-host`（新規） / research A2、A11〜A13
       依存: T1, T2

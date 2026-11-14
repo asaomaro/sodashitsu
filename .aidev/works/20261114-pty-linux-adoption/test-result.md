@@ -1,10 +1,14 @@
 # テスト結果: Linux PTY採用
 
 ## 実行したもの
-T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。T3の実PTY6casesと新release --pty smoke、clippyも成功。全体/外部smoke/最終reviewは後工程。
+T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。T3の実PTY6casesと新release --pty smoke、clippyも成功。workspace fmt/clippy/allfeatures tests/default check/allfeatures release alltargets成功。272passed/0failed/0ignored、51suites（compile-fail docs2含む）に加えてdefault-only unsupported1件、unique273tests。default package4件中model3件は重複計上しない。rootのfrozen/registry archive checksum/依存lock/unsafe auditをt4-source-auditへ記録。外部smoke/最終reviewは後工程。
 
 ## 受け入れ基準ごとの判定
-AC1–AC5は後続matrix/監査/全体/外部smoke/最終reviewを含めて検証中。
+- AC1: pass — 実TTY/session/foreground/cwd/argv/env/geometry、非UTF8 raw roundtrip、FD継承とsignal/mask resetを検査。
+- AC2: pass — unit/実子のqueue上限、partial/EAGAIN/Interrupted、cancel drop counters、paused bulk逆圧と262144bytes再開後完全一致、nonreading input/stopを確認。
+- AC3: pass — pixel/WINCH/invalid不変、normal/signal/TERM無視group、EOFとleader寿命、成功/失敗反復全FD不変、所有失効とIO期限を検証。leader_reapedは直接子、grandchild zombieは新親の回収対象と明示。
+- AC4: pass — rootの原典/registry published archive checksum/lock/license/MSRV/unsafe監査、Linuxのみ/未対応能力とfinite/live制約を文書化。
+- AC5: 検証中 — taskcheck T1 R1指摘0/T2 R1 should2修正R2指摘0、全体検証成功。cross/外部14smoke/最終review/local着地を残す。
 
 ## 失敗の証跡
 researchのasync probe初回compile error（buffer reborrow/Option PID）、T2 std Childへの変更途中のPid API compile error、clippyのif統合指摘を保持。T2独立点検の2should（EINTR再試行/所有失効時IO期限）を修正し、変更箇所のみを外す負対照で狙ったruntime失敗→exact bytes/hash復旧→positiveを確認。初期版と最終timeout式の両rawを保持し、最後のsourceをexact復旧した。

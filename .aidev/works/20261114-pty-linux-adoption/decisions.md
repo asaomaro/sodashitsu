@@ -17,3 +17,9 @@ rootがexact Tokio process/unix/mod.rs build_childを追加直読し、std Child
 
 ## D6: raw証跡のcheckout/差分検査
 staged diff --checkで実行rawの末尾空行を検出したため、rawを書き換えず現work限定の.gitattributesでJSON/probes/positive/t2-tests-r出力を保全する。支持fileがT2アンカー外のためunplanned_lookupsはD5と合わせ2を記録する。raw属性だけの追加はcross/finalで確認する。
+
+## D7: extension-host側の同型spawn境界は別workで継続
+rootのTokio一次読解で判明したstd Child生成後のdriver登録Err窓は、既存extension-host/src/process/linux.rsにも同型のTokio spawn→Guard作成がある。PTYでの修正をそのまま同ファイルへ混ぜず、次の独立workで所有とpipe登録失敗を検査/修正する。親T4は未完了であり、今回のLinux採用で隠さない。
+
+## D8: registryの出所はcache archiveで検証
+現在のCargo展開には.cargo-checksum.jsonが無かったため、追加探索でcache .crate archive SHA256=locked package checksum、選択source/manifest bytes=archive内published bytesをrootで照合した（t4-source-audit.json）。Codingアンカーの不足による追加探索としてunplanned_lookupsはD5/D6と合わせ3。原典HEAD/clean/2hash、既存terminal/kernel/fixture不変も確認した。
