@@ -93,6 +93,10 @@ cleanup期限は3秒、読残しdrainは最大200ms。出力queueを利用側が
 終了reportのleader_reaped/io_drained/group_signal_error/timed_outを確認し、未完了を成功扱いにしない。
 現在のbackendは短時間で終了したleaderにもgroupの2秒graceを適用する。正式な起動/停止/性能受入は未実施。
 
+起動時はSIGCHLD購読を先に登録し、std Child生成直後にGuardで所有してからstdin/out/errをTokio pipeへ登録する。途中登録が失敗しても、所有groupへ最後のKILLを送ってから残るstd pipeを閉じ、未回収Childと既存購読を回収専用taskへ移す。追加signalは送らず、所有を失ったIDは再wait/killしない。private失敗注入の実子3段階と、Guard作成を登録後へ戻す負対照でこの境界を検証している。公開LaunchSpec/Process/NDJSON/rateの契約は変えない。
+
+200ms drainの打切りはio_drained=falseで表し、3秒以内ならtimed_out=false。全体cleanupの3秒超過は、OwnershipLostであってもtimed_outへ反映する。reapのOS errorと期限超過を同じ意味へ潰さない。
+
 Process dropは停止要求を出し、runtime終了/manager dropでもguardが所有groupを強制終了する。
 runtimeがなくなる場合はasyncでの完全reapを保証できない。孤立zombieの最終回収はinitの責任。
 別コードがwaitpid(-1)等で本childを回収することは禁止。意図的にsetsidでgroupを離れる子孫は封じ込めず、OS sandboxではない。

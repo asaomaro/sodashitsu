@@ -18,7 +18,7 @@ private登録callbackで3段階のErrを実子へ注入、PID回収/FDを確認�
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（全所有/Err/Drop/FD/EOF/期限）、登録失敗3stage/修正前配置の負対照と安全cleanup、scoped tests、local commit
-- [ ] T2: 既存回帰・root監査と仕様/台帳同期
+- [x] T2: 既存回帰・root監査と仕様/台帳同期
       対象: crates/extension-host/tests/process.rsの必要追加回帰、docs/compat.md、docs/migration/progress.md、親tasksT4、現work evidence/test-result/review、workspace checks。research A3/A4
       依存: T1
       AC: AC1, AC2, AC3, AC4

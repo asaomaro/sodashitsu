@@ -1,0 +1,35 @@
+{
+  "root_verified": true,
+  "base": "d9ba295",
+  "pub_api_io_limits_dependencies_protocol_controller_pty_fixtures_unchanged": [
+    "crates/extension-host/src/process/mod.rs",
+    "crates/extension-host/src/process/io.rs",
+    "crates/extension-host/src/lines.rs",
+    "crates/extension-host/src/launch.rs",
+    "crates/extension-host/src/flow.rs",
+    "crates/extension-host/src/logs.rs",
+    "crates/extension-host/src/controller",
+    "crates/protocol",
+    "crates/terminal",
+    "crates/pty",
+    "fixtures",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "cargo_lock_unchanged": true,
+  "registry_sources_match_published_archive": {
+    "src/process/mod.rs": true,
+    "src/process/unix/mod.rs": true
+  },
+  "owned_linux_source_sha256": "0b33579e5dfbdc45dd270ea814f6f80a50c6b97c9df7a6dc56b61ead783d7fe0",
+  "workspace_tests": {
+    "passed": 274,
+    "failed": 0,
+    "ignored": 0,
+    "suites": 51
+  },
+  "additional_unique_default_unsupported_test_from_unchanged_pty": 1,
+  "unique_tests": 275,
+  "negative_source_followup": "only external-reap unit appended after exact restoration; guard/registrar fix unchanged",
+  "runtime_precondition": "stop/Completion before shutting down runtime"
+}
