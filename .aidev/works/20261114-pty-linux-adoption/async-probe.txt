@@ -1,0 +1,63 @@
+    Updating crates.io index
+     Locking 12 packages to highest Rust 1.100.0 compatible versions
+      Adding bytes v1.12.1
+      Adding mio v1.2.5
+      Adding pin-project-lite v0.2.17
+      Adding proc-macro2 v1.0.107
+      Adding quote v1.0.47
+      Adding signal-hook-registry v1.4.8
+      Adding socket2 v0.6.5
+      Adding syn v3.0.10
+      Adding tokio v1.54.1
+      Adding tokio-macros v2.7.2
+      Adding unicode-ident v1.0.27
+      Adding wasi v0.11.1+wasi-snapshot-preview1
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling bytes v1.12.1
+   Compiling pin-project-lite v0.2.17
+   Compiling syn v3.0.10
+   Compiling errno v0.3.15
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling tokio-macros v2.7.2
+   Compiling tokio v1.54.1
+   Compiling soda-pty-adoption-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/tmp/pty-research/probe)
+error[E0382]: use of moved value: `b`
+  --> src/bin/async.rs:34:69
+   |
+33 | async fn read_ready(fd:&tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>, b:&mut [u8])->io::Result<usize>{
+   |                                                                         - move occurs because `b` has type `&mut [u8]`, which does not implement the `Copy` trait
+34 |  loop {let mut ready=fd.readable().await?;if let Ok(r)=ready.try_io(|h|rustix::io::read(h.get_ref(),b).map_err(io::Error::from)){ret...
+   |  ----                                                               ^^^                             - use occurs due to use in closure
+   |  |                                                                  |
+   |  inside of this loop                                                value moved into closure here, in previous iteration of loop
+   |
+help: consider creating a fresh reborrow of `b` here
+   |
+34 |  loop {let mut ready=fd.readable().await?;if let Ok(r)=ready.try_io(|h|rustix::io::read(h.get_ref(),&mut *b).map_err(io::Error::from)){return r}}
+   |                                                                                                     ++++++
+
+warning: use of deprecated associated function `tokio::io::unix::AsyncFd::<T>::new`: unsound due to lack of I/O safety; use `AsyncFd::register` instead (see https://github.com/tokio-rs/tokio/pull/8587)
+  --> src/bin/async.rs:20:43
+   |
+20 |  let controller=tokio::io::unix::AsyncFd::new(p.controller)?;
+   |                                           ^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+error[E0605]: non-primitive cast: `Option<u32>` as `i32`
+  --> src/bin/async.rs:21:108
+   |
+21 |  let mut cmd=tokio::process::Command::from(cmd);let mut child=cmd.spawn()?;drop(cmd);let pid=Pid::from_raw(child.id() as i32).unwrap();
+   |                                                                                                            ^^^^^^^^^^^^^^^^^ an `as` expression can be used to convert enum types to numeric types only if the enum type is unit-only or field-less
+   |
+   = note: see https://doc.rust-lang.org/reference/items/enumerations.html#casting for more information
+
+Some errors have detailed explanations: E0382, E0605.
+For more information about an error, try `rustc --explain E0382`.
+warning: `soda-pty-adoption-probe` (bin "async") generated 1 warning
+error: could not compile `soda-pty-adoption-probe` (bin "async") due to 2 previous errors; 1 warning emitted

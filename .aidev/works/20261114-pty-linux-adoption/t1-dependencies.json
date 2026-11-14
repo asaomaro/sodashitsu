@@ -1,0 +1,65 @@
+{
+  "root_verified": true,
+  "new_packages": [
+    [
+      "sodashitsu-pty",
+      "0.1.0"
+    ],
+    [
+      "socket2",
+      "0.6.5"
+    ]
+  ],
+  "changed_existing_packages": [
+    [
+      "tokio",
+      "1.54.1"
+    ]
+  ],
+  "no_existing_versions_or_checksums_changed": true,
+  "tokio_dependency_only_adds_socket2": true,
+  "packages": [
+    {
+      "name": "rustix-openpty",
+      "version": "0.2.0",
+      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "declared_rust_version": "1.63",
+      "manifest_sha256": "4be1ccba9c3530f160d9cf53da49b4756351f8ac9831fa87430fc13e5220c4bc",
+      "registry_checksum": "1de16c7c59892b870a6336f185dc10943517f1327447096bbb7bb32cd85e2393"
+    },
+    {
+      "name": "rustix",
+      "version": "1.1.6",
+      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "declared_rust_version": "1.65",
+      "manifest_sha256": "43d4bcaf19bf857aaa17ada056e7561a50abdcb3201a1722770948ce050c77cb",
+      "registry_checksum": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+    },
+    {
+      "name": "nix",
+      "version": "0.31.3",
+      "license": "MIT",
+      "declared_rust_version": "1.69",
+      "manifest_sha256": "36654c48d8a7941649b643d42b15750a0dd024095f8670b3e928c503339eefe6",
+      "registry_checksum": "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
+    },
+    {
+      "name": "tokio",
+      "version": "1.54.1",
+      "license": "MIT",
+      "declared_rust_version": "1.85",
+      "manifest_sha256": "9a8189f0dc5320ae7c66786d6414b5650fcf1b1deab634135d2306bdc28d34ec",
+      "registry_checksum": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+    },
+    {
+      "name": "socket2",
+      "version": "0.6.5",
+      "license": "MIT OR Apache-2.0",
+      "declared_rust_version": "1.70",
+      "manifest_sha256": "e66848b959431828ed8acf12d5232c586bb6fe044f55d6f14ab7705ea3fff7a4",
+      "registry_checksum": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+    }
+  ],
+  "feature": "default none; Linux process opt-in; ownership core test-only until T2",
+  "probe_graph_different_from_product": true
+}

@@ -1,0 +1,11 @@
+     Locking 8 packages to highest Rust 1.100.0 compatible versions
+   Compiling rustix v1.1.6
+   Compiling bitflags v2.13.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling rustix-openpty v0.2.0
+   Compiling soda-pty-adoption-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/tmp/pty-research/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.11s
+     Running `target/pty-probe/debug/soda-pty-adoption-probe`
+child_observations={"tty": [true, true, true], "sid": 3617824, "pid": 3617824, "pgid": 3617824, "foreground": 3617824, "env": {"SODA_PTY_PROBE": "literal", "LC_CTYPE": "C.UTF-8"}, "size": [3, 12, 108, 51]}
+raw_hex=7b22747479223a205b747275652c20747275652c20747275655d2c2022736964223a20333631373832342c2022706964223a20333631373832342c202270676964223a20333631373832342c2022666f726567726f756e64223a20333631373832342c2022656e76223a207b22534f44415f5054595f50524f4245223a20226c69746572616c222c20224c435f4354595045223a2022432e5554462d38227d2c202273697a65223a205b332c2031322c203130382c2035315d7d0a5245414459ff000a57494e43480a4543484fff0041420a
+resize=Winsize { ws_row: 5, ws_col: 17, ws_xpixel: 153, ws_ypixel: 85 } exit=exit status: 23 WNOWAIT_before_final_group_signal=true

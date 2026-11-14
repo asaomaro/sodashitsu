@@ -1,0 +1,30 @@
+{
+  "root_verified": true,
+  "frozen_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "frozen_sources": {
+    "packages/server/src/pty/PtyBackend.ts": "25da8c81f142b27ee5d107183c539473b58f5a5ad84ae17e32580a521ded11d1",
+    "packages/server/src/pty/NodePtyBackend.ts": "d7be40eb09b4a8a8e80fbe5cf56190fbf565ffef350f3c99500a4e65c65e09f8"
+  },
+  "registry_sources": {
+    "rustix-openpty-0.2.0/src/lib.rs": "a45bef97d269197460ff40a8966386e79be5a058adb368310a78c6d4f02123be",
+    "rustix-openpty-0.2.0/Cargo.toml": "4be1ccba9c3530f160d9cf53da49b4756351f8ac9831fa87430fc13e5220c4bc",
+    "rustix-1.1.6/src/process/ioctl.rs": "4af8bd506c300b4ca47fec6058cb254ad4490a0f217b49c0c4adc6d3477e7a43",
+    "rustix-1.1.6/src/process/wait.rs": "6e9763df5e56390c55aa8028851f20391b104e93016fa0acacaf6063063576f6",
+    "rustix-1.1.6/Cargo.toml": "43d4bcaf19bf857aaa17ada056e7561a50abdcb3201a1722770948ce050c77cb",
+    "tokio-1.54.1/src/io/async_fd.rs": "8d15003d40135ba61efb13a3403f086e4df3a5b59431662465dc5af300f7ae55",
+    "tokio-1.54.1/src/process/mod.rs": "1ec90c89879ecf786a279ff733448cfd8109857dc28d756adb54d86762d0eeac",
+    "nix-0.31.3/src/sys/signal.rs": "6cd6f4d5c63ee9742bdcec3b56b14b3c1fd0ef8392bc48858e7e73228c403de7"
+  },
+  "root_lock_sha256": "1c67e99c67bdb5de36b64da9d0f3bc48a9ace084179776eb3b6a84908fff9050",
+  "probe_lock_sha256": "24cb28223a07285a4b1aeaa32f453642269941cea1b8f5c6c0b39e6789fdda0c",
+  "probe_graph_distinct_from_workspace": true,
+  "portable_archive_sha256": "b4a596a2b3d2752d94f51fac2d4a96737b8705dddd311a32b9af47211f08671e",
+  "kernel": "6.6.87.2-microsoft-standard-WSL2",
+  "primary_links": [
+    "https://docs.rs/portable-pty/0.9.0/portable_pty/",
+    "https://docs.rs/portable-pty/0.9.0/portable_pty/trait.MasterPty.html",
+    "https://docs.rs/rustix-openpty/0.2.0/rustix_openpty/fn.openpty.html"
+  ],
+  "unavailable_web_docs": "https://docs.rs/tokio/1.54.1/tokio/io/unix/struct.AsyncFd.html; used exact local registry source"
+}
