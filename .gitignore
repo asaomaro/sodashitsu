@@ -1,0 +1,9 @@
+/target/
+/.aidev/current
+/.aidev/worktrees/
+/.aidev/tmp/
+/.env
+/.env.*
+!/.env.example
+/.DS_Store
+
