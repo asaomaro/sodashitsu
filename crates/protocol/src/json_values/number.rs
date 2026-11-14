@@ -14,6 +14,11 @@ pub fn number_semantic(raw: RawJson<'_>) -> Result<f64> {
 pub fn number(value: f64, limits: Limits) -> Result<NormalizedJson> {
     let mut budget = Budget::new(limits)?;
     let mut output = Output::new();
+    emit(value, &mut output, &mut budget)?;
+    Ok(output.finish(budget))
+}
+
+pub(super) fn emit(value: f64, output: &mut Output, budget: &mut Budget) -> Result<()> {
     let mut buffer = ryu_js::Buffer::new();
     output.push(
         if value.is_finite() {
@@ -21,7 +26,6 @@ pub fn number(value: f64, limits: Limits) -> Result<NormalizedJson> {
         } else {
             "null"
         },
-        &mut budget,
-    )?;
-    Ok(output.finish(budget))
+        budget,
+    )
 }

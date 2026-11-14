@@ -2,7 +2,10 @@
 //! before serialization: nonfinite Number values become null only on the wire.
 mod budget;
 mod emit;
+mod index;
 mod number;
+mod sort;
+mod walk;
 use crate::raw_json::{Utf16String, quote_units};
 pub use number::{number, number_semantic};
 use std::fmt;
@@ -102,4 +105,25 @@ pub fn quote(value: &Utf16String, limits: Limits) -> Result<NormalizedJson> {
         output.push(part, &mut budget)
     })?;
     Ok(output.finish(budget))
+}
+
+/// Serializes syntax-validated JSON values to an ECMAScript-compatible wire form.
+pub fn normalize(raw: crate::raw_json::RawJson<'_>, limits: Limits) -> Result<NormalizedJson> {
+    let budget = budget::Budget::new(limits)?;
+    if raw.as_str().len() > limits.input_bytes {
+        return Err(Error(ErrorKind::InputLimit));
+    }
+    walk::walk(raw, budget)
+}
+pub fn normalize_text(text: &str, limits: Limits) -> Result<NormalizedJson> {
+    let mut budget = budget::Budget::new(limits)?;
+    if text.len() > limits.input_bytes {
+        return Err(Error(ErrorKind::InputLimit));
+    }
+    budget.charge(text.len())?;
+    let validation = text.len().max(8);
+    budget.reserve(validation)?;
+    let raw = crate::raw_json::parse_raw(text).map_err(|_| Error(ErrorKind::InvalidJson))?;
+    budget.release(validation)?;
+    walk::walk(raw, budget)
 }

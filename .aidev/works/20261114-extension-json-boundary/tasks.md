@@ -11,7 +11,7 @@ primitive budget/quote/number→索引/walker→reply→release往復/docs→全
       依存: なし
       AC: AC1, AC2, AC3
       点検: 独立taskcheck（共有quote/数値/予算/optional依存）、local commit
-- [ ] T2: validated container索引/fallible sort/flat arena反復normalizer
+- [x] T2: validated container索引/fallible sort/flat arena反復normalizer
       対象: crates/protocol/src/json_values/{index,sort,walk,mod,budget}.rs、tests/json_values.rs、同fixture/captureのcontainer/deep/budget比較。research A1/F8/F9、architectureのframe/arena所有。
       依存: T1
       AC: AC1, AC3

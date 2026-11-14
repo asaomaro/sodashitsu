@@ -1,0 +1,13 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running tests/json_values.rs (target/debug/build/sodashitsu-protocol/28df39ae8da183dc/out/json_values-28df39ae8da183dc)
+
+running 5 tests
+test budgets_fail_closed_at_exact_measured_boundaries ... ok
+test original_values_match_without_changing_wire_order_or_utf16 ... ok
+test output_expansion_hits_bound_and_large_deep_arrays_remain_finite ... ok
+test original_deep_cases_use_flat_call_and_drop_stacks ... ok
+test wide_duplicates_indices_and_long_prefixes_keep_last_value_first_position ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+

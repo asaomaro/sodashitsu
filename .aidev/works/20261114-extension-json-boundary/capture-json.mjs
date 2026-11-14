@@ -17,5 +17,15 @@ for(const c of numeric){const value=JSON.parse(c.input),b=Buffer.alloc(8);b.writ
 const values=['',...Array.from({length:32},(_,i)=>String.fromCharCode(i)),'"\\/','\u007f','\ufeff','\u2028\u2029','日本語','😀','\ud800','\udfff','a\ud800b','\ud800\ud800\udc00','\udc00\ud800'];
 const strings=values.map((value,i)=>({name:`string-${i}`,input:JSON.stringify(value),units:Array.from({length:value.length},(_,n)=>value.charCodeAt(n)),expected:JSON.stringify(value)}));
 for(const [i,input] of ['"\\/\\u0041\\n"','"\\ud83d\\ude00"','"\\uFEFF"'].entries()){const value=JSON.parse(input);strings.push({name:`escaped-${i}`,input,units:Array.from({length:value.length},(_,n)=>value.charCodeAt(n)),expected:JSON.stringify(value)});}
-await writeFile(output,JSON.stringify({head,node:process.version,v8:process.versions.v8,sources,transformation:'Primitive oracle uses unchanged Node JSON.parse/JSON.stringify builtins only; source hashes identify the eventual request/response boundary. No server entrypoints or extension execution.',numeric,strings},null,2)+'\n');
-console.log(`JSON primitives oracle: ${numeric.length} numbers, ${strings.length} strings`);
+
+const containerInputs=['null','true','false','[]','{}','[true,false,null,-0,1e400,-1e400,1e20,1e-7]',' { "b" : [1.0,{"z":2,"a":3}], "a":0 } ','{"a":1,"b":2,"a":3,"2":4,"1":5,"2":6}','{"\\u0061":1,"a":2}','{"\\ud800":1,"\\ud800":2,"\\udc00":3}','{"":1,"x":2,"":3}','{"__proto__":{"polluted":true},"constructor":1,"__proto__":2}','{"2":0,"10":1,"1":2,"01":3,"0":4,"4294967294":5,"4294967295":6,"-0":7,"4294967296":8,"18446744073709551616":9}','{"x":[1,{"ignored":[2,3]}],"a":0,"x":{"chosen":[4,5]}}','[[[],{}],{},[[],[null]]]'];
+let random=0x12345678;const next=()=>{random^=random<<13;random^=random>>>17;random^=random<<5;return random>>>0;};
+const keys=['a','b','2','10','01','0','4294967294','4294967295','__proto__','constructor','',String.fromCharCode(0xd800),'😀','\\u0061','same-prefix-0','same-prefix-1'];
+const leaf=['null','true','false','-0','1e400','9007199254740993','1e20','1e-7','"\\ud800"','"😀"','"\\n"'];
+function tree(depth){if(depth===0||next()%3===0)return leaf[next()%leaf.length];if(next()%2===0)return '['+Array.from({length:next()%5},()=>tree(depth-1)).join(',')+']';return '{'+Array.from({length:next()%6},()=>JSON.stringify(keys[next()%keys.length])+':'+tree(depth-1)).join(',')+'}';}
+for(let i=0;i<128;i++)containerInputs.push(tree(5));
+const containers=containerInputs.map((input,i)=>({name:`container-${i}`,input,expected:JSON.stringify(JSON.parse(input))}));
+const deep=[];
+for(const depth of [128,1024,4096,32768,131072])for(const kind of ['array','object']){const input=(kind==='array'?'[':'{"x":').repeat(depth)+'0'+(kind==='array'?']':'}').repeat(depth);assert.equal(JSON.stringify(JSON.parse(input)),input);deep.push({kind,depth,expectedSameAsInput:true,bytes:Buffer.byteLength(input)});}
+await writeFile(output,JSON.stringify({head,node:process.version,v8:process.versions.v8,sources,transformation:'Primitive oracle uses unchanged Node JSON.parse/JSON.stringify builtins only; source hashes identify the eventual request/response boundary. No server entrypoints or extension execution.',numeric,strings,containers,deep},null,2)+'\n');
+console.log(`JSON primitives oracle: ${numeric.length} numbers, ${strings.length} strings, ${containers.length} containers, ${deep.length} deep`);
