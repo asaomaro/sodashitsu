@@ -26,3 +26,5 @@ flowchart LR
 ## 主要な変更箇所 / 限界
 主要codeはtools/perf/reference_engine.mjs、terminal_engine_memory.py、test_terminal_engine_memory.py、crates/terminal/examples/engine_memory.rs。結果はdocs/migration/terminal-engine-memory.md。
 これはLinux単体・ASCII一括write・空/満historyの予備比較で、製品server/TUI/PTY/画像/全OS/正式CPU・遅延の完成ではない。約525MiB対417〜424MiBという結果から保持表現の省メモリ化を先行する。親T3/T12は未完了。
+
+最終review修正では新pure helper engine_module_imports.mjsを通じ、3packageのloadをmanifestと同じentryの絶対pathへ固定した。旧entryを残すsymlink切替でも読込み先が変わらない回帰testとfix-only負対照を追加。新child hashは旧72trialのchildと別で記録し、旧rawは保持した。修正後32perf tests/外部8trial成功。

@@ -29,10 +29,10 @@
 稼働server/pane/PTY/元repo/stateは不変更。原典HEAD176b20258b2082fa92b70abebc07e08e3023caef、一次照合はrootのみ。短時間の隔離子processだけを明示的に作り終了する。全体同時メモリを事前確認し逐次実行する。full/autonomous、上流独立点検/重要taskcheck/cross/最終別context review、local task commit。Node拡張/Python/Vue維持に変更なし。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 新旧エンジン/原典HEADとhash/入力/環境/実保持行数/測定対象が記録され、再実行可能である。
-- [ ] AC2: 空と5000履歴、1/9/32端末の新旧PSS/RSSが反復raw記録され、統計と失敗の扱いが追える。
-- [ ] AC3: 実測に基づくリスクと次方針が示され、正式性能の合否や削減率を未測定範囲へ拡張していない。
-- [ ] AC4: 起動/終了/境界の適切な検証・独立点検/最終review・taskごとlocal commitを通過し、親T3を未完了で次workへ進む。
+- [x] AC1: 新旧エンジン/原典HEADとhash/入力/環境/実保持行数/測定対象が記録され、再実行可能である。
+- [x] AC2: 空と5000履歴、1/9/32端末の新旧PSS/RSSが反復raw記録され、統計と失敗の扱いが追える。
+- [x] AC3: 実測に基づくリスクと次方針が示され、正式性能の合否や削減率を未測定範囲へ拡張していない。
+- [x] AC4: 起動/終了/境界の適切な検証・独立点検/最終review・taskごとlocal commitを通過し、親T3を未完了で次workへ進む。
 
 ## 未確定事項 / 調査
 既存sample_linux.pyの再利用、原典Mirror/Replicaの最小生成、履歴充填・Rust有限journalのメモリ寄与、PSS反復の時間、cgroup配置、Rustrelease artifactの隔離をresearchで確定する。実測前のCellサイズだけの予測は採用判断に使わない。

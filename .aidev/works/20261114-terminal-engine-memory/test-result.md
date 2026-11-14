@@ -12,7 +12,7 @@
 - AC1: pass — ソース/バイナリ/入力/環境のhash、実history/cursor/先頭行、GC・幅proxy・finite journalを記録。CLIが推測しない候補build証跡をrootで分離。
 - AC2: pass — 空/5000history×1/9/32×6/11×新旧×3反復。Node natural/GC後を分離して全raw/median/min/max/RSS保存。計測失敗を成功へ集計しない。
 - AC3: pass — 32履歴端末で候補約24〜26%増、保持表現最適化を次に実施。正式server/TUI/全体性能を未判定、親T3/T12未完了で維持。
-- AC4: 検証範囲pass — 重要taskchecks/cross/全体checks、外部13smoke+benchmark smokeを通過。最終fresh context review後にlocal着地する。
+- AC4: 検証範囲pass — 重要taskchecks/cross/全体checks、外部13smoke+benchmark smokeを通過。最終fresh context review R1should1修正/R2指摘0を通過してlocal着地する。
 
 ## 失敗の証跡
 T2初回clippyのnever_loop、次のcollapsible_ifを構文修正し成功。T3のpipe close失敗をテストとfix-only負対照で再現し修正。原典guardの拒否は意図した負テストで元repoへの書込は無い。生出力は下記と同名fileに全文保持。
@@ -216,4 +216,19 @@ AssertionError: 'b b' != 'a a'
 Ran 1 test in 0.048s
 
 FAILED (failures=1)
+```
+
+修正後の外部committed0e11322 worktreeで新generator/child/supervisorの8trialを実行し全成功。候補は元の実測artifactを保持したものを使用。環境external-review-fix-env.json、既存13smokeは製品入口に影響しないため前5fa683eの成功を再利用。
+
+```text
+reference engine prepared; compiler process must exit before measurement
+reference 1 6 empty 0 recorded
+candidate 1 6 empty 0 recorded
+reference 1 6 history 0 recorded
+candidate 1 6 history 0 recorded
+reference 1 11 empty 0 recorded
+candidate 1 11 empty 0 recorded
+reference 1 11 history 0 recorded
+candidate 1 11 history 0 recorded
+preliminary engine comparison; not a formal product performance result
 ```

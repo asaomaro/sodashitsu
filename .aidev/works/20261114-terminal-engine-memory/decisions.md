@@ -8,3 +8,6 @@
 
 ## D3: 実際のmodule loadをmanifest entryへ固定する
 最終review should1を修正。generator/manifest/preflight/child loadの同一性を保つため新pure helper tools/perf/engine_module_imports.mjsを追加し、アンカー外の新fileとしてunplanned_lookups=1を記録。T3/cross上限の追加点検は行わず最終再reviewへ。変更は測定toolのみでRust242tests/既存13smokeを重複実行せず、32perf testsと実benchmark smoke/外部benchmarkを再実行する。既存rawの生成childとのbyte一致という前のcross修正の事実は保持し、今回loader固定後のchildは別hashとして分ける。
+
+## D4: 履歴保持の最適化へ継続
+72trialで多数履歴時にRust候補PSSが増加することを検知した。274tests/既存外部13smoke/修正後外部benchmark8trial/最終reviewR2指摘0で本workを段階受入。親T3/T12を閉じず、次workで共通Cell表現/稀な属性の保持を調査・設計し互換を維持して最適化する。remote無し/tracker none。user指示により途中push/PR無し・local履歴維持、停止せず継続する。

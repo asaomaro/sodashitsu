@@ -29,3 +29,9 @@ AC4項目の入力/実測/raw/失敗/次方針を追跡。多数端末時の採�
 - [should][conv:-] tools/perf/terminal_engine_memory.py:184 manifest entryだけでなく実際にloadするentryを固定する必要がある。独立fixtureで旧entryが残るsymlink切替を再現。rootは直接entryへ固定し、同じ切替の回帰testと再reviewを行う。その他の内部指摘なし。
 
 R1対応: childの3package loadを記録entryの絶対pathへ固定。小さいpure loader helperを追加し、旧entryを残すsymlink A→Bで実production生成を検証。旧name-based loadへfix-onlyで戻すとb bとなり対象runtime assertionで失敗、exact bytes復旧後a aで成功。32perf tests/8trial実smoke通過。既存72trialのrawは旧artifactの記録として不変、新toolは同じ3package/宣言を使うがloader行が変わるためchild hashは別で記録する。T3/crossは2回上限なので追加taskcheckせず最終R2で不変条件全体を確認する。
+
+## 最終レビュー R2
+CHECK: ok
+FINDINGS: 0
+
+R1should1修正を不変条件全体で再review。manifest/preflight/直接entry load、負対照、新旧artifact/測定証跡、終了/失敗raw/GCphaseが整合。追加must0/should0/nit0。

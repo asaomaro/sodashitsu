@@ -27,7 +27,7 @@ frozen/outside/hashと測定childへのcompiler混入、実履歴数/幅proxyの
       依存: T3
       AC: AC1, AC2, AC3
       点検: rootでsource/実値照合、doc/evidenceのみcross/final、local commit
-- [ ] T5: 全体checks/外部smoke/最終review/local着地（test/review工程）
+- [x] T5: 全体checks/外部smoke/最終review/local着地（test/review工程）
       対象: 現work test-result/review/evidence、workspace checks、外部committed worktree。
       依存: T4
       AC: AC1, AC2, AC3, AC4
