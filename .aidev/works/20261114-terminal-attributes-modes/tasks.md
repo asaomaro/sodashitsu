@@ -18,8 +18,8 @@
       依存: なし
       AC: AC1, AC3, AC4
       点検: fixture/docsとしてcross/final、全byte再生成確認後local commit
-- [ ] T2: VTE所有importと既定無効の2hook、generic default trace
-      対象: third_party/vte/{Cargo.toml,src/ansi.rs,src/lib.rs,src/params.rs,LICENSE-*等}、alacritty Cargo.tomlのpath、Cargo.toml/lock、tools/compat/terminal/{vte-sha256.json,vte.patch}、crates/terminal/tests/parser_defaults.rs（新規）。research A3/F12/F14/F18、architecture parser。
+- [x] T2: VTE所有importと既定無効の2hook、generic default trace
+      対象: third_party/vte/{Cargo.toml,src/ansi.rs,src/lib.rs,src/params.rs,LICENSE-*等}、alacritty Cargo.tomlのpath、Cargo.toml/lock、tools/compat/terminal/{vte-sha256.json,vte.patch,kernel-sha256.jsonのmanifest同期}、crates/terminal/tests/parser_defaults.rs（新規）。research A3/F12/F14/F18、architecture parser。
       依存: T1
       AC: AC2, AC3, AC4, AC5
       点検: taskcheck（既定callback同一/色iterator/soft reset/依存固定）、local commit

@@ -33,3 +33,5 @@ tools/compat/terminal/*.json -text
 .aidev/works/20261114-terminal-attributes-modes/probe/vendor/** -text
 .aidev/works/20261114-terminal-attributes-modes/*.json -text
 .aidev/works/20261114-terminal-attributes-modes/prototype-*.patch -text whitespace=-blank-at-eol
+third_party/vte/** -text
+tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
