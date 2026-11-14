@@ -240,6 +240,17 @@ pub struct View {
     pub digest: crate::approval::Digest,
     pub last_exit: Option<LastExit>,
 }
+/// Diagnostic samples of bounded host resources. Counts can change during an
+/// operation; this is not an atomic or permanent quiescence certificate.
+#[derive(Debug)]
+pub struct ResourceUsage {
+    pub controlled_children: usize,
+    pub io_workers: usize,
+    pub request_workers: usize,
+    pub management_busy: bool,
+    pub approval_poll_busy: bool,
+    pub write: Option<super::actions::WriteTicket>,
+}
 #[derive(Debug)]
 pub struct StopReport {
     pub complete: bool,
@@ -518,6 +529,18 @@ impl Controller {
     }
     pub fn live_children(&self) -> usize {
         self.shared.registry.live_children()
+    }
+    /// Observe retained worker slots even after child shutdown has completed.
+    /// Coordinate callers to prevent concurrent start/write while inspecting.
+    pub fn resources(&self) -> ResourceUsage {
+        ResourceUsage {
+            controlled_children: self.shared.registry.live_children(),
+            io_workers: self.shared.files.pool().in_flight(),
+            request_workers: self.shared.work.in_flight(),
+            management_busy: self.shared.operations.available_permits() == 0,
+            approval_poll_busy: self.shared.polling.available_permits() == 0,
+            write: self.pending_write(),
+        }
     }
 }
 impl Shared {
@@ -1437,6 +1460,7 @@ mod write_tracking_tests {
         assert_eq!(captured.id(), ticket.id());
         tokio::task::yield_now().await;
         let retained = c.shared.files.write_pending();
+        let resources = c.resources();
         c.shared.registry.begin().unwrap();
         let second = c
             .shared
@@ -1444,6 +1468,9 @@ mod write_tracking_tests {
         let _ = release.send(());
         let progress = timeout_ticket(&ticket).await;
         assert!(retained);
+        assert_eq!(resources.io_workers, 1);
+        assert_eq!(resources.controlled_children, 0);
+        assert_eq!(resources.write.as_ref().map(|t| t.id()), Some(ticket.id()));
         assert!(matches!(
             second,
             Err(Error::Check(CheckError::WritePending))

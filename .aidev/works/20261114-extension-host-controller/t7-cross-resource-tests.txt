@@ -1,0 +1,9 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/48108f870f7257c8/out/sodashitsu_extension_host-48108f870f7257c8)
+
+running 1 test
+test controller::runtime::write_tracking_tests::stop_captures_and_cancels_exact_write_but_retains_slot_until_worker_settles ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+

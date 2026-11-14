@@ -24,3 +24,7 @@ T4 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。final scope fence�
 - [should][conv:-] controller/runtime.rs:1182 stopped driverの期限が過去になり50ms永久起床 / 対応: T5 round1でstoppedはtimer無しNotify待機、start/stop/最後のDropで両driverを起こす。paused 60秒でclock呼出し0を試験。
 
 T5 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。rootの再検証保持/stop中Notify待機/手動maintenance permitを規則全体として再点検。extension-host全141tests、failed0/ignored0、workspace clippy/default check成功。negative-root-retry.txt、negative-stopped-idle.txtで各fix-only revert失敗、runtimeをsha256=429d4964e2a8c5b35be48a3b1f33c80a92b5ab7807390d80ab7062169fe16c57へ厳密復旧。初回poll開始順序もfix-only revertで試行1成功/試行2失敗（negative-initial-poll.txt）、復旧・再build後上限32実子試験成功。
+
+- [should][conv:-] controller/runtime.rs:244 child completeと別のworker完了を確認する公開口がない / 対応: cross round1でController::resourcesへIO/request使用中枠・実子・管理/poll busy・write ticketの診断sampleを公開。原子的/永続的な静止証明ではないと明記し、停止後の実gate worker保持を公開APIから試験。
+
+cross round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。新public ResourceUsageと内部pool/ticket所有の接続を再点検。t7-cross-resource-testsとworkspace clippy成功。T1–T6を跨ぐ点検を完了し、test工程へ進む。

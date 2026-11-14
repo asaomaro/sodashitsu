@@ -1,0 +1,17 @@
+{
+  "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "reference_tracked_clean": true,
+  "reference_sha256": {
+    "packages/server/src/extensions/ExtensionHost.ts": "5c70751a1b7d1354956f2b9190237c67efccc3dd485e6e2e393378cb31748dbc",
+    "packages/server/src/extensions/ExtensionHost.test.ts": "76eabcbb5a75a042655208ebf1de276c3ea3621a374a12784d29404d2916cc37",
+    "packages/server/src/extensions/ExtensionApi.ts": "5c397beeb48a7336abe26a68cfd66c6199113a924e1ea03efa47a3d4390d6ffe",
+    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+    "packages/server/src/extensions/approval.ts": "1dcff1f2d4fd863d6e2b9b1e4a119c3e5ff4c5d49508ab244206ea864f66be3e",
+    "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
+    "docs/extensions.md": "129ecffc97193e8e0d4f6bd346e8298f6f59e11be900087451b01eb48f29ffda",
+    "packages/protocol/src/display.ts": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801"
+  },
+  "fixture_sha256": "3cbdb365ba78d5182b4537bd2531201165ef47c73fd7899078504b8da8d459ea",
+  "whole_byte_equal": true,
+  "command_output": "controller oracle: 100 exit, 28 gate, 36 scope, 20 retry\n"
+}

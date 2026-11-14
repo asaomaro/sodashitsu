@@ -119,3 +119,9 @@
 - 決定: controller_smokeは明示resolverで2件のuser登録を実Node/nativeへ結び、両者がhello/実pane列挙/features/unsupported応答と環境runIdを検証後にstderrへ完了印を出す。controller側は有限logで確認し、native再起動のUUID変更、agentの保存拒否、screenのdisable/確定保存/再read/全体終了を検査する。tempは既存smoke_process.pyで作り、15秒上限を継承する。
 - 理由 / 代替案: NoServicesの広告と実装の一致を試験し、未移植display/task等の成功stubを置かない。Node/nativeを同時に動かして共有pool/流量/停止も通す。外部ソースと実利用stateへ触らない。
 - 影響: configured smokeは12件へ追加。T6 targeted release smoke/clippy/fmt成功。fixture/docsは予定通りcross/finalへ集約し、このtaskで個別taskcheckは増やさない。親T4の実service/packageは引き続き未完了。
+
+## D21: stop後のworker残留を公開診断で観測可能にする
+- 背景: cross round1 should1。内部poolがstarted workerを正しく保持しても、外側はchild complete以外のworker残留を観測できず、docsの別途確認を実行できなかった。
+- 決定: Controller::resourcesはcontrolled children、IO/request in-flight、management/approval poll busy、write ticketを返す。readは診断sampleで原子的/永続的quiescence証明とはしない。移行側は並行start/writeのない状態に呼出側を調整し、使用中枠が残れば未完了として扱う。
+- 理由 / 代替案: 同期syscallを強制停止できるという誤った保証を導入せず、既存poolの実所有を外から確認する。停止ticketを待つ経路は維持する。
+- 影響: public API追加はcross round2と最終reviewへ含める。実blocking gate中の停止後IO枠1とwrite ticket一致を公開APIから確認する。親T12の完全停止/状態移行手順は引き続き未完了。
