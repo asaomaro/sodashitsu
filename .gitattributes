@@ -19,3 +19,4 @@ fixtures/perf/*.bin binary
 .aidev/works/**/workspace-tests.txt whitespace=-blank-at-eof
 
 .aidev/works/**/negative-*.txt whitespace=-blank-at-eof
+.aidev/works/**/t*-tests.txt whitespace=-blank-at-eof

@@ -1,0 +1,19 @@
+# 決定記録
+
+## D1: 設定/承認storeの前提となる共通persistを独立実装する
+- 背景: extension-config-approvalのdesign/architecture承認済み、T1–T3はdc09bc5まで実装済み。T4の安全IOと取消可能なcommitが未実装。
+- 決定: crates/persistのbounded read/operation/atomic/lockを別workで先行し、着地後にextension-config-approvalへ戻る。
+- 理由 / 代替案: domain schemaをIO層へ持ち込まず、単独検証できる共通層を数十ファイルのreviewから分離する。
+- 影響: 基点dc09bc5後の計画記録commit。input-runtime依存（既存Tokio/nix）。未deliverのconfig-approvalには循環依存させない。全体T4/T6の完成とは扱わない。task別local commit、途中pushなし、履歴保持、deliverでも停止せず残taskへ戻る。
+
+## D2: 状態図のread-only完了を明記
+- 背景: architecture独立点検nit1でPreparingからDoneへの正常read/error終了が図に無いと指摘。
+- 決定: Preparing→Doneの直接遷移を追加。
+- 理由 / 代替案: commitしない操作も同じworker lifecycleを持つため。
+- 影響: 実装方針は不変、再点検へ。
+
+## D3: 取消後のcleanup追跡とhandle lifetimeを具体化
+- 背景: cancelはworkerを中断できず、cleanupは後から完了する。!Sendだけではworker thread-localへhandleを留める誤用が残る。
+- 決定: Cancelled/TimedOut outcomeにもCancellation monitorを添え、settledでtarget effect/cleanup結果を返す。FS guardはContextを借用するlifetimeも持ち、Send+'static result/別thread/globalへ逃がさない。
+- 理由 / 代替案: 取消成功をcleanup完了と誤認させず、slot解放前に自前resourceが閉じる構造を型で支える。
+- 影響: design/architectureの所有方針を具体化。operationのstatusにはDoneと取消原因を同じatomic wordで保持し、原因をfinishで消さない。Tokio runtimeはtime有効が前提。

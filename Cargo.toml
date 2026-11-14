@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/protocol", "crates/sodactl", "crates/extension-host"]
+members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/persist"]
 resolver = "3"
 
 [workspace.package]

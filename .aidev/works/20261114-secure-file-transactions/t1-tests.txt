@@ -1,0 +1,23 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.97s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/8de548a1685bd0b9/out/sodashitsu_persist-8de548a1685bd0b9)
+
+running 8 tests
+test operation::tests::claim_rechecks_deadline_inside_serialized_transition ... ok
+test operation::tests::cancellation_retains_slot_and_busy_until_actual_completion ... ok
+test operation::tests::validates_admission_without_leaking_writer ... ok
+test operation::tests::commit_wins_deadline_and_explicit_cancel ... ok
+test operation::tests::panic_and_cleanup_preserve_target_effect ... ok
+test operation::tests::drop_cancels_and_wakes_retry_wait ... ok
+test operation::tests::success_and_invalid_timeout ... ok
+test operation::tests::deadline_prevents_late_commit_and_retains_slot ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_persist
+
+running 1 test
+test crates/persist/src/operation.rs - operation::Context (line 166) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
