@@ -44,3 +44,5 @@ default Handler traceを保持、query outputをnativeと二重に出さない�
 追加実測: query-option-lifecycleでCSI?12hのoptions cursorBlinkはDECSTR/RIS後も保持され、DECRQM12はSET、DECRQSS qは1 qとなった。描画overrideのresetとoptionsのresetを混同しない。
 
 追加実測: query-mouse-transitionsを同じcase内で延長し、DECSTR後もCoreMouse protocol/encodingは保持、RIS後はNONEへ戻ることを確認。opcode fixtureは133件のまま、sourcesのoracle hashを更新した。
+
+T3補足: ANSI20のoptions convertEolはreset後も保持される（InputHandler.setMode:1750とquery-option-lifecycleを拡張して確認）。native Mode20 flagのRIS保持とC0 LF/VT/FFのCRをquery modeだけで補完する。T1 baselineは元入力oracle-at-t1.json/Git f20e12fの100/133であり、後から拡張した同名option caseと同一入力だとは扱わない。

@@ -22,7 +22,7 @@ Sessionは入力のUTF8 C1制御codepointだけを対応する7bit表現へ正�
 ## kernel/listener境界
 属性compatとは別にmonotonic `enable_mirror_queries()`を持ち、SessionがTermとProcessor両方を初期化する。EventListenerにdefault no-opの同期借用`send_mirror_event(MirrorEvent<'_>)`を追加する。kernelはHost/URL/theme処理を持たず、CSI/OSC/DCS/reset/2031の情報とfixed `QuerySnapshot`（cursor+pending、dimensions、scroll margins、native mode、sourceのmouse protocol/encoding・cursorBlink option・protected/sync）を送る。参照を保持しない。
 
-opt-in private/ANSI h/lはXtermParamsの保持分を使って既存Term Handler操作へ適用し、他modeを落とさない。2031はsubparams無しの値だけwrapper通知へ、2026は状態だけ更新しnative同期bufferへ遅延させない。mouse protocol/encodingのsource状態はfixed enumで保持し、setは排他、いずれの対応unsetでもNONEへする。private3は原典window option無効として無視する。cursorBlink optionはprivate12で変わりDECSTR/RISでも保持する（描画overrideとは別）。mouse状態は元source/CoreMouseに従い、reset差を実測testで確認する。
+opt-in private/ANSI h/lはXtermParamsの保持分を使って既存Term Handler操作へ適用し、他modeを落とさない。2031はsubparams無しの値だけwrapper通知へ、2026は状態だけ更新しnative同期bufferへ遅延させない。mouse protocol/encodingのsource状態はfixed enumで保持し、setは排他、いずれの対応unsetでもNONEへする。private3は原典window option無効として無視する。cursorBlink optionはprivate12、convertEol optionはANSI20で変わりDECSTR/RISでも保持する（描画overrideとは別）。mouse状態は元source/CoreMouseに従い、reset差を実測testで確認する。
 
 protectedはCell Flags u32の空きbitへ置き、CSI Ps " qの0/2解除・1設定をcursor templateへ適用する。SGR0/DECSTR/RISで解除し、save/restoreは既存templateのコピー規則に乗せる。今回selective eraseや保護cell全描画の完成を主張しない。sourceの残るANSI差は親T3へ残す。
 
@@ -31,7 +31,7 @@ protectedはCell Flags u32の空きbitへ置き、CSI Ps " qの0/2解除・1設�
 
 QueryContextはPalette/Appearance/CwdPlatformの固定値。Paletteはforeground/background/cursorとansi16のHexColor（入力は7ASCII byteの#RRGGBB、内部は#を除いた6桁を保持、不正入力は000000、case保持）。CwdPlatformはPosix/Windows、既定はtarget OS。metadataはprivate Arc<str>のtitleとoptional progress/cwd、読み取りgetterを持つimmutable snapshot。getter時に他の巨大fieldをコピーしない。
 
-初期contextをSession/Checkpointに保持する。context変更はBox/Arcの小さいjournal variantにし既存Writeのenum幅を巨大Paletteで膨らませない。変更無しはno-op。通知が実際に状態/応答を変えるときだけopを記録し、operation admissionを先に行う。復元はcontext変更/通知も順に再生、各op後queueを排出しcheckpoint時の未取得応答だけを戻す。metadata/2031/lastAppearanceは再生で復元する。Session.resetは新しい有限batchとして元寸法/予算/初期context/空metadataへ戻る。入力RISはmetadataと現在contextを保持し2031だけ解除する。DECSTRは2031/metadata/contextを保持する。
+初期contextをSession/Checkpointに保持する。context変更はBox/Arcの小さいjournal variantにし既存Writeのenum幅を巨大Paletteで膨らませない。変更無しはno-op。通知が実際に状態/応答を変えるときだけopを記録し、operation admissionを先に行う。復元はcontext変更/通知も順に再生、各op後queueを排出しcheckpoint時の未取得応答だけを戻す。metadata/2031/lastAppearanceは再生で復元する。Session.resetは新しい有限batchとして元寸法/予算/初期context/空metadataへ戻る。入力RISはmetadataと現在context/optionを保持し2031だけ解除する。DECSTRは2031/metadata/contextを保持する。
 
 ## 振る舞いの詳細
 - DA1/DA2/DSR/private CPR/DECRQM/DECRQSSはresearch F2–F5の原典値・first parameter規則・設定依存を返す。CPRのpending x=colsを失わない。?996があればappearance応答を先に出してから先頭Psのprivate CPRを処理する。未知DECRQSSはP0$r、mは固定0m、 qはoptions blockの2からcursorBlink option分を引く。原典無応答のESC Z/keyboard queries/18t等をnativeへ答えさせない。

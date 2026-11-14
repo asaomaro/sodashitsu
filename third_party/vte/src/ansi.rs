@@ -921,6 +921,10 @@ pub enum Mode {
     Unknown(u16),
 }
 
+impl From<u16> for Mode {
+    fn from(value: u16) -> Self { Self::new(value) }
+}
+
 impl Mode {
     fn new(mode: u16) -> Self {
         match mode {
@@ -961,6 +965,10 @@ pub enum PrivateMode {
     Named(NamedPrivateMode),
     /// Unknown private mode.
     Unknown(u16),
+}
+
+impl From<u16> for PrivateMode {
+    fn from(value: u16) -> Self { Self::new(value) }
 }
 
 impl PrivateMode {

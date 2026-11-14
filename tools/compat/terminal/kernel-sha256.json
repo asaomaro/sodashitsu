@@ -3,7 +3,7 @@
   "Cargo.toml.orig": "3b5368e9e5ce7f7f73374c89ad3fc7d0aef311a4729ec7e00363418fbeb6c42c",
   "LICENSE-APACHE": "8884289e3969c089cd556c53fa1d3f51d86b29e52a8c1d660a55ce8292986910",
   "README.md": "0dd7c6ea42dc74f2d1949ec0217e15ecf348d6194757bf3d97af22834aeea1ae",
-  "src/event.rs": "e76c212f36bbfc43ea037a825dbc9c5b1174f5836fe8b69dfd158aadf3fc4048",
+  "src/event.rs": "415cf66ff19c2faea068a1e173a6db9a4ddff550be45d2a7915e2e48145e9aef",
   "src/event_loop.rs": "6da2897b76d8c0e7f989daa1463fd6fdeb3469a0a63e0c6ba703a9562663163c",
   "src/grid/mod.rs": "e523b4702a62c699461586955d54a441b86edc3c0f753a30c05493d75b2e2caa",
   "src/grid/resize.rs": "a9a9a285ed28d75b547f86554174c192f74f2a0fb1b331f43a5d2433bcd5d9d7",
@@ -14,9 +14,9 @@
   "src/lib.rs": "b9cae8ed53a4be8f738111f8727dd86218e66c88df38f32f4904e56651a2bee1",
   "src/selection.rs": "0d1373577602646e84a4ab3448c65ee181987327bdabceff3c827e76dd9bd0d8",
   "src/sync.rs": "4410fbae64e8f80321b3569a1495fb323e3319812c441f9eac54048c65ff93fb",
-  "src/term/cell.rs": "582ac0f2859a6fcc6877e10bc118db9343de0357302fd43b4798be1b170479af",
+  "src/term/cell.rs": "fd869130176c809ac0cf9ef4be44d5d4478ce1d5a621ad5b9be5fbb42ac2e733",
   "src/term/color.rs": "ad2e33b60f397fe30e5e8f2dde2096bad8f5e256d464ba279cbda4a93cbbe224",
-  "src/term/mod.rs": "b4b25bfb858b8f5dd92d93ac848e2b3b66031ad1eb5cece4d92c05507e9f7620",
+  "src/term/mod.rs": "9bd3ada9105ddea772de22e55aa5e8d62f21cbf720abc2b9618c28950e775b81",
   "src/term/search.rs": "84e04c5f0da21009dbbcfc2f8033e322d6240c8d227028b5ce8a784f1c55ccaf",
   "src/thread.rs": "e2f9fdc5d950bbea6c710c7a974f2998127af6b434344c363afb38e849f86144",
   "src/tty/mod.rs": "8cca30ba29cee2df84603f560a8d26624a48979d96d78f1b6729a470ff34d8a1",
@@ -25,5 +25,6 @@
   "src/tty/windows/child.rs": "4782f173c639bff6891f474b068fee64b6e2ad411edabdf496bbfe6554ceb32e",
   "src/tty/windows/conpty.rs": "62abd7e72af144ae1f1c359538e18cceaa97741382efa94e001f397510eef416",
   "src/tty/windows/mod.rs": "b08803dae0f192bc6737aff22992a37368ac505c7133554c495ffcacb4116733",
-  "src/vi_mode.rs": "9810175da5658888fcc0116c4175ae1c42b0fab232499662f99fa113be4e232d"
+  "src/vi_mode.rs": "9810175da5658888fcc0116c4175ae1c42b0fab232499662f99fa113be4e232d",
+  "src/term/query.rs": "ba7814a01e6d4e7fbb2b09523438ddab534d0fb329b43220a0a3ea086272f174"
 }

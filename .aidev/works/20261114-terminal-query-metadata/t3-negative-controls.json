@@ -1,0 +1,18 @@
+[
+  {
+    "kind": "convert-eol-lf",
+    "runtime_assertion_failed": true,
+    "exit": 101,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "9bd3ada9105ddea772de22e55aa5e8d62f21cbf720abc2b9618c28950e775b81"
+  },
+  {
+    "kind": "convert-eol-ris",
+    "runtime_assertion_failed": true,
+    "exit": 101,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "9bd3ada9105ddea772de22e55aa5e8d62f21cbf720abc2b9618c28950e775b81"
+  }
+]

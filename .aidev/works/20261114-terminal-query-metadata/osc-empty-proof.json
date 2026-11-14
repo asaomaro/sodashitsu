@@ -1,0 +1,24 @@
+[
+  {
+    "name": "probe-empty-title-command",
+    "ops": [
+      {
+        "write": "\u001b]2;before\u0007\u001b]2\u0007"
+      }
+    ],
+    "title": "",
+    "cwd": null,
+    "responses": []
+  },
+  {
+    "name": "probe-empty-cwd-command",
+    "ops": [
+      {
+        "write": "\u001b]7;file:///tmp/before\u0007\u001b]7\u0007"
+      }
+    ],
+    "title": "",
+    "cwd": null,
+    "responses": []
+  }
+]

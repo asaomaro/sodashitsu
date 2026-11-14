@@ -1,0 +1,24 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running tests/kernel_queries.rs (target/debug/build/sodashitsu-terminal/d3a1934fbabde308/out/kernel_queries-d3a1934fbabde308)
+
+running 1 test
+test full_parameters_and_pending_cursor_reach_the_listener_without_group_loss ... FAILED
+
+failures:
+
+---- full_parameters_and_pending_cursor_reach_the_listener_without_group_loss stdout ----
+
+thread 'full_parameters_and_pending_cursor_reach_the_listener_without_group_loss' (2998057) panicked at crates/terminal/tests/kernel_queries.rs:120:5:
+assertion `left == right` failed
+  left: [true, true, true]
+ right: [true, true]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    full_parameters_and_pending_cursor_reach_the_listener_without_group_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test kernel_queries`

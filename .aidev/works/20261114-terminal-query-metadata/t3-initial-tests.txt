@@ -1,0 +1,48 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+error[E0624]: associated function `new` is private
+   --> third_party/alacritty_terminal/src/term/query.rs:82:72
+    |
+ 82 |                         if enable { self.set_private_mode(PrivateMode::new(p.value as u16)); }
+    |                                                                        ^^^ private associated function
+    |
+   ::: third_party/vte/src/ansi.rs:967:5
+    |
+967 |     fn new(mode: u16) -> Self {
+    |     ------------------------- private associated function defined here
+
+error[E0624]: associated function `new` is private
+   --> third_party/alacritty_terminal/src/term/query.rs:83:69
+    |
+ 83 |                         else { self.unset_private_mode(PrivateMode::new(p.value as u16)); }
+    |                                                                     ^^^ private associated function
+    |
+   ::: third_party/vte/src/ansi.rs:967:5
+    |
+967 |     fn new(mode: u16) -> Self {
+    |     ------------------------- private associated function defined here
+
+error[E0624]: associated function `new` is private
+   --> third_party/alacritty_terminal/src/term/query.rs:84:60
+    |
+ 84 |                     } else if enable { self.set_mode(Mode::new(p.value as u16)); }
+    |                                                            ^^^ private associated function
+    |
+   ::: third_party/vte/src/ansi.rs:925:5
+    |
+925 |     fn new(mode: u16) -> Self {
+    |     ------------------------- private associated function defined here
+
+error[E0624]: associated function `new` is private
+   --> third_party/alacritty_terminal/src/term/query.rs:85:50
+    |
+ 85 |                     else { self.unset_mode(Mode::new(p.value as u16)); }
+    |                                                  ^^^ private associated function
+    |
+   ::: third_party/vte/src/ansi.rs:925:5
+    |
+925 |     fn new(mode: u16) -> Self {
+    |     ------------------------- private associated function defined here
+
+For more information about this error, try `rustc --explain E0624`.
+error: could not compile `alacritty_terminal` (lib) due to 4 previous errors

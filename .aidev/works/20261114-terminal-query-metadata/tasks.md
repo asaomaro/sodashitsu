@@ -17,8 +17,8 @@ raw OSC delimiter/abort、u32 main32/sub32、UTF8 C1と非ASCII DCS、group2031/
       依存: T1
       AC: AC2, AC3, AC5
       点検: taskcheck（既定callback/raw OSC終端/u32/32+32/selected DCS/UTF8/cfg）、local commit。Session既存constructorの結線はT4
-- [ ] T3: kernelの借用query event/snapshotとsource mode lifecycle
-      対象: third_party/alacritty_terminal/src/{event.rs,term/mod.rs,term/cell.rs,term/query.rs（新規）}、SODASHITSU.md、crates/terminal/tests/kernel_compat.rsと新規kernel_queries.rs、tools/compat/terminal/{kernel-sha256.json,kernel.patch}。research A2/F2–F5/F8/F14–F15、architecture listener/lifecycle。
+- [x] T3: kernelの借用query event/snapshotとsource mode lifecycle
+      対象: third_party/alacritty_terminal/src/{event.rs,term/mod.rs,term/cell.rs,term/query.rs（新規）}、SODASHITSU.md、vte/src/ansi.rsのMode From変換とvte監査、crates/terminal/tests/kernel_compat.rsと新規kernel_queries.rs、tools/compat/terminal/{kernel-sha256.json,kernel.patch}。research A2/F2–F5/F8/F14–F15、architecture listener/lifecycle。
       依存: T2
       AC: AC2, AC3, AC5
       点検: taskcheck（default保持、borrow寿命、group/overflow/2026/native response抑止、mouse/option/protected/reset/title amp）、local commit。実SessionへのactivationはT4

@@ -101,6 +101,8 @@ pub trait OnResize {
 
 /// Event Loop for notifying the renderer about terminal events.
 pub trait EventListener {
+    /// Synchronous borrowed compatibility events; listeners must not retain references.
+    fn send_mirror_event(&self, _event: crate::term::query::MirrorEvent<'_>) {}
     fn send_event(&self, _event: Event) {}
 }
 

@@ -1,0 +1,7 @@
+{
+  "runtime_assertion_failed": true,
+  "exit": 101,
+  "fix_only_reverted": true,
+  "exact_bytes_restored": true,
+  "restored_sha256": "6ac0754c6812de575ae23c4a97837df845dd8c9e3d08423197da9048261fd2cf"
+}

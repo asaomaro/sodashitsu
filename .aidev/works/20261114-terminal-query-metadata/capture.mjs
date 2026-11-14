@@ -143,10 +143,10 @@ add('query-color-many-pairs', '\x1b]4;'+Array.from({length:24},(_,i)=>(i%16)+';?
 add('query-color-invalid-setting', '\x1b]10;#ff0000\x07\x1b]10;?\x07\x1b]10;?;?\x07\x1b]4;1;#00ff00;1;?\x07');
 add('metadata-title-whitespace', '\x1b]2;  title\t ;part  \x07');
 add('metadata-title-stack', '\x1b]2;first\x07\x1b[22t\x1b]2;second\x07\x1b[23t');
-add('metadata-title-reset', '\x1b]2;before\x07\x1bc');
+add('metadata-title-reset', '\x1b]2;before\x07\x1bc\x1b]2\x07');
 add('metadata-progress-reset', '\x1b]9;4;1;42;more\x07\x1bc');
 add('metadata-progress-unvalidated', '\x1b]9;4;bad;999;extra\x07');
-add('metadata-cwd-invalid-seven', '\x1b]7;file:///tmp/ok\x07\x1b]7;http://host/no\x07');
+add('metadata-cwd-invalid-seven', '\x1b]7;file:///tmp/ok\x07\x1b]7\x07');
 add('metadata-cwd-invalid-nine', '\x1b]9;9;/tmp/ok\x07\x1b]9;9;relative\x07');
 add('metadata-cwd-reset', '\x1b]7;file:///tmp/keep\x07\x1bc');
 add('metadata-many-semicolons', '\x1b]2;'+Array.from({length:24},(_,i)=>'part'+i).join(';')+'\x07');
@@ -166,7 +166,7 @@ add('query-protection-reset', '\x1b[1"q\x1b[!p\x1bP$q"q\x1b\\\x1b[1"q\x1b[0m\x1b
 add('query-palette-update', '\x1b]10;?\x07',8,3,[{palette:'custom'},{write:'\x1b]10;?\x07\x1b]11;?\x07\x1b]12;?\x07\x1b]4;1;?\x07'}]);
 add('query-dcs-unicode-body', '\x1bP$qm😀\x1b\\');
 
-add('query-option-lifecycle', '\x1b[?12h\x1b[!p\x1b[?12$p\x1bP$q q\x1b\\\x1bc\x1b[?12$p\x1bP$q q\x1b\\');
+add('query-option-lifecycle', '\x1b[20h\x1b[?12h\x1b[!p\x1b[?12$p\x1b[20$p\x1bP$q q\x1b\\\x1bc\x1b[?12$p\x1b[20$p\x1bP$q q\x1b\\A\nB');
 function buffer(b, cols) {
   return {type:b.type,cursorX:b.cursorX,cursorY:b.cursorY,baseY:b.baseY,viewportY:b.viewportY,lines:Array.from({length:b.length}, (_, y) => {
     const line = b.getLine(y);

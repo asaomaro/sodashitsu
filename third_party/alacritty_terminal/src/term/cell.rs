@@ -34,6 +34,7 @@ bitflags! {
         const OVERLINE                  = 1 << 16;
         // A printed U+0020 is content; an erased/default blank is not.
         const EXPLICIT_SPACE            = 1 << 17;
+        const PROTECTED = 1 << 18;
         const ALL_UNDERLINES            = Self::UNDERLINE.bits() | Self::DOUBLE_UNDERLINE.bits()
                                         | Self::UNDERCURL.bits() | Self::DOTTED_UNDERLINE.bits()
                                         | Self::DASHED_UNDERLINE.bits();

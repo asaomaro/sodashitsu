@@ -102,7 +102,29 @@
      /// OSC to set window title.
      fn set_title(&mut self, _: Option<String>) {}
  
-@@ -1286,6 +1355,32 @@
+@@ -852,6 +921,10 @@
+     Unknown(u16),
+ }
+ 
++impl From<u16> for Mode {
++    fn from(value: u16) -> Self { Self::new(value) }
++}
++
+ impl Mode {
+     fn new(mode: u16) -> Self {
+         match mode {
+@@ -892,6 +965,10 @@
+     Named(NamedPrivateMode),
+     /// Unknown private mode.
+     Unknown(u16),
++}
++
++impl From<u16> for PrivateMode {
++    fn from(value: u16) -> Self { Self::new(value) }
+ }
+ 
+ impl PrivateMode {
+@@ -1286,6 +1363,32 @@
      H: Handler + 'a,
      T: Timeout,
  {
@@ -135,7 +157,7 @@
      #[inline]
      fn print(&mut self, c: char) {
          self.handler.input(c);
-@@ -1298,7 +1393,11 @@
+@@ -1298,7 +1401,11 @@
              C0::HT => self.handler.put_tab(1),
              C0::BS => self.handler.backspace(),
              C0::CR => self.handler.carriage_return(),
@@ -148,7 +170,7 @@
              C0::BEL => self.handler.bell(),
              C0::SUB => self.handler.substitute(),
              C0::SI => self.handler.set_active_charset(CharsetIndex::G0),
-@@ -1317,6 +1416,11 @@
+@@ -1317,6 +1424,11 @@
  
      #[inline]
      fn put(&mut self, byte: u8) {
@@ -160,7 +182,7 @@
          debug!("[unhandled put] byte={:?}", byte);
      }
  
-@@ -1700,6 +1804,7 @@
+@@ -1700,6 +1812,7 @@
              },
              ('n', []) => handler.device_status(next_param_or(0) as usize),
              ('P', []) => handler.delete_chars(next_param_or(1) as usize),
@@ -168,7 +190,7 @@
              ('p', [b'$']) => {
                  let mode = next_param_or(0);
                  handler.report_mode(Mode::new(mode));
-@@ -1771,6 +1876,8 @@
+@@ -1771,6 +1884,8 @@
  
      #[inline]
      fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
@@ -177,7 +199,7 @@
          macro_rules! unhandled {
              () => {{
                  debug!(
-@@ -1830,6 +1937,9 @@
+@@ -1830,6 +1945,9 @@
  #[inline]
  fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIter<'_>) {
      while let Some(param) = params.next() {

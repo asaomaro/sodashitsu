@@ -20,7 +20,7 @@ flowchart LR
 ## コンポーネント / 責務
 - VTE xterm_params.rs: main32/sub32/2^31-1/empty-subの固定長蓄積。std opt-in constructorだけが状態を生成し、元Params/u16/new/非stdの意味を変えない。
 - VTE lib.rs/ansi.rs: raw OSC delimiterと終了成功、選択DCSのbody、query CSI/ESC hook。byte断片は入力の一部として保持し、hookの借用を外へ逃がさない。native default fallbackを残す。
-- kernel term/query.rs: fixed QueryState/Snapshot（mouse protocol/encoding、cursor option、sync、cursor/margins/dimensions/mode）。term/mod.rsが既存Handler操作との順序を所有。protectedはCell flagでcursor/save/restore/resetの既存コピーを利用する。
+- kernel term/query.rs: fixed QueryState/Snapshot（mouse protocol/encoding、cursor/convertEol option、sync、cursor/margins/dimensions/mode）。term/mod.rsが既存Handler操作との順序を所有。protectedはCell flagでcursor/save/restore/resetの既存コピーを利用する。
 - kernel event.rs: `MirrorEvent<'a>`とEventListenerのdefault no-op同期method。raw CSI/OSC/DCS/2031/resetとfixed snapshotだけ渡し、palette/URL/FS/GUIをkernelへ依存させない。
 - facade query.rs: QueryContext/Palette/HexColor/Appearance/CwdPlatformと応答生成。値で提供されるpaletteはquery時のcurrent contextを読む。raw snapshotからqueryを解決し、nativeとの二重応答を防ぐ。
 - facade metadata.rs: Arc<str>のimmutable Metadata、sanitize/strict percent decode/OSC7・9/windows absolute lexical normalize。url2.5.8を使い、pathを調べるためのFS/DNS処理は呼ばない。
@@ -36,7 +36,7 @@ Metadataはprivate Arc<str>のfieldを持つ値をcloneして返し、MutexGuard
 2. raw hookが認識したqueryはconsumeしsnapshotイベントだけ送る。未知をnativeへ委譲するか、原典無応答として消費するかはquery表で明記する。h/lは保持したmain32を適用し、2031を見ても他modeを落とさない。
 3. ?996nのappearanceを先にappendし、続いて先頭Ps CPR。OSC4は各valid indexを順にqueueへappendし全出力をまとめて無制限Vecに作らない。
 4. metadata/update_context/notifyも同じprivate stateへ。overflowは既存Poisonedとして扱い、callbackエラーをPTYへ出さない。
-5. Input RISは2031無効、ANSI state/mouse/protected/syncリセット、metadata/context/cursorBlink optionを保持。DECSTRはANSI state/protected/syncをresetするが2031/metadata/context/mouse protocol/encoding/cursorBlink optionは保持する。これらの差はresearch追加実測とquery-option-lifecycle/query-mouse-transitionsが根拠。
+5. Input RISは2031無効、ANSI state/mouse/protected/syncリセット、metadata/context/cursorBlink/convertEol optionを保持。DECSTRはANSI state/protected/syncをresetするが2031/metadata/context/mouse protocol/encoding/cursorBlink/convertEol optionは保持する。これらの差はresearch追加実測とquery-option-lifecycle/query-mouse-transitionsが根拠。
 6. Session.resetは新batchとして元context/寸法と空metadataへ戻る。復元はop記録順を再実行し通知/返答を重複送信しない。
 
 ## 資源 / 異常境界

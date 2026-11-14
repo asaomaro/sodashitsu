@@ -28,6 +28,7 @@ use crate::vte::ansi::{
 
 pub mod cell;
 pub mod color;
+pub mod query;
 pub mod search;
 
 /// Minimum number of columns.
@@ -288,6 +289,7 @@ pub struct Term<T> {
     inactive_grid: Grid<Cell>,
     compatibility_width: Option<fn(char) -> Option<usize>>,
     compatibility_extensions: bool,
+    mirror_queries: Option<query::QueryState>,
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
@@ -428,6 +430,7 @@ impl<T> Term<T> {
         Term {
             compatibility_width: None,
             compatibility_extensions: false,
+            mirror_queries: None,
             inactive_grid,
             scroll_region,
             event_proxy,
@@ -1954,6 +1957,12 @@ impl<T: EventListener> Handler for Term<T> {
         // Preserve vi mode across resets.
         self.mode &= TermMode::VI;
         self.mode.insert(TermMode::default());
+        if let Some(q) = &mut self.mirror_queries {
+            q.mouse = query::MouseProtocol::None;
+            q.encoding = query::MouseEncoding::Default;
+            q.synchronized = false;
+            if q.convert_eol { self.mode.insert(TermMode::LINE_FEED_NEW_LINE); }
+        }
 
         self.event_proxy.send_event(Event::CursorBlinkingChange);
         self.mark_fully_damaged();
@@ -1980,6 +1989,26 @@ impl<T: EventListener> Handler for Term<T> {
 
     /// Set a terminal attribute.
     #[inline]
+    fn xterm_csi(&mut self, params: &vte::XtermParams, i: &[u8], action: char) -> bool {
+        self.mirror_csi(params, i, action)
+    }
+
+    fn xterm_osc(&mut self, raw: &[u8], success: bool, bell: bool) -> bool {
+        self.mirror_osc(raw, success, bell)
+    }
+
+    fn xterm_dcs_start(&mut self, _: &vte::XtermParams, i: &[u8], action: char) -> bool {
+        self.mirror_queries.is_some() && i == b"$" && action == 'q'
+    }
+
+    fn xterm_dcs_end(&mut self, raw: &[u8], success: bool) {
+        self.mirror_dcs(raw, success);
+    }
+
+    fn xterm_esc(&mut self, i: &[u8], byte: u8) -> bool {
+        self.mirror_esc(i, byte)
+    }
+
     fn xterm_sgr(&mut self, params: &[u16]) -> bool {
         if !self.compatibility_extensions {
             return false;
@@ -2004,6 +2033,9 @@ impl<T: EventListener> Handler for Term<T> {
         let next = self.grid.cursor.point.line + 1;
         let clear_wrapped = next != self.scroll_region.end && next < self.screen_lines();
         self.linefeed();
+        if self.mirror_queries.is_some() && self.mode.contains(TermMode::LINE_FEED_NEW_LINE) {
+            self.carriage_return();
+        }
         if clear_wrapped {
             let line = self.grid.cursor.point.line;
             self.grid[line].xterm_wrapped_from_previous = false;
@@ -2028,6 +2060,7 @@ impl<T: EventListener> Handler for Term<T> {
                 | TermMode::REVERSE_WRAP,
         );
         self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        if let Some(q) = &mut self.mirror_queries { q.synchronized = false; }
         self.event_proxy.send_event(Event::CursorBlinkingChange);
         self.mark_fully_damaged();
     }
@@ -2092,6 +2125,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn set_private_mode(&mut self, mode: PrivateMode) {
+        if self.mirror_private_mode(mode.raw(), true) { return; }
         if self.compatibility_extensions && matches!(mode, PrivateMode::Unknown(45)) {
             self.mode.insert(TermMode::REVERSE_WRAP);
             return;
@@ -2160,6 +2194,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn unset_private_mode(&mut self, mode: PrivateMode) {
+        if self.mirror_private_mode(mode.raw(), false) { return; }
         if self.compatibility_extensions && matches!(mode, PrivateMode::Unknown(45)) {
             self.mode.remove(TermMode::REVERSE_WRAP);
             return;
@@ -2266,6 +2301,9 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn set_mode(&mut self, mode: ansi::Mode) {
+        if mode.raw() == 20 {
+            if let Some(q) = &mut self.mirror_queries { q.convert_eol = true; }
+        }
         let mode = match mode {
             ansi::Mode::Named(mode) => mode,
             ansi::Mode::Unknown(mode) => {
@@ -2283,6 +2321,9 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn unset_mode(&mut self, mode: ansi::Mode) {
+        if mode.raw() == 20 {
+            if let Some(q) = &mut self.mirror_queries { q.convert_eol = false; }
+        }
         let mode = match mode {
             ansi::Mode::Named(mode) => mode,
             ansi::Mode::Unknown(mode) => {

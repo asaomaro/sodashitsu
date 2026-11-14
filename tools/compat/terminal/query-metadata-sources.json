@@ -14,7 +14,7 @@
   },
   "cases": 133,
   "path_cases": 50,
-  "oracle_sha256": "7679b4d9c0893f9fcdb635e25404d9423d19be2e3d26f7ef450116bd1f182a41",
+  "oracle_sha256": "84949c5a695a6b2b60bc5611e6fcd155da7c0834844376c7aeaa2cc793d21d0b",
   "base92_objects_unchanged": true,
   "url_documentation": "https://docs.rs/url/2.5.8/url/struct.Url.html#method.parse",
   "url_version": "2.5.8",
@@ -28,7 +28,10 @@
     "Replica11": 100,
     "of": 133,
     "projection_only": true,
-    "metadata_excluded_because_not_yet_exposed": true
+    "metadata_excluded_because_not_yet_exposed": true,
+    "input": "oracle-at-t1.json",
+    "input_commit": "f20e12f",
+    "input_sha256": "7679b4d9c0893f9fcdb635e25404d9423d19be2e3d26f7ef450116bd1f182a41"
   },
   "parser_sources": {
     "Params.ts": {
