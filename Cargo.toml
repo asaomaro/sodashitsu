@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/persist"]
+members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/persist", "crates/terminal"]
+exclude = ["third_party/alacritty_terminal"]
 resolver = "3"
 
 [workspace.package]

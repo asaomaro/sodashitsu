@@ -1,0 +1,12 @@
+[package]
+name = "sodashitsu-terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", path = "../../third_party/alacritty_terminal", default-features = false }
+
+[dev-dependencies]
+serde_json.workspace = true

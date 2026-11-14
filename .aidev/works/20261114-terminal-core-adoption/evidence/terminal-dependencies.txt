@@ -1,0 +1,40 @@
+sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+└── alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    ├── base64 v0.22.1
+    ├── bitflags v2.13.2
+    ├── home v0.5.12
+    ├── libc v0.2.191
+    ├── log v0.4.35
+    ├── parking_lot v0.12.5
+    │   ├── lock_api v0.4.14
+    │   │   └── scopeguard v1.2.0
+    │   └── parking_lot_core v0.9.12
+    │       ├── cfg-if v1.0.5
+    │       ├── libc v0.2.191
+    │       └── smallvec v1.16.5
+    ├── polling v3.11.0
+    │   ├── cfg-if v1.0.5
+    │   └── rustix v1.1.6
+    │       ├── bitflags v2.13.2
+    │       └── linux-raw-sys v0.12.1
+    ├── regex-automata v0.4.18
+    │   ├── aho-corasick v1.1.5
+    │   │   └── memchr v2.8.3
+    │   ├── memchr v2.8.3
+    │   └── regex-syntax v0.8.11
+    ├── rustix v1.1.6 (*)
+    ├── rustix-openpty v0.2.0
+    │   └── rustix v1.1.6 (*)
+    ├── signal-hook v0.4.6
+    │   ├── libc v0.2.191
+    │   └── signal-hook-registry v1.4.8
+    │       ├── errno v0.3.15
+    │       │   └── libc v0.2.191
+    │       └── libc v0.2.191
+    ├── unicode-width v0.2.3
+    └── vte v0.15.0
+        ├── arrayvec v0.7.8
+        ├── bitflags v2.13.2
+        ├── cursor-icon v1.2.0
+        ├── log v0.4.35
+        └── memchr v2.8.3

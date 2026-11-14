@@ -23,7 +23,7 @@
       依存: T1
       AC: AC2, AC3, AC4
       点検: taskcheck（width/inactive readonly/resize defaultとopt-in）、local commit
-- [ ] T3: Config/limits/予算/処理とnative responseの有限Session
+- [x] T3: Config/limits/予算/処理とnative responseの有限Session
       対象: crates/terminal/Cargo.toml/src/{lib,widths}.rs、Cargo.toml/lock、crates/terminal/tests/session.rs（新規）。design API/異常系、architecture Session/EventSink。
       依存: T2
       AC: AC2, AC3, AC4, AC5
