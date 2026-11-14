@@ -1,0 +1,18 @@
+{
+  "package": "serde_json",
+  "version": "1.0.154",
+  "sources": [
+    {
+      "path": "src/de.rs",
+      "sha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5"
+    },
+    {
+      "path": "src/read.rs",
+      "sha256": "523eec008a92c1be499978ee96bce7a8dc7d6ddff9a63b5ed404c19d01fb953a"
+    },
+    {
+      "path": "src/raw.rs",
+      "sha256": "0e6ae2ade492a3c5c090dfaf31f03ff4e54123a5a47b59def5f1b3dcc035a2e3"
+    }
+  ]
+}

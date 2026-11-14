@@ -126,3 +126,6 @@ pub fn encode_snapshot_frame(
     frame.extend_from_slice(text.as_bytes());
     Ok(frame)
 }
+
+#[cfg(feature = "json")]
+pub mod raw_json;

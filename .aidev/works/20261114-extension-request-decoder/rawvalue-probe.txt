@@ -1,0 +1,5 @@
+$ cargo run --manifest-path .aidev/tmp/raw-probe/Cargo.toml --offline --quiet
+raw object: 3 keys; raw first key "method"
+raw object: 3 keys; raw first key "\ud800"
+raw deep JSON: 32768 levels accepted without tree recursion; 65570 bytes
+Pinned serde_json=1.0.154 raw_value, serde=1.0.229. Probe source archived alongside this output.
