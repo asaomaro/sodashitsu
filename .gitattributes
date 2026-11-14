@@ -15,3 +15,5 @@ fixtures/** -text
 .aidev/works/20261114-rust-migration/evidence/** -text
 fixtures/perf/*.bin binary
 .aidev/works/20261114-contract-baseline-inventory/test-result.md whitespace=-blank-at-eol
+
+.aidev/works/**/workspace-tests.txt whitespace=-blank-at-eof

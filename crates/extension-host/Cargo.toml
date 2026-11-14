@@ -40,3 +40,7 @@ required-features = ["test-support"]
 [[example]]
 name = "flow_smoke"
 required-features = ["test-support"]
+
+[[example]]
+name = "request_smoke"
+required-features = ["test-support"]

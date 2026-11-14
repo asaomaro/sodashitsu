@@ -1,6 +1,6 @@
 # Rust binary frame の互換検証
 
-現在の Rust 成果物は診断用コーデックと CLI のみ。Rust サーバ、既存 sodactl 全コマンド、TUI/desktop は未実装。
+現在の Rust 成果物は診断用コーデック/CLIと拡張hostの部品。Rust サーバ、既存 sodactl 全コマンド、TUI/desktop は未実装。
 既存 `soda`/`sodactl` への置換インストールはしない。実利用の state-dir や pane を操作しない。
 
 開発には Rust 1.100.0（rust-toolchain.toml）、fmt/clippy が必要。smoke の検証側には Python3 を使う。
@@ -58,14 +58,14 @@ Rustテストではpush/next/drainごとの結果とheldBytesを照合し、分�
 `capture-oracle.mjs`（extension-line-codec work）でhashを確認して再採取できる。
 
 既定featureのextension-host crateは行codec、launchの環境/Node探索、flowの同期rate/outboxを公開する。opt-inのprocess transportは次節を参照。
-JSONのメソッド検証、設定済み拡張の承認/scope/流量/coalesce/再起動を担うhost controllerは未実装。
+JSONのメソッド別検証、設定済み拡張の承認/scope/流量/coalesce/再起動を担うhost controllerは未実装。
 完成行のqueue全体をこのcodecだけで制限するものではない。基本のqueue制限・process起動/停止は次節のprocess featureで扱う。設定済み拡張の承認/scope/rate/coalesce/restartは上位host controllerの後続実装で扱う。
 
 ## Linux の拡張process transport
 
 `crates/extension-host` の `process` featureで、明示したprogram/args/cwd/envの子を起動し、
 有界stdin/stdout/stderrと停止/終了を扱える。既存拡張の設定を自動で読んで動かすhost controllerは未実装。
-環境フィルタ/Node探索はlaunch module、同期rate/coalesce/outboxはflow moduleで実装済み。承認/scope controller、JSON API、rateの受信pump連結、restart、配布は後続。
+環境フィルタ/Node探索はlaunch module、同期rate/coalesce/outboxはflow moduleで実装済み。承認/scope controller、JSON routing API、rateの受信pump連結、restart、配布は後続。
 
 ```sh
 cargo test --workspace --all-features --locked
@@ -131,3 +131,16 @@ smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送
 ## 契約台帳と性能入力
 
 [契約台帳](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。`./scripts/smoke --contracts`は台帳の構造/証跡hashと固定perf入力の一致を検査し、source再実行やformal性能合格とは区別する。
+
+## 拡張要求のJSON header
+
+optional `json` featureはprotocolのserde/serde_json RawValueを使い、method/id/paramsの外枠を検証します。既定featureはstdのみです。`test-support`は`json`も含みます。method/id文字列は1–64 UTF16 code units、数値idは有限f64。孤立surrogate、重複propertyの最後の値、-0/Number丸めを原典85ケースと比較しています。
+
+```sh
+cargo test -p sodashitsu-extension-host --features json --test requests
+./scripts/smoke --requests
+```
+
+`RequestDecoder`は連続不正行を20まで数え、停止要求をstickyにします。有効headerを解析した時点で0へ戻し、その後の内部handler障害だけを1加算します。通常の未知methodや業務エラーで加算するAPIではありません。4つの旧実装traceの全stepを比較しています。実Node/native fixtureもinvalid UTF8/4MiB超/不正JSON/reset/停止後の無視を通します。停止実行は上位controllerの責任で、smokeは判定後の子のEOFと回収を確認します。
+
+paramsは元の行を借用したraw JSONです。overflow→null等のJS stringify正規化や重複fieldの除去は行いません。forward/replyへの直結は未実装です。RawJsonの構文検証はtreeを展開せず、32,768階層を検証します。直接APIの入力上限は呼出側の責任です。processでは既存4MiB LineReaderを通し、借用中はpacket/byte予算を保持します。request部品の追加をhost全体のrouting/承認/scope/pump/restart完成とは扱いません。

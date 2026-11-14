@@ -13,7 +13,7 @@
       依存: T1
       AC: AC1, AC3, AC4
       点検: 独立taskcheck（受信validation/state）、local commit
-- [ ] T3: Node/nativeの実request fixtureとsmoke、既定/optional境界の文書
+- [x] T3: Node/nativeの実request fixtureとsmoke、既定/optional境界の文書
       対象: crates/extension-host/src/bin/fixture.rs/examples/request_smoke.rs、Cargo.toml、fixtures/process/requests.mjs、scripts/smoke、.aidev/config.yml、README.md、AGENTS.md、docs/compat.md、docs/migration/progress.md。research A4。
       依存: T2
       AC: AC4

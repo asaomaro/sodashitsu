@@ -78,6 +78,27 @@ fn main() {
                 io::stdout().flush().unwrap();
             }
         }
+        "requests" => {
+            let mut out = io::stdout().lock();
+            out.write_all(b"\xff\nx\n").unwrap();
+            out.write_all(&vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap();
+            out.write_all(b"\n").unwrap();
+            out.write_all(b"{\"method\":\"m\",\"id\":\"\\ud800\",\"params\":{\"x\":1e400}}\n")
+                .unwrap();
+            for _ in 0..19 {
+                out.write_all(b"x\n").unwrap();
+            }
+            out.write_all(b"{\"method\":\"m\"}\n").unwrap();
+            for _ in 0..20 {
+                out.write_all(b"x\n").unwrap();
+            }
+            out.write_all(b"{\"method\":\"after-stop\"}\n").unwrap();
+            out.flush().unwrap();
+            // Keep the leader alive until the test requests shutdown.
+            for line in io::stdin().lock().lines() {
+                let _ = line.unwrap();
+            }
+        }
         "echo" => {
             for line in io::stdin().lock().lines() {
                 println!("{}", line.unwrap());
