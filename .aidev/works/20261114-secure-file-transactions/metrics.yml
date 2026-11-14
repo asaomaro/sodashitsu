@@ -43,3 +43,4 @@ events:
   - { ts: 2026-11-14T09:20:36Z, phase: review, event: approved, metrics: { must: 0, should: 0, nit: 0, ac_total: 5, ac_covered: 5, tasks_no_ac: 0, tasks_ac_none: 0 } }
   - { ts: 2026-11-14T09:20:36Z, phase: deliver, event: start }
   - { ts: 2026-11-14T09:20:51Z, phase: deliver, event: approved, metrics: { files_changed: 43, insertions: 4225, deletions: 7, remote: none } }
+  - { ts: 2026-11-14T09:21:23Z, phase: deliver, event: approved, metrics: { files_changed: 43, insertions: 4227, deletions: 7, remote: none, amend: yes } }
