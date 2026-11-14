@@ -1,0 +1,7 @@
+{
+  "fixture_sha256": "c9a3e2fdbc019fd09b14a8aef3ec241b461b0111c1a19b0febefc0a03bb1171e",
+  "byte_identical": true,
+  "output": "config oracle: 157 parser cases, 746 Unicode ranges, 15 digests, 8 keys, 9 lookups, 10+9 reads\n",
+  "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "reference_tracked_status": ""
+}

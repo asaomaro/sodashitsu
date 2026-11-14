@@ -37,7 +37,7 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       依存: T5
       AC: AC5
       点検: cross/finalへ集約、targeted smoke後local commit
-- [ ] T7: 全体検証/独立最終review/着地（test/review工程で消化）
+- [x] T7: 全体検証/独立最終review/着地（test/review工程で消化）
       対象: 現work test-result/review/evidence、fmt/clippy/allfeatures tests/default+release/外部worktreeの全configured smokes、source hash/HEADclean/oracle再採取。
       依存: T6
       AC: AC1, AC2, AC3, AC4, AC5

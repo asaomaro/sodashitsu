@@ -1,0 +1,12 @@
+{
+  "head": "29e437dfe72b1463c308958a0b23cd4589c8e029",
+  "external_worktree": "/tmp/soda-config-external-04z55fo7/worktree",
+  "root": "/workspaces/sodashiitsu-rust",
+  "commands": 10,
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "temp_fs": "ext2/ext3",
+  "config_sha256": "1e3719e15403be790a9f627b008eb30a1aca55c6b5960ba6c34d2c15c17683e9",
+  "cargo_target_dir": "/workspaces/sodashiitsu-rust/target",
+  "exit": 0,
+  "config_restored": true
+}

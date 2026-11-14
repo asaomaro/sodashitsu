@@ -60,3 +60,9 @@
 - 決定: 承認は既存sessionRootへlockをcreate-newし、directory自体が無ければ失敗。missing対応は承認fileの欠損。状態は元atomic helperがmkdir recursiveするため新規private directoryを作れる。
 - 理由 / 代替案: 原典の責任差を維持する。状態ではpinしたparentにread_atするため準備dirを読込前に作るが、取消でtarget commitは始めず、空準備dirが残り得る共通契約を継承する。
 - 影響: 上位session作成が承認directoryを準備する。state-dirを勝手にchmodせず、既存の不適切なowner/modeは共通層が拒否する。
+
+## D12: 共通persistを二重計上せずlocal deliverして続行
+- 背景: 本workのT1–T3とT4–T6の間に共通persist別workが入り着地済み。単純なbase..HEAD全体は依存workまで再計上する。
+- 決定: delivery_scope.pyで本workのcommit/file集合を固定し、共有fileのbaseは依存work差分だけを3way適用した仮想baseと比較する。独立した末尾追加は元baseへ適用する。Cargo.lockの近接hunkはpackage単位で共通workの追加/削除だけを反映し、既存package変更は拒否する。実index/historyを書換えず、diff numstatとscope JSONを証跡へ残す。
+- 理由 / 代替案: 依存workの実装規模を本workの分母へ重複させず、全taskのlocal履歴を保持する。残るapproved metric/state追加行も実diffで照合する。
+- 影響: tracker none、remote未設定につき外部issue/default remote照合は省略。途中push/PR/squash/rebaseは行わない。f9bf048/024948b/dc09bc5/c128a94/70253b4/29e437dを保持し、local deliver後は上位hostのJSON正規化/応答境界の未完了作業へ進む。親T4/T6は未完了。
