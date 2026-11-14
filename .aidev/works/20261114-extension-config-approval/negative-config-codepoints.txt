@@ -1,0 +1,39 @@
+$ revert only Zod code-point length fix; cargo test --features config --test config every_original_config_case
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running tests/config.rs (target/debug/build/sodashitsu-extension-host/5329b18b382c2d29/out/config-5329b18b382c2d29)
+
+running 1 test
+test every_original_config_case ... FAILED
+
+failures:
+
+---- every_original_config_case stdout ----
+
+thread 'every_original_config_case' (1204399) panicked at crates/extension-host/tests/config.rs:49:9:
+assertion `left == right` failed: "description-101-emoji"
+  left: Object {"entries": Array [], "problem": String("extensions.json: extensions[0].description: 説明は 200 文字までです")}
+ right: Object {"entries": Array [Object {"allow": Array [], "command": String("echo synthetic"), "cwd": Null, "description": String("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"), "enabled": Bool(true), "id": String("hello"), "onUnresponsive": String("pass")}], "problem": Null}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    every_original_config_case
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test config`
+exit=101
+fixed source restored byte-for-byte, sha256=9a3d0548ecd0bb29af378236508bb0a01b63086176329d15b73809eb02d04d72
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/config.rs (target/debug/build/sodashitsu-extension-host/5329b18b382c2d29/out/config-5329b18b382c2d29)
+
+running 4 tests
+test codepoint_limits_and_no_payload_in_debug ... ok
+test bounded_input_deep_unknown_and_last_wins ... ok
+test path_flavors_match_original_node_path_variants ... ok
+test every_original_config_case ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -330,8 +330,24 @@
       "sha256": "75a5f9b5aabd2ca2c6ec5f347e23ff9844183629bdae017ab4eea7713871ec0d"
     }
   ],
-  "transformation": "TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. No extension execution.",
+  "transformation": "TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. Windows pathCases redirect only node:path to a win32 export shim. No extension execution.",
   "stringNormalization": "Ill-formed UTF16 strings in oracle metadata/expected values use {$utf16:[code units]}; JSON source text strings are unchanged.",
+  "libraries": [
+    {
+      "package": "zod",
+      "version": "4.6.5",
+      "sources": [
+        {
+          "path": "v4/core/checks.js",
+          "sha256": "bc42543274218aa7ef72192b3218d2a4a399e53df8de240a04d9ff275096f563"
+        },
+        {
+          "path": "v4/core/util.js",
+          "sha256": "728f52b496620336775eafcdb91c0a574380086e53f215b55c58eedc1422c49c"
+        }
+      ]
+    }
+  ],
   "atomicTimeoutProbe": {
     "transformation": "Only atomicFile import redirected to a gate before original writeFileAtomic; no ApprovalStore body edits.",
     "gateSourceSha256": "1855727671e15762e6d06816c4117909cda5d18a6bc4b7be2499c2f11f96e679",
@@ -2591,6 +2607,483 @@
       }
     }
   ],
+  "edgeCases": [
+    {
+      "name": "view-id-empty",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"\",\"title\":\"Synthetic\",\"placements\":[\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].id: Invalid string: must match pattern /^[a-z0-9][a-z0-9_-]{0,63}$/"
+      }
+    },
+    {
+      "name": "view-id-type",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":1,\"title\":\"Synthetic\",\"placements\":[\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].id: 型が違います（string にしてください）"
+      }
+    },
+    {
+      "name": "view-assistant-null",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\"],\"assistant\":null}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].assistant: 型が違います（boolean にしてください）"
+      }
+    },
+    {
+      "name": "view-requires-null",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\"],\"requiresProject\":null}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].requiresProject: 型が違います（boolean にしてください）"
+      }
+    },
+    {
+      "name": "view-terminal-null",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\"],\"terminal\":null}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].terminal: 型が違います（object にしてください）"
+      }
+    },
+    {
+      "name": "view-terminal-empty",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\"],\"terminal\":{}}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].terminal.format: Invalid option: expected one of \"text\"|\"markdown\"|\"html\""
+      }
+    },
+    {
+      "name": "view-target-number",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\"],\"targets\":[1]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].targets[0]: Invalid option: expected one of \"tab\"|\"pane\""
+      }
+    },
+    {
+      "name": "view-eight-placements",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"Synthetic\",\"placements\":[\"right\",\"right\",\"right\",\"right\",\"right\",\"right\",\"right\",\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].placements: Too big: expected array to have <=7 items"
+      }
+    },
+    {
+      "name": "tab-mobile-invalid",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"tabView\":{\"title\":\"Synthetic\",\"display\":\"main\",\"mobileDisplay\":\"x.y\"}}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].tabView.mobileDisplay: Invalid string: must match pattern /^[A-Za-z0-9_-]{1,32}$/"
+      }
+    },
+    {
+      "name": "tab-requires-null",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"tabView\":{\"title\":\"Synthetic\",\"display\":\"main\",\"requiresProject\":null}}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].tabView.requiresProject: 型が違います（boolean にしてください）"
+      }
+    },
+    {
+      "name": "views-before-enabled",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"\",\"title\":\"Synthetic\",\"placements\":[\"right\"]}],\"enabled\":null}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].id: Invalid string: must match pattern /^[a-z0-9][a-z0-9_-]{0,63}$/"
+      }
+    },
+    {
+      "name": "title-40-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"placements\":[\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "views": [
+              {
+                "id": "view",
+                "title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+                "placements": [
+                  "right"
+                ]
+              }
+            ],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "description-100-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"description\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "description-101-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"description\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "description-200-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"description\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "description-201-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"description\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].description: 説明は 200 文字までです"
+      }
+    },
+    {
+      "name": "title-80-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"placements\":[\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "views": [
+              {
+                "id": "view",
+                "title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+                "placements": [
+                  "right"
+                ]
+              }
+            ],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "title-81-emoji",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"views\":[{\"id\":\"view\",\"title\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"placements\":[\"right\"]}]}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].views[0].title: Too big: expected string to have <=80 characters"
+      }
+    },
+    {
+      "name": "command-1024-points",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": null
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "name": "command-1025-points",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀\"}]}",
+      "scope": "user",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].command: コマンドは 1024 文字までです"
+      }
+    }
+  ],
+  "pathCases": [
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "/"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "/"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/tmp/a\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "/tmp/a"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/tmp/a\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "/tmp/a"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"relative\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"relative\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"C:\\\\temp\\\\a\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"C:\\\\temp\\\\a\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "C:\\temp\\a"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"C:temp\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"C:temp\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"\\\\rooted\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"\\\\rooted\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "\\rooted"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"\\\\\\\\srv\\\\share\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"\\\\\\\\srv\\\\share\"}]}",
+      "expected": {
+        "entries": [
+          {
+            "id": "hello",
+            "command": "echo synthetic",
+            "description": null,
+            "enabled": true,
+            "allow": [],
+            "onUnresponsive": "pass",
+            "cwd": "\\\\srv\\share"
+          }
+        ],
+        "problem": null
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"1:\\\\invalid\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"1:\\\\invalid\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd は絶対パスにしてください"
+      }
+    },
+    {
+      "flavor": "posix",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/tmp/\\ud800\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd に使えない文字が含まれます"
+      }
+    },
+    {
+      "flavor": "windows",
+      "text": "{\"extensions\":[{\"id\":\"hello\",\"command\":\"echo synthetic\",\"cwd\":\"/tmp/\\ud800\"}]}",
+      "expected": {
+        "entries": [],
+        "problem": "extensions.json: extensions[0].cwd: cwd に使えない文字が含まれます"
+      }
+    }
+  ],
+  "pathShimSourceSha256": "618a1c178b339dccae1b5bcb2d1d525d32cf13c2a6df9d3495d55ea4a909a210",
   "forbiddenRanges": [
     [
       0,

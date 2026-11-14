@@ -11,8 +11,8 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       依存: なし
       AC: AC1, AC3
       点検: 独立taskcheck（共有JSON/Unicode/上限）、local commit
-- [ ] T2: extensions.jsonのstrict schema/default/diagnosticとtyped ValidatedEntry
-      対象: crates/extension-host/src/config/{mod,fields,schema}.rs、tests/config.rs、Cargo.toml（config/json）。research A1/F1–F3。
+- [x] T2: extensions.jsonのstrict schema/default/diagnosticとtyped ValidatedEntry
+      対象: crates/extension-host/src/config/{mod,fields,schema}.rs、tests/config.rs、fixtures/extensions/config-approval.json/capture-config.mjs追加境界、Cargo.toml（config/json）。research A1/F1–F3。
       依存: T1
       AC: AC1
       点検: 独立taskcheck（設定/許可入力）、local commit

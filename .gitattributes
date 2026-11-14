@@ -17,3 +17,5 @@ fixtures/perf/*.bin binary
 .aidev/works/20261114-contract-baseline-inventory/test-result.md whitespace=-blank-at-eol
 
 .aidev/works/**/workspace-tests.txt whitespace=-blank-at-eof
+
+.aidev/works/**/negative-*.txt whitespace=-blank-at-eof

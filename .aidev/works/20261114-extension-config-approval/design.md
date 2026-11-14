@@ -20,7 +20,7 @@ research F1–F14/A1–A5が索引。fixtures/extensions/config-approval.jsonは
 
 ## JSON/schemaの順
 1. syntaxをRawValueで検証し、object fieldはUTF16 keyでlast-wins、JSと同じarray-index key→insertion順。unknown fieldはsafeKeyNameのみ、本文を診断へ含めない。
-2. File/Entryのschema定義順にfirst issueを生成。string UTF16長、id/displayのASCII regex、command trim→禁止文字、enum/bool/array/strict object、tabView/viewsの制約を再現する。array lengthエラーよりinvalid要素のissueが先。schema通過後だけduplicate id/allow/project cwdを順に確認。
+2. File/Entryのschema定義順にfirst issueを生成。string code point長（固定Zod4.6.5の挙動、D5）、id/displayのASCII regex、command trim→禁止文字、enum/bool/array/strict object、tabView/viewsの制約を再現する。array lengthエラーよりinvalid要素のissueが先。schema通過後だけduplicate id/allow/project cwdを順に確認。
 3. Forbidden tableは原典Node Unicode17の746rangeを固定しbinary search。別Unicode版の推測で置換しない。trimの空白集合はJS規則で別に判定する。
 4. inputは有限。未知deep subtreeはRawValueでborrow/skipし、schemaで実際に扱う深さだけを歩く。再帰Value treeを作らない。
 

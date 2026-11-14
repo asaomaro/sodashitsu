@@ -19,7 +19,7 @@ W2aのprocess/launch/flow/request/logは移植済み。設定を承認済み実�
 既存Vue/Python/Node拡張方針と実体UUIDを維持する。stdioのrequest idやextension labelはUUIDと混同しない。実source/live/stateは不変更、試験は一時dirのみ。
 
 ## 完了条件
-- [ ] AC1: 原典の設定parserを実行した出所付きoracleと、default/strict項目/UTF16長/禁止文字/allow/view定義/duplicate/cwd/user-project差を比較する。未知/不正値を実行可能なentryとして返さない。
+- [ ] AC1: 原典の設定parserを実行した出所付きoracleと、default/strict項目/Unicode長（手書きlengthとZod code pointを区別）/禁止文字/allow/view定義/duplicate/cwd/user-project差を比較する。未知/不正値を実行可能なentryとして返さない。
 - [ ] AC2: bounded file readのmissing/symlink/非通常/owner/mode/size/UTF8/競合を一時dirで確認する。rootの正規化とproject設定の境界を原典へ照合し、曖昧/読めない入力を拒否する。
 - [ ] AC3: entry digest/instance keyと承認lookupの優先順位・以前の承認/拒否情報を原典oracleへ照合し、設定変更/取消/壊れた記録/将来版をfail closedにする。
 - [ ] AC4: 承認/無効状態の保存形式を保持し、同時更新/自分のlock喪失/古いlock/atomic更新/取消/timeoutと期限後の副作用防止を試験する。上位起動直前再確認のAPI責務を明記する。

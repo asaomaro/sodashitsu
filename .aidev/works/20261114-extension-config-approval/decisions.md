@@ -17,3 +17,9 @@
 - 決定: 読込/lookup/明示revokeはこのlegacy文字列を保持する。256超の自動trimで非ISO atを比較する必要がある場合はLegacyOrderingRequiredを明示し書換えず返す。通常storeが生成するISO timestampはUTF16順で原典に一致する。
 - 理由 / 代替案: Node backendを追加せず、同等でないcollationで既存承認を黙って削除しない。完全任意atのlocale順同等はこのsliceで未検証として残す。
 - 影響: requirements/design/testに制約を明記し、全体T4/T12で実在データと最終互換範囲を確認する。中間workを全体完了へ読み替えない。
+
+## D5: Zodのcode point長と手書きUTF16長を区別
+- 背景: 基本ASCII157caseでは見えなかった長さ差をemoji追加oracleで検出。Zod4.6.5 checks/utilの一次実装を確認した。
+- 決定: 設定/保存schemaのstring min/maxはcode points、request headerやroot/logの手書きlengthはUTF16。UTF16保有/escapeは変更しない。
+- 理由 / 代替案: 一律UTF16上限にすると旧環境で有効なemoji設定を拒否する。
+- 影響: 初稿researchの長さ断定を追加記録で訂正し、design/requirementsを更新。追加20edgeCasesで区別を検証。

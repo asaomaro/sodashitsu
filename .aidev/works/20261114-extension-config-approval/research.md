@@ -41,3 +41,9 @@ Node Intl.Collator既定はen-US/variant/default/numeric=false、ICU78.3/CLDR48.
 
 ## fixtureのUTF16表現
 Rust serde Valueでgolden全体を読むtest harnessがstateの孤立surrogate値で拒否されたため、oracle metadata/expectedに含まれるill-formed UTF16だけを{$utf16:[units]}で保存する。元のJSON source textはbackslash列のまま変更しない。semanticsは同じunitsで照合し、U+FFFDへの置換で期待値を変えない。capture artifactのstringNormalizationに明記。
+
+## T2追加境界
+基本157caseに加え、view id/default error/assistant/terminal/targets/shape順とemoji長の14edgeCases、および元parserのnode:path importだけをwin32 export shimへ替えた18pathCasesを採取する。共通source bodyは不変、shim hash/変換方法をfixtureに記録。PathFlavorの純粋検証で、Windows実filesystem検証の代用ではない。
+
+## T2一次確認: Zod文字数はcode point
+追加emoji oracleでdescription101個がacceptedになり、初稿F1の「JS UTF16長」が誤りと判明。rootが原典依存Zod4.6.5のv4/core/checks.js:265–312とutil.js:604 codePointLengthを直読。Zod string min/maxはUnicode code points（有効surrogate pairは1、孤立unitは1）。手書きparseExtRequestのlength/log slice/root discoveryのreal.lengthはUTF16のまま。この違いを実装/文書へ反映する。fixtureにZod2source hashと追加6境界、計20edgeCasesを採取。unplanned lookupはScope再利用の探索とZod内部確認の2件。
