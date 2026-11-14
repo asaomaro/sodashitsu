@@ -1,0 +1,16 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded vt100 v0.18.1
+vt100 #terminal #vt100
+Library for parsing terminal data
+version: 0.18.1
+license: MIT
+rust-version: 1.85
+documentation: https://docs.rs/vt100/0.18.1
+homepage: https://github.com/doy/vt100-rust
+repository: https://github.com/doy/vt100-rust
+crates.io: https://crates.io/crates/vt100/0.18.1
+features:
+ +default     = [std]
+  std         = [vte/std]
+  embedded-io = [dep:embedded-io]

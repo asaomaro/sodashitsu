@@ -1,0 +1,4 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-core-adoption/probe/vendor/alacritty_terminal)
+   Compiling soda-terminal-adoption-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-core-adoption/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running `/tmp/soda-terminal-kernel-probe-target/debug/soda-terminal-adoption-probe .aidev/works/20261114-terminal-core-adoption/evidence/terminal-oracle.json`

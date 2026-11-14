@@ -1,0 +1,15 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded alacritty_terminal v0.26.0
+alacritty_terminal
+Library for writing terminal emulators
+version: 0.26.0
+license: Apache-2.0
+rust-version: 1.85.0
+documentation: https://docs.rs/alacritty_terminal/0.26.0
+homepage: https://alacritty.org
+repository: https://github.com/alacritty/alacritty
+crates.io: https://crates.io/crates/alacritty_terminal/0.26.0
+features:
+ +default = [serde]
+  serde   = [dep:serde, bitflags/serde, vte/serde]

@@ -1,0 +1,30 @@
+{
+  "original_term_sha256": "94be91817bec509ddb229fc83093fcbc044bd0929fb8758b236c939cb21df647",
+  "prototype_term_sha256": "3f1aff8d64923169da1351876d7451e0400428792a41085dad5025ee64dd63b2",
+  "unchanged_sources": [
+    "src/vi_mode.rs",
+    "src/thread.rs",
+    "src/lib.rs",
+    "src/selection.rs",
+    "src/event_loop.rs",
+    "src/index.rs",
+    "src/sync.rs",
+    "src/event.rs",
+    "src/grid/storage.rs",
+    "src/grid/resize.rs",
+    "src/grid/row.rs",
+    "src/grid/mod.rs",
+    "src/grid/tests.rs",
+    "src/term/cell.rs",
+    "src/term/color.rs",
+    "src/term/search.rs",
+    "src/tty/mod.rs",
+    "src/tty/unix.rs",
+    "src/tty/windows/child.rs",
+    "src/tty/windows/mod.rs",
+    "src/tty/windows/conpty.rs",
+    "src/tty/windows/blocking.rs"
+  ],
+  "generator_reproduces_exact_bytes": true,
+  "note": "Research-only; three opt-in hooks, no production adoption."
+}

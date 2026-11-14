@@ -1,0 +1,406 @@
+{
+  "note": "Native vt100 built-in state_formatted replayed into original XtermMirror. This is not a proposed compatibility serializer.",
+  "sources": {
+    "packages/server/src/terminal/Mirror.ts": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+    "packages/server/src/terminal/cellPixels.ts": "7c7da65ecc5c70c977b01af91651884bff562fb6f888dee65a01f5cc7296bf42",
+    "packages/protocol/src/theme.ts": "01c0f1dda869c656bf6e7af8b2c5db0ac886958c8029e855b0d95c844578f63f",
+    "packages/tui/src/term/PaneTerminal.ts": "2e7b767f2cfe34c970e85f81e6035e62b4f2a41d6afb3b4127c726747a09ab1e"
+  },
+  "cases": [
+    {
+      "name": "empty",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "plain",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "wrap",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "history",
+      "liveDifferences": [
+        "activeLinks",
+        "active",
+        "normal",
+        "plainText"
+      ],
+      "legacyReplayDifferences": [
+        "activeLinks",
+        "active",
+        "normal",
+        "plainText"
+      ]
+    },
+    {
+      "name": "tabs-cr-bs",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "erase",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "cursor-save",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "scroll-region",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "attributes",
+      "liveDifferences": [
+        "active",
+        "normal"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal"
+      ]
+    },
+    {
+      "name": "underline",
+      "liveDifferences": [
+        "active",
+        "normal"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal"
+      ]
+    },
+    {
+      "name": "alt",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "alternate",
+        "plainText",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "alternate",
+        "plainText",
+        "logical"
+      ]
+    },
+    {
+      "name": "alt-roundtrip",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "modes",
+      "liveDifferences": [
+        "modes"
+      ],
+      "legacyReplayDifferences": [
+        "modes"
+      ]
+    },
+    {
+      "name": "origin",
+      "liveDifferences": [
+        "modes"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "modes"
+      ]
+    },
+    {
+      "name": "title-progress-cwd",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "osc9-cwd",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "osc8-link",
+      "liveDifferences": [
+        "activeLinks",
+        "active",
+        "normal"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal"
+      ]
+    },
+    {
+      "name": "queries",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "unanswered",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "pixel-queries",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "color-queries",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "appearance-grouped",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "ris",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "decstr",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "cjk",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "emoji",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "combining",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "zwj",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "regional",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "variation",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "resize-reflow",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ]
+    },
+    {
+      "name": "resize-alt",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "insert-write",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "logical"
+      ]
+    },
+    {
+      "name": "wrap-disabled",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "bottom",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "bottom",
+        "logical"
+      ]
+    },
+    {
+      "name": "reverse-wrap",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "bottom",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "modes",
+        "plainText",
+        "bottom",
+        "logical"
+      ]
+    },
+    {
+      "name": "focus",
+      "liveDifferences": [
+        "modes"
+      ],
+      "legacyReplayDifferences": [
+        "modes"
+      ]
+    },
+    {
+      "name": "erase-attributes",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "wide-border",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ]
+    },
+    {
+      "name": "metadata-reset",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "width-growth",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "logical"
+      ]
+    },
+    {
+      "name": "grow-pending-wrap",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "rows-grow-pending-wrap",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "rows-shrink",
+      "liveDifferences": [
+        "activeLinks",
+        "active",
+        "normal",
+        "plainText",
+        "bottom",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "activeLinks",
+        "active",
+        "normal",
+        "plainText",
+        "bottom",
+        "logical"
+      ]
+    },
+    {
+      "name": "overline",
+      "liveDifferences": [
+        "active",
+        "normal"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal"
+      ]
+    },
+    {
+      "name": "indexed-low",
+      "liveDifferences": [
+        "active",
+        "normal"
+      ],
+      "legacyReplayDifferences": []
+    },
+    {
+      "name": "one-column-wide",
+      "liveDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "bottom",
+        "logical"
+      ],
+      "legacyReplayDifferences": [
+        "active",
+        "normal",
+        "plainText",
+        "bottom",
+        "logical"
+      ]
+    },
+    {
+      "name": "split-controls",
+      "liveDifferences": [],
+      "legacyReplayDifferences": []
+    }
+  ]
+}

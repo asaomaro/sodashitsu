@@ -1,0 +1,7 @@
+   Compiling soda-terminal-adoption-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-core-adoption/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running `/tmp/soda-terminal-adoption-target/debug/soda-terminal-adoption-probe .aidev/works/20261114-terminal-core-adoption/evidence/terminal-oracle.json`
+
+thread 'main' (2303076) panicked at /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alacritty_terminal-0.26.0/src/grid/mod.rs:439:30:
+index out of bounds: the len is 1 but the index is 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

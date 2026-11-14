@@ -1,0 +1,69 @@
+    Updating crates.io index
+     Locking 60 packages to highest Rust 1.100.0 compatible versions
+ Downloading crates ...
+  Downloaded home v0.5.12
+  Downloaded rustix-openpty v0.2.0
+  Downloaded base64 v0.22.1
+  Downloaded cursor-icon v1.2.0
+  Downloaded arrayvec v0.7.8
+  Downloaded signal-hook v0.4.6
+  Downloaded vte v0.15.0
+  Downloaded polling v3.11.0
+  Downloaded unicode-width v0.2.3
+   Compiling libc v0.2.191
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling rustix v1.1.6
+   Compiling cfg-if v1.0.5
+   Compiling parking_lot_core v0.9.12
+   Compiling linux-raw-sys v0.12.1
+   Compiling log v0.4.35
+   Compiling arrayvec v0.7.8
+   Compiling cursor-icon v1.2.0
+   Compiling signal-hook v0.4.6
+   Compiling scopeguard v1.2.0
+   Compiling smallvec v1.16.5
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling itoa v1.0.19
+   Compiling regex-syntax v0.8.11
+   Compiling unicode-width v0.2.3
+   Compiling serde_json v1.0.154
+   Compiling base64 v0.22.1
+   Compiling home v0.5.12
+   Compiling lock_api v0.4.14
+   Compiling vte v0.15.0
+   Compiling aho-corasick v1.1.5
+   Compiling vt100 v0.18.1
+   Compiling errno v0.3.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling regex-automata v0.4.18
+   Compiling polling v3.11.0
+   Compiling rustix-openpty v0.2.0
+   Compiling alacritty_terminal v0.26.0
+   Compiling soda-terminal-adoption-probe v0.0.0 (/workspaces/sodashiitsu-rust/.aidev/works/20261114-terminal-core-adoption/probe)
+error[E0283]: type annotations needed
+   --> src/main.rs:19:169
+    |
+ 19 | ...e,events.clone());let mut parser=alacritty_terminal::vte::ansi::Processor::new();
+    |                          ^^^^^^^^^^ ---------------------------------------- type must be known at this point
+    |
+    = note: the type must implement `alacritty_terminal::vte::ansi::Timeout`
+help: the trait `alacritty_terminal::vte::ansi::Timeout` is implemented for `StdSyncHandler`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/vte-0.15.0/src/ansi.rs:457:1
+    |
+457 | impl Timeout for StdSyncHandler {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `Processor`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/vte-0.15.0/src/ansi.rs:271:25
+    |
+271 | pub struct Processor<T: Timeout = StdSyncHandler> {
+    |                         ^^^^^^^ required by this bound in `Processor`
+help: consider giving `parser` an explicit type, where the type for type parameter `T` is specified
+    |
+ 19 |  let events=Events::default();let mut term=Term::new(Config{scrolling_history:c["scrollback"].as_u64().unwrap() as usize,..Config::default()},&size,events.clone());let mut parser: /* Type */=alacritty_terminal::vte::ansi::Processor::new();
+    |                                                                                                                                                                                   ++++++++++++
+
+For more information about this error, try `rustc --explain E0283`.
+error: could not compile `soda-terminal-adoption-probe` (bin "soda-terminal-adoption-probe") due to 1 previous error

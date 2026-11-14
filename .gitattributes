@@ -20,3 +20,6 @@ fixtures/perf/*.bin binary
 
 .aidev/works/**/negative-*.txt whitespace=-blank-at-eof
 .aidev/works/**/t*-tests.txt whitespace=-blank-at-eof
+
+# Unified patch context includes a literal space on blank context lines.
+.aidev/works/20261114-terminal-core-adoption/evidence/kernel-probe.patch -text whitespace=-blank-at-eol
