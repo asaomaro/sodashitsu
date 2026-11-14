@@ -26,15 +26,15 @@ fn effective_dimensions_are_checked_before_allocation_and_resize() {
 fn real_query_overflow_requires_reset_and_never_opens_host_services() {
     let mut s = Session::new(Config::default()).unwrap();
     s.write("abc\x1b[6n").unwrap();
-    assert_eq!(s.take_native_responses(), ["\x1b[1;4R"]);
+    assert_eq!(s.take_responses(), ["\x1b[1;4R"]);
     assert_eq!(s.write(&"\x1b[6n".repeat(1025)), Err(Error::Poisoned));
-    assert_eq!(s.take_native_responses().len(), 1024);
+    assert_eq!(s.take_responses().len(), 1024);
     assert_eq!(s.write(""), Err(Error::Poisoned));
     assert_eq!(s.resize(80, 24), Err(Error::Poisoned));
     s.reset();
     assert!(!s.is_poisoned());
     s.write("\x1b[6n").unwrap();
-    assert_eq!(s.take_native_responses(), ["\x1b[1;1R"]);
+    assert_eq!(s.take_responses(), ["\x1b[1;1R"]);
 }
 
 #[test]
@@ -114,10 +114,7 @@ fn checkpoint_is_immutable_and_replays_both_buffers_history_and_pending_parser()
         another.write(input).unwrap();
         assert_eq!(full_state(&restored), full_state(&another));
     }
-    assert_eq!(
-        restored.take_native_responses(),
-        another.take_native_responses()
-    );
+    assert_eq!(restored.take_responses(), another.take_responses());
     assert!(restored.view().normal().history_lines() > 0);
     assert!(restored.view().normal().cell(-100, 0).is_none());
     assert!(restored.view().normal().cell(0, 100).is_none());
@@ -131,13 +128,13 @@ fn restore_drains_replay_replies_and_reinstates_only_pending_responses() {
     let mut s = Session::new(Config::default()).unwrap();
     for _ in 0..8 {
         s.write(&"\x1b[6n".repeat(500)).unwrap();
-        assert_eq!(s.take_native_responses().len(), 500);
+        assert_eq!(s.take_responses().len(), 500);
     }
     s.write("X\x1b[6n").unwrap();
     let checkpoint = s.checkpoint().unwrap();
     let mut restored = Session::restore(&checkpoint).unwrap();
-    assert_eq!(restored.take_native_responses(), ["\x1b[1;2R"]);
-    assert_eq!(s.take_native_responses(), ["\x1b[1;2R"]);
+    assert_eq!(restored.take_responses(), ["\x1b[1;2R"]);
+    assert_eq!(s.take_responses(), ["\x1b[1;2R"]);
     assert_eq!(full_state(&s), full_state(&restored));
     assert_eq!(s.operation_count(), restored.operation_count());
     assert_eq!(s.accepted_input_bytes(), restored.accepted_input_bytes());

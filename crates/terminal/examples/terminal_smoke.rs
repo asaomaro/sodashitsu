@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut restored = Session::restore(&checkpoint)?;
         assert_eq!(s.view().projection()?, restored.view().projection()?);
         restored.write("\x1b[?1049l\x1b[6n")?;
-        assert!(!restored.take_native_responses().is_empty());
+        assert!(!restored.take_responses().is_empty());
         assert!(!restored.view().alternate_active());
         restored.reset();
         assert_eq!(restored.dimensions(), (16, 3));

@@ -26,5 +26,5 @@
   "src/tty/windows/conpty.rs": "62abd7e72af144ae1f1c359538e18cceaa97741382efa94e001f397510eef416",
   "src/tty/windows/mod.rs": "b08803dae0f192bc6737aff22992a37368ac505c7133554c495ffcacb4116733",
   "src/vi_mode.rs": "9810175da5658888fcc0116c4175ae1c42b0fab232499662f99fa113be4e232d",
-  "src/term/query.rs": "ba7814a01e6d4e7fbb2b09523438ddab534d0fb329b43220a0a3ea086272f174"
+  "src/term/query.rs": "313a0a5dfa45a5ae7a6aa4a158c1451b163fb8f99cd282f73687a48821dc1257"
 }

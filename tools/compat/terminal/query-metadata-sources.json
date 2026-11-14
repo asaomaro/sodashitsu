@@ -14,7 +14,7 @@
   },
   "cases": 133,
   "path_cases": 50,
-  "oracle_sha256": "84949c5a695a6b2b60bc5611e6fcd155da7c0834844376c7aeaa2cc793d21d0b",
+  "oracle_sha256": "10490d6a93041d0686c31e113ca8c45e276e269b467df6b0a4198bddc0b38142",
   "base92_objects_unchanged": true,
   "url_documentation": "https://docs.rs/url/2.5.8/url/struct.Url.html#method.parse",
   "url_version": "2.5.8",

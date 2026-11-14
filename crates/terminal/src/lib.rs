@@ -1,8 +1,12 @@
 //! Bounded-input terminal state adoption layer. Not a live pane or xterm replacement.
-//! Native replies are diagnostics and must not be forwarded as compatible PTY replies.
+//! Compatible query replies and metadata are finite-state observations; live PTY ownership is separate.
 #![forbid(unsafe_code)]
 
+mod metadata;
+mod query;
 mod view;
+pub use metadata::Metadata;
+pub use query::{Appearance, CwdPlatform, HexColor, Palette, QueryContext};
 mod widths;
 pub use view::{Attributes, BufferView, CellData, CellRef, Color, Projection, View};
 
@@ -140,33 +144,55 @@ struct Responses {
     bytes: usize,
     overflow: bool,
 }
-#[derive(Clone, Default)]
-struct EventSink(Arc<Mutex<Responses>>);
+impl Responses {
+    fn push(&mut self, text: String) {
+        if self.overflow {
+            return;
+        }
+        if self.entries.len() >= RESPONSE_COUNT || text.len() > RESPONSE_BYTES - self.bytes {
+            self.overflow = true;
+            return;
+        }
+        self.bytes += text.len();
+        self.entries.push(text);
+    }
+}
+#[derive(Clone)]
+struct EventSink(Arc<Mutex<query::State>>);
+impl Default for EventSink {
+    fn default() -> Self {
+        Self::new(QueryContext::default())
+    }
+}
 impl EventSink {
+    fn new(context: QueryContext) -> Self {
+        Self(Arc::new(Mutex::new(query::State::new(context))))
+    }
     fn poisoned(&self) -> bool {
-        self.0.lock().expect("private response lock").overflow
+        self.0
+            .lock()
+            .expect("private response lock")
+            .responses
+            .overflow
     }
     fn take(&self) -> Vec<String> {
-        let mut q = self.0.lock().expect("private response lock");
-        q.bytes = 0;
-        std::mem::take(&mut q.entries)
+        let mut state = self.0.lock().expect("private response lock");
+        state.responses.bytes = 0;
+        std::mem::take(&mut state.responses.entries)
     }
 }
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
-        let Event::PtyWrite(text) = event else {
-            return;
-        };
-        let mut q = self.0.lock().expect("private response lock");
-        if q.overflow {
-            return;
+        if let Event::PtyWrite(text) = event {
+            self.0
+                .lock()
+                .expect("private response lock")
+                .responses
+                .push(text);
         }
-        if q.entries.len() >= RESPONSE_COUNT || text.len() > RESPONSE_BYTES - q.bytes {
-            q.overflow = true;
-            return;
-        }
-        q.bytes += text.len();
-        q.entries.push(text);
+    }
+    fn send_mirror_event(&self, event: alacritty_terminal::term::query::MirrorEvent<'_>) {
+        self.0.lock().expect("private response lock").event(event);
     }
 }
 
@@ -174,12 +200,15 @@ impl EventListener for EventSink {
 enum Operation {
     Write(String),
     Resize(Size),
+    Context(Box<QueryContext>),
+    NotifyAppearance,
 }
 
 /// Private, in-memory replay checkpoint; not ANSI, a wire protocol, or persistent data.
 #[derive(Clone)]
 pub struct Checkpoint {
     config: Config,
+    initial_context: QueryContext,
     operations: Arc<Vec<Operation>>,
     pending_responses: Responses,
 }
@@ -189,6 +218,7 @@ pub struct Checkpoint {
 /// No child process, PTY, GUI, clipboard access or timer is started.
 pub struct Session {
     config: Config,
+    initial_context: QueryContext,
     size: Size,
     term: Term<EventSink>,
     parser: Processor,
@@ -198,8 +228,11 @@ pub struct Session {
 }
 impl Session {
     pub fn new(config: Config) -> Result<Self, Error> {
+        Self::new_with_context(config, QueryContext::default())
+    }
+    pub fn new_with_context(config: Config, context: QueryContext) -> Result<Self, Error> {
         let size = config.validate()?;
-        let events = EventSink::default();
+        let events = EventSink::new(context);
         let mut term = Term::new(
             NativeConfig {
                 scrolling_history: config.scrollback,
@@ -208,16 +241,17 @@ impl Session {
             &size,
             events.clone(),
         );
-        term.enable_xterm_compatibility();
+        term.enable_mirror_queries();
         term.set_compatibility_width(match config.width {
             WidthProfile::Mirror6 => widths::mirror,
             WidthProfile::Replica11 => widths::replica,
         });
         Ok(Self {
             config,
+            initial_context: context,
             size,
             term,
-            parser: Processor::new(),
+            parser: Processor::new_xterm(),
             events,
             operations: Arc::default(),
             input_bytes: 0,
@@ -249,7 +283,76 @@ impl Session {
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Write(text.to_owned()));
         self.input_bytes += text.len();
-        self.parser.advance(&mut self.term, text.as_bytes());
+        self.advance_input(text);
+        self.healthy()
+    }
+    fn advance_input(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        let mut start = 0;
+        let mut i = 0;
+        while i + 1 < bytes.len() {
+            if bytes[i] == 0xC2 && (0x80..=0x9F).contains(&bytes[i + 1]) {
+                self.parser.advance(&mut self.term, &bytes[start..i]);
+                // C1 introducers/executes abort an existing string before changing state.
+                // ST succeeds; all other sequences start from ground without dispatching a partial body.
+                let canonical: &[u8] = match bytes[i + 1] {
+                    0x84 => b"\x18\x1bD",
+                    0x85 => b"\x18\x1bE",
+                    0x88 => b"\x18\x1bH",
+                    0x90 => b"\x18\x1bP",
+                    0x98 => b"\x18\x1bX",
+                    0x9B => b"\x18\x1b[",
+                    0x9C => b"\x1b\\",
+                    0x9D => b"\x18\x1b]",
+                    0x9E => b"\x18\x1b^",
+                    0x9F => b"\x18\x1b_",
+                    _ => b"\x18",
+                };
+                self.parser.advance(&mut self.term, canonical);
+                i += 2;
+                start = i;
+            } else {
+                i += 1;
+            }
+        }
+        self.parser.advance(&mut self.term, &bytes[start..]);
+    }
+    pub fn metadata(&self) -> Metadata {
+        self.events
+            .0
+            .lock()
+            .expect("private response lock")
+            .metadata
+            .clone()
+    }
+    pub fn update_context(&mut self, context: QueryContext) -> Result<(), Error> {
+        self.healthy()?;
+        if self.events.0.lock().expect("private response lock").context == context {
+            return Ok(());
+        }
+        self.operation_admission()?;
+        Arc::make_mut(&mut self.operations).push(Operation::Context(Box::new(context)));
+        self.events.0.lock().expect("private response lock").context = context;
+        Ok(())
+    }
+    pub fn notify_appearance_may_have_changed(&mut self) -> Result<(), Error> {
+        self.healthy()?;
+        if !self
+            .events
+            .0
+            .lock()
+            .expect("private response lock")
+            .would_notify()
+        {
+            return Ok(());
+        }
+        self.operation_admission()?;
+        Arc::make_mut(&mut self.operations).push(Operation::NotifyAppearance);
+        self.events
+            .0
+            .lock()
+            .expect("private response lock")
+            .notify();
         self.healthy()
     }
     pub fn resize(&mut self, cols: usize, rows: usize) -> Result<(), Error> {
@@ -268,29 +371,43 @@ impl Session {
         self.healthy()?;
         Ok(Checkpoint {
             config: self.config,
+            initial_context: self.initial_context,
             operations: self.operations.clone(),
-            pending_responses: self.events.0.lock().expect("private response lock").clone(),
+            pending_responses: self
+                .events
+                .0
+                .lock()
+                .expect("private response lock")
+                .responses
+                .clone(),
         })
     }
     /// Replay the original accepted operations without re-sending diagnostic responses.
     pub fn restore(checkpoint: &Checkpoint) -> Result<Self, Error> {
-        let mut restored = Self::new(checkpoint.config)?;
+        let mut restored = Self::new_with_context(checkpoint.config, checkpoint.initial_context)?;
         for op in checkpoint.operations.iter() {
             match op {
                 Operation::Write(text) => restored.write(text)?,
                 Operation::Resize(size) => restored.resize(size.cols, size.rows)?,
+                Operation::Context(context) => restored.update_context(**context)?,
+                Operation::NotifyAppearance => restored.notify_appearance_may_have_changed()?,
             }
-            restored.take_native_responses();
+            restored.take_responses();
         }
-        *restored.events.0.lock().expect("private response lock") =
-            checkpoint.pending_responses.clone();
+        restored
+            .events
+            .0
+            .lock()
+            .expect("private response lock")
+            .responses = checkpoint.pending_responses.clone();
         // Share the validated immutable operation history after replay, avoiding a retained duplicate.
         restored.operations = checkpoint.operations.clone();
         Ok(restored)
     }
     /// Restore the original Config dimensions, clearing state, budgets and poison.
     pub fn reset(&mut self) {
-        *self = Self::new(self.config).expect("previously validated config");
+        *self = Self::new_with_context(self.config, self.initial_context)
+            .expect("previously validated config");
     }
     pub fn dimensions(&self) -> (usize, usize) {
         (self.size.cols, self.size.rows)
@@ -304,9 +421,14 @@ impl Session {
     pub fn is_poisoned(&self) -> bool {
         self.events.poisoned()
     }
-    /// Native diagnostic output; NOT the legacy Mirror's compatible PTY replies.
-    pub fn take_native_responses(&mut self) -> Vec<String> {
+    /// Compatible responses in parser/event order. This finite session does not own a PTY.
+    pub fn take_responses(&mut self) -> Vec<String> {
         self.events.take()
+    }
+    /// Legacy method name; responses now use the compatible query handler.
+    #[deprecated(note = "use take_responses; finite compatible replies replace native diagnostics")]
+    pub fn take_native_responses(&mut self) -> Vec<String> {
+        self.take_responses()
     }
 }
 

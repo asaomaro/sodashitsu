@@ -22,7 +22,7 @@ raw OSC delimiter/abort、u32 main32/sub32、UTF8 C1と非ASCII DCS、group2031/
       依存: T2
       AC: AC2, AC3, AC5
       点検: taskcheck（default保持、borrow寿命、group/overflow/2026/native response抑止、mouse/option/protected/reset/title amp）、local commit。実SessionへのactivationはT4
-- [ ] T4: QueryContext/Metadata/path/response/checkpointと公開Session結線
+- [x] T4: QueryContext/Metadata/path/response/checkpointと公開Session結線
       対象: crates/terminal/src/{lib.rs,query.rs（新規）,metadata.rs（新規）,view.rs必要箇所}、Cargo.toml/lockのurl2.5.8固定、tests/session.rsと新規queries.rs、既存tests/compat.rsとknown-differences.jsonの旧92query5差をゼロへ更新する最小結線、各source監査。research A3/A5、design公開API/振る舞い/path。
       依存: T3
       AC: AC2, AC3, AC4, AC5

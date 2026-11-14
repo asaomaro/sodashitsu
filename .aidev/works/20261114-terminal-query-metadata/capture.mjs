@@ -138,7 +138,7 @@ add('query-dcs-cancel', '\x1bP$qm\x18\x1bP$qm\x1b\\');
 add('query-unanswered-native', '\x1b[>q\x1b[?u\x1b[?4m\x1b[?15n\x1b[?25n\x1b[?26n\x1b[?53n\x1b[?55n\x1b[?56n');
 add('query-appearance-lifecycle','\x1b[?2031h',8,3,[{appearance:'dark'},{appearance:'light'},{appearance:'light'},{write:'\x1b[?996n\x1b[?2031l'},{appearance:'dark'},{write:'\x1b[?2031h\x1bc'},{appearance:'light'}]);
 add('query-appearance-decstr','\x1b[?2031h\x1b[!p',8,3,[{appearance:'light'}]);
-add('query-color-numeric-indices', '\x1b]4;;?;0x1;?;1e1;?;+2;?;-0;?;1.5;?;16;?;bad;?\x07');
+add('query-color-numeric-indices', '\x1b]4;;?;0x1;?;1e1;?;+2;?;-0;?;1.5;?;16;?;bad;?;0x+1;?;0o+1;?;0b+1;?;1e+1;?\x07');
 add('query-color-many-pairs', '\x1b]4;'+Array.from({length:24},(_,i)=>(i%16)+';?').join(';')+'\x07');
 add('query-color-invalid-setting', '\x1b]10;#ff0000\x07\x1b]10;?\x07\x1b]10;?;?\x07\x1b]4;1;#00ff00;1;?\x07');
 add('metadata-title-whitespace', '\x1b]2;  title\t ;part  \x07');
@@ -152,7 +152,7 @@ add('metadata-cwd-reset', '\x1b]7;file:///tmp/keep\x07\x1bc');
 add('metadata-many-semicolons', '\x1b]2;'+Array.from({length:24},(_,i)=>'part'+i).join(';')+'\x07');
 
 
-add('query-c1-controls', '\u009bc\u009b6n\u009d10;?\u009c\u0090$qm\u009c');
+add('query-c1-controls', '\u009bc\u009b6n\u009d10;?\u009c\u0090$qm\u009c\x1b]10;?\u009b6n\x1bP$qm\u0084\u009b6n');
 add('query-osc-cancel', '\x1b]10;?\x18\x1b]11;?\x1a\x1b]12;?\x07');
 add('metadata-osc-cancel', '\x1b]2;keep\x07\x1b]2;cancel\x18\x1b]9;4;cancel\x1a');
 add('query-32-modes', '\x1b[?'+Array(32).fill('2004').join(';')+'h\x1b[?2004$p');

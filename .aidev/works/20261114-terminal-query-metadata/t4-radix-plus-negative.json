@@ -1,0 +1,8 @@
+{
+  "exit": 101,
+  "case": "query-color-numeric-indices",
+  "runtime_assertion_failed": true,
+  "fix_only_reverted": true,
+  "exact_bytes_restored": true,
+  "restored_sha256": "2c3e9fe25615110c794f0515a0bb2dd890b4a93a585d74b8e80cf33992336dff"
+}

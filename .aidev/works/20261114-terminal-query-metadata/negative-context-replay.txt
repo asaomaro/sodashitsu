@@ -1,0 +1,41 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+warning: field `0` is never read
+   --> crates/terminal/src/lib.rs:203:13
+    |
+203 |     Context(Box<QueryContext>),
+    |     ------- ^^^^^^^^^^^^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `Operation` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+203 -     Context(Box<QueryContext>),
+203 +     Context(()),
+    |
+
+warning: `sodashitsu-terminal` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running tests/queries.rs (target/debug/build/sodashitsu-terminal/0c91adf2b2c34f21/out/queries-0c91adf2b2c34f21)
+
+running 1 test
+test context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses ... FAILED
+
+failures:
+
+---- context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses stdout ----
+
+thread 'context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses' (3077676) panicked at crates/terminal/tests/queries.rs:135:5:
+assertion `left == right` failed
+  left: ["\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}"]
+ right: ["\u{1b}]10;rgb:AaAa/BbBb/CcCc\u{7}"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test queries`

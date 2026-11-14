@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "mode66",
+    "test": "source_query_responses_have_exact_content_order_and_absence",
+    "case": "query-modes-set-private",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "313a0a5dfa45a5ae7a6aa4a158c1451b163fb8f99cd282f73687a48821dc1257"
+  },
+  {
+    "kind": "c1-csi-abort",
+    "test": "source_query_responses_have_exact_content_order_and_absence",
+    "case": "query-c1-controls",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "dc7860d1e091b05e112168416bc68ad1d24e44154380a76bcd0ed3126e74ed82"
+  },
+  {
+    "kind": "c1-ind-abort",
+    "test": "source_query_responses_have_exact_content_order_and_absence",
+    "case": "query-c1-controls",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "dc7860d1e091b05e112168416bc68ad1d24e44154380a76bcd0ed3126e74ed82"
+  },
+  {
+    "kind": "context-replay",
+    "test": "context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses",
+    "case": "context_notify_and_partial_osc_checkpoint_restore_without_duplicate_responses",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "dc7860d1e091b05e112168416bc68ad1d24e44154380a76bcd0ed3126e74ed82"
+  }
+]

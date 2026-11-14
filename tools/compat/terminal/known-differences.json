@@ -1,5 +1,5 @@
 {
-  "note": "Exact active diagnostic projection differences, not full xterm compatibility. Null/space normalized. Native query responses are not compatible PTY replies. 92 cases per width profile; 87 match, five response-only residuals.",
+  "note": "Original 92 active projections now match, including compatible query replies; expanded 133-case/metadata matrix activates in T5. Not full ANSI/live/PTY parity.",
   "Mirror6": {
     "empty": [],
     "plain": [],
@@ -18,21 +18,11 @@
     "title-progress-cwd": [],
     "osc9-cwd": [],
     "osc8-link": [],
-    "queries": [
-      "responses"
-    ],
-    "unanswered": [
-      "responses"
-    ],
-    "pixel-queries": [
-      "responses"
-    ],
-    "color-queries": [
-      "responses"
-    ],
-    "appearance-grouped": [
-      "responses"
-    ],
+    "queries": [],
+    "unanswered": [],
+    "pixel-queries": [],
+    "color-queries": [],
+    "appearance-grouped": [],
     "ris": [],
     "decstr": [],
     "cjk": [],
@@ -122,21 +112,11 @@
     "title-progress-cwd": [],
     "osc9-cwd": [],
     "osc8-link": [],
-    "queries": [
-      "responses"
-    ],
-    "unanswered": [
-      "responses"
-    ],
-    "pixel-queries": [
-      "responses"
-    ],
-    "color-queries": [
-      "responses"
-    ],
-    "appearance-grouped": [
-      "responses"
-    ],
+    "queries": [],
+    "unanswered": [],
+    "pixel-queries": [],
+    "color-queries": [],
+    "appearance-grouped": [],
     "ris": [],
     "decstr": [],
     "cjk": [],

@@ -1,0 +1,12 @@
+{
+  "name": "probe-radix-plus",
+  "ops": [
+    {
+      "write": "\u001b]4;0x+1;?;0o+1;?;0b+1;?;+2;?\u0007"
+    }
+  ],
+  "responses": [
+    "\u001b]4;2;rgb:5050/fafa/7b7b\u0007"
+  ],
+  "note": "Only decimal +2 replies; radix-prefixed plus signs do not."
+}

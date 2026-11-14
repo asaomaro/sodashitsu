@@ -558,7 +558,7 @@
              ansi::Mode::Unknown(mode) => {
 --- /dev/null
 +++ owned/alacritty_terminal/src/term/query.rs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,182 @@
 +//! Borrowed Mirror query events. No palette, URL, host service or output queue lives here.
 +use crate::event::{Event, EventListener};
 +use crate::grid::Dimensions;
@@ -696,6 +696,7 @@
 +                if enable { self.mode.insert(TermMode::SGR_MOUSE); }
 +                true
 +            },
++            66 => { self.mode.set(TermMode::APP_KEYPAD, enable); true },
 +            12 => {
 +                q.cursor_blink = enable;
 +                self.config.default_cursor_style.blinking = enable;

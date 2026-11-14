@@ -1,0 +1,66 @@
+    Updating crates.io index
+     Locking 28 packages to highest Rust 1.100 compatible versions
+      Adding displaydoc v0.2.7
+      Adding form_urlencoded v1.2.2
+      Adding icu_collections v2.4.0
+      Adding icu_locale_core v2.4.0
+      Adding icu_normalizer v2.4.0
+      Adding icu_normalizer_data v2.4.0
+      Adding icu_properties v2.4.0
+      Adding icu_properties_data v2.4.0
+      Adding icu_provider v2.4.0
+      Adding idna v1.1.0
+      Adding idna_adapter v1.2.2
+      Adding litemap v0.8.3
+      Adding percent-encoding v2.3.2
+      Adding potential_utf v0.1.6
+      Adding stable_deref_trait v1.2.1
+      Adding synstructure v0.14.0
+      Adding tinystr v0.8.5
+      Adding url v2.5.8
+      Adding utf8_iter v1.1.0
+      Adding utf_types v1.0.0
+      Adding writeable v0.6.4
+      Adding yoke v0.8.4
+      Adding yoke-derive v0.8.4
+      Adding zerofrom v0.1.8
+      Adding zerofrom-derive v0.1.8
+      Adding zerotrie v0.2.5
+      Adding zerovec v0.11.9
+      Adding zerovec-derive v0.11.7
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/18da2bb428b9e5c9/out/sodashitsu_terminal-18da2bb428b9e5c9)
+
+running 4 tests
+test tests::event_byte_and_count_caps_are_sticky ... ok
+test tests::budgets_preserve_grid_and_parser_state ... ok
+test metadata::tests::original_path_cases_match_on_both_declared_platforms ... ok
+test widths::tests::every_original_width_run_and_scalar_matches ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/compat.rs (target/debug/build/sodashitsu-terminal/5228ae9a7182a38f/out/compat-5228ae9a7182a38f)
+
+running 2 tests
+test profile_selection_and_ris_use_original_widths ... ok
+test fixed_original_matrix_and_split_checkpoint_replay ... FAILED
+
+failures:
+
+---- fixed_original_matrix_and_split_checkpoint_replay stdout ----
+
+thread 'fixed_original_matrix_and_split_checkpoint_replay' (3039002) panicked at crates/terminal/tests/compat.rs:143:13:
+assertion `left == right` failed: native differences changed Mirror6/appearance-grouped
+  left: Array [String("responses")]
+ right: Array []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fixed_original_matrix_and_split_checkpoint_replay
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test compat`

@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
-use sodashitsu_terminal::{Color, Config, Session, WidthProfile};
+use sodashitsu_terminal::{
+    Appearance, Color, Config, CwdPlatform, QueryContext, Session, WidthProfile,
+};
 
 fn color(c: Color) -> (u32, i64) {
     match c {
@@ -17,7 +19,7 @@ fn projection(s: &mut Session) -> Value {
         "attrs": p.cells.iter().map(|r| r.iter().map(|c| {let a=c.attributes;let(fm,f)=color(a.foreground);let(bm,b)=color(a.background);json!([fm,f,bm,b,a.bold,a.dim,a.italic,a.underline,a.blink,a.inverse,a.hidden,a.strikethrough,a.overline])}).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "links": p.cells.iter().map(|r| r.iter().map(|c| c.hyperlink.clone()).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "inputModes": {"bracketedPaste":p.bracketed_paste,"applicationCursorKeys":p.application_cursor_keys},
-        "alternate": p.alternate, "responses": s.take_native_responses()
+        "alternate": p.alternate, "responses": s.take_responses()
     })
 }
 fn expected(c: &Value, profile: WidthProfile) -> Value {
@@ -36,13 +38,20 @@ fn expected(c: &Value, profile: WidthProfile) -> Value {
         "links":s["activeLinks"].as_array().unwrap()[base..base+rows],"inputModes":s["inputModes"],"alternate":b["type"]=="alternate","responses":c["expected"]["responses"]})
 }
 fn run(c: &Value, profile: WidthProfile, split: bool) -> Session {
-    let mut s = Session::new(Config {
-        cols: c["cols"].as_u64().unwrap() as usize,
-        rows: c["rows"].as_u64().unwrap() as usize,
-        scrollback: c["scrollback"].as_u64().unwrap() as usize,
-        width: profile,
-        ..Config::default()
-    })
+    let mut context = QueryContext {
+        cwd_platform: CwdPlatform::Posix,
+        ..QueryContext::default()
+    };
+    let mut s = Session::new_with_context(
+        Config {
+            cols: c["cols"].as_u64().unwrap() as usize,
+            rows: c["rows"].as_u64().unwrap() as usize,
+            scrollback: c["scrollback"].as_u64().unwrap() as usize,
+            width: profile,
+            ..Config::default()
+        },
+        context,
+    )
     .unwrap();
     for op in c["ops"].as_array().unwrap() {
         if let Some(text) = op["write"].as_str() {
@@ -61,7 +70,15 @@ fn run(c: &Value, profile: WidthProfile, split: bool) -> Session {
             )
             .unwrap();
         }
-        // Appearance belongs to the future compatibility handler; native kernel has no such event.
+        if let Some(appearance) = op["appearance"].as_str() {
+            context.appearance = if appearance == "light" {
+                Appearance::Light
+            } else {
+                Appearance::Dark
+            };
+            s.update_context(context).unwrap();
+            s.notify_appearance_may_have_changed().unwrap();
+        }
     }
     s
 }

@@ -135,6 +135,7 @@ impl<T: EventListener> Term<T> {
                 if enable { self.mode.insert(TermMode::SGR_MOUSE); }
                 true
             },
+            66 => { self.mode.set(TermMode::APP_KEYPAD, enable); true },
             12 => {
                 q.cursor_blink = enable;
                 self.config.default_cursor_style.blinking = enable;

@@ -1,0 +1,24 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running tests/queries.rs (target/debug/build/sodashitsu-terminal/0c91adf2b2c34f21/out/queries-0c91adf2b2c34f21)
+
+running 1 test
+test source_query_responses_have_exact_content_order_and_absence ... FAILED
+
+failures:
+
+---- source_query_responses_have_exact_content_order_and_absence stdout ----
+
+thread 'source_query_responses_have_exact_content_order_and_absence' (3097951) panicked at crates/terminal/tests/queries.rs:83:9:
+assertion `left == right` failed: query-color-numeric-indices
+  left: Array [String("\u{1b}]4;0;rgb:2121/2222/2c2c\u{7}"), String("\u{1b}]4;1;rgb:ffff/5555/5555\u{7}"), String("\u{1b}]4;10;rgb:6969/ffff/9494\u{7}"), String("\u{1b}]4;2;rgb:5050/fafa/7b7b\u{7}"), String("\u{1b}]4;0;rgb:2121/2222/2c2c\u{7}"), String("\u{1b}]4;1;rgb:ffff/5555/5555\u{7}"), String("\u{1b}]4;1;rgb:ffff/5555/5555\u{7}"), String("\u{1b}]4;1;rgb:ffff/5555/5555\u{7}"), String("\u{1b}]4;10;rgb:6969/ffff/9494\u{7}")]
+ right: Array [String("\u{1b}]4;0;rgb:2121/2222/2c2c\u{7}"), String("\u{1b}]4;1;rgb:ffff/5555/5555\u{7}"), String("\u{1b}]4;10;rgb:6969/ffff/9494\u{7}"), String("\u{1b}]4;2;rgb:5050/fafa/7b7b\u{7}"), String("\u{1b}]4;0;rgb:2121/2222/2c2c\u{7}"), String("\u{1b}]4;10;rgb:6969/ffff/9494\u{7}")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    source_query_responses_have_exact_content_order_and_absence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test queries`

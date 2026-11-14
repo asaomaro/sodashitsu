@@ -20,3 +20,12 @@ rootが原典のparams.includes契約とT3イベントを再点検し、重複20
 
 ## D7: OSC識別子だけの空bodyもmetadata経路へ通す
 T3 R1 should1をrootの原典実行で確認した。終端前にsemicolonが無ければ全rawを識別子として解釈し、body空として同じイベントへ通す。原典133case内のtitle/cwd関連caseへ空bodyを含め、temporary135case実測の証拠と負対照も保存。元92caseとcase数は維持する。
+
+## D8: C1 introducer/executeは未完了stringを先に取消する
+元のparser anywhere規則を踏まえ、C1正規化時にST以外にはCANを先行させる。ESC表現だけだと未完了OSC/DCSを成功終端して余分な応答を出すため。既存query-c1-controlsへ中断中のCSI/INDを追加し原典133件のまま検証する。第二parserは増やさない。旧alias移行に必要なexampleのメソッド名変更だけT4で行い、機能smoke拡張はT5で行う。
+
+## D9: private66をAPP_KEYPADへ結線する
+T4の実Session gold比較でquery-modes-set-privateの66がRESETとなり原典SETと不一致。native PrivateMode mappingではUnknown66なので、query有効時だけ既存APP_KEYPAD bitへset/unsetを結線する。原典のquery表の通りで、kernel defaultは維持。T3の点検上限後に見つかったためT4点検と最終reviewで関連mode不変条件も確認する。
+
+## D10: radix数字部の符号を拒否しdecimalを維持する
+T4 R1 should1を原典実測で確認。radix_valueだけ先頭+/-を拒否してからfrom_str_radixへ渡し、decimalの+2/1e+1/-0は従来通りf64経路にする。既存query-color-numeric-indicesを拡張、本文133case数は維持。負対照とexact復旧を保存。

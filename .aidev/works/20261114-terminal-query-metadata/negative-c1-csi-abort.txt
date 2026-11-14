@@ -1,0 +1,25 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.84s
+     Running tests/queries.rs (target/debug/build/sodashitsu-terminal/0c91adf2b2c34f21/out/queries-0c91adf2b2c34f21)
+
+running 1 test
+test source_query_responses_have_exact_content_order_and_absence ... FAILED
+
+failures:
+
+---- source_query_responses_have_exact_content_order_and_absence stdout ----
+
+thread 'source_query_responses_have_exact_content_order_and_absence' (3077164) panicked at crates/terminal/tests/queries.rs:83:9:
+assertion `left == right` failed: query-c1-controls
+  left: Array [String("\u{1b}[?1;2c"), String("\u{1b}[1;1R"), String("\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}"), String("\u{1b}P1$r0m\u{1b}\\"), String("\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}"), String("\u{1b}[1;1R"), String("\u{1b}[2;1R")]
+ right: Array [String("\u{1b}[?1;2c"), String("\u{1b}[1;1R"), String("\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}"), String("\u{1b}P1$r0m\u{1b}\\"), String("\u{1b}[1;1R"), String("\u{1b}[2;1R")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    source_query_responses_have_exact_content_order_and_absence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test queries`

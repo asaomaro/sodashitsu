@@ -1,0 +1,25 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running tests/queries.rs (target/debug/build/sodashitsu-terminal/0c91adf2b2c34f21/out/queries-0c91adf2b2c34f21)
+
+running 1 test
+test source_query_responses_have_exact_content_order_and_absence ... FAILED
+
+failures:
+
+---- source_query_responses_have_exact_content_order_and_absence stdout ----
+
+thread 'source_query_responses_have_exact_content_order_and_absence' (3076738) panicked at crates/terminal/tests/queries.rs:83:9:
+assertion `left == right` failed: query-modes-set-private
+  left: Array [String("\u{1b}[?1;1$y"), String("\u{1b}[?3;0$y"), String("\u{1b}[?6;1$y"), String("\u{1b}[?7;1$y"), String("\u{1b}[?8;3$y"), String("\u{1b}[?9;1$y"), String("\u{1b}[?12;1$y"), String("\u{1b}[?25;1$y"), String("\u{1b}[?45;1$y"), String("\u{1b}[?66;2$y"), String("\u{1b}[?67;4$y"), String("\u{1b}[?1000;2$y"), String("\u{1b}[?1002;2$y"), String("\u{1b}[?1003;2$y"), String("\u{1b}[?1004;1$y"), String("\u{1b}[?1005;4$y"), String("\u{1b}[?1006;2$y"), String("\u{1b}[?1015;4$y"), String("\u{1b}[?1016;1$y"), String("\u{1b}[?1048;1$y"), String("\u{1b}[?47;2$y"), String("\u{1b}[?1047;2$y"), String("\u{1b}[?1049;2$y"), String("\u{1b}[?2004;1$y"), String("\u{1b}[?2026;2$y"), String("\u{1b}[?2031;0$y"), String("\u{1b}[?999;0$y")]
+ right: Array [String("\u{1b}[?1;1$y"), String("\u{1b}[?3;0$y"), String("\u{1b}[?6;1$y"), String("\u{1b}[?7;1$y"), String("\u{1b}[?8;3$y"), String("\u{1b}[?9;1$y"), String("\u{1b}[?12;1$y"), String("\u{1b}[?25;1$y"), String("\u{1b}[?45;1$y"), String("\u{1b}[?66;1$y"), String("\u{1b}[?67;4$y"), String("\u{1b}[?1000;2$y"), String("\u{1b}[?1002;2$y"), String("\u{1b}[?1003;2$y"), String("\u{1b}[?1004;1$y"), String("\u{1b}[?1005;4$y"), String("\u{1b}[?1006;2$y"), String("\u{1b}[?1015;4$y"), String("\u{1b}[?1016;1$y"), String("\u{1b}[?1048;1$y"), String("\u{1b}[?47;2$y"), String("\u{1b}[?1047;2$y"), String("\u{1b}[?1049;2$y"), String("\u{1b}[?2004;1$y"), String("\u{1b}[?2026;2$y"), String("\u{1b}[?2031;0$y"), String("\u{1b}[?999;0$y")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    source_query_responses_have_exact_content_order_and_absence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test queries`
