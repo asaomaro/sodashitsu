@@ -1,0 +1,19 @@
+# 決定記録
+
+## D1: 設定と承認の境界を次のW2a単位にする
+- 背景: 受信処理は着地したが、設定済み拡張を動かすための承認/保存境界が未移植。
+- 決定: 全体W2aの設定解析/安全な読込/承認fingerprint/承認記録と無効状態の保存をfull autonomousで移植する。
+- 理由 / 代替案: 承認を抜いた起動controllerを先に作らず、入力と安全の根拠を固定する。
+- 影響: 基点af0e820。task別local commit、途中pushなし、履歴保持、work完了後も継続。実repo/live/stateは触らない。初回Linux/WSL2で検証し、他OS最終要件は保持する。
+
+## D2: commit前取消と確定中を区別する
+- 背景: 原典のatomicTimeoutProbeでtimeout後の承認保存を再現した。開始済みFS syscallは取り消せない。
+- 決定: prepare/cancelled/committing/doneの原子的な状態でcommit権を1度だけ取る。期限/取消がprepareを取れば以後rename不可。commitが先ならInProgressで完了を追え、取消成功/保存なしとは返さない。
+- 理由 / 代替案: 外側futureを捨てるだけでは遅延書込みが残る。hard deadlineと開始済syscallの完全取消を同時保証しない。
+- 影響: 共通persist層とstore APIに明示outcomeを設け、上位controllerは結果/最新recordを確認してから起動する。bounded worker/busyは実完了まで保持する。
+
+## D3: 非ISO日時の自動間引きでは既存記録を保持する
+- 背景: 原典at schemaは任意1–40 UTF16で、256超のtrimに環境依存localeCompareを使う。ICU4Xは孤立surrogate順が違いOS ICUもversion違い。
+- 決定: 読込/lookup/明示revokeはこのlegacy文字列を保持する。256超の自動trimで非ISO atを比較する必要がある場合はLegacyOrderingRequiredを明示し書換えず返す。通常storeが生成するISO timestampはUTF16順で原典に一致する。
+- 理由 / 代替案: Node backendを追加せず、同等でないcollationで既存承認を黙って削除しない。完全任意atのlocale順同等はこのsliceで未検証として残す。
+- 影響: requirements/design/testに制約を明記し、全体T4/T12で実在データと最終互換範囲を確認する。中間workを全体完了へ読み替えない。

@@ -2,7 +2,7 @@
 //! duplicate fields, surrogate escapes and overflowing number lexemes stay raw.
 use serde::{
     Deserializer,
-    de::{MapAccess, Visitor},
+    de::{MapAccess, SeqAccess, Visitor},
 };
 use serde_json::value::RawValue;
 use std::{fmt, str::Chars};
@@ -39,6 +39,20 @@ impl fmt::Display for ObjectError {
 }
 impl std::error::Error for ObjectError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayError {
+    NotArray,
+    InvalidJson,
+}
+impl fmt::Display for ArrayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotArray => "expected JSON array",
+            Self::InvalidJson => "invalid JSON array",
+        })
+    }
+}
+impl std::error::Error for ArrayError {}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextError {
     NotString,
     TooLong,
@@ -58,6 +72,11 @@ impl std::error::Error for TextError {}
 /// Owns UTF-16 code units, including unpaired surrogates accepted by JSON.parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Utf16String(Vec<u16>);
+impl From<&str> for Utf16String {
+    fn from(text: &str) -> Self {
+        Self(text.encode_utf16().collect())
+    }
+}
 impl Utf16String {
     pub fn units(&self) -> &[u16] {
         &self.0
@@ -67,6 +86,36 @@ impl Utf16String {
     }
     pub fn to_string_strict(&self) -> Result<String, std::string::FromUtf16Error> {
         String::from_utf16(&self.0)
+    }
+    /// JSON.stringify string escaping, retaining unpaired UTF-16 surrogates.
+    pub fn to_json_string(&self) -> String {
+        fn escape(out: &mut String, unit: u16) {
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            out.push_str("\\u");
+            for shift in [12, 8, 4, 0] {
+                out.push(HEX[((unit >> shift) & 15) as usize] as char);
+            }
+        }
+        let mut out = String::with_capacity(self.0.len() + 2);
+        out.push('"');
+        for decoded in char::decode_utf16(self.0.iter().copied()) {
+            match decoded {
+                Err(error) => escape(&mut out, error.unpaired_surrogate()),
+                Ok(ch) => match ch {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\u{0008}' => out.push_str("\\b"),
+                    '\u{000c}' => out.push_str("\\f"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    '\u{0000}'..='\u{001f}' => escape(&mut out, ch as u16),
+                    _ => out.push(ch),
+                },
+            }
+        }
+        out.push('"');
+        out
     }
 }
 
@@ -90,6 +139,37 @@ pub fn parse_raw(source: &str) -> Result<RawJson<'_>, InvalidJson> {
         .map_err(|_| InvalidJson)
 }
 impl<'a> RawJson<'a> {
+    /// Visits borrowed direct elements without constructing recursive values.
+    pub fn visit_array_values<F>(self, callback: F) -> Result<(), ArrayError>
+    where
+        F: FnMut(RawJson<'a>),
+    {
+        if self.kind() != Kind::Array {
+            return Err(ArrayError::NotArray);
+        }
+        struct Elements<F>(F);
+        impl<'de, F> Visitor<'de> for Elements<F>
+        where
+            F: FnMut(RawJson<'de>),
+        {
+            type Value = ();
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("JSON array")
+            }
+            fn visit_seq<S: SeqAccess<'de>>(self, mut sequence: S) -> Result<(), S::Error> {
+                let mut callback = self.0;
+                while let Some(raw) = sequence.next_element::<&'de RawValue>()? {
+                    callback(RawJson { raw });
+                }
+                Ok(())
+            }
+        }
+        let mut decoder = serde_json::Deserializer::from_str(self.raw.get());
+        decoder
+            .deserialize_seq(Elements(callback))
+            .map_err(|_| ArrayError::InvalidJson)?;
+        decoder.end().map_err(|_| ArrayError::InvalidJson)
+    }
     pub fn as_str(self) -> &'a str {
         self.raw.get()
     }

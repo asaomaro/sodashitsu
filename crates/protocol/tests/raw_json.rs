@@ -145,3 +145,55 @@ fn debug_does_not_dump_raw_payload() {
     assert!(!debug.contains("secret"));
     assert!(!debug.contains("synthetic-private-text"));
 }
+
+#[test]
+fn array_elements_borrow_deep_raw_values_without_materializing() {
+    use sodashitsu_protocol::raw_json::ArrayError;
+    let text = format!(
+        "[ 1e400,\"\\ud800\",{}0{} ]",
+        "[".repeat(32768),
+        "]".repeat(32768)
+    );
+    let raw = parse_raw(&text).unwrap();
+    let mut elements = Vec::new();
+    raw.visit_array_values(|item| elements.push(item)).unwrap();
+    assert_eq!(elements.len(), 3);
+    assert_eq!(elements[0].as_str(), "1e400");
+    assert_eq!(elements[1].string_utf16(1).unwrap().units(), &[0xd800]);
+    let start = text.as_ptr() as usize;
+    for item in elements {
+        assert!((start..start + text.len()).contains(&(item.as_str().as_ptr() as usize)));
+    }
+    assert_eq!(
+        parse_raw("{}").unwrap().visit_array_values(|_| {}),
+        Err(ArrayError::NotArray)
+    );
+    let mut count = 0;
+    parse_raw("[]")
+        .unwrap()
+        .visit_array_values(|_| count += 1)
+        .unwrap();
+    assert_eq!(count, 0);
+}
+#[test]
+fn utf16_json_matches_original_stringify() {
+    use sodashitsu_protocol::raw_json::Utf16String;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/extensions/config-approval.json"
+    ))
+    .unwrap();
+    let cases = fixture["stringifyCases"].as_array().unwrap();
+    assert_eq!(cases.len(), 41);
+    for case in cases {
+        let string = parse_raw(case["input"].as_str().unwrap())
+            .unwrap()
+            .string_utf16(65536)
+            .unwrap();
+        assert_eq!(serde_json::json!(string.units()), case["units"]);
+        assert_eq!(string.to_json_string(), case["expected"].as_str().unwrap());
+    }
+    assert_eq!(
+        Utf16String::from("日本語😀").to_json_string(),
+        "\"日本語😀\""
+    );
+}

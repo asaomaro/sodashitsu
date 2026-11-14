@@ -10,3 +10,6 @@ pub mod process;
 
 #[cfg(feature = "json")]
 pub mod request;
+
+#[cfg(feature = "config")]
+pub mod config;
