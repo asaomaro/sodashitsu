@@ -589,7 +589,7 @@ impl<T> Term<T> {
         let line_length = cmp::min(grid_line.line_length(), cols.end + 1);
 
         // Include wide char when trailing spacer is selected.
-        if grid_line[cols.start].flags.contains(Flags::WIDE_CHAR_SPACER) {
+        if grid_line[cols.start].flags().contains(Flags::WIDE_CHAR_SPACER) {
             cols.start -= 1;
         }
 
@@ -610,7 +610,7 @@ impl<T> Term<T> {
                 tab_mode = true;
             }
 
-            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            if !cell.flags().intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                 // Push cells primary character.
                 text.push(cell.c);
 
@@ -623,7 +623,7 @@ impl<T> Term<T> {
 
         if cols.end >= self.columns() - 1
             && (line_length.0 == 0
-                || !self.grid[line][line_length - 1].flags.contains(Flags::WRAPLINE))
+                || !self.grid[line][line_length - 1].flags().contains(Flags::WRAPLINE))
         {
             text.push('\n');
         }
@@ -631,7 +631,7 @@ impl<T> Term<T> {
         // If wide char is not part of the selection, but leading spacer is, include it.
         if line_length == self.columns()
             && line_length.0 >= 2
-            && grid_line[line_length - 1].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
+            && grid_line[line_length - 1].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER)
             && include_wrapped_wide
         {
             text.push(self.grid[line - 1i32][Column(0)].c);
@@ -924,7 +924,7 @@ impl<T> Term<T> {
 
     /// Jump to the end of a wide cell.
     pub fn expand_wide(&self, mut point: Point, direction: Direction) -> Point {
-        let flags = self.grid[point.line][point.column].flags;
+        let flags = self.grid[point.line][point.column].flags();
 
         match direction {
             Direction::Right if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) => {
@@ -940,7 +940,7 @@ impl<T> Term<T> {
                 }
 
                 let prev = point.sub(self, Boundary::Grid, 1);
-                if self.grid[prev].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+                if self.grid[prev].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER) {
                     point = prev;
                 }
             },
@@ -990,7 +990,7 @@ impl<T> Term<T> {
 
         trace!("Wrapping input");
 
-        self.grid.cursor_cell().flags.insert(Flags::WRAPLINE);
+        self.grid.cursor_cell().insert_flags(Flags::WRAPLINE);
 
         if self.grid.cursor.point.line + 1 >= self.scroll_region.end {
             self.linefeed();
@@ -1013,21 +1013,22 @@ impl<T> Term<T> {
     fn write_at_cursor(&mut self, c: char) {
         let c = self.grid.cursor.charsets[self.active_charset].map(c);
         let explicit_space = self.compatibility_extensions && c == ' '
-            && !self.grid.cursor.template.flags.intersects(Flags::LEADING_WIDE_CHAR_SPACER | Flags::WIDE_CHAR_SPACER);
-        let fg = self.grid.cursor.template.fg;
-        let bg = self.grid.cursor.template.bg;
-        let flags = self.grid.cursor.template.flags;
-        let extra = self.grid.cursor.template.extra.clone();
+            && !self.grid.cursor.template.flags().intersects(Flags::LEADING_WIDE_CHAR_SPACER | Flags::WIDE_CHAR_SPACER);
+        let mut template = self.grid.cursor.template.clone();
+        template.c = c;
+        if explicit_space {
+            template.insert_flags(Flags::EXPLICIT_SPACE);
+        }
 
         let mut cursor_cell = self.grid.cursor_cell();
 
         // Clear all related cells when overwriting a fullwidth cell.
-        if cursor_cell.flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER) {
+        if cursor_cell.flags().intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER) {
             // Remove wide char and spacer.
-            let wide = cursor_cell.flags.contains(Flags::WIDE_CHAR);
+            let wide = cursor_cell.flags().contains(Flags::WIDE_CHAR);
             let point = self.grid.cursor.point;
             if wide && point.column < self.last_column() {
-                self.grid[point.line][point.column + 1].flags.remove(Flags::WIDE_CHAR_SPACER);
+                self.grid[point.line][point.column + 1].remove_flags(Flags::WIDE_CHAR_SPACER);
             } else if point.column > 0 {
                 self.grid[point.line][point.column - 1].clear_wide();
             }
@@ -1035,20 +1036,13 @@ impl<T> Term<T> {
             // Remove leading spacers.
             if point.column <= 1 && point.line != self.topmost_line() {
                 let column = self.last_column();
-                self.grid[point.line - 1i32][column].flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                self.grid[point.line - 1i32][column].remove_flags(Flags::LEADING_WIDE_CHAR_SPACER);
             }
 
             cursor_cell = self.grid.cursor_cell();
         }
 
-        cursor_cell.c = c;
-        cursor_cell.fg = fg;
-        cursor_cell.bg = bg;
-        cursor_cell.flags = flags;
-        if explicit_space {
-            cursor_cell.flags.insert(Flags::EXPLICIT_SPACE);
-        }
-        cursor_cell.extra = extra;
+        *cursor_cell = template;
     }
 
     #[inline]
@@ -1110,7 +1104,7 @@ impl<T: EventListener> Handler for Term<T> {
 
             // Put zerowidth characters over first fullwidth character cell.
             let line = self.grid.cursor.point.line;
-            if self.grid[line][column].flags.contains(Flags::WIDE_CHAR_SPACER) {
+            if self.grid[line][column].flags().contains(Flags::WIDE_CHAR_SPACER) {
                 column.0 = column.saturating_sub(1);
             }
 
@@ -1141,9 +1135,9 @@ impl<T: EventListener> Handler for Term<T> {
             if self.grid.cursor.point.column + 1 >= columns {
                 if self.mode.contains(TermMode::LINE_WRAP) {
                     // Insert placeholder before wide char if glyph does not fit in this row.
-                    self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                    self.grid.cursor.template.insert_flags(Flags::LEADING_WIDE_CHAR_SPACER);
                     self.write_at_cursor(' ');
-                    self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                    self.grid.cursor.template.remove_flags(Flags::LEADING_WIDE_CHAR_SPACER);
                     self.wrapline();
                 } else {
                     // Prevent out of bounds crash when linewrapping is disabled.
@@ -1153,15 +1147,15 @@ impl<T: EventListener> Handler for Term<T> {
             }
 
             // Write full width glyph to current cursor cell.
-            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR);
+            self.grid.cursor.template.insert_flags(Flags::WIDE_CHAR);
             self.write_at_cursor(c);
-            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR);
+            self.grid.cursor.template.remove_flags(Flags::WIDE_CHAR);
 
             // Write spacer to cell following the wide glyph.
             self.grid.cursor.point.column += 1;
-            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR_SPACER);
+            self.grid.cursor.template.insert_flags(Flags::WIDE_CHAR_SPACER);
             self.write_at_cursor(' ');
-            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR_SPACER);
+            self.grid.cursor.template.remove_flags(Flags::WIDE_CHAR_SPACER);
         }
 
         if self.grid.cursor.point.column + 1 < columns {
@@ -1223,7 +1217,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn insert_blank(&mut self, count: usize) {
         let cursor = &self.grid.cursor;
-        let bg = cursor.template.bg;
+        let bg = cursor.template.bg();
 
         // Ensure inserting within terminal bounds
         let count = cmp::min(count, self.columns() - cursor.point.column.0);
@@ -1450,15 +1444,15 @@ impl<T: EventListener> Handler for Term<T> {
                 self.grid[point.line].xterm_wrapped_from_previous = false;
                 let previous = Line(point.line.0 - 1);
                 let last = self.last_column();
-                self.grid[previous][last].flags.remove(Flags::WRAPLINE);
+                self.grid[previous][last].remove_flags(Flags::WRAPLINE);
                 self.damage.damage_line(previous.0 as usize, last.0, last.0);
                 self.grid.cursor.point.line = previous;
                 self.grid.cursor.point.column = last;
                 let cell = &self.grid[self.grid.cursor.point];
                 let has_content = !matches!(cell.c, ' ' | '\t')
-                    || cell.flags.contains(Flags::EXPLICIT_SPACE)
+                    || cell.flags().contains(Flags::EXPLICIT_SPACE)
                     || cell.zerowidth().is_some_and(|chars| !chars.is_empty());
-                if !cell.flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
+                if !cell.flags().intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
                     && !has_content
                 {
                     self.grid.cursor.point.column -= 1;
@@ -1598,7 +1592,7 @@ impl<T: EventListener> Handler for Term<T> {
         let end = cmp::min(start + count, Column(self.columns()));
 
         // Cleared cells have current background color set.
-        let bg = self.grid.cursor.template.bg;
+        let bg = self.grid.cursor.template.bg();
         let line = cursor.point.line;
         self.damage.damage_line(line.0 as usize, start.0, end.0);
         let row = &mut self.grid[line];
@@ -1611,7 +1605,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn delete_chars(&mut self, count: usize) {
         let columns = self.columns();
         let cursor = &self.grid.cursor;
-        let bg = cursor.template.bg;
+        let bg = cursor.template.bg();
 
         // Ensure deleting within terminal bounds.
         let count = cmp::min(count, columns);
@@ -1701,11 +1695,11 @@ impl<T: EventListener> Handler for Term<T> {
 
         self.damage_cursor();
         // xterm saves primary fg/bg attributes, keeping the current extended data.
-        let current_extra = self.compatibility_extensions
-            .then(|| self.grid.cursor.template.extra.clone());
+        let current_template = self.compatibility_extensions
+            .then(|| self.grid.cursor.template.clone());
         self.grid.cursor = self.grid.saved_cursor.clone();
-        if let Some(extra) = current_extra {
-            self.grid.cursor.template.extra = extra;
+        if let Some(template) = current_template {
+            self.grid.cursor.template.copy_extra_from(&template);
             self.grid.cursor.input_needs_wrap = false;
             self.grid.cursor.point.column = cmp::min(self.grid.cursor.point.column, self.last_column());
             let (top, bottom) = if self.mode.contains(TermMode::ORIGIN) {
@@ -1723,7 +1717,7 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Clearing line: {mode:?}");
 
         let cursor = &self.grid.cursor;
-        let bg = cursor.template.bg;
+        let bg = cursor.template.bg();
         let point = cursor.point;
 
         let (left, right) = match mode {
@@ -1842,7 +1836,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn clear_screen(&mut self, mode: ansi::ClearMode) {
         trace!("Clearing screen: {mode:?}");
-        let bg = self.grid.cursor.template.bg;
+        let bg = self.grid.cursor.template.bg();
 
         let screen_lines = self.screen_lines();
 
@@ -2016,11 +2010,11 @@ impl<T: EventListener> Handler for Term<T> {
         let Some(&value) = params.first() else { return false; };
         match value {
             0 => self.terminal_attribute(Attr::Reset),
-            5 => self.grid.cursor.template.flags.insert(Flags::BLINK),
+            5 => self.grid.cursor.template.insert_flags(Flags::BLINK),
             21 => self.terminal_attribute(Attr::DoubleUnderline),
-            25 => self.grid.cursor.template.flags.remove(Flags::BLINK),
-            53 => self.grid.cursor.template.flags.insert(Flags::OVERLINE),
-            55 => self.grid.cursor.template.flags.remove(Flags::OVERLINE),
+            25 => self.grid.cursor.template.remove_flags(Flags::BLINK),
+            53 => self.grid.cursor.template.insert_flags(Flags::OVERLINE),
+            55 => self.grid.cursor.template.remove_flags(Flags::OVERLINE),
             _ => return false,
         }
         true
@@ -2070,53 +2064,53 @@ impl<T: EventListener> Handler for Term<T> {
         let cursor = &mut self.grid.cursor;
         match attr {
             Attr::BlinkSlow if self.compatibility_extensions => {
-                cursor.template.flags.insert(Flags::BLINK);
+                cursor.template.insert_flags(Flags::BLINK);
             },
             Attr::CancelBlink if self.compatibility_extensions => {
-                cursor.template.flags.remove(Flags::BLINK);
+                cursor.template.remove_flags(Flags::BLINK);
             },
-            Attr::Foreground(color) => cursor.template.fg = color,
-            Attr::Background(color) => cursor.template.bg = color,
+            Attr::Foreground(color) => cursor.template.set_fg(color),
+            Attr::Background(color) => cursor.template.set_bg(color),
             Attr::UnderlineColor(color) => cursor.template.set_underline_color(color),
             Attr::Reset => {
-                cursor.template.fg = Color::Named(NamedColor::Foreground);
-                cursor.template.bg = Color::Named(NamedColor::Background);
-                cursor.template.flags = Flags::empty();
+                cursor.template.set_fg(Color::Named(NamedColor::Foreground));
+                cursor.template.set_bg(Color::Named(NamedColor::Background));
+                cursor.template.set_flags(Flags::empty());
                 cursor.template.set_underline_color(None);
             },
-            Attr::Reverse => cursor.template.flags.insert(Flags::INVERSE),
-            Attr::CancelReverse => cursor.template.flags.remove(Flags::INVERSE),
-            Attr::Bold => cursor.template.flags.insert(Flags::BOLD),
-            Attr::CancelBold => cursor.template.flags.remove(Flags::BOLD),
-            Attr::Dim => cursor.template.flags.insert(Flags::DIM),
-            Attr::CancelBoldDim => cursor.template.flags.remove(Flags::BOLD | Flags::DIM),
-            Attr::Italic => cursor.template.flags.insert(Flags::ITALIC),
-            Attr::CancelItalic => cursor.template.flags.remove(Flags::ITALIC),
+            Attr::Reverse => cursor.template.insert_flags(Flags::INVERSE),
+            Attr::CancelReverse => cursor.template.remove_flags(Flags::INVERSE),
+            Attr::Bold => cursor.template.insert_flags(Flags::BOLD),
+            Attr::CancelBold => cursor.template.remove_flags(Flags::BOLD),
+            Attr::Dim => cursor.template.insert_flags(Flags::DIM),
+            Attr::CancelBoldDim => cursor.template.remove_flags(Flags::BOLD | Flags::DIM),
+            Attr::Italic => cursor.template.insert_flags(Flags::ITALIC),
+            Attr::CancelItalic => cursor.template.remove_flags(Flags::ITALIC),
             Attr::Underline => {
-                cursor.template.flags.remove(Flags::ALL_UNDERLINES);
-                cursor.template.flags.insert(Flags::UNDERLINE);
+                cursor.template.remove_flags(Flags::ALL_UNDERLINES);
+                cursor.template.insert_flags(Flags::UNDERLINE);
             },
             Attr::DoubleUnderline => {
-                cursor.template.flags.remove(Flags::ALL_UNDERLINES);
-                cursor.template.flags.insert(Flags::DOUBLE_UNDERLINE);
+                cursor.template.remove_flags(Flags::ALL_UNDERLINES);
+                cursor.template.insert_flags(Flags::DOUBLE_UNDERLINE);
             },
             Attr::Undercurl => {
-                cursor.template.flags.remove(Flags::ALL_UNDERLINES);
-                cursor.template.flags.insert(Flags::UNDERCURL);
+                cursor.template.remove_flags(Flags::ALL_UNDERLINES);
+                cursor.template.insert_flags(Flags::UNDERCURL);
             },
             Attr::DottedUnderline => {
-                cursor.template.flags.remove(Flags::ALL_UNDERLINES);
-                cursor.template.flags.insert(Flags::DOTTED_UNDERLINE);
+                cursor.template.remove_flags(Flags::ALL_UNDERLINES);
+                cursor.template.insert_flags(Flags::DOTTED_UNDERLINE);
             },
             Attr::DashedUnderline => {
-                cursor.template.flags.remove(Flags::ALL_UNDERLINES);
-                cursor.template.flags.insert(Flags::DASHED_UNDERLINE);
+                cursor.template.remove_flags(Flags::ALL_UNDERLINES);
+                cursor.template.insert_flags(Flags::DASHED_UNDERLINE);
             },
-            Attr::CancelUnderline => cursor.template.flags.remove(Flags::ALL_UNDERLINES),
-            Attr::Hidden => cursor.template.flags.insert(Flags::HIDDEN),
-            Attr::CancelHidden => cursor.template.flags.remove(Flags::HIDDEN),
-            Attr::Strike => cursor.template.flags.insert(Flags::STRIKEOUT),
-            Attr::CancelStrike => cursor.template.flags.remove(Flags::STRIKEOUT),
+            Attr::CancelUnderline => cursor.template.remove_flags(Flags::ALL_UNDERLINES),
+            Attr::Hidden => cursor.template.insert_flags(Flags::HIDDEN),
+            Attr::CancelHidden => cursor.template.remove_flags(Flags::HIDDEN),
+            Attr::Strike => cursor.template.insert_flags(Flags::STRIKEOUT),
+            Attr::CancelStrike => cursor.template.remove_flags(Flags::STRIKEOUT),
             _ => {
                 debug!("Term got unhandled attr: {attr:?}");
             },
@@ -2583,7 +2577,7 @@ impl RenderableCursor {
         // Cursor position.
         let vi_mode = term.mode().contains(TermMode::VI);
         let mut point = if vi_mode { term.vi_mode_cursor.point } else { term.grid.cursor.point };
-        if term.grid[point].flags.contains(Flags::WIDE_CHAR_SPACER) {
+        if term.grid[point].flags().contains(Flags::WIDE_CHAR_SPACER) {
             point.column -= 1;
         }
 
@@ -2693,7 +2687,7 @@ pub mod test {
         for (line, text) in lines.iter().enumerate() {
             let line = Line(line as i32);
             if !text.ends_with('\r') && line + 1 != lines.len() {
-                term.grid[line][Column(num_cols - 1)].flags.insert(Flags::WRAPLINE);
+                term.grid[line][Column(num_cols - 1)].insert_flags(Flags::WRAPLINE);
             }
 
             let mut index = 0;
@@ -2703,8 +2697,8 @@ pub mod test {
                 // Handle fullwidth characters.
                 let width = c.width().unwrap();
                 if width == 2 {
-                    term.grid[line][Column(index)].flags.insert(Flags::WIDE_CHAR);
-                    term.grid[line][Column(index + 1)].flags.insert(Flags::WIDE_CHAR_SPACER);
+                    term.grid[line][Column(index)].insert_flags(Flags::WIDE_CHAR);
+                    term.grid[line][Column(index + 1)].insert_flags(Flags::WIDE_CHAR_SPACER);
                 }
 
                 index += width;
@@ -2805,7 +2799,7 @@ mod tests {
         }
         grid[Line(2)][Column(0)].c = ' ';
         grid[Line(2)][Column(4)].c = ' ';
-        grid[Line(2)][Column(4)].flags.insert(Flags::WRAPLINE);
+        grid[Line(2)][Column(4)].insert_flags(Flags::WRAPLINE);
         grid[Line(3)][Column(0)].c = ' ';
 
         // Multiple lines contain an empty line.
@@ -2844,7 +2838,7 @@ mod tests {
         grid[Line(0)][Column(0)].c = '"';
         grid[Line(0)][Column(3)].c = '"';
         grid[Line(1)][Column(2)].c = '"';
-        grid[Line(0)][Column(4)].flags.insert(Flags::WRAPLINE);
+        grid[Line(0)][Column(4)].insert_flags(Flags::WRAPLINE);
 
         let mut escape_chars = String::from("\"");
 
@@ -2915,7 +2909,7 @@ mod tests {
             grid[Line(i)][Column(4)].c = '"';
         }
         grid[Line(2)][Column(2)].c = ' ';
-        grid[Line(2)][Column(4)].flags.insert(Flags::WRAPLINE);
+        grid[Line(2)][Column(4)].insert_flags(Flags::WRAPLINE);
         grid[Line(3)][Column(4)].c = ' ';
 
         term.selection = Some(Selection::new(

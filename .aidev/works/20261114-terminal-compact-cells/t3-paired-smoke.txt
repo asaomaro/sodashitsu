@@ -1,0 +1,9 @@
+baseline 1 6 history 0 recorded
+candidate 1 6 history 0 recorded
+baseline 1 6 rich 0 recorded
+candidate 1 6 rich 0 recorded
+baseline 1 11 history 0 recorded
+candidate 1 11 history 0 recorded
+baseline 1 11 rich 0 recorded
+candidate 1 11 rich 0 recorded
+paired engine diagnostics; no formal performance pass

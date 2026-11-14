@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -9,9 +10,8 @@ use crate::grid::{self, GridCell};
 use crate::index::Column;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
 
-// The representation is independently checked before replacing the live Cell type.
-#[cfg(test)]
 mod storage;
+pub use self::storage::Cell;
 
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,7 +77,10 @@ impl From<VteHyperlink> for Hyperlink {
 
 impl From<Hyperlink> for VteHyperlink {
     fn from(val: Hyperlink) -> Self {
-        VteHyperlink { id: Some(val.id().to_owned()), uri: val.uri().to_owned() }
+        VteHyperlink {
+            id: Some(val.id().to_owned()),
+            uri: val.uri().to_owned(),
+        }
     }
 }
 
@@ -96,10 +99,12 @@ impl HyperlinkInner {
         let id = match id {
             Some(id) => id.to_string(),
             None => {
-                let mut id = HYPERLINK_ID_SUFFIX.fetch_add(1, Ordering::Relaxed).to_string();
+                let mut id = HYPERLINK_ID_SUFFIX
+                    .fetch_add(1, Ordering::Relaxed)
+                    .to_string();
                 id.push_str("_alacritty");
                 id
-            },
+            }
         };
 
         Self { id, uri }
@@ -120,7 +125,7 @@ impl<T: Copy> ResetDiscriminant<T> for T {
 
 impl ResetDiscriminant<Color> for Cell {
     fn discriminant(&self) -> Color {
-        self.bg
+        self.bg()
     }
 }
 
@@ -137,27 +142,69 @@ pub struct CellExtra {
     hyperlink: Option<Hyperlink>,
 }
 
-/// Content and attributes of a single cell in the terminal grid.
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct Cell {
-    pub c: char,
-    pub fg: Color,
-    pub bg: Color,
-    pub flags: Flags,
-    pub extra: Option<Arc<CellExtra>>,
+impl PartialEq for Cell {
+    fn eq(&self, other: &Self) -> bool {
+        self.c == other.c
+            && self.fg() == other.fg()
+            && self.bg() == other.bg()
+            && self.flags() == other.flags()
+            && self.extra() == other.extra()
+    }
 }
 
-impl Default for Cell {
-    #[inline]
-    fn default() -> Cell {
-        Cell {
-            c: ' ',
-            bg: Color::Named(NamedColor::Background),
-            fg: Color::Named(NamedColor::Foreground),
-            flags: Flags::empty(),
-            extra: None,
+impl Eq for Cell {}
+
+impl fmt::Debug for Cell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cell")
+            .field("c", &self.c)
+            .field("fg", &self.fg())
+            .field("bg", &self.bg())
+            .field("flags", &self.flags())
+            .field("extra", &self.extra())
+            .finish()
+    }
+}
+
+#[cfg(feature = "serde")]
+impl Serialize for Cell {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename = "Cell")]
+        struct SemanticCell<'a> {
+            c: char,
+            fg: Color,
+            bg: Color,
+            flags: Flags,
+            extra: Option<&'a CellExtra>,
         }
+        SemanticCell {
+            c: self.c,
+            fg: self.fg(),
+            bg: self.bg(),
+            flags: self.flags(),
+            extra: self.extra(),
+        }
+        .serialize(serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for Cell {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "Cell")]
+        struct SemanticCell {
+            c: char,
+            fg: Color,
+            bg: Color,
+            flags: Flags,
+            extra: Option<CellExtra>,
+        }
+        let cell = SemanticCell::deserialize(deserializer)?;
+        Ok(Self::from_parts(
+            cell.c, cell.fg, cell.bg, cell.flags, cell.extra,
+        ))
     }
 }
 
@@ -165,22 +212,26 @@ impl Cell {
     /// Zerowidth characters stored in this cell.
     #[inline]
     pub fn zerowidth(&self) -> Option<&[char]> {
-        self.extra.as_ref().map(|extra| extra.zerowidth.as_slice())
+        self.extra().map(|extra| extra.zerowidth.as_slice())
     }
 
     /// Write a new zerowidth character to this cell.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
-        let extra = self.extra.get_or_insert(Default::default());
-        Arc::make_mut(extra).zerowidth.push(character);
+        self.with_extra(|extra| {
+            extra
+                .get_or_insert_with(CellExtra::default)
+                .zerowidth
+                .push(character);
+        });
     }
 
     /// Remove all wide char data from a cell.
     #[inline(never)]
     pub fn clear_wide(&mut self) {
-        self.flags.remove(Flags::WIDE_CHAR);
-        if let Some(extra) = self.extra.as_mut() {
-            Arc::make_mut(extra).zerowidth = Vec::new();
+        self.remove_flags(Flags::WIDE_CHAR);
+        if self.extra().is_some() {
+            self.with_extra(|extra| extra.as_mut().expect("checked extra").zerowidth = Vec::new());
         }
         self.c = ' ';
     }
@@ -190,43 +241,43 @@ impl Cell {
         // If we reset color and we don't have zerowidth we should drop extra storage.
         if color.is_none()
             && self
-                .extra
-                .as_ref()
+                .extra()
                 .is_none_or(|extra| extra.zerowidth.is_empty() && extra.hyperlink.is_none())
         {
-            self.extra = None;
+            self.replace_extra(None);
         } else {
-            let extra = self.extra.get_or_insert(Default::default());
-            Arc::make_mut(extra).underline_color = color;
+            self.with_extra(|extra| {
+                extra.get_or_insert_with(CellExtra::default).underline_color = color;
+            });
         }
     }
 
     /// Underline color stored in this cell.
     #[inline]
     pub fn underline_color(&self) -> Option<Color> {
-        self.extra.as_ref()?.underline_color
+        self.extra()?.underline_color
     }
 
     /// Set hyperlink.
     pub fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
         let should_drop = hyperlink.is_none()
             && self
-                .extra
-                .as_ref()
+                .extra()
                 .is_none_or(|extra| extra.zerowidth.is_empty() && extra.underline_color.is_none());
 
         if should_drop {
-            self.extra = None;
+            self.replace_extra(None);
         } else {
-            let extra = self.extra.get_or_insert(Default::default());
-            Arc::make_mut(extra).hyperlink = hyperlink;
+            self.with_extra(|extra| {
+                extra.get_or_insert_with(CellExtra::default).hyperlink = hyperlink;
+            });
         }
     }
 
     /// Hyperlink stored in this cell.
     #[inline]
     pub fn hyperlink(&self) -> Option<Hyperlink> {
-        self.extra.as_ref()?.hyperlink.clone()
+        self.extra()?.hyperlink.clone()
     }
 }
 
@@ -234,9 +285,9 @@ impl GridCell for Cell {
     #[inline]
     fn is_empty(&self) -> bool {
         (self.c == ' ' || self.c == '\t')
-            && self.bg == Color::Named(NamedColor::Background)
-            && self.fg == Color::Named(NamedColor::Foreground)
-            && !self.flags.intersects(
+            && self.bg() == Color::Named(NamedColor::Background)
+            && self.fg() == Color::Named(NamedColor::Foreground)
+            && !self.flags().intersects(
                 Flags::INVERSE
                     | Flags::ALL_UNDERLINES
                     | Flags::STRIKEOUT
@@ -244,29 +295,41 @@ impl GridCell for Cell {
                     | Flags::WIDE_CHAR_SPACER
                     | Flags::LEADING_WIDE_CHAR_SPACER,
             )
-            && self.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) != Some(false)
+            && self.extra().map(|extra| extra.zerowidth.is_empty()) != Some(false)
     }
 
     #[inline]
-    fn flags(&self) -> &Flags {
-        &self.flags
+    fn flags(&self) -> Flags {
+        Cell::flags(self)
     }
 
     #[inline]
-    fn flags_mut(&mut self) -> &mut Flags {
-        &mut self.flags
+    fn set_flags(&mut self, flags: Flags) {
+        Cell::set_flags(self, flags);
     }
 
     #[inline]
     fn reset(&mut self, template: &Self) {
-        *self = Cell { bg: template.bg, ..Cell::default() };
+        *self = Cell::from_parts(
+            ' ',
+            Color::Named(NamedColor::Foreground),
+            template.bg(),
+            Flags::empty(),
+            None,
+        );
     }
 }
 
 impl From<Color> for Cell {
     #[inline]
     fn from(color: Color) -> Self {
-        Self { bg: color, ..Cell::default() }
+        Self::from_parts(
+            ' ',
+            Color::Named(NamedColor::Foreground),
+            color,
+            Flags::empty(),
+            None,
+        )
     }
 }
 
@@ -280,13 +343,15 @@ impl LineLength for grid::Row<Cell> {
     fn line_length(&self) -> Column {
         let mut length = Column(0);
 
-        if self[Column(self.len() - 1)].flags.contains(Flags::WRAPLINE) {
+        if self[Column(self.len() - 1)]
+            .flags()
+            .contains(Flags::WRAPLINE)
+        {
             return Column(self.len());
         }
 
         for (index, cell) in self[..].iter().rev().enumerate() {
-            if cell.c != ' '
-                || cell.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) == Some(false)
+            if cell.c != ' ' || cell.extra().map(|extra| extra.zerowidth.is_empty()) == Some(false)
             {
                 length = Column(self.len() - index);
                 break;
@@ -309,7 +374,7 @@ mod tests {
     #[test]
     fn cell_size_is_below_cap() {
         // Expected cell size on 64-bit architectures.
-        const EXPECTED_CELL_SIZE: usize = 24;
+        const EXPECTED_CELL_SIZE: usize = 16;
 
         // Ensure that cell size isn't growing by accident.
         assert!(mem::size_of::<Cell>() <= EXPECTED_CELL_SIZE);
@@ -326,7 +391,7 @@ mod tests {
     #[test]
     fn line_length_works_with_wrapline() {
         let mut row = Row::<Cell>::new(10);
-        row[Column(9)].flags.insert(super::Flags::WRAPLINE);
+        row[Column(9)].insert_flags(super::Flags::WRAPLINE);
 
         assert_eq!(row.line_length(), Column(10));
     }

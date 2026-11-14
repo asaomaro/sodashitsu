@@ -26,8 +26,20 @@ pub trait GridCell: Sized {
     /// Perform an opinionated cell reset based on a template cell.
     fn reset(&mut self, template: &Self);
 
-    fn flags(&self) -> &Flags;
-    fn flags_mut(&mut self) -> &mut Flags;
+    fn flags(&self) -> Flags;
+    fn set_flags(&mut self, flags: Flags);
+
+    fn insert_flags(&mut self, flags: Flags) {
+        let mut updated = self.flags();
+        updated.insert(flags);
+        self.set_flags(updated);
+    }
+
+    fn remove_flags(&mut self, flags: Flags) {
+        let mut updated = self.flags();
+        updated.remove(flags);
+        self.set_flags(updated);
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

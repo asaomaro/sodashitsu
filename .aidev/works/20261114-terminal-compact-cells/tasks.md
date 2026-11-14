@@ -17,8 +17,8 @@ tag/論理bit31・COW/clone/drop/guard unwind/SendSync、NoneとSome(empty)、cu
       依存: T1
       AC: AC2, AC3, AC5
       点検: taskcheck（全unsafe/Arc count/tag/high flag/NoneSome/thread/panic）、通常native lib/Miri strict/ASANのstorage tests、local commit。test-onlyで現Cell24はまだ製品側に残す
-- [ ] T3: Cell切替・semantic API/serdeと全呼出しを結線する
-      対象: third_party/alacritty_terminal/src/{term/cell.rs,grid/mod.rs,grid/resize.rs,grid/tests.rs,grid/storage.rs,term/mod.rs,term/query.rs,term/search.rs,selection.rs,vi_mode.rs}、crates/terminal/{src/view.rs,tests/kernel_compat.rs}、kernel audit/notices、cell-checkの必要回帰tests。research A1–A4/A7。
+- [x] T3: Cell切替・semantic API/serdeと全呼出しを結線する
+      対象: third_party/alacritty_terminal/src/term/cell/storage.rsのactivation境界調整、third_party/alacritty_terminal/src/{term/cell.rs,grid/mod.rs,grid/resize.rs,grid/tests.rs,grid/storage.rs,term/mod.rs,term/query.rs,term/search.rs,selection.rs,vi_mode.rs}、crates/terminal/{src/view.rs,tests/kernel_compat.rs}、kernel audit/notices、cell-checkの必要回帰tests。research A1–A4/A7。
       依存: T2
       AC: AC2, AC3, AC5
       点検: taskcheck（default/opt-in/whole template/restore-extra/未知flags/serde/budgets/全access）、functional/native/gold tests、fix-only負対照、local commit

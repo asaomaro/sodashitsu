@@ -45,23 +45,23 @@ fn attributes_and_sgr21_extend_only_explicit_opt_in() {
         let t = run("\x1b[1;5;53mA\x1b[21mB", enabled);
         let a = &t.grid()[Line(0)][Column(0)];
         let b = &t.grid()[Line(0)][Column(1)];
-        assert!(a.flags.contains(Flags::BOLD));
-        assert_eq!(a.flags.contains(Flags::BLINK), enabled);
-        assert_eq!(a.flags.contains(Flags::OVERLINE), enabled);
-        assert_eq!(b.flags.contains(Flags::BOLD), enabled);
-        assert_eq!(b.flags.contains(Flags::DOUBLE_UNDERLINE), enabled);
+        assert!(a.flags().contains(Flags::BOLD));
+        assert_eq!(a.flags().contains(Flags::BLINK), enabled);
+        assert_eq!(a.flags().contains(Flags::OVERLINE), enabled);
+        assert_eq!(b.flags().contains(Flags::BOLD), enabled);
+        assert_eq!(b.flags().contains(Flags::DOUBLE_UNDERLINE), enabled);
     }
     let t = run("\x1b[5:9;53:2mA\x1b[6mB\x1b[25:1;55:1mC", true);
     for x in [0, 1] {
         assert!(
             t.grid()[Line(0)][Column(x)]
-                .flags
+                .flags()
                 .contains(Flags::BLINK | Flags::OVERLINE)
         );
     }
     assert!(
         !t.grid()[Line(0)][Column(2)]
-            .flags
+            .flags()
             .intersects(Flags::BLINK | Flags::OVERLINE)
     );
 }
@@ -71,7 +71,11 @@ fn reverse_wrap_clears_marker_and_dirties_only_affected_rows() {
     let mut t = term(true);
     let mut p: Processor = Processor::new();
     p.advance(&mut t, b"0123456789\x1b[?45h\x1b[2;1H");
-    assert!(t.grid()[Line(0)][Column(7)].flags.contains(Flags::WRAPLINE));
+    assert!(
+        t.grid()[Line(0)][Column(7)]
+            .flags()
+            .contains(Flags::WRAPLINE)
+    );
     let _ = t.damage();
     t.reset_damage();
     p.advance(&mut t, b"\x08");
@@ -79,7 +83,11 @@ fn reverse_wrap_clears_marker_and_dirties_only_affected_rows() {
         (t.grid().cursor.point.column.0, t.grid().cursor.point.line.0),
         (7, 0)
     );
-    assert!(!t.grid()[Line(0)][Column(7)].flags.contains(Flags::WRAPLINE));
+    assert!(
+        !t.grid()[Line(0)][Column(7)]
+            .flags()
+            .contains(Flags::WRAPLINE)
+    );
     match t.damage() {
         TermDamage::Partial(rows) => {
             let rows = rows.collect::<Vec<_>>();
@@ -157,7 +165,7 @@ fn decstr_preserves_screen_and_cursor_but_resets_state_ris_keeps_opt_in() {
     assert_eq!(t.grid()[Line(0)][Column(1)].c, 'B');
     assert!(
         !t.grid()[Line(0)][Column(1)]
-            .flags
+            .flags()
             .intersects(Flags::BOLD | Flags::BLINK | Flags::OVERLINE)
     );
     assert!(
@@ -168,12 +176,12 @@ fn decstr_preserves_screen_and_cursor_but_resets_state_ris_keeps_opt_in() {
     p.advance(&mut t, b"\x1bc\x1b[5;53mZ");
     assert!(
         t.grid()[Line(0)][Column(0)]
-            .flags
+            .flags()
             .contains(Flags::BLINK | Flags::OVERLINE)
     );
     assert!(!t.mode().contains(TermMode::REVERSE_WRAP));
     let t = run("\x1b[1mA\x1b[!pB", false);
-    assert!(t.grid()[Line(0)][Column(1)].flags.contains(Flags::BOLD));
+    assert!(t.grid()[Line(0)][Column(1)].flags().contains(Flags::BOLD));
 }
 
 #[test]

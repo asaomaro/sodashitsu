@@ -253,11 +253,11 @@ mod tests {
             *self = *template;
         }
 
-        fn flags(&self) -> &Flags {
+        fn flags(&self) -> Flags {
             unimplemented!();
         }
 
-        fn flags_mut(&mut self) -> &mut Flags {
+        fn set_flags(&mut self, _flags: Flags) {
             unimplemented!();
         }
     }

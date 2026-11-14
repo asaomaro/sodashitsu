@@ -4,7 +4,7 @@ use std::cmp::min;
 use serde::{Deserialize, Serialize};
 
 use crate::event::EventListener;
-use crate::grid::{Dimensions, GridCell};
+use crate::grid::Dimensions;
 use crate::index::{Boundary, Column, Direction, Line, Point, Side};
 use crate::term::Term;
 use crate::term::cell::Flags;
@@ -282,7 +282,7 @@ fn semantic<T: EventListener>(
         // Do not expand when currently on a semantic escape char.
         let cell = &term.grid()[point];
         if term.semantic_escape_chars().contains(cell.c)
-            && !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            && !cell.flags().intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
         {
             point
         } else if direction == Direction::Left {
@@ -398,7 +398,7 @@ fn is_space<T>(term: &Term<T>, point: Point) -> bool {
 
 /// Check if the cell at a point contains the WRAPLINE flag.
 fn is_wrap<T>(term: &Term<T>, point: Point) -> bool {
-    term.grid()[point].flags.contains(Flags::WRAPLINE)
+    term.grid()[point].flags().contains(Flags::WRAPLINE)
 }
 
 /// Check if point is at screen boundary.
@@ -448,9 +448,9 @@ mod tests {
         let mut term = term();
         term.grid_mut()[Line(0)][Column(0)].c = 'a';
         term.grid_mut()[Line(0)][Column(1)].c = '汉';
-        term.grid_mut()[Line(0)][Column(1)].flags.insert(Flags::WIDE_CHAR);
+        term.grid_mut()[Line(0)][Column(1)].insert_flags(Flags::WIDE_CHAR);
         term.grid_mut()[Line(0)][Column(2)].c = ' ';
-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR_SPACER);
+        term.grid_mut()[Line(0)][Column(2)].insert_flags(Flags::WIDE_CHAR_SPACER);
         term.grid_mut()[Line(0)][Column(3)].c = 'a';
 
         let mut cursor = ViModeCursor::new(Point::new(Line(0), Column(1)));
@@ -482,8 +482,8 @@ mod tests {
         term.grid_mut()[Line(0)][Column(1)].c = 'x';
         term.grid_mut()[Line(0)][Column(2)].c = ' ';
         term.grid_mut()[Line(0)][Column(3)].c = 'y';
-        term.grid_mut()[Line(0)][Column(19)].flags.insert(Flags::WRAPLINE);
-        term.grid_mut()[Line(1)][Column(19)].flags.insert(Flags::WRAPLINE);
+        term.grid_mut()[Line(0)][Column(19)].insert_flags(Flags::WRAPLINE);
+        term.grid_mut()[Line(1)][Column(19)].insert_flags(Flags::WRAPLINE);
         term.grid_mut()[Line(2)][Column(0)].c = 'z';
         term.grid_mut()[Line(2)][Column(1)].c = ' ';
 
@@ -693,9 +693,9 @@ mod tests {
         term.grid_mut()[Line(0)][Column(0)].c = 'a';
         term.grid_mut()[Line(0)][Column(1)].c = ' ';
         term.grid_mut()[Line(0)][Column(2)].c = '汉';
-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
+        term.grid_mut()[Line(0)][Column(2)].insert_flags(Flags::WIDE_CHAR);
         term.grid_mut()[Line(0)][Column(3)].c = ' ';
-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
+        term.grid_mut()[Line(0)][Column(3)].insert_flags(Flags::WIDE_CHAR_SPACER);
         term.grid_mut()[Line(0)][Column(4)].c = ' ';
         term.grid_mut()[Line(0)][Column(5)].c = 'a';
 
@@ -769,9 +769,9 @@ mod tests {
         term.grid_mut()[Line(0)][Column(0)].c = 'a';
         term.grid_mut()[Line(0)][Column(1)].c = ' ';
         term.grid_mut()[Line(0)][Column(2)].c = '汉';
-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
+        term.grid_mut()[Line(0)][Column(2)].insert_flags(Flags::WIDE_CHAR);
         term.grid_mut()[Line(0)][Column(3)].c = ' ';
-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
+        term.grid_mut()[Line(0)][Column(3)].insert_flags(Flags::WIDE_CHAR_SPACER);
         term.grid_mut()[Line(0)][Column(4)].c = ' ';
         term.grid_mut()[Line(0)][Column(5)].c = 'a';
 
@@ -860,9 +860,9 @@ mod tests {
         term.grid_mut()[Line(0)][Column(0)].c = 'x';
         term.grid_mut()[Line(0)][Column(1)].c = 'x';
         term.grid_mut()[Line(0)][Column(2)].c = '－';
-        term.grid_mut()[Line(0)][Column(2)].flags.insert(Flags::WIDE_CHAR);
+        term.grid_mut()[Line(0)][Column(2)].insert_flags(Flags::WIDE_CHAR);
         term.grid_mut()[Line(0)][Column(3)].c = ' ';
-        term.grid_mut()[Line(0)][Column(3)].flags.insert(Flags::WIDE_CHAR_SPACER);
+        term.grid_mut()[Line(0)][Column(3)].insert_flags(Flags::WIDE_CHAR_SPACER);
         term.grid_mut()[Line(0)][Column(4)].c = 'x';
         term.grid_mut()[Line(0)][Column(5)].c = 'x';
 

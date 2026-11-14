@@ -1,0 +1,12 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-cell-check v0.0.0 (/workspaces/sodashiitsu-rust/tools/compat/terminal/cell-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running unittests src/lib.rs (target/miri-compact/miri/x86_64-unknown-linux-gnu/debug/build/sodashitsu-cell-check/6fc512074e58d7f1/out/sodashitsu_cell_check-6fc512074e58d7f1)
+
+running 3 tests
+test tests::internal_field_names_cannot_construct_a_pointer_or_tag ... ok
+test tests::mutations_do_not_change_the_original_or_shared_extra ... ok
+test tests::original_330_semantic_cells_round_trip_without_private_storage ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 244.75s
+

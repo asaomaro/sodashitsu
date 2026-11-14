@@ -1,0 +1,20 @@
+[
+  {
+    "name": "restore-extra",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "target_runtime_assertion_failed": true,
+    "positive_exit": 0,
+    "exact_bytes_restored": true,
+    "sha256": "a3b8004de74f353ba2833f572c92a589c96dd52a5486e4c7a85043458f30265e"
+  },
+  {
+    "name": "logical-high-flag",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "target_runtime_assertion_failed": true,
+    "positive_exit": 0,
+    "exact_bytes_restored": true,
+    "sha256": "ed57844d993f218c1b46e2a7c84fa44e1d320d4987bfed0bb0eca943cff60ceb"
+  }
+]

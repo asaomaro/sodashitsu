@@ -13,11 +13,11 @@ impl GridCell for usize {
         *self = *template;
     }
 
-    fn flags(&self) -> &Flags {
+    fn flags(&self) -> Flags {
         unimplemented!();
     }
 
-    fn flags_mut(&mut self) -> &mut Flags {
+    fn set_flags(&mut self, _flags: Flags) {
         unimplemented!();
     }
 }
@@ -385,6 +385,6 @@ fn cell(c: char) -> Cell {
 
 fn wrap_cell(c: char) -> Cell {
     let mut cell = cell(c);
-    cell.flags.insert(Flags::WRAPLINE);
+    cell.insert_flags(Flags::WRAPLINE);
     cell
 }

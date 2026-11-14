@@ -1,0 +1,22 @@
+{
+  "all_hashes_match": true,
+  "files": 29,
+  "patch_exact": true,
+  "changed_files": [
+    "Cargo.toml",
+    "src/event.rs",
+    "src/grid/mod.rs",
+    "src/grid/resize.rs",
+    "src/grid/row.rs",
+    "src/grid/storage.rs",
+    "src/grid/tests.rs",
+    "src/selection.rs",
+    "src/term/cell.rs",
+    "src/term/mod.rs",
+    "src/term/search.rs",
+    "src/vi_mode.rs",
+    "src/term/query.rs",
+    "src/term/cell/storage.rs"
+  ],
+  "scope": "active16byte Cell; nativeColor/semantic serde preserved"
+}

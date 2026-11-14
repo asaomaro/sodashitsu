@@ -1,0 +1,10 @@
+
+running 1 test
+test tests::original_330_semantic_cells_round_trip_without_private_storage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.01s
+
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-cell-check v0.0.0 (/workspaces/sodashiitsu-rust/tools/compat/terminal/cell-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-cell-check/945a8d19d78b5da9/out/sodashitsu_cell_check-945a8d19d78b5da9)

@@ -130,7 +130,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
             // Remove wrap flag before appending additional cells.
             if let Some(cell) = last_row.last_mut() {
-                cell.flags_mut().remove(Flags::WRAPLINE);
+                cell.remove_flags(Flags::WRAPLINE);
             }
 
             // Remove leading spacers when reflowing wide char to the previous line.
@@ -153,7 +153,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                 let mut cells = row.front_split_off(len - 1);
 
                 let mut spacer = T::default();
-                spacer.flags_mut().insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                spacer.insert_flags(Flags::LEADING_WIDE_CHAR_SPACER);
                 cells.push(spacer);
 
                 cells
@@ -203,7 +203,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
             if let Some(cell) = last_row.last_mut() {
                 // Set wrap flag if next line still has cells.
-                cell.flags_mut().insert(Flags::WRAPLINE);
+                cell.insert_flags(Flags::WRAPLINE);
             }
 
             reversed.push(row);
@@ -291,7 +291,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                     && row[Column(columns - 1)].flags().contains(Flags::WIDE_CHAR)
                 {
                     let mut spacer = T::default();
-                    spacer.flags_mut().insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                    spacer.insert_flags(Flags::LEADING_WIDE_CHAR_SPACER);
 
                     let wide_char = mem::replace(&mut row[Column(columns - 1)], spacer);
                     wrapped.insert(0, wide_char);
@@ -301,12 +301,12 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                 let len = wrapped.len();
                 if len > 0 && wrapped[len - 1].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER) {
                     if len == 1 {
-                        row[Column(columns - 1)].flags_mut().insert(Flags::WRAPLINE);
+                        row[Column(columns - 1)].insert_flags(Flags::WRAPLINE);
                         new_raw.push(row);
                         break;
                     } else {
                         // Remove the leading spacer from the end of the wrapped row.
-                        wrapped[len - 2].flags_mut().insert(Flags::WRAPLINE);
+                        wrapped[len - 2].insert_flags(Flags::WRAPLINE);
                         wrapped.truncate(len - 1);
                     }
                 }
@@ -315,7 +315,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
                 // Set line as wrapped if cells got removed.
                 if let Some(cell) = new_raw.last_mut().and_then(|r| r.last_mut()) {
-                    cell.flags_mut().insert(Flags::WRAPLINE);
+                    cell.insert_flags(Flags::WRAPLINE);
                 }
 
                 if wrapped
@@ -326,7 +326,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                 {
                     // Make sure previous wrap flag doesn't linger around.
                     if let Some(cell) = wrapped.last_mut() {
-                        cell.flags_mut().remove(Flags::WRAPLINE);
+                        cell.remove_flags(Flags::WRAPLINE);
                     }
 
                     // Add removed cells to start of next row.

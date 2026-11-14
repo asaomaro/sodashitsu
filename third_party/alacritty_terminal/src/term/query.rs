@@ -66,7 +66,7 @@ impl<T: EventListener> Term<T> {
             mode: self.mode, mouse: q.mouse, encoding: q.encoding,
             cursor_blink: q.cursor_blink, convert_eol: q.convert_eol,
             synchronized: q.synchronized,
-            protected: self.grid.cursor.template.flags.contains(Flags::PROTECTED),
+            protected: self.grid.cursor.template.flags().contains(Flags::PROTECTED),
         }
     }
 
@@ -91,8 +91,8 @@ impl<T: EventListener> Term<T> {
             },
             ('q', [b'"']) => {
                 match params.iter().next().map(|p| p.value).unwrap_or(0) {
-                    1 => self.grid.cursor.template.flags.insert(Flags::PROTECTED),
-                    0 | 2 => self.grid.cursor.template.flags.remove(Flags::PROTECTED),
+                    1 => self.grid.cursor.template.insert_flags(Flags::PROTECTED),
+                    0 | 2 => self.grid.cursor.template.remove_flags(Flags::PROTECTED),
                     _ => (),
                 }
                 true

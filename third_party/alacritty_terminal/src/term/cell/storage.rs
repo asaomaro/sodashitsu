@@ -94,6 +94,7 @@ impl Cell {
         unsafe { &*self.attributes.rare }
     }
 
+    #[inline]
     pub(super) fn from_parts(
         c: char,
         fg: Color,
@@ -264,7 +265,7 @@ impl Cell {
         }
     }
 
-    pub(super) fn copy_extra_from(&mut self, source: &Self) {
+    pub(in crate::term) fn copy_extra_from(&mut self, source: &Self) {
         if source.extra().is_none() {
             self.replace_extra(None);
         } else if self.fg() == source.fg()

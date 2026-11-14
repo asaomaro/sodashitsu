@@ -5,3 +5,6 @@
 
 ## D2: 16byte storageをtest-onlyで先行し、切替を共同taskで行う
 safe enum24byteとinteger pointer12byteの案を比較し、provenanceを保つ16byteを採用。unsafe核だけ先にcfg(test) moduleで点検し、以後semantic/accessの共同compileを行う。T5はtest/review工程で消化しcoding承認時の未チェックを許容する。子work層は増やさず、通常task単位のlocal commitとする。
+
+## D3: activation時のstorage境界を補完
+Termからextra-only restoreを呼ぶためcopy_extra_fromの可視性をcrate::termまでにし、Default hot pathのfrom_partsをinlineにした。T3の明示file一覧外のstorage.rs調整としてunplanned_lookups=1を数える（既存A1のprivate境界）。公開Session/CellRefには影響しない。
