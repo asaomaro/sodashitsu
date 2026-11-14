@@ -33,7 +33,7 @@ FD漏れ/CLOEXECとpre_exec signal状態、native tty/geometry、partial/EAGAIN/
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5
       点検: root一次hash/依存license/lock/MSRV/unsafe/fixturePID確認、文書/検証だけcross/final。親T3未完了/unsupportedとlive制約を維持、local commit
-- [ ] T5: 外部smoke/最終review/local着地（test/review工程で消化）
+- [x] T5: 外部smoke/最終review/local着地（test/review工程で消化）
       対象: 現work test-result/review/metrics/state、外部committed detached worktree
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5

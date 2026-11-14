@@ -28,11 +28,11 @@ Linuxの独立PTY adapterと採用試験。明示program/args/cwd/env/寸法で�
 既存Vue/Node拡張/Pythonと製品wire方針を維持。元repo/稼働プロセス/実state/paneを変更しない。明示的に起こしたfixtureだけを停止する。新規実体IDはUUIDが必要な場合だけ導入し、OS PIDを製品entity IDと混同しない。依存版/license/MSRV/unsafe境界を調査し、他のlibrary APIや全体lockの不必要な更新を避ける。task単位local commit、途中push無し。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 隔離した実PTY子がstdin/out/errのTTY・controlling terminal、指定argv/cwd/env/geometryを観測し、rawの非UTF8を含む往復を損なわない。
-- [ ] AC2: 出力飽和/read停止再開/入力を読まない子の試験で有界性と制御復帰を実証し、partial/WouldBlock/期限/EOFと残出力の契約を文書化する。
-- [ ] AC3: 実resize（列/行/画素・SIGWINCH）、不正寸法の不変、通常終了/異常終了/停止/子孫group/FD回収/PID所有の検証を行い、未検証の逃避ケースを明示する。
-- [ ] AC4: Linuxでの採用結果と未対応OS/更新/製品結線を明示し、rootで原典と採用依存の一次照合・版/license/lock/unsafeを監査する。既存terminalのfinite利用制約を緩めない。
-- [ ] AC5: 重要taskcheck/cross/適切なtests/外部committed smoke/独立最終reviewと修正再review、local task commitを通し、親T3未完了で次taskへ継続する。
+- [x] AC1: 隔離した実PTY子がstdin/out/errのTTY・controlling terminal、指定argv/cwd/env/geometryを観測し、rawの非UTF8を含む往復を損なわない。
+- [x] AC2: 出力飽和/read停止再開/入力を読まない子の試験で有界性と制御復帰を実証し、partial/WouldBlock/期限/EOFと残出力の契約を文書化する。
+- [x] AC3: 実resize（列/行/画素・SIGWINCH）、不正寸法の不変、通常終了/異常終了/停止/子孫group/FD回収/PID所有の検証を行い、未検証の逃避ケースを明示する。
+- [x] AC4: Linuxでの採用結果と未対応OS/更新/製品結線を明示し、rootで原典と採用依存の一次照合・版/license/lock/unsafeを監査する。既存terminalのfinite利用制約を緩めない。
+- [x] AC5: 重要taskcheck/cross/適切なtests/外部committed smoke/独立最終reviewと修正再review、local task commitを通し、親T3未完了で次taskへ継続する。
 
 ## 未確定事項 / 調査
 portable-pty候補と既存nix/rustix/owned kernel ttyの可用性、非blocking I/O/取消/逆圧、child/groupの待機とPID所有、drop/失敗経路/FD閉鎖、原典の実境界をresearchで確認する。調査結果で契約と実装方式を決め、機能やOSの成立を推測しない。

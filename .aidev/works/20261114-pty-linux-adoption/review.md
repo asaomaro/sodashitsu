@@ -21,3 +21,21 @@ T2 R1の2should対応: read/write readinessのInterruptedは同じFD/bytesのま
 T2 R2 CHECK ok/FINDINGS0。2shouldの解消と、D5で変更したstd Child/pre-spawn登録/GroupGuard/非blocking回収/FD/取消/queueの全不変条件を独立再点検。taskcheck上限2回内で完了。修正後18allfeatures/4defaultとclippy-Dwarnings成功。
 
 T3 root確認: 6実PTY casesでTTY/session/foreground/cwd/argv/env（非UTF8含む）/FD継承、pixel/WINCH/invalid resize不変、paused bulk262144bytesの逆圧とresume後完全一致、nonreading入力上限/取消残量、TERM無視leaderと通常同group子孫停止、signal/codeの区別を検証。release新--pty smokeでは親のignored HUP/INT・blocked TERMを子でリセットし、成功/失敗反復で全FD数不変を検査。grandchildは停止を確認し、zombieの回収は新親の責務でadapterのleader_reapedと混同しない。T3はtest/smokeのみでcross/finalへ。新example作成途中のmanifest/fmt失敗rawも保持。
+
+cross R1 CHECK ok/FINDINGS0。test-only→activation→std Child所有/FD/IO/全体report、実matrix/fixture/release14smoke/docs/capabilitiesをまたぐ不変条件を独立点検。
+
+## 主担当の要件・価値・規約点検
+coverage5/5でgap0。AC1/US1は実子のTTY/control session/byte/geometryを直接検証し、pipeへの置換ではない。AC2/US2はqueue/counter/partial/retry/pause/deadlineと実backpressure/stopで制御が戻ることを確認する。AC3はPID所有と直接子回収/通常group停止/FDを実証し、逃避子/runtime寿命/未drainを明示。AC4/US3はroot一次照合とchecksum・Linuxのみのcapabilityに裏付け、未OS/更新/製品結線を未完了のまま維持する。AC5は重要taskcheck/cross/全体checks/外部14smokeを通過し、fresh最終review/着地を残す。
+
+AGENTSの原典/稼働/実state不変更、finite Sessionのlive未接続、Node/Python/Vue維持、root一次照合、負対照raw/再build/復旧、task単位local commit/途中push無しを確認。全体272＋default独自1の273uniqueで重複を除き、前workのkernel/Miriを今回の実行と称していない。T2の2shouldとrootD5発見は修正済みで、extension-host側同型窓はD7の次workへ残す。
+
+FD/unsafe/pre_exec/queue/所有/停止は非自明で複数責務を横断するため、最終指摘解消後にwalkthroughを付ける。人間レビューは未実施。
+
+## 最終レビュー R1
+
+別コンテキスト pty_final_review が e4ff8d4..347f14f と外部smoke/検証記録を全体点検。
+
+CHECK: ok
+FINDINGS: 0
+
+must0/should0/nit0。D5後の全所有条件、unsafe/pre_exec、IO/queue/取消、report/FD、実fixture/release入口/capability/docsを独立点検した。主担当の要件/価値/規約点検も通過。人間レビューは未実施。利用者指示どおりlocal着地のみ、途中push/PR無しでD7の次workへ継続する。

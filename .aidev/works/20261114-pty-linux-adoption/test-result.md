@@ -1,14 +1,14 @@
 # テスト結果: Linux PTY採用
 
 ## 実行したもの
-T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。T3の実PTY6casesと新release --pty smoke、clippyも成功。workspace fmt/clippy/allfeatures tests/default check/allfeatures release alltargets成功。272passed/0failed/0ignored、51suites（compile-fail docs2含む）に加えてdefault-only unsupported1件、unique273tests。default package4件中model3件は重複計上しない。rootのfrozen/registry archive checksum/依存lock/unsafe auditをt4-source-auditへ記録。外部smoke/最終reviewは後工程。
+T1はtest-only6/allfeatures・3default。T2 activationは修正後18allfeatures/4default、clippy alltargets -D warnings成功。実PTYのnormal exit/raw ff00/pause/resume/input full/取消残量/Drop/EOF後leader継続、所有失効とdrain期限、Interruptedの実read/write retry、OwnedChild Dropのkill-before-reaperを検証。T3の実PTY6casesと新release --pty smoke、clippyも成功。workspace fmt/clippy/allfeatures tests/default check/allfeatures release alltargets成功。272passed/0failed/0ignored、51suites（compile-fail docs2含む）に加えてdefault-only unsupported1件、unique273tests。default package4件中model3件は重複計上しない。rootのfrozen/registry archive checksum/依存lock/unsafe auditをt4-source-auditへ記録。外部14smoke/最終独立reviewも成功。
 
 ## 受け入れ基準ごとの判定
 - AC1: pass — 実TTY/session/foreground/cwd/argv/env/geometry、非UTF8 raw roundtrip、FD継承とsignal/mask resetを検査。
 - AC2: pass — unit/実子のqueue上限、partial/EAGAIN/Interrupted、cancel drop counters、paused bulk逆圧と262144bytes再開後完全一致、nonreading input/stopを確認。
 - AC3: pass — pixel/WINCH/invalid不変、normal/signal/TERM無視group、EOFとleader寿命、成功/失敗反復全FD不変、所有失効とIO期限を検証。leader_reapedは直接子、grandchild zombieは新親の回収対象と明示。
 - AC4: pass — rootの原典/registry published archive checksum/lock/license/MSRV/unsafe監査、Linuxのみ/未対応能力とfinite/live制約を文書化。
-- AC5: 検証中 — taskcheck T1 R1指摘0/T2 R1 should2修正R2指摘0、全体検証成功。cross/外部14smoke/最終review/local着地を残す。
+- AC5: pass — taskcheck T1 R1指摘0/T2 R1 should2修正R2指摘0、全体検証成功。cross R1指摘0/外部14smoke成功、fresh最終review R1指摘0、task単位local commitと最終着地を記録。親T3は未完了。
 
 ## 失敗の証跡
 researchのasync probe初回compile error（buffer reborrow/Option PID）、T2 std Childへの変更途中のPid API compile error、clippyのif統合指摘を保持。T2独立点検の2should（EINTR再試行/所有失効時IO期限）を修正し、変更箇所のみを外す負対照で狙ったruntime失敗→exact bytes/hash復旧→positiveを確認。初期版と最終timeout式の両rawを保持し、最後のsourceをexact復旧した。
@@ -295,7 +295,44 @@ error: unexpected closing delimiter: `}`
 ```
 
 ## 起動確認（smoke）
-後工程でcommitted外部worktreeと新--pty入口を使用する。
+committed HEAD 347f14f、外部detached worktree /tmp/soda-pty-external-a3enaf_1/worktreeで14entrypoints成功。新--ptyをsmokeCommandsへ追加し、release実子と全FD反復も外部で起動した。root設定のexact bytes復元はexternal-smoke-env.json。
+
+```text
+smoke: 20261114-pty-linux-adoption
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --requests
+request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --input
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --persist
+persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
+persistence_smoke: release two-process read/modify/write passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --terminal
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications, explicit replica reply suppression; finite adoption only
+$ cd /tmp/soda-pty-external-a3enaf_1/worktree && ./scripts/smoke --pty
+PTY smoke: real Linux TTY/session/group, exact argv boundary, raw ff00, inherited ignored signals/mask reset, WINCH/pixel resize, exit23/0 and all-FD cleanup; no server/live/adoption integration
+smoke: pass (exit 0, 14 本)
+```
 
 ## 未検証の穴（skip / 環境不足）
 Windows/macOS/ConPTY/adoption/handoff/broker/server/TUI/terminal stateとのlive結線は対象外。runtimeを先に終了/abortしたときの完全回収は保証せず、callerは停止とExitObserverを待ってからruntimeを終了する。通常同group子孫が対象でsetsid等の逃避をsandboxとして止める保証は無い。

@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-pty-external-a3enaf_1/worktree",
+  "product_head": "347f14fda47ef4d3aac74c3bce278a4dc29435c6",
+  "config_original_sha256": "855559d50feea4e4f0af485235e747c7348ad4485c085fee7508d560b0cdabc2",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 14,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "855559d50feea4e4f0af485235e747c7348ad4485c085fee7508d560b0cdabc2"
+}
