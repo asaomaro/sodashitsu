@@ -18,7 +18,7 @@
       依存: T2
       AC: AC1, AC2, AC3, AC4
       点検: cross/finalへ集約、targeted smoke後local commit
-- [ ] T4: 全体検証と独立最終review/着地（test/review工程で消化）
+- [x] T4: 全体検証と独立最終review/着地（test/review工程で消化）
       対象: 現work test-result/review/evidence、fmt/clippy/tests/release、既定依存tree、外部worktree8smoke、原本hash/HEADcleanとoracle再採取。
       依存: T3
       AC: AC4

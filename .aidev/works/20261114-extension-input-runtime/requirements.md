@@ -17,10 +17,10 @@ W2aの有界transportは実装済みだが、flowの桶が実readへ未結線で
 既存の明示program/argv/envとbounded packet所有権を維持する。共有枠は複数拡張で使える。待機で停止/receiver破棄が詰まらない。既定std利用へruntimeを強制しない。ログ/エラーで任意payloadをサーバ診断へ漏らさない。元repo/liveは触らない。
 
 ## 完了条件
-- [ ] AC1: 原典のrate定数/最小chunk課金/行枠/16行または8msのyieldに沿って、実readとemitを制御する。非改行stdout、stderr、共有合計枠、時計/待機の試験を持つ。
-- [ ] AC2: rate待機/queue待機中もstop/receiver破棄に応答し、byte予算の所有と子の回収を維持する。
-- [ ] AC3: 原典stderrのStringDecoder/改行/UTF16切り詰め/制御文字sanitize/200行ring/途中行/EOFを出所付きoracleと比較する。上限を超える直接入力は明示拒否し、内部保存を有界に保つ。
-- [ ] AC4: Node/native実出力で流量制限とログを確認し、workspace checks/release/隔離smoke/独立taskcheck/cross/final reviewを通してtask別local commitする。host全体の完成とは呼ばない。
+- [x] AC1: 原典のrate定数/最小chunk課金/行枠/16行または8msのyieldに沿って、実readとemitを制御する。非改行stdout、stderr、共有合計枠、時計/待機の試験を持つ。
+- [x] AC2: rate待機/queue待機中もstop/receiver破棄に応答し、byte予算の所有と子の回収を維持する。
+- [x] AC3: 原典stderrのStringDecoder/改行/UTF16切り詰め/制御文字sanitize/200行ring/途中行/EOFを出所付きoracleと比較する。上限を超える直接入力は明示拒否し、内部保存を有界に保つ。
+- [x] AC4: Node/native実出力で流量制限とログを確認し、workspace checks/release/隔離smoke/独立taskcheck/cross/final reviewを通してtask別local commitする。host全体の完成とは呼ばない。
 
 ## 未確定事項
 原典のログ定数とUTF8不正分割、rateのread/emit順、共有時計の設計をresearchで確認する。UI変更なし。

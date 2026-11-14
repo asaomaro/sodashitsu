@@ -1,0 +1,7 @@
+{
+  "worktree": "/tmp/soda-input-smoke-b5kqhess/worktree",
+  "commit": "895d1b51a720fd80c99697846e658d8200b422ab",
+  "CARGO_TARGET_DIR": "/workspaces/sodashiitsu-rust/target",
+  "exit": 0,
+  "configRestored": true
+}

@@ -23,3 +23,9 @@
 - 決定: consumerを800ms遅らせ、ready後にgoを送ってから6要求のburst5超過を確認。
 - 理由 / 代替案: producerが計時前に全送信できないようにする。
 - 影響: 旧fixだけをrevert/rebuildして実失敗、byte復元/rebuild後pass。実flood子のrate待機中stopも追加。
+
+## D5: 検証済みsliceを受入し、登録/承認へ継続
+- 背景: 全体68tests/隔離8smokesと最終独立review0件。
+- 決定: このworkをlocal deliverし次の未完了host taskへ進む。
+- 理由 / 代替案: 全体T4は未完了で、進捗を過大にしない。
+- 影響: remoteなし/途中pushなし/履歴保持を維持。人間review未実施。
