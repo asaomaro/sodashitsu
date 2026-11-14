@@ -18,7 +18,7 @@
       依存: T2
       AC: AC4
       点検: cross/最終reviewへ集約、local commit
-- [ ] T4: workspace checks/build/外部smoke/最終review（test/review工程）
+- [x] T4: workspace checks/build/外部smoke/最終review（test/review工程）
       対象: 現work test-result/review、JSON featureの依存tree、原本hash/HEAD、旧frame/line/process/launch/flowとの回帰。
       依存: T3
       AC: AC4
