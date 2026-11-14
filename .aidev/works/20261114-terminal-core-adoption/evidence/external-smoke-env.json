@@ -1,0 +1,9 @@
+{
+  "committed_head": "1d7a5435391c6e8d5e80f1f79f3cd5950e9d240b",
+  "detached_worktree": "/tmp/soda-terminal-external-z_wgris1/worktree",
+  "cargo_target_dir": "/workspaces/sodashiitsu-rust/target",
+  "config_sha256_restored": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "config_exactly_restored": true,
+  "exit": 0,
+  "configured_smokes": 13
+}

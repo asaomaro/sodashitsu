@@ -7,7 +7,7 @@
 現行 oracle の再採取だけ Node.js 26 と固定した参照 worktree が必要で、Rust binary の実行に Node/Python は不要。
 
 ```sh
-cargo fmt --all -- --check
+cargo fmt -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 cargo build --release --locked

@@ -1,4 +1,4 @@
-# テスト結果: terminal core adoption（最終確認中）
+# テスト結果: terminal core adoption
 
 ## 実行したもの
 - cargo fmt -- --check: pass。virtual workspace全memberを対象、固定外部crateはhash監査。
@@ -14,7 +14,7 @@
 - AC2: pass — 実Rust Session/write/resize/view/checkpoint/restore/reset/native response boundary。無期限live/原典ANSI snapshotは対象外として明示。
 - AC3: pass（段階範囲）— 2profile各38caseのactive projection一致、残り9caseのfield差を固定検出。原典との全履歴/ANSI/metadata/images互換は未成立台帳へ。
 - AC4: pass — dependency/license/3hook/finite inputとOS未検証を文書化。親T3は未完了。
-- AC5: workspace checks pass、外部worktree smoke待ち。
+- AC5: pass — workspace checks/外部worktree全13smoke成功。
 - AC6: doccheck/T2–T4/cross pass、最終独立review待ち。
 
 ## 失敗の証跡
@@ -73,7 +73,42 @@ error: test failed, to rerun pass `-p sodashitsu-terminal --test session`
 ```
 
 ## 起動確認（smoke）
-作業外worktreeで全13本を実行して追記する。targeted release terminal smokeはt5-smoke.txtでpass。
+committed HEAD1d7a543を作業フォルダ外のdetached worktreeで検証。root configはfinallyでexact bytes復旧、worktreeは削除していない。evidence/external-smoke-env.json。
+
+```text
+smoke: 20261114-terminal-core-adoption
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --requests
+request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --input
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --persist
+persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
+persistence_smoke: release two-process read/modify/write passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-terminal-external-z_wgris1/worktree && ./scripts/smoke --terminal
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset; native diagnostics only
+smoke: pass (exit 0, 13 本)
+```
 
 ## 未検証の穴
 原典の全ANSI snapshot/history、metadata/query互換、reverse-wrap/blink/overline、画像/GUI/clipboard等、連続live session/PTY/OS実機/製品統合・正式性能は未完了。有限入力Sessionを製品paneへ接続しない。新しい機能廃止や製品制限の承認として扱わない。remote未設定のためpush/PRなし、タスクlocal履歴維持、人間レビュー未実施。
