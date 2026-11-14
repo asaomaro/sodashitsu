@@ -8,9 +8,11 @@ publish.workspace = true
 [features]
 default = []
 process = ["dep:tokio", "dep:nix"]
-test-support = ["process", "dep:serde_json"]
+json = ["dep:sodashitsu-protocol"]
+test-support = ["process", "json", "dep:serde_json"]
 
 [dependencies]
+sodashitsu-protocol = { workspace = true, optional = true, features = ["json"] }
 tokio = { version = "=1.54.1", optional = true, features = ["rt", "macros", "process", "signal", "io-util", "sync", "time"] }
 serde_json = { workspace = true, optional = true }
 

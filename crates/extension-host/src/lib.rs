@@ -6,3 +6,6 @@ pub mod lines;
 
 #[cfg(feature = "process")]
 pub mod process;
+
+#[cfg(feature = "json")]
+pub mod request;

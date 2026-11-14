@@ -8,7 +8,7 @@
       依存: なし
       AC: AC2, AC4
       点検: 独立taskcheck（共有parser/Unicode/所有権）、local commit
-- [ ] T2: extension request headerとbad-line state、原典oracle照合
+- [x] T2: extension request headerとbad-line state、原典oracle照合
       対象: crates/extension-host/Cargo.toml/lib.rs/request.rs、tests/requests.rs、fixtures/extensions/requests.json、現work capture-request.mjs。research A1/A3。
       依存: T1
       AC: AC1, AC3, AC4
