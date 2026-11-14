@@ -16,7 +16,7 @@ operation→same-fd file→atomic single owner→lockとatomic結線→smoke/doc
       依存: T1
       AC: AC1, AC2
       点検: 独立taskcheck（file/owner/mode/size/差替/上限）、local commit
-- [ ] T3: private temp/atomic replaceとcancel/commit結果
+- [x] T3: private temp/atomic replaceとcancel/commit結果
       対象: crates/persist/src/atomic.rsとLinux内部、operationのprivate commit/effect/cleanup tracker、tests/atomic.rs。research A2/F1/F4、原典atomicTimeoutProbe。
       依存: T2
       AC: AC2, AC3

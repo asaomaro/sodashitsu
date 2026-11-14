@@ -7,4 +7,6 @@ pub use error::{Error, Kind, Stage, TargetEffect};
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(feature = "io")]
+pub mod atomic;
+#[cfg(feature = "io")]
 pub mod file;

@@ -1,0 +1,49 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.98s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/0a0775da048f3636/out/sodashitsu_persist-0a0775da048f3636)
+
+running 11 tests
+test operation::tests::claim_rechecks_deadline_inside_serialized_transition ... ok
+test file::tests::short_reads_interrupts_and_growth_limit ... ok
+test operation::tests::validates_admission_without_leaking_writer ... ok
+test operation::tests::cancellation_retains_slot_and_busy_until_actual_completion ... ok
+test file::tests::canceled_after_open_does_not_begin_stat ... ok
+test operation::tests::deadline_prevents_late_commit_and_retains_slot ... ok
+test operation::tests::success_and_invalid_timeout ... ok
+test operation::tests::drop_cancels_and_wakes_retry_wait ... ok
+test operation::tests::commit_wins_deadline_and_explicit_cancel ... ok
+test atomic::linux::tests::real_rename_started_commit_survives_deadline ... ok
+test operation::tests::panic_and_cleanup_preserve_target_effect ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/atomic.rs (target/debug/build/sodashitsu-persist/dc288ce1d57d4c24/out/atomic-dc288ce1d57d4c24)
+
+running 6 tests
+test cancelled_after_prepare_cannot_replace_target ... ok
+test cleanup_error_after_rename_keeps_replaced_effect_and_foreign_entry ... ok
+test replaced_temp_data_is_preserved_and_reported ... ok
+test rejects_replaced_parent_before_rename_and_cleans_owned_temp ... ok
+test rename_failure_is_unknown_and_existing_symlink_is_replaced ... ok
+test replaces_whole_bytes_with_private_mode_and_cleans_temp ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/files.rs (target/debug/build/sodashitsu-persist/0d47b378d2988cf2/out/files-0d47b378d2988cf2)
+
+running 4 tests
+test cancellation_stops_new_file_io ... ok
+test same_descriptor_survives_path_replacement_and_limits ... ok
+test rejects_symlink_fifo_directory_owner_and_writable_file ... ok
+test parent_creation_modes_and_identity_are_checked ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_persist
+
+running 2 tests
+test crates/persist/src/operation.rs - operation::Context (line 166) - compile fail ... ok
+test crates/persist/src/file.rs - file::BoundedFile (line 222) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

@@ -1,0 +1,330 @@
+//! Atomic replacement, without fsync durability. Cleanup never removes the target.
+use crate::{Result, file::ParentDir, operation::Context};
+use std::path::Path;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtomicReport {
+    pub replaced: bool,
+    pub cleanup_incomplete: bool,
+}
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use crate::{
+        Error, Kind, Stage, TargetEffect,
+        file::{self, Identity},
+    };
+    use nix::{
+        fcntl::{AtFlags, OFlag},
+        sys::stat::{Mode, fchmod, mkdirat},
+        unistd::{UnlinkatFlags, unlinkat},
+    };
+    use std::{fs::File, io::Write, path::PathBuf};
+    const DATA: &str = "data";
+    pub(crate) fn os(error: nix::errno::Errno, stage: Stage) -> Error {
+        file::io(error.into(), stage)
+    }
+    #[allow(clippy::unnecessary_cast)] // Linux ABI dev_t/ino_t widths differ across targets.
+    pub(crate) fn identity_at(parent: &File, name: &Path) -> Result<Identity> {
+        let stat = nix::sys::stat::fstatat(parent, name, AtFlags::AT_SYMLINK_NOFOLLOW)
+            .map_err(|e| os(e, Stage::Stat))?;
+        Ok(Identity {
+            device: stat.st_dev as u64,
+            inode: stat.st_ino as u64,
+        })
+    }
+    pub(crate) fn random_name(prefix: &str) -> Result<PathBuf> {
+        use std::fmt::Write;
+        let bytes = file::nonce()?;
+        let mut text = String::with_capacity(prefix.len() + 32);
+        text.push_str(prefix);
+        for byte in bytes {
+            write!(text, "{byte:02x}").expect("writing to String cannot fail");
+        }
+        Ok(text.into())
+    }
+    /// Holds a private directory and its exact entries until replacement or cleanup.
+    struct Temporary<'op> {
+        context: &'op Context,
+        parent: &'op ParentDir<'op>,
+        name: PathBuf,
+        directory: File,
+        identity: Identity,
+        data: Option<File>,
+        data_identity: Option<Identity>,
+        data_moved: bool,
+        cleaned: bool,
+    }
+    impl<'op> Temporary<'op> {
+        fn create(context: &'op Context, parent: &'op ParentDir<'op>) -> Result<Self> {
+            file::check_context(parent.context, context)?;
+            parent.verify_current(context)?;
+            let name = random_name(".soda-tmp-")?;
+            context.ensure_live()?;
+            mkdirat(&parent.file, &name, Mode::S_IRWXU).map_err(|e| os(e, Stage::Prepare))?;
+            // If opening/stat of a just-created directory fails, ownership cannot
+            // safely be established. Leave it and report incomplete cleanup.
+            let setup = (|| {
+                let directory = file::open_relative(
+                    context,
+                    &parent.file,
+                    &name,
+                    (OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC)
+                        .bits(),
+                )?;
+                context.ensure_live()?;
+                let meta = file::descriptor_metadata(&directory)?;
+                if meta.uid != file::current_uid()? || meta.mode & 0o077 != 0 {
+                    return Err(Error::new(Kind::Permissions, Stage::Prepare));
+                }
+                Ok((directory, meta.identity))
+            })();
+            let (directory, identity) = match setup {
+                Ok(value) => value,
+                Err(e) => {
+                    context.cleanup_failed(e.os_code);
+                    return Err(e);
+                }
+            };
+            let mut temporary = Self {
+                context,
+                parent,
+                name,
+                directory,
+                identity,
+                data: None,
+                data_identity: None,
+                data_moved: false,
+                cleaned: false,
+            };
+            context.ensure_live()?;
+            let fd = nix::fcntl::openat(
+                &temporary.directory,
+                Path::new(DATA),
+                OFlag::O_WRONLY
+                    | OFlag::O_CREAT
+                    | OFlag::O_EXCL
+                    | OFlag::O_NOFOLLOW
+                    | OFlag::O_CLOEXEC,
+                Mode::S_IRUSR | Mode::S_IWUSR,
+            )
+            .map_err(|e| os(e, Stage::Prepare))?;
+            temporary.data = Some(File::from(fd));
+            context.ensure_live()?;
+            temporary.data_identity = Some(
+                file::descriptor_metadata(temporary.data.as_ref().expect("created data file"))?
+                    .identity,
+            );
+            context.ensure_live()?;
+            fchmod(
+                temporary.data.as_ref().expect("created data file"),
+                Mode::S_IRUSR | Mode::S_IWUSR,
+            )
+            .map_err(|e| os(e, Stage::Prepare))?;
+            Ok(temporary)
+        }
+        fn verify(&self, context: &Context) -> Result<()> {
+            file::check_context(self.context, context)?;
+            self.parent.verify_current(context)?;
+            context.ensure_live()?;
+            if identity_at(&self.parent.file, &self.name)? != self.identity {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Commit));
+            }
+            context.ensure_live()?;
+            if Some(identity_at(&self.directory, Path::new(DATA))?) != self.data_identity {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Commit));
+            }
+            Ok(())
+        }
+        fn cleanup(&mut self) -> Result<()> {
+            if self.cleaned {
+                return Ok(());
+            }
+            // Cancellation must not prevent cleanup of entries proven to be ours.
+            // Do not follow a replaced directory name or remove unknown entries.
+            if identity_at(&self.parent.file, &self.name)? != self.identity {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup));
+            }
+            if !self.data_moved {
+                match identity_at(&self.directory, Path::new(DATA)) {
+                    Ok(identity) if Some(identity) == self.data_identity => {
+                        unlinkat(&self.directory, Path::new(DATA), UnlinkatFlags::NoRemoveDir)
+                            .map_err(|e| os(e, Stage::Cleanup))?
+                    }
+                    Ok(_) => return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup)),
+                    Err(e) if e.os_code == Some(nix::libc::ENOENT) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            unlinkat(&self.parent.file, &self.name, UnlinkatFlags::RemoveDir)
+                .map_err(|e| os(e, Stage::Cleanup))?;
+            self.cleaned = true;
+            Ok(())
+        }
+    }
+    impl Drop for Temporary<'_> {
+        fn drop(&mut self) {
+            if let Err(e) = self.cleanup() {
+                self.context.cleanup_failed(e.os_code);
+            }
+        }
+    }
+    pub struct PreparedWrite<'op> {
+        temporary: Temporary<'op>,
+        target: PathBuf,
+    }
+    impl std::fmt::Debug for PreparedWrite<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("PreparedWrite").finish_non_exhaustive()
+        }
+    }
+    impl<'op> PreparedWrite<'op> {
+        pub fn prepare(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            target: &Path,
+            bytes: &[u8],
+        ) -> Result<Self> {
+            file::check_context(parent.context, context)?;
+            file::basename(target)?;
+            let mut temporary = Temporary::create(context, parent)?;
+            let mut remaining = bytes;
+            while !remaining.is_empty() {
+                context.ensure_live()?;
+                let chunk = remaining.len().min(65536);
+                match temporary
+                    .data
+                    .as_mut()
+                    .expect("created data file")
+                    .write(&remaining[..chunk])
+                {
+                    Ok(0) => {
+                        return Err(Error::from_io(
+                            std::io::ErrorKind::WriteZero.into(),
+                            Stage::Prepare,
+                        ));
+                    }
+                    Ok(n) => remaining = &remaining[n..],
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(file::io(e, Stage::Prepare)),
+                }
+            }
+            context.ensure_live()?;
+            Ok(Self {
+                temporary,
+                target: target.to_owned(),
+            })
+        }
+        /// T4 adds the optional matching lock lease to this entry point.
+        pub fn commit(self, context: &Context) -> Result<AtomicReport> {
+            self.commit_checked(context, || Ok(()))
+        }
+        fn commit_checked(
+            mut self,
+            context: &Context,
+            check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            file::check_context(self.temporary.context, context)?;
+            context.commit(|| {
+                check()?;
+                self.temporary.verify(context)?;
+                context.set_effect(TargetEffect::Unknown);
+                nix::fcntl::renameat(
+                    &self.temporary.directory,
+                    Path::new(DATA),
+                    &self.temporary.parent.file,
+                    &self.target,
+                )
+                .map_err(|e| os(e, Stage::Commit))?;
+                self.temporary.data_moved = true;
+                context.set_effect(TargetEffect::Replaced);
+                let cleanup = self.temporary.cleanup();
+                if let Err(e) = cleanup {
+                    context.cleanup_failed(e.os_code);
+                    return Err(e);
+                }
+                Ok(AtomicReport {
+                    replaced: true,
+                    cleanup_incomplete: false,
+                })
+            })
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::operation::{CancelDecision, OperationPool, Outcome};
+        use std::os::unix::fs::DirBuilderExt;
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        #[tokio::test(start_paused = true)]
+        async fn real_rename_started_commit_survives_deadline() {
+            let root = std::env::temp_dir().join(random_name("soda-atomic-test-").unwrap());
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&root)
+                .unwrap();
+            let fixture = Fixture(root.clone());
+            std::fs::write(root.join("state"), b"before").unwrap();
+            let (entered, ready) = tokio::sync::oneshot::channel();
+            let (resume, gate) = std::sync::mpsc::channel();
+            let long = std::time::Duration::from_secs(3600);
+            let op = OperationPool::new()
+                .start(long, move |ctx| {
+                    let parent = ParentDir::open(ctx, &root)?;
+                    PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?
+                        .commit_checked(ctx, || {
+                            entered.send(()).unwrap();
+                            let _ = gate.recv();
+                            Ok(())
+                        })
+                })
+                .unwrap();
+            ready.await.unwrap();
+            let cancel = op.cancellation();
+            assert_eq!(cancel.cancel(), CancelDecision::CommitInProgress);
+            let waiting = tokio::spawn(op.wait());
+            tokio::task::yield_now().await;
+            tokio::time::advance(long).await;
+            let Outcome::CommitInProgress(pending) = waiting.await.unwrap() else {
+                panic!("expected commit pending")
+            };
+            assert_eq!(std::fs::read(fixture.0.join("state")).unwrap(), b"before");
+            resume.send(()).unwrap();
+            assert!(pending.wait().await.unwrap().replaced);
+            assert_eq!(std::fs::read(fixture.0.join("state")).unwrap(), b"after");
+            assert_eq!(cancel.settled().await.effect, TargetEffect::Replaced);
+        }
+    }
+}
+#[cfg(target_os = "linux")]
+pub use linux::PreparedWrite;
+#[cfg(not(target_os = "linux"))]
+mod unsupported {
+    use super::*;
+    pub struct PreparedWrite<'op>(std::marker::PhantomData<&'op Context>);
+    impl<'op> PreparedWrite<'op> {
+        pub fn prepare(
+            _: &'op Context,
+            _: &'op ParentDir<'op>,
+            _: &Path,
+            _: &[u8],
+        ) -> Result<Self> {
+            Err(crate::Error::new(
+                crate::Kind::Unsupported,
+                crate::Stage::Prepare,
+            ))
+        }
+        pub fn commit(self, _: &Context) -> Result<AtomicReport> {
+            Err(crate::Error::new(
+                crate::Kind::Unsupported,
+                crate::Stage::Commit,
+            ))
+        }
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub use unsupported::PreparedWrite;
