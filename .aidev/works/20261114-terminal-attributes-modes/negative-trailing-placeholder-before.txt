@@ -1,0 +1,24 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
+     Running tests/compat.rs (target/debug/build/sodashitsu-terminal/249eefecbb47d14f/out/compat-249eefecbb47d14f)
+
+running 1 test
+test fixed_original_matrix_and_split_checkpoint_replay ... FAILED
+
+failures:
+
+---- fixed_original_matrix_and_split_checkpoint_replay stdout ----
+
+thread 'fixed_original_matrix_and_split_checkpoint_replay' (2816551) panicked at crates/terminal/tests/compat.rs:143:13:
+assertion `left == right` failed: native differences changed Mirror6/edge-wide-trailer-overwrite
+  left: Array [String("cells"), String("cursor")]
+ right: Array []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fixed_original_matrix_and_split_checkpoint_replay
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.17s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test compat`

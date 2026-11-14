@@ -102,6 +102,7 @@ add('reverse-pending-wrap', '12345678\x1b[?45h\bX', 8, 3);
 add('reverse-pending-disabled', '12345678\bX', 8, 3);
 add('reverse-cub-not-bs', '0123456789\x1b[?45h\x1b[2;1H\x1b[DX', 8, 3);
 add('reverse-wide-gap', 'abcdefg漢Z\x1b[?45h\x1b[2;1H\bX', 8, 3);
+add('edge-wide-trailer-overwrite', 'abcdef漢Z\x1b[1;7HA\x1b[?45h\x1b[2;1H\bX', 8, 3);
 add('reverse-wide-trailer', 'abcdef漢Z\x1b[?45h\x1b[2;1H\bX', 8, 3);
 add('reverse-ris', '0123456789\x1b[?45h\x1bc0123456789\x1b[2;1H\bX', 8, 3);
 add('reverse-decstr', '0123456789\x1b[?45h\x1b[!p\x1b[2;1H\bX', 8, 3);

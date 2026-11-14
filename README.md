@@ -53,4 +53,4 @@ cargo build --release --locked
 
 JSON値・拡張応答のlibrary境界は `./scripts/smoke --json-boundary` でNode/nativeの往復を検証できます。承認に基づく製品hostの起動・routingは引き続き移植中です。
 
-端末状態コアの段階受入と既知差は[端末コア](docs/terminal-core.md)。`./scripts/smoke --terminal`でNodeを起動せずrelease成果物を検証できます。
+端末状態コア（有限入力、属性/mode、2文字幅profile）の段階受入と既知差は[端末コア](docs/terminal-core.md)。`./scripts/smoke --terminal`でNodeを起動せずrelease成果物を検証できます。

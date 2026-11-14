@@ -55,11 +55,11 @@
     "historical_prototype_oracle_cases": 85,
     "historical_prototype_oracle_sha256": "2cdfc3cb8b743790fdbedca8c5fbf30831b83ca6ab7a19dceba873e5b3d9a859"
   },
-  "scope": "91 current cases: original 47 unchanged, 38 attribute/mode additions, 6 row-lifecycle regression cases. Initial isolated prototype used the retained oracle-85.json. Production facade activation is T4.",
+  "scope": "92 current cases: original 47 unchanged, 38 attribute/mode additions, 7 row-lifecycle regression cases. Initial isolated prototype used the retained oracle-85.json. Production facade activation is T4.",
   "current_corpus": {
-    "cases": 91,
-    "sha256": "fdf846700c6e59b2a135f977922003487086f6491453be9b53f63948c225e443",
+    "cases": 92,
+    "sha256": "a48124ca246a0181e1b513eee1e86a819b541c9ab9df015be935794ab0603c03",
     "original_47_cases_unchanged": true,
-    "edge_cases_added": 6
+    "edge_cases_added": 7
   }
 }

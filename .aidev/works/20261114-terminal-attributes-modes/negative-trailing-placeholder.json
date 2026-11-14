@@ -1,0 +1,7 @@
+{
+  "exit": 101,
+  "case": "Mirror6/edge-wide-trailer-overwrite",
+  "fix_only_reverted": true,
+  "exact_bytes_restored": true,
+  "sha256": "b4b25bfb858b8f5dd92d93ac848e2b3b66031ad1eb5cece4d92c05507e9f7620"
+}

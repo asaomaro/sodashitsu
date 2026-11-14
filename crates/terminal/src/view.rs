@@ -38,6 +38,8 @@ pub struct Attributes {
     pub dim: bool,
     pub italic: bool,
     pub underline: bool,
+    pub blink: bool,
+    pub overline: bool,
     pub inverse: bool,
     pub hidden: bool,
     pub strikethrough: bool,
@@ -45,7 +47,6 @@ pub struct Attributes {
     /// Diagnostic native flags, including underline style/wide/wrap. Not a wire format.
     pub native_flags: u32,
 }
-/// Blink and overline are not stored by this kernel. They are intentionally absent here.
 #[derive(Clone, Copy)]
 pub struct CellRef<'a>(&'a NativeCell);
 impl<'a> CellRef<'a> {
@@ -84,7 +85,9 @@ impl<'a> CellRef<'a> {
             bold: c.flags.contains(Flags::BOLD),
             dim: c.flags.contains(Flags::DIM),
             italic: c.flags.contains(Flags::ITALIC),
-            underline: c.flags.intersects(Flags::ALL_UNDERLINES),
+            underline: c.flags.intersects(Flags::ALL_UNDERLINES) || c.hyperlink().is_some(),
+            blink: c.flags.contains(Flags::BLINK),
+            overline: c.flags.contains(Flags::OVERLINE),
             inverse: c.flags.contains(Flags::INVERSE),
             hidden: c.flags.contains(Flags::HIDDEN),
             strikethrough: c.flags.contains(Flags::STRIKEOUT),
@@ -141,9 +144,16 @@ impl<'a> BufferView<'a> {
         }
         Some(CellRef(&self.grid[Line(line)][Column(column)]))
     }
+    /// Native end-of-row cell marker, rather than canonical wrapped-from-previous state.
     pub fn wrapped(self, line: i32) -> Option<bool> {
         self.cell(line, self.columns() - 1)
             .map(|c| c.0.flags.contains(Flags::WRAPLINE))
+    }
+    /// Canonical row state, independent of edits to the previous row's last cell.
+    pub fn wrapped_from_previous(self, line: i32) -> Option<bool> {
+        self.line_range()
+            .contains(&line)
+            .then(|| self.grid[Line(line)].is_xterm_wrapped())
     }
 }
 #[derive(Clone, Copy)]

@@ -20,3 +20,12 @@ Row lifecycle testがLFで失敗し、rootが実VTE executeを直読したとこ
 
 ## D7: Row layout依存のswapを安全な全Row swapへ置換
 全terminal testsのresize caseでStorage.swapの旧32byte debug assertionが失敗（negative-row-layout-before.txt）。新Rowは実測40bytesなので、4word固定unsafeコピーを削除しVec::swapで全fieldを運ぶ。debugだけassertを消す対応はしない。追加探索はstorage.rsでunplanned_lookups合計3。独立T3 R2と最終reviewへ全Row移動不変条件を渡す。release実行前にdebug全体検証で検出した。
+
+## D8: wide文字の内部placeholderを印字spaceと区別する
+T4の実Session比較でreverse-wide-gapが退行。write_at_cursorは外部印字だけでなくwide先行placeholderにも使われるため、LEADING_WIDE_CHAR_SPACER付き内部spaceへEXPLICIT_SPACEを付けない。元91case内の実failureを保存しfix-only負対照を行う。T3は点検2回上限のためT4点検と最終reviewで関連不変条件を再確認する。追加source探索は不要。
+
+## D9: 論理行上界とnative未使用行cacheを区別する
+Storage監査の際に行数18192という記述が論理行だけを表すことを確認。既存Storageの各grid最大1000未使用行cacheとVec容量があるため、Row metadataが論理行だけに付くという説明を修正した。admission/RSS境界は従来通り論理値であり総allocation保証ではない。新たなcacheは追加しない。
+
+## D10: trailing wide placeholderも印字space判定から除く
+T4 R1 should1を受けrootが原典caseを採取し92caseへ拡張。leadingだけでなくWIDE_CHAR_SPACER付き内部spaceもEXPLICIT_SPACEを付けない。wideの上書きで幅flagが解除された後にもnull判定が正しくなる。fix-only負対照を再ビルドし対象caseで失敗・exact bytes復旧を保存。current corpus92/一致87、初期85とT3の91証跡は歴史として保持する。

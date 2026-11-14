@@ -80,6 +80,7 @@ fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
                 .map(|y| {
                     (
                         b.wrapped(y),
+                        b.wrapped_from_previous(y),
                         (0..b.columns())
                             .map(|x| b.cell(y, x).unwrap().to_owned())
                             .collect::<Vec<_>>(),
@@ -167,4 +168,48 @@ fn projection_rejects_shared_link_amplification_without_changing_state() {
     assert!(s.checkpoint().is_ok());
     s.reset();
     assert!(s.view().projection().is_ok());
+}
+
+#[test]
+fn compatible_attributes_and_row_state_survive_partial_checkpoint() {
+    let mut s = Session::new(Config {
+        cols: 8,
+        rows: 3,
+        scrollback: 8,
+        ..Config::default()
+    })
+    .unwrap();
+    s.write("\x1b[5;53mabcdefghi\x1b[?45").unwrap();
+    assert_eq!(s.view().active().wrapped_from_previous(1), Some(true));
+    assert_eq!(s.view().active().wrapped_from_previous(-1), None);
+    assert_eq!(s.view().active().wrapped_from_previous(3), None);
+    let a = s.view().active().cell(0, 0).unwrap().attributes();
+    assert!(a.blink && a.overline);
+    let checkpoint = s.checkpoint().unwrap();
+    let mut restored = Session::restore(&checkpoint).unwrap();
+    for text in [
+        "h\x1b[2;1H\x08",
+        "\x1b[25;55mX",
+        "\x1b]8;;https://example.test\x1b\\L",
+        "\x1b[!p",
+    ] {
+        s.write(text).unwrap();
+        restored.write(text).unwrap();
+        assert_eq!(full_state(&s), full_state(&restored));
+    }
+    let linked = s.view().active().cell(0, 0).unwrap();
+    // Locate the link rather than depending on its cursor location after soft reset.
+    let link = s.view().active();
+    assert!(
+        (0..link.rows() as i32).any(|y| (0..link.columns()).any(|x| {
+            let c = link.cell(y, x).unwrap();
+            c.hyperlink().is_some() && c.attributes().underline
+        }))
+    );
+    assert!(linked.attributes().blink && linked.attributes().overline);
+    s.reset();
+    s.write("\x1b[5;53mZ").unwrap();
+    let a = s.view().active().cell(0, 0).unwrap().attributes();
+    assert!(a.blink && a.overline);
+    assert_eq!(s.view().active().wrapped_from_previous(1), Some(false));
 }

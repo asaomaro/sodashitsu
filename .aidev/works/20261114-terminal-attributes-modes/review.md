@@ -42,3 +42,7 @@ Design R2: should1（Row true設定のopt-in条件を明記）、nit1（grid/row
 T3再実装検証: terminal20件成功・clippy警告なし。row-marker/explicit-space/C0-routeの3負対照は対象runtime assertionで失敗しexact hash復旧。optional serdeのfalse省略/legacy decode/metadata Eqも成功（t3-serde.txt）。Row40bytesに対するupstream固定32byte swapを安全なVec::swapへ置換。91case原典全byte再採取一致、旧47case object不変。R2独立点検へ渡した。
 
 T3 R2: CHECK ok / FINDINGS 0。Row独立metadata/C0 routing/safe swapを含む再実装全体を独立点検し受入。
+
+T4 R1: should1 / 内部WIDE_CHAR_SPACERがEXPLICIT_SPACEを引き継ぎwide上書き後reverse BSが誤る。CLIへ記録後、原典92case再採取で期待cursor(7,0)をroot確認。leading/trailing両内部placeholderを除外し回帰テストと負対照を追加。
+
+T4 R2: must0/should0/nit1（design AC3の旧91×2表記）。CLI記録後92×2へ修正。placeholder両経路の不変条件を再点検して機能指摘なし。round2上限のためnit修正の確認はcross/finalへ。

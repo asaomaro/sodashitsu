@@ -208,6 +208,7 @@ impl Session {
             &size,
             events.clone(),
         );
+        term.enable_xterm_compatibility();
         term.set_compatibility_width(match config.width {
             WidthProfile::Mirror6 => widths::mirror,
             WidthProfile::Replica11 => widths::replica,

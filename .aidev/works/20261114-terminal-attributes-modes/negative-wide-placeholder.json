@@ -1,0 +1,7 @@
+{
+  "exit": 101,
+  "runtime_case": "Mirror6/reverse-wide-gap",
+  "fix_only_reverted": true,
+  "exact_bytes_restored": true,
+  "sha256": "28eec67e616da551248f9ca3e9c637ff1e62b0fa231c5b29b6a58f94870dd934"
+}

@@ -25,8 +25,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(restored.dimensions(), (16, 3));
         assert_eq!(restored.view().active().cursor(), (0, 0));
     }
+    let mut s = Session::new(Config {
+        cols: 8,
+        rows: 3,
+        scrollback: 8,
+        ..Config::default()
+    })?;
+    s.write("\x1b[5;53mabcdefg漢Z\x1b[?45")?;
+    assert_eq!(s.view().active().wrapped_from_previous(1), Some(true));
+    let checkpoint = s.checkpoint()?;
+    let mut restored = Session::restore(&checkpoint)?;
+    for term in [&mut s, &mut restored] {
+        term.write("h\x1b[2;1H\x08X")?;
+        assert_eq!(term.view().active().cursor(), (7, 0));
+        let attrs = term.view().active().cell(0, 6).unwrap().attributes();
+        assert!(attrs.blink && attrs.overline);
+        term.write("\x1b[25;55m\x1b]8;;https://example.test\x1b\\L")?;
+        let attrs = term.view().active().cell(0, 7).unwrap().attributes();
+        assert!(attrs.underline && !attrs.blink && !attrs.overline);
+    }
+    assert_eq!(s.view().projection()?, restored.view().projection()?);
     println!(
-        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset; native diagnostics only"
+        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap; native diagnostics only"
     );
     Ok(())
 }

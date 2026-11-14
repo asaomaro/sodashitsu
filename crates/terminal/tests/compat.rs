@@ -14,7 +14,7 @@ fn projection(s: &mut Session) -> Value {
     json!({
         "dimensions": [p.dimensions.0,p.dimensions.1], "cursor": [p.cursor.0,p.cursor.1],
         "cells": p.cells.iter().map(|r| r.iter().map(|c| json!([c.text,c.width])).collect::<Vec<_>>()).collect::<Vec<_>>(),
-        "attrs": p.cells.iter().map(|r| r.iter().map(|c| {let a=c.attributes;let(fm,f)=color(a.foreground);let(bm,b)=color(a.background);json!([fm,f,bm,b,a.bold,a.dim,a.italic,a.underline,false,a.inverse,a.hidden,a.strikethrough,false])}).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "attrs": p.cells.iter().map(|r| r.iter().map(|c| {let a=c.attributes;let(fm,f)=color(a.foreground);let(bm,b)=color(a.background);json!([fm,f,bm,b,a.bold,a.dim,a.italic,a.underline,a.blink,a.inverse,a.hidden,a.strikethrough,a.overline])}).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "links": p.cells.iter().map(|r| r.iter().map(|c| c.hyperlink.clone()).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "inputModes": {"bracketedPaste":p.bracketed_paste,"applicationCursorKeys":p.application_cursor_keys},
         "alternate": p.alternate, "responses": s.take_native_responses()
@@ -76,6 +76,7 @@ fn native_full(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
                     .map(|y| {
                         (
                             b.wrapped(y),
+                            b.wrapped_from_previous(y),
                             (0..b.columns())
                                 .map(|x| b.cell(y, x).unwrap().to_owned())
                                 .collect::<Vec<_>>(),
@@ -88,14 +89,16 @@ fn native_full(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
 }
 #[test]
 fn fixed_original_matrix_and_split_checkpoint_replay() {
-    let fixture: Value =
-        serde_json::from_str(include_str!("../../../tools/compat/terminal/oracle.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tools/compat/terminal/attributes-modes.json"
+    ))
+    .unwrap();
     let known: Value = serde_json::from_str(include_str!(
         "../../../tools/compat/terminal/known-differences.json"
     ))
     .unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 47);
+    assert_eq!(cases.len(), 92);
     for (key, profile) in [
         ("Mirror6", WidthProfile::Mirror6),
         ("Replica11", WidthProfile::Replica11),

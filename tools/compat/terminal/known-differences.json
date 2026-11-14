@@ -1,5 +1,5 @@
 {
-  "note": "Exact active diagnostic projection differences, not full xterm compatibility. Blank null/space normalized. Missing blink/overline shown false only in diagnostic comparison. Query responses are native, not compatible PTY replies.",
+  "note": "Exact active diagnostic projection differences, not full xterm compatibility. Null/space normalized. Native query responses are not compatible PTY replies. 92 cases per width profile; 87 match, five response-only residuals.",
   "Mirror6": {
     "empty": [],
     "plain": [],
@@ -9,9 +9,7 @@
     "erase": [],
     "cursor-save": [],
     "scroll-region": [],
-    "attributes": [
-      "attrs"
-    ],
+    "attributes": [],
     "underline": [],
     "alt": [],
     "alt-roundtrip": [],
@@ -19,9 +17,7 @@
     "origin": [],
     "title-progress-cwd": [],
     "osc9-cwd": [],
-    "osc8-link": [
-      "attrs"
-    ],
+    "osc8-link": [],
     "queries": [
       "responses"
     ],
@@ -49,10 +45,7 @@
     "resize-alt": [],
     "insert-write": [],
     "wrap-disabled": [],
-    "reverse-wrap": [
-      "cells",
-      "cursor"
-    ],
+    "reverse-wrap": [],
     "focus": [],
     "erase-attributes": [],
     "wide-border": [],
@@ -61,12 +54,55 @@
     "grow-pending-wrap": [],
     "rows-grow-pending-wrap": [],
     "rows-shrink": [],
-    "overline": [
-      "attrs"
-    ],
+    "overline": [],
     "indexed-low": [],
     "one-column-wide": [],
-    "split-controls": []
+    "split-controls": [],
+    "blink-set-clear": [],
+    "blink-fast-ignored": [],
+    "blink-reset-color": [],
+    "blink-overline-sgr21": [],
+    "attribute-colon-controls": [],
+    "attribute-saved-pending": [],
+    "overline-set-clear": [],
+    "overline-reset-order": [],
+    "attribute-color-arguments": [],
+    "blink-overline-saved-cursor": [],
+    "blink-overline-saved-ansi": [],
+    "blink-overline-ris": [],
+    "blink-overline-decstr": [],
+    "blink-overline-erase": [],
+    "blink-overline-insert-delete": [],
+    "blink-overline-scroll": [],
+    "blink-overline-wide": [],
+    "blink-overline-alt": [],
+    "blink-overline-resize": [],
+    "link-default-underline": [],
+    "link-cancel-underline": [],
+    "link-sgr-reset": [],
+    "link-saved-current": [],
+    "reverse-disabled": [],
+    "reverse-enabled-cleared": [],
+    "reverse-hard-newline": [],
+    "reverse-top-boundary": [],
+    "reverse-scroll-top": [],
+    "reverse-scroll-bottom": [],
+    "reverse-pending-wrap": [],
+    "reverse-pending-disabled": [],
+    "reverse-cub-not-bs": [],
+    "reverse-wide-gap": [],
+    "reverse-wide-trailer": [],
+    "reverse-ris": [],
+    "reverse-decstr": [],
+    "reverse-alt-roundtrip": [],
+    "reverse-origin": [],
+    "edge-erase-wrapped-end": [],
+    "edge-write-wrapped-end": [],
+    "edge-clear-wrapped-prev": [],
+    "edge-wrap-resize": [],
+    "edge-wrap-current-clear": [],
+    "edge-wrap-hard-lf": [],
+    "edge-wide-trailer-overwrite": []
   },
   "Replica11": {
     "empty": [],
@@ -77,9 +113,7 @@
     "erase": [],
     "cursor-save": [],
     "scroll-region": [],
-    "attributes": [
-      "attrs"
-    ],
+    "attributes": [],
     "underline": [],
     "alt": [],
     "alt-roundtrip": [],
@@ -87,9 +121,7 @@
     "origin": [],
     "title-progress-cwd": [],
     "osc9-cwd": [],
-    "osc8-link": [
-      "attrs"
-    ],
+    "osc8-link": [],
     "queries": [
       "responses"
     ],
@@ -117,10 +149,7 @@
     "resize-alt": [],
     "insert-write": [],
     "wrap-disabled": [],
-    "reverse-wrap": [
-      "cells",
-      "cursor"
-    ],
+    "reverse-wrap": [],
     "focus": [],
     "erase-attributes": [],
     "wide-border": [],
@@ -129,11 +158,54 @@
     "grow-pending-wrap": [],
     "rows-grow-pending-wrap": [],
     "rows-shrink": [],
-    "overline": [
-      "attrs"
-    ],
+    "overline": [],
     "indexed-low": [],
     "one-column-wide": [],
-    "split-controls": []
+    "split-controls": [],
+    "blink-set-clear": [],
+    "blink-fast-ignored": [],
+    "blink-reset-color": [],
+    "blink-overline-sgr21": [],
+    "attribute-colon-controls": [],
+    "attribute-saved-pending": [],
+    "overline-set-clear": [],
+    "overline-reset-order": [],
+    "attribute-color-arguments": [],
+    "blink-overline-saved-cursor": [],
+    "blink-overline-saved-ansi": [],
+    "blink-overline-ris": [],
+    "blink-overline-decstr": [],
+    "blink-overline-erase": [],
+    "blink-overline-insert-delete": [],
+    "blink-overline-scroll": [],
+    "blink-overline-wide": [],
+    "blink-overline-alt": [],
+    "blink-overline-resize": [],
+    "link-default-underline": [],
+    "link-cancel-underline": [],
+    "link-sgr-reset": [],
+    "link-saved-current": [],
+    "reverse-disabled": [],
+    "reverse-enabled-cleared": [],
+    "reverse-hard-newline": [],
+    "reverse-top-boundary": [],
+    "reverse-scroll-top": [],
+    "reverse-scroll-bottom": [],
+    "reverse-pending-wrap": [],
+    "reverse-pending-disabled": [],
+    "reverse-cub-not-bs": [],
+    "reverse-wide-gap": [],
+    "reverse-wide-trailer": [],
+    "reverse-ris": [],
+    "reverse-decstr": [],
+    "reverse-alt-roundtrip": [],
+    "reverse-origin": [],
+    "edge-erase-wrapped-end": [],
+    "edge-write-wrapped-end": [],
+    "edge-clear-wrapped-prev": [],
+    "edge-wrap-resize": [],
+    "edge-wrap-current-clear": [],
+    "edge-wrap-hard-lf": [],
+    "edge-wide-trailer-overwrite": []
   }
 }

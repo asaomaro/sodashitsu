@@ -23,8 +23,8 @@ flowchart LR
 - 同grid/row.rs: xterm_wrapped_from_previousの独立bool。new/from_vec/resetはfalse、clone/行移動/非reflow resizeは保持。Eqに含めserdeはdefault false/skipで既定表現を維持する。互換enable時だけwrapline等がtrueへする。
 - crates/terminal/src/lib.rs: newでwidthと新compatを有効化。入力/operation/responseの所有と予算は既存のまま。
 - view.rs: blink/overlineの型つき観測、URL由来logical underline、native_flags u32とcanonical wrapped_from_previous getter。元wrapped getterはnative cell marker診断のまま保持する。checkpointは操作列を再生するので、新flags/mode/部分制御列も同じ更新経路で再現する。
-- tests: generic default dispatch trace/native default-vs-opt-in、target属性/mode、固定91case×2profile/split/checkpoint、予算/Poisoned/URI output amplification。
-- tools/compat/terminal: fixed source/幅/91case oracle/5known query residual、両vendorのsource hash/patch/license、採取script。Nodeは開発比較のみ。
+- tests: generic default dispatch trace/native default-vs-opt-in、target属性/mode、固定92case×2profile/split/checkpoint、予算/Poisoned/URI output amplification。
+- tools/compat/terminal: fixed source/幅/92case oracle/5known query residual、両vendorのsource hash/patch/license、採取script。Nodeは開発比較のみ。
 
 ## インターフェース / データモデル
 VTE hookは`&[u16] -> bool`を同期で呼び、借用sliceを保持しない。falseなら元dispatch、trueなら処理済み。kernelのenable bool既定falseを公開のenable-only methodでtrueへする。SGR enumの意味を変更せず、既定generic handlerには新しいAttrを出さない。
@@ -42,7 +42,7 @@ native Flagsは固定u32、blink/overlineはCursor.template/actual Cell/normal/a
 
 ## 設計判断
 - 既定false/no-op hookとenable-only kernelで、元のnative意味を維持する。3sourceの固定VTE import/小差分は、二重parserや大量のVT dispatcher再実装より保守単位が小さい。
-- 行wrapを前行cell flagへ同一視する旧案は撤回する。rootの実回帰失敗を根拠に独立Row boolへ置き、印字spaceをbitで区別する。最大行数18192の固定metadataで、mapやworkerを増やさない。
+- 行wrapを前行cell flagへ同一視する旧案は撤回する。rootの実回帰失敗を根拠に独立Row boolへ置き、印字spaceをbitで区別する。論理行数最大18192に加え既存Storage未使用行cache/Vec容量も伴う固定metadataで、mapやworkerを増やさない。
 - 新属性をCellExtraへ置かずflagsにする。原典はfg/bg属性をsave/restoreしextendedを保持するため、元の保存規則と一致させやすく、余分なcell heapを増やさない。
 - URLのpublic isUnderlineとstyle getterの差は研究で実測した。今回はlogical boolを揃え、描画style/画素全体を保証しない。
 - root workspaceは両vendorをexclude、kernelからvteをpath固定。Cargo.lockとhash/patchで監査し、fmtは全workspace member、foreign sourceは独自様式を保持する。
