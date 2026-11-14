@@ -1,0 +1,75 @@
+{
+  "referenceHead": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "rootVerified": true,
+  "trackedClean": true,
+  "sources": [
+    {
+      "path": "packages/protocol/src/commands.ts",
+      "sha256": "b2ec3e287709112335036616f5ffb73eadc9ce31008031831a1c1ba368d37533",
+      "symbols": [
+        "COMMAND_ID_RE"
+      ]
+    },
+    {
+      "path": "packages/protocol/src/display.ts",
+      "sha256": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801",
+      "symbols": [
+        "DISPLAY_NAME_RE"
+      ]
+    },
+    {
+      "path": "packages/protocol/src/agentStart.ts",
+      "sha256": "87c27e975a5786c92d43a84219b03397c111782e3a718b310d980560937d857b",
+      "symbols": [
+        "AGENT_START_EXECUTABLES",
+        "agentStartExecutable"
+      ]
+    },
+    {
+      "path": "packages/protocol/src/desktopAssistant.ts",
+      "sha256": "da470d863aa1d476635d526d5222b1a58dec83e156302006ab97b6a9b2d199c9",
+      "symbols": [
+        "AssistantLaunchSettings",
+        "AssistantAgentKind",
+        "AssistantDeviceId",
+        "assistantAgentName",
+        "AssistantWorkspaceBinding"
+      ]
+    },
+    {
+      "path": "packages/protocol/src/extension.ts",
+      "sha256": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
+      "symbols": [
+        "ViewPlacementSchema"
+      ]
+    },
+    {
+      "path": "packages/protocol/src/messages.ts",
+      "sha256": "98d187c78fb9dbc4545749485d41d91a934a0fbcb97d6efa37040880764962fe",
+      "symbols": [
+        "paneId",
+        "SidebarLayoutSchema",
+        "PluginTabSchema",
+        "NativeTabViewSchema",
+        "TabViewInstanceSchema"
+      ]
+    },
+    {
+      "path": "packages/server/src/persist/SessionFile.ts",
+      "sha256": "db8fa47f33ab40a514d98aa98a3d862333ba7906b3c5a2c7c6df34d68c17f993",
+      "symbols": [
+        "LayoutNodeSchema",
+        "SessionFilePaneSchema",
+        "SessionFileTabSchema",
+        "SessionFileWorkspaceSchema",
+        "SessionFileGroupSchema",
+        "SessionFileDataSchema"
+      ]
+    }
+  ],
+  "zodRegexPath": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/regexes.js",
+  "zodRegexSha256": "24fc98f6fc9175e50ff29d28b040e3b4ac5650de19914d45ee27b853d367ecc6",
+  "oracleSha256": "37b36c1685fc618c9b412c82ea31942584e5599de1cb795f47341b72febe615a",
+  "cases": 324,
+  "accepted": 94
+}
