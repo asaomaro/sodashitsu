@@ -89,34 +89,55 @@ impl Utf16String {
     }
     /// JSON.stringify string escaping, retaining unpaired UTF-16 surrogates.
     pub fn to_json_string(&self) -> String {
-        fn escape(out: &mut String, unit: u16) {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.push_str("\\u");
-            for shift in [12, 8, 4, 0] {
-                out.push(HEX[((unit >> shift) & 15) as usize] as char);
-            }
-        }
         let mut out = String::with_capacity(self.0.len() + 2);
-        out.push('"');
-        for decoded in char::decode_utf16(self.0.iter().copied()) {
-            match decoded {
-                Err(error) => escape(&mut out, error.unpaired_surrogate()),
-                Ok(ch) => match ch {
-                    '"' => out.push_str("\\\""),
-                    '\\' => out.push_str("\\\\"),
-                    '\u{0008}' => out.push_str("\\b"),
-                    '\u{000c}' => out.push_str("\\f"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    '\u{0000}'..='\u{001f}' => escape(&mut out, ch as u16),
-                    _ => out.push(ch),
-                },
-            }
+        let result: Result<(), std::convert::Infallible> =
+            quote_units(self.0.iter().copied(), |part| {
+                out.push_str(part);
+                Ok(())
+            });
+        match result {
+            Ok(()) => out,
+            Err(never) => match never {},
         }
-        out.push('"');
-        out
     }
+}
+
+/// Shared with the bounded emitter; all output goes through the fallible sink.
+pub(crate) fn quote_units<E>(
+    units: impl Iterator<Item = u16>,
+    mut emit: impl FnMut(&str) -> Result<(), E>,
+) -> Result<(), E> {
+    fn escape<E>(unit: u16, emit: &mut impl FnMut(&str) -> Result<(), E>) -> Result<(), E> {
+        const HEX: [&str; 16] = [
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
+        ];
+        emit("\\u")?;
+        for shift in [12, 8, 4, 0] {
+            emit(HEX[((unit >> shift) & 15) as usize])?;
+        }
+        Ok(())
+    }
+    emit("\"")?;
+    for value in char::decode_utf16(units) {
+        match value {
+            Err(error) => escape(error.unpaired_surrogate(), &mut emit)?,
+            Ok(ch) => match ch {
+                '"' => emit("\\\"")?,
+                '\\' => emit("\\\\")?,
+                '\u{8}' => emit("\\b")?,
+                '\u{c}' => emit("\\f")?,
+                '\n' => emit("\\n")?,
+                '\r' => emit("\\r")?,
+                '\t' => emit("\\t")?,
+                '\u{0}'..='\u{1f}' => escape(ch as u16, &mut emit)?,
+                _ => {
+                    let mut buffer = [0; 4];
+                    emit(ch.encode_utf8(&mut buffer))?;
+                }
+            },
+        }
+    }
+    emit("\"")
 }
 
 #[derive(Clone, Copy)]
@@ -216,7 +237,7 @@ impl<'a> RawJson<'a> {
             .map_err(|_| ObjectError::InvalidJson)?;
         decoder.end().map_err(|_| ObjectError::InvalidJson)
     }
-    fn units_iter(self) -> Result<Utf16Units<'a>, TextError> {
+    pub(crate) fn units_iter(self) -> Result<Utf16Units<'a>, TextError> {
         if self.kind() != Kind::String {
             return Err(TextError::NotString);
         }
@@ -250,7 +271,7 @@ impl<'a> RawJson<'a> {
         Ok(Utf16String(units))
     }
 }
-struct Utf16Units<'a> {
+pub(crate) struct Utf16Units<'a> {
     chars: Chars<'a>,
     pending: Option<u16>,
 }

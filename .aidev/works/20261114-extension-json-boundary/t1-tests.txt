@@ -1,0 +1,47 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-protocol/def9c046f46dbcbd/out/sodashitsu_protocol-def9c046f46dbcbd)
+
+running 1 test
+test json_values::budget::tests::scratch_reservations_fail_before_increment_and_release_preserves_peak ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/json_primitives.rs (target/debug/build/sodashitsu-protocol/a6790823f6425bfe/out/json_primitives-a6790823f6425bfe)
+
+running 3 tests
+test output_and_work_limits_are_atomic_and_do_not_expose_partial_json ... ok
+test original_string_units_and_quote_bytes_match ... ok
+test original_numeric_bits_and_wire_bytes_match ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/oracle.rs (target/debug/build/sodashitsu-protocol/ae17e0eb8569d84a/out/oracle-ae17e0eb8569d84a)
+
+running 2 tests
+test encode_matches_existing_typescript_oracle ... ok
+test decode_matches_existing_typescript_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/raw_json.rs (target/debug/build/sodashitsu-protocol/2c25b39e6faf0462/out/raw_json-2c25b39e6faf0462)
+
+running 9 tests
+test debug_does_not_dump_raw_payload ... ok
+test keys_values_and_duplicates_borrow_original_input ... ok
+test lone_surrogates_are_units_not_replacement_characters ... ok
+test syntax_and_root_kinds ... ok
+test utf16_escapes_and_literal_characters_match ... ok
+test array_elements_borrow_deep_raw_values_without_materializing ... ok
+test deeply_nested_raw_json_never_builds_a_recursive_value_tree ... ok
+test utf16_limit_counts_units_and_stops_on_oversized_headers ... ok
+test utf16_json_matches_original_stringify ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests sodashitsu_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

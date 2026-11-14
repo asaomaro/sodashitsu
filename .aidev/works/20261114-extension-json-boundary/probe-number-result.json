@@ -1,0 +1,7 @@
+{
+  "node": "v26.13.1",
+  "ryu_js": "1.0.3",
+  "count": 4113,
+  "mismatches": [],
+  "scope": "Deterministic f64 bit patterns rendered as JS shortest decimals plus explicit raw decimal/rounding/overflow/underflow/threshold/-0 boundaries. Research probe only."
+}

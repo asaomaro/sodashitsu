@@ -1,0 +1,15 @@
+     Locking 12 packages to highest Rust 1.100.0 compatible versions
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling soda-json-visit-probe v0.0.0 (/tmp/soda-json-visit-probe-rtdkrixv)
+    Finished `release` profile [optimized] target(s) in 3.00s
+     Running `target/json-visit-probe/release/soda-json-visit-probe`
+depth=64 input_bytes=129 container_visits=64 nested_raw_bytes=4224
+depth=256 input_bytes=513 container_visits=256 nested_raw_bytes=66048
+depth=1024 input_bytes=2049 container_visits=1024 nested_raw_bytes=1050624
+depth=4096 input_bytes=8193 container_visits=4096 nested_raw_bytes=16785408

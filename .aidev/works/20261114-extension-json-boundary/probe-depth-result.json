@@ -1,0 +1,86 @@
+{
+  "node": "v26.13.1",
+  "scope": "Language behavior research, not formal application performance.",
+  "cases": [
+    {
+      "kind": "array",
+      "depth": 128,
+      "inputBytes": 257,
+      "ok": true,
+      "outputBytes": 257,
+      "elapsedMs": 0.03190299999999979
+    },
+    {
+      "kind": "object",
+      "depth": 128,
+      "inputBytes": 769,
+      "ok": true,
+      "outputBytes": 769,
+      "elapsedMs": 0.020967999999999876
+    },
+    {
+      "kind": "array",
+      "depth": 1024,
+      "inputBytes": 2049,
+      "ok": true,
+      "outputBytes": 2049,
+      "elapsedMs": 0.08899300000000032
+    },
+    {
+      "kind": "object",
+      "depth": 1024,
+      "inputBytes": 6145,
+      "ok": true,
+      "outputBytes": 6145,
+      "elapsedMs": 0.12440400000000018
+    },
+    {
+      "kind": "array",
+      "depth": 4096,
+      "inputBytes": 8193,
+      "ok": true,
+      "outputBytes": 8193,
+      "elapsedMs": 0.35749499999999834
+    },
+    {
+      "kind": "object",
+      "depth": 4096,
+      "inputBytes": 24577,
+      "ok": true,
+      "outputBytes": 24577,
+      "elapsedMs": 0.43509199999999915
+    },
+    {
+      "kind": "array",
+      "depth": 32768,
+      "inputBytes": 65537,
+      "ok": true,
+      "outputBytes": 65537,
+      "elapsedMs": 7.141152000000002
+    },
+    {
+      "kind": "object",
+      "depth": 32768,
+      "inputBytes": 196609,
+      "ok": true,
+      "outputBytes": 196609,
+      "elapsedMs": 3.810380000000002
+    },
+    {
+      "kind": "array",
+      "depth": 131072,
+      "inputBytes": 262145,
+      "ok": true,
+      "outputBytes": 262145,
+      "elapsedMs": 20.295468
+    },
+    {
+      "kind": "object",
+      "depth": 131072,
+      "inputBytes": 786433,
+      "ok": true,
+      "outputBytes": 786433,
+      "elapsedMs": 16.178399
+    }
+  ]
+}

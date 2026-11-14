@@ -1,0 +1,17 @@
+{
+  "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "reference_tracked_status": "",
+  "sources_sha256": {
+    "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
+    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+    "packages/server/src/extensions/ExtensionHost.ts": "5c70751a1b7d1354956f2b9190237c67efccc3dd485e6e2e393378cb31748dbc",
+    "packages/server/src/extensions/ExtensionApi.ts": "5c397beeb48a7336abe26a68cfd66c6199113a924e1ea03efa47a3d4390d6ffe",
+    "registry/ryu-js-1.0.3/Cargo.toml": "f5b09622fa53809fa21277d0c3ccda5c4a37e5bc34641fc2ef749b861f5fc47d",
+    "registry/ryu-js-1.0.3/src/buffer/mod.rs": "5783fdd94040746e15f59ce6c66b203a6ce24de7773dce6cdfbc5a2775937ca2",
+    "registry/ryu-js-1.0.3/src/pretty/mod.rs": "3507dc364f18901bd159cf4fe40bebe37d582ce8a87b59a0351e8af282154977",
+    "registry/serde_json-1.0.154/src/de.rs": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5"
+  },
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "node": "v26.13.1",
+  "base": "864e45a"
+}

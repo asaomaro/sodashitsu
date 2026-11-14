@@ -129,3 +129,6 @@ pub fn encode_snapshot_frame(
 
 #[cfg(feature = "json")]
 pub mod raw_json;
+
+#[cfg(feature = "json-values")]
+pub mod json_values;
