@@ -13,8 +13,8 @@
       依存: T1
       AC: AC2, AC3
       点検: 独立taskcheck（queue/損失/上限）→local commit
-- [ ] T3: 実Node/native送信smokeと文書、cross
-      対象: crates/extension-host/examples/flow_smoke.rs、Cargo.toml、scripts/smoke、scripts/smoke_flow.py、.aidev/config.yml、README.md、AGENTS.md、docs/compat.md。research A3,A4。
+- [x] T3: 実Node/native送信smokeと文書、cross
+      対象: crates/extension-host/examples/flow_smoke.rs、Cargo.toml、scripts/smoke、scripts/smoke_process.py（既存を再利用）、.aidev/config.yml、README.md、AGENTS.md、docs/compat.md。research A3,A4。
       依存: T2
       AC: AC3, AC4
       点検: cross/独立最終reviewへ統合、targeted smoke後local commit

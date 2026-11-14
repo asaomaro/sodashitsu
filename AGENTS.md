@@ -10,8 +10,8 @@
 - aidev は full / autonomous（2026-11-14 利用者指示）。利用者の方針判断が必要な事項だけ確認する。要件 → 調査（推奨）→ 設計 → 構造設計（必要時）→ 作業分解 → 実装 → 検証 → 独立レビュー → 着地。
 - 最新利用者指示: 全タスクをaidevで管理し、検証・独立点検後にタスク単位でlocal commitする。途中pushはせず、全タスク完了時にlocal履歴をそのまままとめてpushする。squash/rebaseしない。方針確認が必要な場合以外はworkのdeliverでも停止せず次の未完了タスクへ進む。
 - 状態・承認・メトリクスは aidev CLI で更新する。承認を捏造せず、未承認の工程を越えて実装しない。
-- 現在の Rust 実装は binary codec・拡張の行 codec・診断用 CLI とopt-inのLinux process transportと起動準備。承認/scope等を含むhost controllerは未実装。server/TUI/desktop の完成と混同しない。
-- 起動確認は `scripts/smoke`・`scripts/smoke --lines`・`scripts/smoke --process`・`scripts/smoke --launch`（release CLI と外部 fixture）。server 導入後は login/PTY/Vue 操作の smoke へ拡張する。省略して合格扱いにしない。
+- 現在の Rust 実装は binary codec・拡張の行 codec・診断用 CLI とopt-inのLinux process transportと起動準備、同期のrate/outbox。承認/scope等を含むhost controllerは未実装。server/TUI/desktop の完成と混同しない。
+- 起動確認は `scripts/smoke`・`scripts/smoke --lines`・`scripts/smoke --process`・`scripts/smoke --launch`・`scripts/smoke --flow`（release CLI と外部 fixture）。server 導入後は login/PTY/Vue 操作の smoke へ拡張する。省略して合格扱いにしない。
 
 ## 移行の不変条件
 

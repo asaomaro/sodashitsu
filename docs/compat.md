@@ -57,7 +57,7 @@ BOMを除去するがbytesには含める。CRLFはCR除去後の行長を数え
 Rustテストではpush/next/drainごとの結果とheldBytesを照合し、分割で変わる境界挙動も維持する。
 `capture-oracle.mjs`（extension-line-codec work）でhashを確認して再採取できる。
 
-既定featureのextension-host crateは行codecのみ。opt-inのprocess transportは次節を参照。
+既定featureのextension-host crateは行codec、launchの環境/Node探索、flowの同期rate/outboxを公開する。opt-inのprocess transportは次節を参照。
 JSONのメソッド検証、設定済み拡張の承認/scope/流量/coalesce/再起動を担うhost controllerは未実装。
 完成行のqueue全体をこのcodecだけで制限するものではない。基本のqueue制限・process起動/停止は次節のprocess featureで扱う。設定済み拡張の承認/scope/rate/coalesce/restartは上位host controllerの後続実装で扱う。
 
@@ -65,7 +65,7 @@ JSONのメソッド検証、設定済み拡張の承認/scope/流量/coalesce/�
 
 `crates/extension-host` の `process` featureで、明示したprogram/args/cwd/envの子を起動し、
 有界stdin/stdout/stderrと停止/終了を扱える。既存拡張の設定を自動で読んで動かすhost controllerは未実装。
-環境フィルタ/Node探索の準備APIは次節のlaunch moduleで実装済み。承認/scope controller、JSON API、rate/coalesce/restart、配布は後続。
+環境フィルタ/Node探索はlaunch module、同期rate/coalesce/outboxはflow moduleで実装済み。承認/scope controller、JSON API、rateの受信pump連結、restart、配布は後続。
 
 ```sh
 cargo test --workspace --all-features --locked
@@ -113,3 +113,17 @@ Nodeは明示絶対パスを優先し、不正ならfallbackしません。未�
 nativeとJSはshellを介さずargvを渡し、legacy登録はraw commandを`/bin/sh -c`へ維持します。既存の登録commandを解析・再生成せず、過去に埋め込まれたNodeパスも書き換えません。Linux/WSL2以外では明示拒否します。Windows/macOS、実環境切替、formal性能予算は後続です。
 
 環境の比較データは`fixtures/extensions/launch-environment.json`（72合成ケース）。`scripts/generate-launch-oracle.mjs REFERENCE_DIR OUTPUT`で旧TS builderを直接実行して採取し、原本hashと唯一のimport置換を記録しています。
+
+## 拡張の流量制御と通知キュー
+
+stdのみの`flow` moduleにTokenBucket（要求枠）/DebtBucket（受信量の借入待機）とOutboxを追加しました。旧rate定数と原典から実行した8系列・1,760操作、送信queue4系列を比較しています。`fixtures/extensions/flow-control.json`に原本/抽出hashと型消去方法を記録しています。時計は呼出側の非負ms、量はu32で、逆行時はrefillしません。
+
+```sh
+./scripts/smoke --flow
+```
+
+OutboxはUTF8 payload+LFで512行/8MiB。非破棄の応答が入らなければstickyな`StopRequired`を返し、hostは停止する責任があります。droppableは古い順に除去し、破棄数をext.droppedで通知します。marker自体が破棄された場合もcountを回収します。ext.panesの未送信値を同じ位置で置換しますが、旧実装と異なり上限を超える新値は捨て、旧値を維持します。行の余剰String capacityはBox<str>への変換で保持しません。予約payloadの上限であり、allocator/collection overheadを含む実RAM上限ではありません。
+
+`front()`は行を保持します。既存processの`try_send_line`が成功したときだけ`ack_front()`で所有を渡し、Fullなら保持します。Outboxとtransportのstdinは別々に最大8MiBなので、結合時は最大16MiBの予約payloadと作業領域があり得ます。誤って全体8MiBや性能目標達成とは表示しません。
+
+smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送信分と破棄countの保存、NDJSON/EOFを検証します。JSON routing/承認/scope、timerを持つ受信pump、restart/stderrログ整形は後続です。rateを追加しただけでhost全体や全OSが完成したとは扱いません。
