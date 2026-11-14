@@ -19,7 +19,7 @@ cargo test --locked -p sodashitsu-terminal
 
 frozen HEADは176b20258b2082fa92b70abebc07e08e3023caef。原典oracle.jsonの47case、attributes-modes.jsonの92caseを保持し、query-metadata.jsonの133case×2幅profileでactive診断projection・応答の順序/有無・typed metadataが一致します。文字分割/内部checkpointは両buffer/history/flags/行wrap/mode/metadata/応答を比較します。pathは原典34に追加16を含む50caseをLinux上で両platformの字句処理として検査しています。Windows/macOSの実PTY/GUI検証の代わりではありません。
 
-`known-differences.json`はこの133caseで残差ゼロを要求します。null cellと印字spaceはprojectionで同じ空白へ正規化しています。全hidden stateや未採取ANSIの全面互換を意味しません。Replica11は幅の選択であり、実TUIの画像filter/応答抑止/ownershipを移植したものではありません。実TUI接続前に応答生成/転送を止めるroleを実装し、応答queueを放置してPoisonedにしない必要があります。Web/TUIの二重応答を防ぐ責務は今後の結線で維持します。
+`known-differences.json`はこの133caseで残差ゼロを要求します。null cellと印字spaceはprojectionで同じ空白へ正規化しています。全hidden stateや未採取ANSIの全面互換を意味しません。Replica11は幅の選択です。応答の所有は別のResponseRole::Owner/Replicaで明示します（下記）。実TUIの画像filterやPTYとのownership結線は未移植です。Web/TUIの二重応答を防ぐ責務は今後の結線で維持します。
 
 `take_responses()`は今回比較した互換応答を返します。旧take_native_responsesはdeprecated aliasです。未完成のlive/PTYへ直接つなぎません。QueryContextはPalette/Appearance/CwdPlatformの値で、update_contextは設定を変えるだけ、notify_appearance_may_have_changedは2031登録中の実際の明暗変更だけ通知します。queryは完了時点の設定を読みます。HexColorは入力#RRGGBBを検証し内部6桁のcaseを保持、不正は原典と同じ黒のfallbackです。
 
@@ -35,7 +35,7 @@ admission拒否は状態を変更しません。共有response queueは64KiB/102
 
 URL解析はurl2.5.8を固定。packageのMSRV1.63とlocked transitive graphの最低版は別で、workspaceはRust1.100を使用します。依存license/lock/追加28packageの記録はquery workのt4-dependencies.json、所有source/hash/patch/更新noticeはtools/compat/terminalとvendor内にあります。width/parameter契約のxterm MIT noticeも保持しています。
 
-整形はcargo fmt -- --checkでworkspace memberを対象にします。--allは固定外部crateまで異なる規則で再整形するため付けません。foreign sourceはhash/patchで別途監査します。親T3は未完了。engine予備比較とcompact Cellの改善を反映し、次に継続session資源制御/Replica role/追加ANSI・history wire/PTYとOS検証を進め、正式性能は親T12で判定します。
+整形はcargo fmt -- --checkでworkspace memberを対象にします。--allは固定外部crateまで異なる規則で再整形するため付けません。foreign sourceはhash/patchで別途監査します。親T3は未完了。engine予備比較とcompact Cellの改善を反映し、次に継続session資源制御/役割の製品結線/追加ANSI・history wire/PTYとOS検証を進め、正式性能は親T12で判定します。
 
 
 ## セルの保持と意味
@@ -45,3 +45,13 @@ URL解析はurl2.5.8を固定。packageのMSRV1.63とlocked transitive graphの�
 native optional serdeは従来のc/fg/bg/flags/extraだけを読み書きし、私的tag/pointerは復元しません。NoneとSome(empty)も区別し、元の330caseで意味を比較します。これは製品の保存・移行形式の完成を意味しません。owned kernel内部のfg/bg/flagsはgetter/setterへ変わりますが、Session/CellRefの公開形は維持します。
 
 省メモリ化の実測と限界は[エンジン比較](migration/terminal-engine-memory.md)に記録します。有限journalは引き続き存在し、live用の資源設計と正式server/TUI性能は未完了です。
+
+## 応答の所有役割
+
+既存`Session::new(config)`/`new_with_context(config, context)`は`ResponseRole::Owner`で、従来どおり互換queryと明暗の継続通知を返します。表示用の複製には`Session::new_with_role(config, ResponseRole::Replica)`または`new_with_context_and_role(config, context, role)`を使います。幅profileは役割と独立です。役割は途中変更できず、`response_role()`で確認できます。
+
+Replicaは文字・属性・モード・metadataを解析し、compat query/明暗通知の返答生成を抑止します。native `PtyWrite`も受口で廃棄し、応答queueを消費しません。`take_responses()`と旧aliasは空で、問い合わせが多くても応答overflowのためにPoisonedにはなりません。有限input/operation/cell/projection予算は引き続き有効です。
+
+checkpoint/restore/resetは役割を維持します。Replicaの明暗通知はoperation journalへ追加しないため、Ownerとのoperation数は必ずしも一致しません。元133caseを両幅・両役割・文字分割Replicaへ与え、各op後の両bufferの状態/native mode/metadata一致と、Ownerの元応答/Replicaの空応答を検証します。応答内部のlast-reported appearanceはrole間比較の対象外です。
+
+これはサーバだけが応答するためのlibrary準備です。TUI/PTYの実結線と継続liveの資源制御は未完了で、finite Sessionをそのままlive paneへ接続できません。

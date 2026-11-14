@@ -1,7 +1,7 @@
 # テスト結果: terminal response role
 
 ## 実行したもの
-T1 terminal package tests成功（t1-tests.txt）。既存query/compatと基本role/native/復元/予算を確認。全体/外部smoke/最終reviewは後工程。
+T1 terminal package41tests成功。T2は元133case×両widthの各op後にOwner/Replica/split Replicaの両buffer/modes/metadataを比較し、復元/role/応答も確認。元fixture全bytes不変（fixture-audit.json）。release terminal_smoke成功。workspace fmt/clippy all-features all-targets -D warnings/test all-features/default check all-targets/release all-features all-targets成功。248passed/0failed/0ignored、48suites（compile-fail docs2含む）。全体を理由なく繰り返していない。kernel/Pythonは不変更で前workの試験は今回の件数に重複計上しない。外部smoke/最終reviewは後工程。
 
 ## 受け入れ基準ごとの判定
 AC1–AC4は統合検証中。

@@ -23,7 +23,7 @@ OSC metadataまで抑止/notifyやnative入口の漏れ/reset restoreのOwner化
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: test/smoke差分のみcross/final、元fixture bytes不変照合root、local commit
-- [ ] T3: 役割の説明と段階受入台帳
+- [x] T3: 役割の説明と段階受入台帳
       対象: docs/terminal-core.md、docs/migration/progress.md、.aidev/works/20261114-rust-migration/tasks.md、現work evidence、research A4
       依存: T2
       AC: AC1, AC2, AC3, AC4
