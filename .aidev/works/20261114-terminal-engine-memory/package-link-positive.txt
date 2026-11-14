@@ -1,0 +1,6 @@
+test_pinned_imports_keep_measured_artifacts_when_package_links_change (test_terminal_engine_memory.RunnerTests.test_pinned_imports_keep_measured_artifacts_when_package_links_change) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.045s
+
+OK

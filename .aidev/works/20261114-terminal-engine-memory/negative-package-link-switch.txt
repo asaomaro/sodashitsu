@@ -1,0 +1,17 @@
+test_pinned_imports_keep_measured_artifacts_when_package_links_change (test_terminal_engine_memory.RunnerTests.test_pinned_imports_keep_measured_artifacts_when_package_links_change) ... FAIL
+
+======================================================================
+FAIL: test_pinned_imports_keep_measured_artifacts_when_package_links_change (test_terminal_engine_memory.RunnerTests.test_pinned_imports_keep_measured_artifacts_when_package_links_change)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_terminal_engine_memory.py", line 166, in test_pinned_imports_keep_measured_artifacts_when_package_links_change
+    self.assertEqual(output.strip(), 'a a', 'changed package links must not change measured artifacts')
+AssertionError: 'b b' != 'a a'
+- b b
++ a a
+ : changed package links must not change measured artifacts
+
+----------------------------------------------------------------------
+Ran 1 test in 0.048s
+
+FAILED (failures=1)

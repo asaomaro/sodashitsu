@@ -1,0 +1,13 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-engine-external-rrijo0d2/worktree",
+  "product_head": "5fa683eb74000d088d6a36ab40ae7c01c21c17e3",
+  "config_original_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "benchmark_smoke_exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f"
+}

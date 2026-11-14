@@ -5,3 +5,6 @@
 
 ## D2: 小規模toolの段階commitとtest工程のT5
 製品runtime architectureを変更しない計測器なのでarchitecture/subtask層は作らず、通常tasksで実装する。T5はtest/review工程で消化しcoding承認時は未チェックを許容する。
+
+## D3: 実際のmodule loadをmanifest entryへ固定する
+最終review should1を修正。generator/manifest/preflight/child loadの同一性を保つため新pure helper tools/perf/engine_module_imports.mjsを追加し、アンカー外の新fileとしてunplanned_lookups=1を記録。T3/cross上限の追加点検は行わず最終再reviewへ。変更は測定toolのみでRust242tests/既存13smokeを重複実行せず、32perf testsと実benchmark smoke/外部benchmarkを再実行する。既存rawの生成childとのbyte一致という前のcross修正の事実は保持し、今回loader固定後のchildは別hashとして分ける。

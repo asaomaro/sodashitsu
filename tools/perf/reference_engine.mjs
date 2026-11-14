@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { checkOutputBoundary } from '../compat/output.mjs';
+import { moduleImports } from './engine_module_imports.mjs';
 
 const [reference, childPath, manifestPath] = process.argv.slice(2);
 assert(reference && childPath && manifestPath, 'reference child manifest required');
@@ -47,13 +48,20 @@ for (let i = 0; i < trees.length; i++) for (const node of trees[i].statements) {
 const plain = ts.transpileModule(declarations.map(text => text.replace(/^export\s+/, '')).join('\n'), {
   compilerOptions: { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext },
 }).outputText;
+const tuiRequire = createRequire(join(ref, 'packages/tui/package.json'));
+const packageArtifacts = {};
+for (const [name, loader] of [['@xterm/headless', require], ['@xterm/addon-serialize', require], ['@xterm/addon-unicode11', tuiRequire]]) {
+  const entry = loader.resolve(name);
+  packageArtifacts[name] = {
+    version: loader(name + '/package.json').version,
+    resolvedEntry: entry, sha256: sha(await readFile(entry)),
+  };
+}
 const source = `// Generated frozen declarations; source and license provenance are in the adjacent manifest.
 import {createRequire} from 'node:module';
 import {win32} from 'node:path';
 import {createInterface} from 'node:readline';
-const require=createRequire(${JSON.stringify(join(ref, 'packages/server/package.json'))});
-const {Terminal}=require('@xterm/headless');
-const {SerializeAddon}=require('@xterm/addon-serialize');
+${moduleImports(join(ref, 'packages/server/package.json'), packageArtifacts)}
 ${plain}
 const [count,profile,state]=process.argv.slice(2);
 const panes=Number(count);
@@ -63,7 +71,7 @@ const sessions=[];
 for(let i=0;i<panes;i++){
  const m=new XtermMirror(132,43,5000);
  if(profile==='11'){
-  const {Unicode11Addon}=createRequire(${JSON.stringify(join(ref, 'packages/tui/package.json'))})('@xterm/addon-unicode11');
+  const {Unicode11Addon}=require(unicode11Entry);
   m.term.loadAddon(new Unicode11Addon());m.term.unicode.activeVersion='11';
  }
  if(input)await new Promise(done=>m.write(input,done));
@@ -89,16 +97,8 @@ const record = {
   node: process.version, typescript: ts.version,
   packages: { headless: require('@xterm/headless/package.json').version, serialize: require('@xterm/addon-serialize/package.json').version },
   profile11: 'Mirror plus Unicode11Addon; width proxy, not a product TUI process',
+  packageArtifacts,
 };
-const tuiRequire = createRequire(join(ref, 'packages/tui/package.json'));
-record.packageArtifacts = {};
-for (const [name, loader] of [['@xterm/headless', require], ['@xterm/addon-serialize', require], ['@xterm/addon-unicode11', tuiRequire]]) {
-  const entry = loader.resolve(name);
-  record.packageArtifacts[name] = {
-    version: loader(name + '/package.json').version,
-    resolvedEntry: entry, sha256: sha(await readFile(entry)),
-  };
-}
 await writeFile(out, source, { flag: 'wx' });
 await writeFile(manifest, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log('reference engine prepared; compiler process must exit before measurement');

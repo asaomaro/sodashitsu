@@ -1,0 +1,8 @@
+{
+  "fix_only_reverted": "name-based loading restored instead of pinned entries",
+  "negative_exit": 1,
+  "target_runtime_assertion_failed": true,
+  "positive_exit": 0,
+  "exact_bytes_restored": true,
+  "helper_sha256": "9aa6f33a3a9a6c5943360d4cbf711eccada57a07bcb759b579364edd267d8bae"
+}

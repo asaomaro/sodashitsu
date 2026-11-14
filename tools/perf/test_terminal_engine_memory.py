@@ -137,6 +137,34 @@ class RunnerTests(unittest.TestCase):
             self.assertIn('dependency artifact differs', result.stderr)
             self.assertFalse(output.exists(), 'changed addon must be rejected before starting a run')
 
+    def test_pinned_imports_keep_measured_artifacts_when_package_links_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'package.json').write_text('{}')
+            packages = root / 'node_modules/@xterm'; packages.mkdir(parents=True)
+            for name in ['a', 'b']:
+                folder = root / name; folder.mkdir()
+                (folder / 'package.json').write_text('{"main":"index.cjs"}')
+                (folder / 'index.cjs').write_text('module.exports={Terminal:{marker:' + json.dumps(name) +
+                                               '},SerializeAddon:{},Unicode11Addon:{marker:' + json.dumps(name) + '}}')
+            names = ['headless', 'addon-serialize', 'addon-unicode11']
+            artifacts = {}
+            for name in names:
+                (packages / name).symlink_to(root / 'a', target_is_directory=True)
+                artifacts['@xterm/' + name] = {'resolvedEntry': str(root / 'a/index.cjs')}
+            helper = (p.ROOT / 'tools/perf/engine_module_imports.mjs').as_uri()
+            generator = 'import {moduleImports} from ' + json.dumps(helper) + ';console.log(moduleImports(' + \
+                        json.dumps(str(root / 'package.json')) + ',' + json.dumps(artifacts) + '));'
+            imports = subprocess.check_output(['node', '--input-type=module', '-e', generator], text=True)
+            # The old physical entry remains present; only the package resolution changes.
+            for name in names:
+                (packages / name).unlink()
+                (packages / name).symlink_to(root / 'b', target_is_directory=True)
+            source = "import {createRequire} from 'node:module';\n" + imports + \
+                     "\nconsole.log(Terminal.marker,require(unicode11Entry).Unicode11Addon.marker);"
+            output = subprocess.check_output(['node', '--input-type=module', '-e', source], text=True)
+            self.assertEqual(output.strip(), 'a a', 'changed package links must not change measured artifacts')
+
 
 if __name__ == '__main__':
     unittest.main()
