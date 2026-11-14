@@ -1,0 +1,9 @@
+[workspace]
+[package]
+name = "soda-query-metadata-probe"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+url = "=2.5.8"
+serde_json = "=1.0.154"
+sodashitsu-terminal = { path = "/workspaces/sodashiitsu-rust/crates/terminal" }

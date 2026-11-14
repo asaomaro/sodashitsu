@@ -1,0 +1,2 @@
+CHECK: ok
+FINDINGS: 0

@@ -1,0 +1,57 @@
+{
+  "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "product_base": "c071a1a",
+  "tracked_clean": true,
+  "root_verified": true,
+  "files": {
+    "packages/server/src/terminal/Mirror.ts": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+    "packages/server/src/terminal/Mirror.test.ts": "844cd200e21be08100ad5fa87480e0698d3f05ccce632c3e73d1e98b4c0d8174",
+    "packages/server/src/terminal/TerminalHost.ts": "4b4f6faed6d20901e10eb4cb63441e971d6ab750bb19464ef96748242d562699",
+    "packages/server/src/terminal/cellPixels.ts": "7c7da65ecc5c70c977b01af91651884bff562fb6f888dee65a01f5cc7296bf42",
+    "packages/protocol/src/theme.ts": "01c0f1dda869c656bf6e7af8b2c5db0ac886958c8029e855b0d95c844578f63f",
+    "packages/tui/src/term/PaneTerminal.ts": "2e7b767f2cfe34c970e85f81e6035e62b4f2a41d6afb3b4127c726747a09ab1e",
+    "packages/web/src/term/QueryFilter.ts": "a0e1fd3eb5de1de7fb4234fdd6546bbcc4f138840f65158b6e3adfc75b8d15a4"
+  },
+  "cases": 133,
+  "path_cases": 50,
+  "oracle_sha256": "7679b4d9c0893f9fcdb635e25404d9423d19be2e3d26f7ef450116bd1f182a41",
+  "base92_objects_unchanged": true,
+  "url_documentation": "https://docs.rs/url/2.5.8/url/struct.Url.html#method.parse",
+  "url_version": "2.5.8",
+  "url_msrv": "1.63",
+  "url_license": "MIT OR Apache-2.0",
+  "url_probe": "8 Linux OSC7 cases matched; Windows normalization pending",
+  "bundle_sha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed",
+  "map_sha256": "780e782badc8189491a469c9277b783e01911882ea84417b31e71294ea927d98",
+  "baseline": {
+    "Mirror6": 100,
+    "Replica11": 100,
+    "of": 133,
+    "projection_only": true,
+    "metadata_excluded_because_not_yet_exposed": true
+  },
+  "parser_sources": {
+    "Params.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/parser/Params.ts",
+      "sha256": "bbe70fb8a5e82d898d19ee73237158ab039cf9141bd9613fcc6b911d4417a083"
+    },
+    "EscapeSequenceParser.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/parser/EscapeSequenceParser.ts",
+      "sha256": "c50c159ec6fb209a1be4f1fb4266c84865e4460d8b82f54e3d429b760386e4ef"
+    },
+    "OscParser.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/parser/OscParser.ts",
+      "sha256": "a79d19c62ef4a27df2649582165b08755ec07c5ac19be544696b98751b03e5fd"
+    },
+    "DcsParser.ts": {
+      "source_map_name": "webpack://@xterm/xterm/./src/common/parser/DcsParser.ts",
+      "sha256": "e39bda12f93d2ac4049ade0809034d6b8120ab2a1092c336fd99746121213e00"
+    }
+  },
+  "reproduction": {
+    "frozen_head_checked": true,
+    "whole_byte_regenerated": true,
+    "base92_objects_unchanged": true,
+    "original47_objects_unchanged": true
+  }
+}

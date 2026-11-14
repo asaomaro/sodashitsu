@@ -1,0 +1,1704 @@
+{
+  "Mirror6": {
+    "cases": [
+      {
+        "differences": [],
+        "name": "empty",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "plain",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "history",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "tabs-cr-bs",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "erase",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "cursor-save",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "scroll-region",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attributes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "alt-roundtrip",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "modes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "origin",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "title-progress-cwd",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "osc9-cwd",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "osc8-link",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "queries",
+        "responses": [
+          "\u001b[?6c",
+          "\u001b[>0;2600;1c",
+          "\u001b[1;1R",
+          "\u001b[?25;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "unanswered",
+        "responses": [
+          "\u001b[8;4;12t"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "pixel-queries",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "color-queries",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "appearance-grouped",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "cjk",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "emoji",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "combining",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "zwj",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "regional",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "variation",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "resize-reflow",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "resize-alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "insert-write",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wrap-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "focus",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "erase-attributes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wide-border",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "width-growth",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "grow-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "rows-grow-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "rows-shrink",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "indexed-low",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "one-column-wide",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "split-controls",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-set-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-fast-ignored",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-reset-color",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-sgr21",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-colon-controls",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-saved-pending",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline-set-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline-reset-order",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-color-arguments",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-saved-cursor",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-saved-ansi",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-erase",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-insert-delete",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-scroll",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-wide",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-resize",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-default-underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-cancel-underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-sgr-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-saved-current",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-enabled-cleared",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-hard-newline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-top-boundary",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-scroll-top",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-scroll-bottom",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-pending-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-cub-not-bs",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wide-gap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wide-trailer-overwrite",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wide-trailer",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-alt-roundtrip",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-origin",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-erase-wrapped-end",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-write-wrapped-end",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-clear-wrapped-prev",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-resize",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-current-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-hard-lf",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-da-parameters",
+        "responses": [
+          "\u001b[?6c",
+          "\u001b[?6c",
+          "\u001b[>0;2600;1c",
+          "\u001b[?6c"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-cpr-pending",
+        "responses": [
+          "\u001b[1;8R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-cpr-origin",
+        "responses": [
+          "\u001b[3;3R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-multiple-dsr",
+        "responses": [
+          "\u001b[0n",
+          "\u001b[1;1R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-large-number",
+        "responses": [
+          "\u001b[65535;0$y",
+          "\u001b[?65535;0$y",
+          "\u001b[65535;0$y",
+          "\u001b[65535;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-ansi",
+        "responses": [
+          "\u001b[2;0$y",
+          "\u001b[4;2$y",
+          "\u001b[12;0$y",
+          "\u001b[20;2$y",
+          "\u001b[999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-set-ansi",
+        "responses": [
+          "\u001b[2;0$y",
+          "\u001b[4;1$y",
+          "\u001b[12;0$y",
+          "\u001b[20;2$y",
+          "\u001b[999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-private",
+        "responses": [
+          "\u001b[?1;2$y",
+          "\u001b[?3;0$y",
+          "\u001b[?6;2$y",
+          "\u001b[?7;1$y",
+          "\u001b[?8;0$y",
+          "\u001b[?9;0$y",
+          "\u001b[?12;2$y",
+          "\u001b[?25;1$y",
+          "\u001b[?45;0$y",
+          "\u001b[?66;0$y",
+          "\u001b[?67;0$y",
+          "\u001b[?1000;2$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1003;2$y",
+          "\u001b[?1004;2$y",
+          "\u001b[?1005;2$y",
+          "\u001b[?1006;2$y",
+          "\u001b[?1015;0$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1048;0$y",
+          "\u001b[?47;0$y",
+          "\u001b[?1047;0$y",
+          "\u001b[?1049;2$y",
+          "\u001b[?2004;2$y",
+          "\u001b[?2026;2$y",
+          "\u001b[?2031;0$y",
+          "\u001b[?999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-set-private",
+        "responses": [
+          "\u001b[?1;1$y",
+          "\u001b[?3;0$y",
+          "\u001b[?6;1$y",
+          "\u001b[?7;1$y",
+          "\u001b[?8;0$y",
+          "\u001b[?9;0$y",
+          "\u001b[?12;1$y",
+          "\u001b[?25;1$y",
+          "\u001b[?45;0$y",
+          "\u001b[?66;0$y",
+          "\u001b[?67;0$y",
+          "\u001b[?1000;2$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1003;2$y",
+          "\u001b[?1004;1$y",
+          "\u001b[?1005;2$y",
+          "\u001b[?1006;1$y",
+          "\u001b[?1015;0$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1048;0$y",
+          "\u001b[?47;0$y",
+          "\u001b[?1047;0$y",
+          "\u001b[?1049;2$y",
+          "\u001b[?2004;1$y",
+          "\u001b[?2026;2$y",
+          "\u001b[?2031;0$y",
+          "\u001b[?999;0$y"
+        ]
+      },
+      {
+        "differences": [],
+        "name": "query-mode-first-only",
+        "responses": [
+          "\u001b[?25;1$y",
+          "\u001b[4;2$y",
+          "\u001b[?25;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-pixels-first-only",
+        "responses": [
+          "\u001b[8;3;8t"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-status",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-state",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "query-unanswered-native",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-appearance-lifecycle",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-appearance-decstr",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-numeric-indices",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-many-pairs",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-invalid-setting",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-whitespace",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-stack",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-progress-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-progress-unvalidated",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-invalid-seven",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-invalid-nine",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-many-semicolons",
+        "responses": []
+      },
+      {
+        "differences": [
+          "cells",
+          "cursor",
+          "responses"
+        ],
+        "name": "query-c1-controls",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-osc-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-osc-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "query-32-modes",
+        "responses": [
+          "\u001b[?2004;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-2031-at-32",
+        "responses": []
+      },
+      {
+        "differences": [
+          "inputModes"
+        ],
+        "name": "query-2031-past-32",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-mouse-transitions",
+        "responses": [
+          "\u001b[?1002;1$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1002;1$y",
+          "\u001b[?1006;1$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1006;2$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-sync-mode",
+        "responses": [
+          "\u001b[?2026;2$y",
+          "\u001b[?2026;2$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-protection-reset",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-palette-update",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-unicode-body",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-option-lifecycle",
+        "responses": [
+          "\u001b[?12;2$y",
+          "\u001b[?12;2$y"
+        ]
+      }
+    ],
+    "exact": 100
+  },
+  "Replica11": {
+    "cases": [
+      {
+        "differences": [],
+        "name": "empty",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "plain",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "history",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "tabs-cr-bs",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "erase",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "cursor-save",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "scroll-region",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attributes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "alt-roundtrip",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "modes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "origin",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "title-progress-cwd",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "osc9-cwd",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "osc8-link",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "queries",
+        "responses": [
+          "\u001b[?6c",
+          "\u001b[>0;2600;1c",
+          "\u001b[1;1R",
+          "\u001b[?25;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "unanswered",
+        "responses": [
+          "\u001b[8;4;12t"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "pixel-queries",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "color-queries",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "appearance-grouped",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "cjk",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "emoji",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "combining",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "zwj",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "regional",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "variation",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "resize-reflow",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "resize-alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "insert-write",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wrap-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "focus",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "erase-attributes",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "wide-border",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "width-growth",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "grow-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "rows-grow-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "rows-shrink",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "indexed-low",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "one-column-wide",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "split-controls",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-set-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-fast-ignored",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-reset-color",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-sgr21",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-colon-controls",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-saved-pending",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline-set-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "overline-reset-order",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "attribute-color-arguments",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-saved-cursor",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-saved-ansi",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-erase",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-insert-delete",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-scroll",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-wide",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-alt",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "blink-overline-resize",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-default-underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-cancel-underline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-sgr-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "link-saved-current",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-enabled-cleared",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-hard-newline",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-top-boundary",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-scroll-top",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-scroll-bottom",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-pending-wrap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-pending-disabled",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-cub-not-bs",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wide-gap",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wide-trailer-overwrite",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-wide-trailer",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-ris",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-decstr",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-alt-roundtrip",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "reverse-origin",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-erase-wrapped-end",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-write-wrapped-end",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-clear-wrapped-prev",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-resize",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-current-clear",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "edge-wrap-hard-lf",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-da-parameters",
+        "responses": [
+          "\u001b[?6c",
+          "\u001b[?6c",
+          "\u001b[>0;2600;1c",
+          "\u001b[?6c"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-cpr-pending",
+        "responses": [
+          "\u001b[1;8R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-cpr-origin",
+        "responses": [
+          "\u001b[3;3R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-multiple-dsr",
+        "responses": [
+          "\u001b[0n",
+          "\u001b[1;1R"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-large-number",
+        "responses": [
+          "\u001b[65535;0$y",
+          "\u001b[?65535;0$y",
+          "\u001b[65535;0$y",
+          "\u001b[65535;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-ansi",
+        "responses": [
+          "\u001b[2;0$y",
+          "\u001b[4;2$y",
+          "\u001b[12;0$y",
+          "\u001b[20;2$y",
+          "\u001b[999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-set-ansi",
+        "responses": [
+          "\u001b[2;0$y",
+          "\u001b[4;1$y",
+          "\u001b[12;0$y",
+          "\u001b[20;2$y",
+          "\u001b[999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-private",
+        "responses": [
+          "\u001b[?1;2$y",
+          "\u001b[?3;0$y",
+          "\u001b[?6;2$y",
+          "\u001b[?7;1$y",
+          "\u001b[?8;0$y",
+          "\u001b[?9;0$y",
+          "\u001b[?12;2$y",
+          "\u001b[?25;1$y",
+          "\u001b[?45;0$y",
+          "\u001b[?66;0$y",
+          "\u001b[?67;0$y",
+          "\u001b[?1000;2$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1003;2$y",
+          "\u001b[?1004;2$y",
+          "\u001b[?1005;2$y",
+          "\u001b[?1006;2$y",
+          "\u001b[?1015;0$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1048;0$y",
+          "\u001b[?47;0$y",
+          "\u001b[?1047;0$y",
+          "\u001b[?1049;2$y",
+          "\u001b[?2004;2$y",
+          "\u001b[?2026;2$y",
+          "\u001b[?2031;0$y",
+          "\u001b[?999;0$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-modes-set-private",
+        "responses": [
+          "\u001b[?1;1$y",
+          "\u001b[?3;0$y",
+          "\u001b[?6;1$y",
+          "\u001b[?7;1$y",
+          "\u001b[?8;0$y",
+          "\u001b[?9;0$y",
+          "\u001b[?12;1$y",
+          "\u001b[?25;1$y",
+          "\u001b[?45;0$y",
+          "\u001b[?66;0$y",
+          "\u001b[?67;0$y",
+          "\u001b[?1000;2$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1003;2$y",
+          "\u001b[?1004;1$y",
+          "\u001b[?1005;2$y",
+          "\u001b[?1006;1$y",
+          "\u001b[?1015;0$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1048;0$y",
+          "\u001b[?47;0$y",
+          "\u001b[?1047;0$y",
+          "\u001b[?1049;2$y",
+          "\u001b[?2004;1$y",
+          "\u001b[?2026;2$y",
+          "\u001b[?2031;0$y",
+          "\u001b[?999;0$y"
+        ]
+      },
+      {
+        "differences": [],
+        "name": "query-mode-first-only",
+        "responses": [
+          "\u001b[?25;1$y",
+          "\u001b[4;2$y",
+          "\u001b[?25;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-pixels-first-only",
+        "responses": [
+          "\u001b[8;3;8t"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-status",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-state",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "query-unanswered-native",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-appearance-lifecycle",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-appearance-decstr",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-numeric-indices",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-many-pairs",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-color-invalid-setting",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-whitespace",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-stack",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-title-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-progress-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-progress-unvalidated",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-invalid-seven",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-invalid-nine",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-cwd-reset",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-many-semicolons",
+        "responses": []
+      },
+      {
+        "differences": [
+          "cells",
+          "cursor",
+          "responses"
+        ],
+        "name": "query-c1-controls",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-osc-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "metadata-osc-cancel",
+        "responses": []
+      },
+      {
+        "differences": [],
+        "name": "query-32-modes",
+        "responses": [
+          "\u001b[?2004;1$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-2031-at-32",
+        "responses": []
+      },
+      {
+        "differences": [
+          "inputModes"
+        ],
+        "name": "query-2031-past-32",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-mouse-transitions",
+        "responses": [
+          "\u001b[?1002;1$y",
+          "\u001b[?1016;0$y",
+          "\u001b[?1002;1$y",
+          "\u001b[?1006;1$y",
+          "\u001b[?1002;2$y",
+          "\u001b[?1006;2$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-sync-mode",
+        "responses": [
+          "\u001b[?2026;2$y",
+          "\u001b[?2026;2$y"
+        ]
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-protection-reset",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-palette-update",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-dcs-unicode-body",
+        "responses": []
+      },
+      {
+        "differences": [
+          "responses"
+        ],
+        "name": "query-option-lifecycle",
+        "responses": [
+          "\u001b[?12;2$y",
+          "\u001b[?12;2$y"
+        ]
+      }
+    ],
+    "exact": 100
+  }
+}
