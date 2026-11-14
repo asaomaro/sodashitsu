@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-extension-host --test flow_outbox queue_does_not_retain_unused_string_capacity --locked
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running tests/flow_outbox.rs (target/debug/build/sodashitsu-extension-host/f45659a12061b5f5/out/flow_outbox-f45659a12061b5f5)
+
+running 1 test
+test queue_does_not_retain_unused_string_capacity ... FAILED
+
+failures:
+
+---- queue_does_not_retain_unused_string_capacity stdout ----
+
+thread 'queue_does_not_retain_unused_string_capacity' (801380) panicked at crates/extension-host/tests/flow_outbox.rs:171:5:
+retained excess allocation: 16777216
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    queue_does_not_retain_unused_string_capacity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test flow_outbox`

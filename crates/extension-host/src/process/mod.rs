@@ -18,8 +18,8 @@ mod io;
 #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
 mod linux;
 
-pub const INPUT_LINES: usize = 512;
-pub const INPUT_BYTES: usize = 8 * 1024 * 1024;
+pub const INPUT_LINES: usize = crate::flow::OUT_QUEUE_LINES;
+pub const INPUT_BYTES: usize = crate::flow::OUT_QUEUE_BYTES;
 pub const OUTPUT_LINES: usize = 64;
 pub const OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 pub const STDERR_BYTES: usize = 256 * 1024;

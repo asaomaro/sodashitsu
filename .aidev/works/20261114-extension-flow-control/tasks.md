@@ -8,7 +8,7 @@
       依存: なし
       AC: AC1, AC4
       点検: 独立taskcheck（公開rate規則）→local commit
-- [ ] T2: bounded outbox、coalesce/破棄通知と所有権、process定数alias
+- [x] T2: bounded outbox、coalesce/破棄通知と所有権、process定数alias
       対象: crates/extension-host/src/flow/outbox.rs、flow/mod.rs、process/mod.rs、tests/flow_outbox.rs。research A1,A3,F4,F5,F6。
       依存: T1
       AC: AC2, AC3

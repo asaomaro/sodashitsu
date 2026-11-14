@@ -1,5 +1,7 @@
 //! Pure host flow control. Does not authorize extensions or run an I/O pump.
+mod outbox;
 mod rate;
+pub use outbox::{Delivery, Enqueued, InvalidLine, Outbox, Stats};
 pub use rate::{DebtBucket, InvalidRate, Rate, TokenBucket};
 
 pub const REQUEST_RATE: Rate = Rate::constant(50, 100);
