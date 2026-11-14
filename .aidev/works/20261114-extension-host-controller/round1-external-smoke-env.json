@@ -1,0 +1,11 @@
+{
+  "head": "a6fd879d58b3bddc2ca4748601b9a1105ef76e7b",
+  "external_worktree": "/tmp/soda-controller-external-0moridra/worktree",
+  "root": "/workspaces/sodashiitsu-rust",
+  "commands": 12,
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "config_sha256": "3801148c52a6e2f6960c3aacf93c309cf5f44646641dc968fa2e942380feb91e",
+  "cargo_target_dir": "/workspaces/sodashiitsu-rust/target",
+  "exit": 0,
+  "config_restored": true
+}

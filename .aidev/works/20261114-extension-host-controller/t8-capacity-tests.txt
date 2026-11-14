@@ -1,0 +1,9 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.76s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/f2189e17b5be90b7/out/controller_runtime-f2189e17b5be90b7)
+
+running 1 test
+test normal_exit_reclaims_slot_for_over_limit_registration_without_restarting_exited_one ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 4.20s
+

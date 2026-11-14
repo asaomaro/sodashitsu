@@ -933,7 +933,9 @@ impl Shared {
         }
         drop(s);
         self.capture_log(run);
-        self.maintenance_wake.notify_one();
+        // Reclaimed slots can unblock other eligible registrations even when
+        // this registration exited normally and has no backoff of its own.
+        self.request_reconcile();
         self.changed.send_modify(|v| *v = v.saturating_add(1));
     }
     fn capture_log(&self, run: &Run) {

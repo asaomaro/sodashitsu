@@ -125,3 +125,9 @@
 - 決定: Controller::resourcesはcontrolled children、IO/request in-flight、management/approval poll busy、write ticketを返す。readは診断sampleで原子的/永続的quiescence証明とはしない。移行側は並行start/writeのない状態に呼出側を調整し、使用中枠が残れば未完了として扱う。
 - 理由 / 代替案: 同期syscallを強制停止できるという誤った保証を導入せず、既存poolの実所有を外から確認する。停止ticketを待つ経路は維持する。
 - 影響: public API追加はcross round2と最終reviewへ含める。実blocking gate中の停止後IO枠1とwrite ticket一致を公開APIから確認する。親T12の完全停止/状態移行手順は引き続き未完了。
+
+## D22: 実子枠解放を登録全体の再調停へ結ぶ
+- 背景: 独立最終review round1 must1。finishedはNotifyだけでdirtyを立てず、正常Exitedはretry/backoffを持たないため、承認signature不変の33件で空いた枠がOverLimit登録へ回らない。reviewerが実子で31running/1OverLimit/1Exitedを再現した。
+- 決定: finishedはslot回収/exit/logを反映した後request_reconcileを呼ぶ。正常終了登録のExitedはstart_oneの既存判定で維持し、空いた枠を必要とする他のeligible登録を再評価する。古いrunのclosing解放でも現在世代に空きができるため、通知だけで終わらせない。
+- 理由 / 代替案: 周期的な全reconcileを追加するより、実際の資源回収イベントでdirtyを立てる。5秒pollの偶然の再読込みに依存しない。APIのreloadや設定変更で試験を成立させない。
+- 影響: T8をreview修正のtaskとして追加し、T7のtest/review完了はそれにも依存させた。既存33件fixtureを共通化、1件だけファイルgateで正常終了させ、approval signature不変のまま次の登録起動とExited保持を実子で検証する。fix-only revertと独立taskcheck/再review、全体test/smokeを改めて通す。

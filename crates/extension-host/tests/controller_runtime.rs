@@ -70,18 +70,18 @@ async fn idle(c: &Controller) {
 async fn explicit_native_start_repeat_restart_stop_and_restart_after_stop() {
     let h = Harness::new(Arc::new(Native));
     h.config("fixture-native");
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     let first = h.controller.snapshot()[0].run_id.clone().unwrap();
     assert_eq!(h.controller.live_children(), 1);
     assert_eq!(h.controller.snapshot()[0].state, RunState::Running);
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     assert_eq!(h.controller.snapshot()[0].run_id.as_ref(), Some(&first));
-    h.controller.restart("user:fixture").await.unwrap();
+    management_available(|| h.controller.restart("user:fixture")).await;
     assert_ne!(h.controller.snapshot()[0].run_id.as_ref(), Some(&first));
     assert!(h.controller.stop().await.complete);
     idle(&h.controller).await;
     assert!(h.controller.snapshot()[0].run_id.is_none());
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     assert!(h.controller.snapshot()[0].run_id.is_some());
     assert!(h.controller.stop().await.complete);
     idle(&h.controller).await;
@@ -147,7 +147,7 @@ async fn stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded() 
     leave.send(()).unwrap();
     assert!(matches!(result, Err(Error::Stale)));
     assert_eq!(h.controller.live_children(), 0);
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     assert_eq!(h.controller.live_children(), 1);
     assert!(h.controller.stop().await.complete);
     idle(&h.controller).await;
@@ -182,7 +182,7 @@ async fn config_change_during_prepare_is_checked_again_before_spawn() {
 async fn last_user_handle_drop_stops_owned_process_even_with_monitor_alive() {
     let h = Harness::new(Arc::new(Native));
     h.config("fixture-native");
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     let completion = h.controller.completion("user:fixture").unwrap();
     drop(h.controller);
     let r = timeout(Duration::from_secs(5), completion.wait())
@@ -196,28 +196,27 @@ async fn real_legacy_command_normal_exit_and_reload() {
         sodashitsu_extension_host::controller::runtime::Legacy,
     ));
     h.config("/bin/sleep 0.05; exit 0");
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     let completion = h.controller.completion("user:fixture");
     if let Some(c) = completion {
         timeout(Duration::from_secs(5), c.wait()).await.unwrap();
     }
     idle(&h.controller).await;
     assert_eq!(h.controller.snapshot()[0].state, RunState::Exited);
-    h.controller.start().await.unwrap();
+    management_available(|| h.controller.start()).await;
     assert!(h.controller.snapshot()[0].run_id.is_none());
-    h.controller.reload().await.unwrap();
+    management_available(|| h.controller.reload()).await;
     h.controller.stop().await;
 }
 
-#[tokio::test]
-async fn admission_counts_real_children_including_closing_at_32() {
+fn capacity_harness(resolver: Arc<dyn LaunchResolver>) -> Harness {
     use sodashitsu_extension_host::{
         approval::{Approved, Record, entry_digest, records_json},
         config::{PathFlavor, Scope, parse_extensions_json},
         controller::model::{SessionSnapshot, Workspace},
     };
     use sodashitsu_protocol::raw_json::Utf16String;
-    let h = Harness::new(Arc::new(Native));
+    let h = Harness::new(resolver);
     let entries = |n: usize| {
         serde_json::json!({"extensions":(0..n).map(|i|serde_json::json!({"id":format!("fixture{i}"),"command":"fixture-native"})).collect::<Vec<_>>()}).to_string()
     };
@@ -261,7 +260,12 @@ async fn admission_counts_real_children_including_closing_at_32() {
             panes: vec![],
         })
         .unwrap();
-    h.controller.start().await.unwrap();
+    h
+}
+#[tokio::test]
+async fn admission_counts_real_children_including_closing_at_32() {
+    let h = capacity_harness(Arc::new(Native));
+    management_available(|| h.controller.start()).await;
     let view = h.controller.snapshot();
     assert_eq!(view.len(), 33);
     assert_eq!(view.iter().filter(|v| v.run_id.is_some()).count(), 32);
@@ -424,7 +428,7 @@ async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private
         path: output.clone(),
     });
     let c = Controller::with_ports(options, ports.clone()).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let completion = c.completion("user:fixture").unwrap();
     let report = timeout(Duration::from_secs(8), completion.wait())
         .await
@@ -581,7 +585,7 @@ async fn controller_request_workers_are_two_and_third_packet_waits_without_loss(
         directory: temp.0.clone(),
     });
     let c = Controller::with_ports(options, ports.clone()).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let completions: Vec<_> = ["user:a", "user:b", "user:c"]
         .iter()
         .map(|key| c.completion(key).unwrap())
@@ -638,7 +642,7 @@ async fn controller_handler_deadline_revokes_before_delayed_side_effect() {
         path: temp.0.join("must-not-exist"),
     });
     let c = Controller::with_ports(options, ports.clone()).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let completion = c.completion("user:fixture").unwrap();
     timeout(Duration::from_secs(3), async {
         while ports.active.load(Ordering::Acquire) == 0 {
@@ -759,7 +763,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
         }],
     })
     .unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let completion = c.completion("user:fixture").unwrap();
     let context = timeout(Duration::from_secs(3), entered)
         .await
@@ -833,7 +837,7 @@ async fn bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_re
         path: temp.0.join("unused"),
     });
     let c = Controller::new(options).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let completion = c.completion("user:fixture").unwrap();
     let report = timeout(Duration::from_secs(8), completion.wait())
         .await
@@ -902,12 +906,14 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
         panes: vec![],
     })
     .unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     assert!(matches!(
         c.set_enabled("agent", "user:fixture", false),
         Err(Error::ScreenRequired)
     ));
-    let ticket = c.set_enabled("screen", "user:fixture", false).unwrap();
+    let ticket = action_available(|| c.set_enabled("screen", "user:fixture", false))
+        .await
+        .unwrap();
     assert!(matches!(
         ticket.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -930,10 +936,12 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
     assert_eq!(p.decision, Decision::Pending);
     let wrong = sodashitsu_extension_host::approval::Digest::from_hex(&"0".repeat(64)).unwrap();
     assert!(matches!(
-        c.decide("screen", &p.key, wrong, true),
+        action_available(|| c.decide("screen", &p.key, wrong, true)).await,
         Err(Error::StaleRegistration)
     ));
-    let approve = c.decide("screen", &p.key, p.digest, true).unwrap();
+    let approve = action_available(|| c.decide("screen", &p.key, p.digest, true))
+        .await
+        .unwrap();
     assert!(matches!(
         approve.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -944,11 +952,11 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
         RunState::Running
     );
     assert!(matches!(
-        c.decide("screen", &p.key, p.digest, false),
+        action_available(|| c.decide("screen", &p.key, p.digest, false)).await,
         Err(Error::StaleRegistration)
     ));
-    let revoke = c
-        .revoke("screen", project.to_str().unwrap(), "fixture")
+    let revoke = action_available(|| c.revoke("screen", project.to_str().unwrap(), "fixture"))
+        .await
         .unwrap();
     assert!(matches!(
         revoke.wait().await,
@@ -963,7 +971,9 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
             .decision,
         Decision::Pending
     );
-    let deny = c.decide("screen", &p.key, p.digest, false).unwrap();
+    let deny = action_available(|| c.decide("screen", &p.key, p.digest, false))
+        .await
+        .unwrap();
     assert!(matches!(deny.wait().await, WriteProgress::Finished(Ok(_))));
     settle_actions(&c).await;
     assert_eq!(
@@ -974,7 +984,9 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
             .decision,
         Decision::Denied
     );
-    let enable = c.set_enabled("screen", "user:fixture", true).unwrap();
+    let enable = action_available(|| c.set_enabled("screen", "user:fixture", true))
+        .await
+        .unwrap();
     assert!(matches!(
         enable.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -1009,9 +1021,11 @@ async fn stopped_write_is_rejected_and_external_approval_loss_revokes_real_child
         panes: vec![],
     })
     .unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let p = c.snapshot()[0].clone();
-    let ticket = c.decide("screen", &p.key, p.digest, true).unwrap();
+    let ticket = action_available(|| c.decide("screen", &p.key, p.digest, true))
+        .await
+        .unwrap();
     assert!(matches!(
         ticket.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -1030,7 +1044,7 @@ async fn stopped_write_is_rejected_and_external_approval_loss_revokes_real_child
     assert!(c.snapshot()[0].run_id.is_none());
     c.stop_now();
     assert!(matches!(
-        c.revoke("screen", project.to_str().unwrap(), "fixture"),
+        action_available(|| c.revoke("screen", project.to_str().unwrap(), "fixture")).await,
         Err(Error::Stale)
     ));
     assert!(c.pending_write().is_none());
@@ -1052,7 +1066,7 @@ async fn logical_backoff_restarts_and_exhausts_after_five_crashes() {
     let mut opts = Options::new(temp.0.join("state"), temp.0.join("session"), temp.0.clone());
     opts.clock = clock.clone();
     let c = Controller::new(opts).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     let mut ids = Vec::new();
     for failure in 1..=5 {
         timeout(Duration::from_secs(5), async {
@@ -1148,7 +1162,7 @@ async fn maintenance_prunes_only_approved_missing_roots_and_preserves_denials() 
     });
     fs::write(&path, records_json(&records)).unwrap();
     mode(&path, 0o600);
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     timeout(Duration::from_secs(5), async {
         loop {
             if let Some(ticket) = c.pending_write() {
@@ -1200,7 +1214,7 @@ async fn failed_forced_root_resolution_stays_required_across_normal_maintenance(
         panes: vec![],
     };
     c.publish_snapshot(snapshot()).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     assert!(c.snapshot().is_empty());
     write_action_config(&temp.0.join("state/extensions.json"));
     fs::remove_file(&alias).unwrap();
@@ -1239,7 +1253,7 @@ async fn stopped_maintenance_has_no_periodic_clock_or_poll_activity() {
     let mut options = Options::new(temp.0.join("state"), temp.0.join("session"), temp.0.clone());
     options.clock = clock.clone();
     let c = Controller::new(options).unwrap();
-    c.start().await.unwrap();
+    management_available(|| c.start()).await;
     c.stop_now();
     for _ in 0..20 {
         tokio::task::yield_now().await;
@@ -1255,4 +1269,123 @@ async fn stopped_maintenance_has_no_periodic_clock_or_poll_activity() {
         calls, 0,
         "stopped drivers must wait for start/last-drop notification"
     );
+}
+
+#[tokio::test]
+async fn normal_exit_reclaims_slot_for_over_limit_registration_without_restarting_exited_one() {
+    struct ExitGate(Mutex<PathBuf>);
+    impl LaunchResolver for ExitGate {
+        fn select(
+            &self,
+            d: &sodashitsu_extension_host::controller::reconcile::Desired,
+        ) -> Result<Executable, PrepareError> {
+            if d.scope == sodashitsu_extension_host::config::Scope::User
+                && d.entry.entry().id == "fixture0"
+            {
+                Ok(Executable::Native {
+                    program: "/bin/sh".into(),
+                    args: vec![
+                        "-c".into(),
+                        r#"while [ ! -f "$1" ]; do sleep 0.01; done; exit 0"#.into(),
+                        "fixture".into(),
+                        self.0.lock().unwrap().as_os_str().into(),
+                    ],
+                })
+            } else {
+                Native.select(d)
+            }
+        }
+    }
+    let resolver = Arc::new(ExitGate(Mutex::new(PathBuf::new())));
+    let h = capacity_harness(resolver.clone());
+    let release = h.temp.0.join("release");
+    *resolver.0.lock().unwrap() = release.clone();
+    let c = &h.controller;
+    management_available(|| c.start()).await;
+    let waiting = c
+        .snapshot()
+        .into_iter()
+        .find(|v| v.state == RunState::OverLimit)
+        .unwrap()
+        .key;
+    // Establish the unchanged approval signature and consume initial dirty work
+    // before triggering the exit. No reload/config/publish may create new work.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if !c.resources().approval_poll_busy {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    maintain_available(c).await;
+    let completion = c.completion("user:fixture0").unwrap();
+    fs::write(release, "exit").unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(5), completion.wait())
+            .await
+            .unwrap()
+            .code,
+        Some(0)
+    );
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if c.snapshot()
+                .iter()
+                .any(|v| v.key == "user:fixture0" && v.state == RunState::Exited)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    maintain_available(c).await;
+    let view = c.snapshot();
+    let running = view.iter().filter(|v| v.run_id.is_some()).count();
+    let waiting_started = view.iter().find(|v| v.key == waiting).unwrap().state;
+    let exited = view
+        .iter()
+        .find(|v| v.key == "user:fixture0")
+        .unwrap()
+        .clone();
+    assert!(c.stop().await.complete);
+    assert_eq!(running, 32);
+    assert_eq!(waiting_started, RunState::Running);
+    assert_eq!(exited.state, RunState::Exited);
+    assert!(exited.run_id.is_none());
+    assert_eq!(exited.failures, 0);
+}
+
+async fn action_available<T>(mut operation: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            match operation() {
+                Err(Error::Busy) => tokio::task::yield_now().await,
+                result => break result,
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+async fn management_available<F, Fut>(mut operation: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), Error>>,
+{
+    timeout(Duration::from_secs(10), async {
+        loop {
+            match operation().await {
+                Ok(()) => break,
+                Err(Error::Busy) => tokio::task::yield_now().await,
+                other => panic!("unexpected management result: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap()
 }

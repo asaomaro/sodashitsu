@@ -28,3 +28,8 @@ T5 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。rootの再検証�
 - [should][conv:-] controller/runtime.rs:244 child completeと別のworker完了を確認する公開口がない / 対応: cross round1でController::resourcesへIO/request使用中枠・実子・管理/poll busy・write ticketの診断sampleを公開。原子的/永続的な静止証明ではないと明記し、停止後の実gate worker保持を公開APIから試験。
 
 cross round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。新public ResourceUsageと内部pool/ticket所有の接続を再点検。t7-cross-resource-testsとworkspace clippy成功。T1–T6を跨ぐ点検を完了し、test工程へ進む。
+
+## ラウンド1（独立最終review）
+- [must][conv:-] controller/runtime.rs:936 / :1304 実子枠の解放がdirtyを立てず、32起動+1OverLimitの1正常終了後も31running/1OverLimit/1Exitedで停滞する / 対応: codingへ差戻し。正常Exitedを維持した空枠再評価と実子回帰をT8として追加する。reviewer /root/controller_final_review、限定reproは/tmp/soda-final-review-0eswr1fx/src/main.rs、rawを現workへ保存。
+
+T8 taskcheck round1: /root/request_raw_taskcheck CHECK ok / FINDINGS0。finished→dirty/Notify→maintenance→start_oneのExited保護/他登録起動を点検。runtime18testsとclippy成功、negative-capacity-reclaim.txtでfixのみrevert時31対32失敗、厳密復旧して同じ実子gate回帰pass。最終review round1の修正をlocal commitし、全体testと同じ不変条件の独立再reviewへ進む。

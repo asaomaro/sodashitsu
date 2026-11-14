@@ -1,0 +1,157 @@
+{
+  "base": "20d6374",
+  "head": "a6fd879d58b3bddc2ca4748601b9a1105ef76e7b",
+  "excludes": [
+    ".aidev/"
+  ],
+  "files_changed": 29,
+  "insertions": 13243,
+  "deletions": 20,
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "insertions": 2,
+      "deletions": 2
+    },
+    {
+      "path": "Cargo.lock",
+      "insertions": 1,
+      "deletions": 0
+    },
+    {
+      "path": "README.md",
+      "insertions": 1,
+      "deletions": 1
+    },
+    {
+      "path": "crates/extension-host/Cargo.toml",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/examples/controller_smoke.rs",
+      "insertions": 220,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/bin/fixture.rs",
+      "insertions": 55,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/actions.rs",
+      "insertions": 263,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/mod.rs",
+      "insertions": 10,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/model.rs",
+      "insertions": 989,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/ports.rs",
+      "insertions": 310,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/pump.rs",
+      "insertions": 879,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/reconcile.rs",
+      "insertions": 623,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/controller/runtime.rs",
+      "insertions": 1659,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/flow/mod.rs",
+      "insertions": 3,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/flow/outbox.rs",
+      "insertions": 78,
+      "deletions": 6
+    },
+    {
+      "path": "crates/extension-host/src/lib.rs",
+      "insertions": 3,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/src/process/linux.rs",
+      "insertions": 2,
+      "deletions": 5
+    },
+    {
+      "path": "crates/extension-host/src/process/mod.rs",
+      "insertions": 43,
+      "deletions": 2
+    },
+    {
+      "path": "crates/extension-host/src/request.rs",
+      "insertions": 2,
+      "deletions": 2
+    },
+    {
+      "path": "crates/extension-host/src/store/mod.rs",
+      "insertions": 4,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/tests/controller_files.rs",
+      "insertions": 344,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/tests/controller_model.rs",
+      "insertions": 372,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/tests/controller_runtime.rs",
+      "insertions": 1258,
+      "deletions": 0
+    },
+    {
+      "path": "crates/extension-host/tests/flow_outbox.rs",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "docs/compat.md",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "docs/migration/progress.md",
+      "insertions": 1,
+      "deletions": 1
+    },
+    {
+      "path": "fixtures/extensions/controller.json",
+      "insertions": 6052,
+      "deletions": 0
+    },
+    {
+      "path": "fixtures/process/controller.mjs",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "scripts/smoke",
+      "insertions": 5,
+      "deletions": 1
+    }
+  ]
+}

@@ -38,6 +38,12 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       点検: fixture/docsはcross/finalへ集約、targeted release smoke後local commit
 - [ ] T7: 全体検証/独立最終review/着地（test/reviewで消化）
       対象: 現work test-result/review/evidence/walkthrough、workspace fmt/clippy/tests/default/release、外部worktree全configured smoke、source/oracle再採取hash/依存確認。
-      依存: T6
+      依存: T6, T8
       AC: AC1, AC2, AC3, AC4, AC5, AC6
       点検: 自前製品差分なし。最後の独立review/修正再review後local着地、親の残タスクへ継続
+
+- [x] T8: 最終reviewの空枠再評価修正と実子の負対照
+      対象: controller/runtime.rsのfinished/maintenance通知、tests/controller_runtime.rsの32枠fixture共通化とnormal exit gate。
+      依存: T6
+      AC: AC1, AC2, AC3, AC6
+      点検: taskcheck（正常Exited維持/OverLimit再評価/closing解放）、local commit後test/reviewへ戻す
