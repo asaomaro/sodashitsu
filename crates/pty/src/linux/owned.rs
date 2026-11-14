@@ -7,10 +7,14 @@ use rustix::{
     process::{self, Pid, Signal, WaitId, WaitIdOptions},
     termios::{self, Winsize},
 };
-use std::{io, os::unix::process::CommandExt, process::Stdio, sync::Arc};
+use std::{
+    io,
+    os::unix::process::CommandExt,
+    process::{Child, ExitStatus, Stdio},
+    sync::Arc,
+};
 use tokio::{
     io::unix::AsyncFd,
-    process::Child,
     signal::unix::{Signal as ChildSignals, SignalKind, signal as subscribe},
 };
 
@@ -53,17 +57,22 @@ pub(super) struct Prepared {
     pub master: Arc<Master>,
     pub reader: Master,
     pub writer: Master,
-    pub notifications: ChildSignals,
 }
 
 /// The leader remains unreaped until the last group signal, pinning its identifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeaseState {
+    Held,
+    Lost,
+    Disarmed,
+}
 pub(super) struct GroupGuard {
     pub pid: Pid,
-    active: bool,
+    state: LeaseState,
 }
 impl GroupGuard {
     pub fn observed_exit(&mut self) -> io::Result<bool> {
-        if !self.active {
+        if self.state != LeaseState::Held {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
         loop {
@@ -74,7 +83,7 @@ impl GroupGuard {
                 Ok(status) => return Ok(status.is_some()),
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(error) => {
-                    self.active = false;
+                    self.state = LeaseState::Lost;
                     return Err(error.into());
                 }
             }
@@ -90,16 +99,21 @@ impl GroupGuard {
     pub fn final_kill(&mut self) -> io::Result<()> {
         let result = self.send(Signal::KILL);
         // Child.wait is permitted only after disarming all future group signals.
-        self.active = false;
+        if self.state == LeaseState::Held {
+            self.state = LeaseState::Disarmed;
+        }
         result
     }
     pub fn owns_identifier(&self) -> bool {
-        self.active
+        self.state == LeaseState::Held
+    }
+    pub fn ownership_lost(&self) -> bool {
+        self.state == LeaseState::Lost
     }
 }
 impl Drop for GroupGuard {
     fn drop(&mut self) {
-        if self.active {
+        if self.state == LeaseState::Held {
             let _ = self.final_kill();
         }
     }
@@ -108,7 +122,74 @@ impl Drop for GroupGuard {
 // Field order is significant: signal the still-owned group before Child's drop/reaper.
 pub(super) struct OwnedChild {
     pub group: GroupGuard,
-    pub child: Child,
+    pub child: Option<Child>,
+    pub notifications: Option<ChildSignals>,
+}
+impl OwnedChild {
+    pub async fn reap(&mut self) -> io::Result<ExitStatus> {
+        assert!(
+            self.group.state == LeaseState::Disarmed,
+            "reap requires final group signal and retained ownership"
+        );
+        loop {
+            match self
+                .child
+                .as_mut()
+                .expect("unreaped owned child")
+                .try_wait()
+            {
+                Ok(Some(status)) => {
+                    self.child.take();
+                    return Ok(status);
+                }
+                Ok(None) => (),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    self.group.state = LeaseState::Lost;
+                    self.child.take();
+                    return Err(error);
+                }
+            }
+            if self
+                .notifications
+                .as_mut()
+                .expect("pre-spawn subscription")
+                .recv()
+                .await
+                .is_none()
+            {
+                return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+            }
+        }
+    }
+}
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if self.group.owns_identifier() {
+            let _ = self.group.final_kill();
+        }
+        if !self.group.ownership_lost()
+            && let (Some(mut child), Some(mut signals)) =
+                (self.child.take(), self.notifications.take())
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            // An unreaped child still pins its ID. This task only waits; it never signals.
+            // Keep the runtime alive until completion; runtime teardown cannot guarantee reaping.
+            runtime.spawn(async move {
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(_)) => return,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(_) => return,
+                        Ok(None) => (),
+                    }
+                    if signals.recv().await.is_none() {
+                        return;
+                    }
+                }
+            });
+        }
+    }
 }
 
 pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartError> {
@@ -161,23 +242,24 @@ pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartErr
             process::ioctl_tiocsctty(rustix::stdio::stdin()).map_err(io::Error::from)
         });
     }
-    let mut command = tokio::process::Command::from(command);
-    // kill_on_drop must remain false: GroupGuard alone owns the identifier before reaping.
-    command.kill_on_drop(false);
+    // All fallible I/O/signal registration is complete before creating the std Child.
+    // Avoid Tokio's post-spawn pidfd registration failure window before GroupGuard exists.
     let child = command.spawn()?;
     drop(command); // Do not retain the parent's Stdio/slave copies after successful spawn.
-    let pid =
-        Pid::from_raw(child.id().expect("new unpolled child") as i32).expect("positive child pid");
+    let pid = Pid::from_raw(child.id() as i32).expect("positive child pid");
     Ok((
         OwnedChild {
-            group: GroupGuard { pid, active: true },
-            child,
+            group: GroupGuard {
+                pid,
+                state: LeaseState::Held,
+            },
+            child: Some(child),
+            notifications: Some(notifications),
         },
         Prepared {
             master,
             reader,
             writer,
-            notifications,
         },
     ))
 }
@@ -188,7 +270,7 @@ mod tests {
     use std::{collections::BTreeMap, time::Duration};
     use tokio::time::timeout;
 
-    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    use super::super::SERIAL;
     fn spec(script: &str) -> SpawnSpec {
         SpawnSpec {
             program: "/bin/sh".into(),
@@ -251,7 +333,7 @@ mod tests {
         assert!(owned.group.owns_identifier());
         owned.group.final_kill().unwrap();
         assert!(!owned.group.owns_identifier());
-        let status = owned.child.wait().await.unwrap();
+        let status = owned.reap().await.unwrap();
         assert_eq!(status.code(), Some(23));
     }
     #[tokio::test]
@@ -280,11 +362,30 @@ mod tests {
         let _serial = SERIAL.lock().await;
         let (mut owned, _prepared) = spawn(&spec("exit 0")).unwrap();
         // Deliberately violate the internal wait ordering to model another reaper stealing ownership.
-        timeout(Duration::from_secs(3), owned.child.wait())
-            .await
-            .unwrap()
-            .unwrap();
+        owned.child.as_mut().unwrap().wait().unwrap();
         assert!(owned.group.send(Signal::TERM).is_err());
         assert!(!owned.group.owns_identifier());
+    }
+    #[tokio::test]
+    async fn dropping_owned_child_kills_before_a_nonblocking_reaper_waits() {
+        let _serial = SERIAL.lock().await;
+        let (owned, prepared) = spawn(&spec("exec /bin/sleep 10")).unwrap();
+        let pid = owned.group.pid;
+        drop(owned);
+        drop(prepared);
+        timeout(Duration::from_secs(3), async {
+            loop {
+                match process::waitid(
+                    WaitId::Pid(pid),
+                    WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+                ) {
+                    Err(rustix::io::Errno::CHILD) => return,
+                    Ok(_) => tokio::time::sleep(Duration::from_millis(1)).await,
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
     }
 }

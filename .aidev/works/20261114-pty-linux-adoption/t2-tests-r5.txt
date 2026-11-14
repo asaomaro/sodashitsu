@@ -1,0 +1,23 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+error[E0599]: no method named `as_raw` found for struct `rustix::process::Pid` in the current scope
+  --> crates/pty/src/linux/mod.rs:53:35
+   |
+53 |         let pid = owned.group.pid.as_raw() as u32;
+   |                                   ^^^^^^ this is an associated function, not a method
+   |
+   = note: found the following associated functions; to be used as methods, functions must have a `self` parameter
+   = note: the candidate is defined in an impl for the type `rustix::process::Pid`
+help: use associated function syntax instead
+   |
+53 -         let pid = owned.group.pid.as_raw() as u32;
+53 +         let pid = rustix::process::Pid::as_raw() as u32;
+   |
+help: there is a method `as_raw_pid` with a similar name
+   |
+53 |         let pid = owned.group.pid.as_raw_pid() as u32;
+   |                                         ++++
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `sodashitsu-pty` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-pty` (lib test) due to 1 previous error

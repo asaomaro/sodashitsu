@@ -1,0 +1,27 @@
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+error: this `if` statement can be collapsed
+   --> crates/pty/src/linux/owned.rs:171:9
+    |
+171 | /         if !self.group.ownership_lost() {
+172 | |             if let (Some(mut child), Some(mut signals)) =
+173 | |                 (self.child.take(), self.notifications.take())
+...   |
+191 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+171 ~         if !self.group.ownership_lost()
+172 ~             && let (Some(mut child), Some(mut signals)) =
+173 |                 (self.child.take(), self.notifications.take())
+...
+189 |                 }
+190 ~             }
+    |
+
+error: could not compile `sodashitsu-pty` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-pty` (lib test) due to 1 previous error

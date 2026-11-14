@@ -8,3 +8,12 @@ portable-ptyもrootで一次調査し、既存rustix-openpty/rustix/nix/Tokioを
 
 ## D3: test-only所有核と通常task分割
 OS/FD/unsafeをtest-onlyで先行点検し、T2で有界IOと公開handleを共同activateする。小〜中規模で共同検証できるためsubtask層は増やさない。T1/T2の状態/所有/安全はtaskcheck、test/smokeのT3と文書/実行だけのT4はAGENTSに従いcross/final。T5はtest/review工程で消化しcoding承認時の未チェックを許容する。
+
+## D4: 終了時のdescriptor解放と所有失効の区別
+T2の公開handleがmaster Arcを保持し続けないよう、private mutexのOptionに置いた登録済OwnedFdをsupervisorのreport前とControls Dropで解放する。descriptor内を交換せずAsyncFd全体をdropするためregisterの不変条件を維持する。geometry ioctlは同じlock内で完了し、新操作はclosedで拒否する。GroupGuardはHeld/Lost/Disarmedを区別し、最終signal後のdisarmとownership喪失を混同しない。対象は元T2アンカー内でunplanned lookup無し。
+
+## D5: spawn後の登録失敗窓を避けるstd Child所有
+rootがexact Tokio process/unix/mod.rs build_childを追加直読し、std Child生成後のpidfd/signal登録でErrとなり得ることを確認した。現在のGuard生成前にこの窓を置かないため、IO/signal登録を全て先に済ませてからstd Command::spawnを最後のfallible操作とする。supervisorは事前SIGCHLD購読とstd Child.try_waitを最終group signal後にだけ使う。期限/Drop時に未回収なら、同じ購読とChildを非blocking回収taskへ移す。新signalは行わず、ownership失効ならIDを再操作しない。runtime寿命のcaller前提は変わらない。registry process/unix/mod.rsの追加探索をunplanned_lookups=1へ記録する。
+
+## D6: raw証跡のcheckout/差分検査
+staged diff --checkで実行rawの末尾空行を検出したため、rawを書き換えず現work限定の.gitattributesでJSON/probes/positive/t2-tests-r出力を保全する。支持fileがT2アンカー外のためunplanned_lookupsはD5と合わせ2を記録する。raw属性だけの追加はcross/finalで確認する。

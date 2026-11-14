@@ -1,0 +1,32 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/de4c9e6322be6de1/out/sodashitsu_pty-de4c9e6322be6de1)
+
+running 18 tests
+test linux::io::tests::dropping_a_queued_packet_releases_its_counters ... ok
+test linux::io::tests::cancellation_is_sticky_and_sender_drop_also_wakes_it ... ok
+test linux::io::tests::input_packet_drop_releases_only_the_remaining_bytes_and_one_chunk ... ok
+test linux::tests::spawning_without_a_runtime_fails_before_creating_a_child ... ok
+test model::tests::geometry_limits_and_pixels_have_explicit_bounds ... ok
+test model::tests::queue_and_shutdown_limits_reject_unbounded_or_incoherent_values ... ok
+test model::tests::spawn_spec_rejects_shell_lookup_and_invalid_os_values_without_lossy_utf8 ... ok
+test linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes ... ok
+test linux::owned::tests::lost_child_ownership_disarms_group_without_signalling ... ok
+test linux::owned::tests::real_tty_geometry_and_exit_stay_owned_until_final_group_signal ... ok
+test linux::owned::tests::dropping_owned_child_kills_before_a_nonblocking_reaper_waits ... ok
+test linux::owned::tests::spawn_failure_closes_all_prepared_pty_fds ... ok
+test linux::tests::drop_stops_ignored_term_child_without_closed_pause_watch_spinning ... ok
+test linux::tests::eof_does_not_report_a_live_leader_as_exited ... ok
+test linux::tests::input_admission_and_cancel_reconcile_pending_counts ... ok
+test linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout ... ok
+test linux::tests::pause_resume_and_public_raw_roundtrip_preserve_non_utf8 ... ok
+test linux::tests::public_handle_drains_normal_exit_and_releases_master_before_reporting ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+   Doc-tests sodashitsu_pty
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

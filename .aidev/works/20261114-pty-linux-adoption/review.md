@@ -7,3 +7,15 @@ architecture R1 CHECK ok/FINDINGS0。tasks R1 CHECK ok/FINDINGS0。coverage5/5 g
 ## タスク点検ログ
 
 T1 R1 CHECK ok/FINDINGS0。model/依存とtest-only owned核のFD/unsafe/pre_exec/ownership/geometry/env/失敗経路を独立点検。6allfeatures/3defaultとsync/async実子probe成功、root依存audit完了。
+
+T2 root検証: Linux process opt-inの公開APIとunsupported、bounded packet/drop counter、pause/closing watch、supervisorをactivate。15allfeatures/4defaultとclippy -D warnings成功。実子のnormal exit/Drop/TERM無視/raw ff00往復/pause-resume/input Full/TooLarge/cancel counter/EOF後も生きているleaderを検証し、report前master解放を確認。T1のtest-only警告はactivationで解消。D4のmaster slot/3状態guardにより所有とdescriptor寿命を明示した。
+
+T2 R1 CHECK findings/FINDINGS2（修正前にreport）。
+- [should] Interrupted read/writeをnative終端IO障害へせずcounter不変で再試行する — 根拠: crates/pty/src/linux/io.rs read_ready/write_ready [conv:-]
+- [should] OwnershipLostでもIO deadline超過をtimed_outへ独立反映する — 根拠: crates/pty/src/linux/supervisor.rs timed_out判定 [conv:-]
+
+追加root一次読解: Tokio1.54.1 process/unix/mod.rs build_childはstd Child生成後のpidfd/signal登録でErrとなり得る。現在のTokio Command::spawn成功後にだけGroupGuardを作ると、その失敗窓の子を所有できない。D5でstd Child＋事前SIGCHLD購読/自前の非blocking回収へ変更し、spawn後の失敗窓を無くす。これは独立点検件数へ混ぜずrootの追加発見として記録する。
+
+T2 R1の2should対応: read/write readinessのInterruptedは同じFD/bytesのまま再試行し、実raw往復の注入回帰を追加。io finishはdrained/timed_outを独立に返し、OwnershipLostでも飽和queueのdrain期限をreportする。3箇所＋最終timeout式のfix-only負対照は狙ったruntime failure/再build/exact復旧/positive成功。D5のstd Child所有とDrop非blocking回収も実子で追加検証し、修正後18tests/clippy成功。r5 compile/clippy失敗rawもtest-resultへ全文保持。
+
+T2 R2 CHECK ok/FINDINGS0。2shouldの解消と、D5で変更したstd Child/pre-spawn登録/GroupGuard/非blocking回収/FD/取消/queueの全不変条件を独立再点検。taskcheck上限2回内で完了。修正後18allfeatures/4defaultとclippy-Dwarnings成功。

@@ -1,0 +1,34 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+warning: field `timed_out` is never read
+   --> crates/pty/src/linux/io.rs:185:9
+    |
+183 | pub(super) struct IoFinish {
+    |                   -------- field in this struct
+184 |     pub drained: bool,
+185 |     pub timed_out: bool,
+    |         ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-pty` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/de4c9e6322be6de1/out/sodashitsu_pty-de4c9e6322be6de1)
+
+running 1 test
+test linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout ... FAILED
+
+failures:
+
+---- linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout stdout ----
+
+thread 'linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout' (3694775) panicked at crates/pty/src/linux/mod.rs:242:9:
+IO deadline expiry must be retained: ExitReport { cause: OwnershipLost, code: None, signal: None, leader_reaped: false, io_drained: false, group_signal_error: true, timed_out: false }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`

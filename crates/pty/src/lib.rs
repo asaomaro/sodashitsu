@@ -4,7 +4,21 @@
 mod model;
 pub use model::*;
 
-// Stage the OS ownership core independently before activating the public handle.
-#[cfg(all(test, feature = "process", target_os = "linux"))]
-#[path = "linux/owned.rs"]
-mod owned;
+#[cfg(all(feature = "process", target_os = "linux"))]
+mod linux;
+#[cfg(all(feature = "process", target_os = "linux"))]
+pub use linux::{ExitObserver, Pty};
+#[cfg(not(all(feature = "process", target_os = "linux")))]
+mod unsupported;
+#[cfg(not(all(feature = "process", target_os = "linux")))]
+pub use unsupported::{ExitObserver, Pty};
+
+pub fn capabilities() -> Capabilities {
+    let available = cfg!(all(feature = "process", target_os = "linux"));
+    Capabilities {
+        linux_pty: available,
+        pixel_resize: available,
+        fd_adoption: false,
+        live_handoff: false,
+    }
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "name": "eintr-read",
+    "file": "crates/pty/src/linux/io.rs",
+    "test": "linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes",
+    "sha256": "4bed760d7ce9607dceca4ddf8bf9257d5fe13af2d167959c2cc3d20254a72840",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "eintr-write",
+    "file": "crates/pty/src/linux/io.rs",
+    "test": "linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes",
+    "sha256": "4bed760d7ce9607dceca4ddf8bf9257d5fe13af2d167959c2cc3d20254a72840",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "ownership-drain-timeout",
+    "file": "crates/pty/src/linux/supervisor.rs",
+    "test": "linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout",
+    "sha256": "0654949f3eac1ae282e31b3dab388fa66ca08f8711bb069cb0372717c29e930b",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "ownership-drain-timeout-final",
+    "file": "crates/pty/src/linux/supervisor.rs",
+    "sha256": "8aea26bd882cb18e7b410217fcd2126c77792ec2c53d365da4c67f1c75ba4c9d",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "positive_exit": 0,
+    "exact_bytes_restored": true
+  }
+]

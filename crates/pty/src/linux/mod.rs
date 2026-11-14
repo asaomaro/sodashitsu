@@ -1,0 +1,389 @@
+mod io;
+mod owned;
+mod supervisor;
+
+#[cfg(test)]
+pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+use crate::*;
+use io::{Counters, InputPacket};
+use owned::Master;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+use tokio::sync::{mpsc, watch};
+
+/// A single-consumer output stream. Stop requests never enter the data queues.
+pub(super) type SharedMaster = Arc<Mutex<Option<Arc<Master>>>>;
+
+pub struct Pty {
+    pid: u32,
+    master: SharedMaster,
+    input: mpsc::Sender<InputPacket>,
+    output: mpsc::Receiver<Vec<u8>>,
+    pause: watch::Sender<bool>,
+    stop: watch::Sender<bool>,
+    observer: ExitObserver,
+    counters: Arc<Counters>,
+    closed: Arc<AtomicBool>,
+    chunk_bytes: usize,
+}
+#[derive(Clone)]
+pub struct ExitObserver {
+    report: watch::Receiver<Option<ExitReport>>,
+}
+impl ExitObserver {
+    pub async fn wait(&mut self) -> Result<ExitReport, WaitError> {
+        loop {
+            if let Some(report) = self.report.borrow_and_update().clone() {
+                return Ok(report);
+            }
+            self.report
+                .changed()
+                .await
+                .map_err(|_| WaitError::SupervisorGone)?;
+        }
+    }
+}
+impl Pty {
+    pub fn spawn(spec: SpawnSpec, limits: Limits) -> Result<Self, StartError> {
+        limits.validate()?;
+        let (owned, prepared) = owned::spawn(&spec)?;
+        Ok(Self::from_owned(owned, prepared, limits))
+    }
+    fn from_owned(owned: owned::OwnedChild, prepared: owned::Prepared, limits: Limits) -> Self {
+        let pid = owned.group.pid.as_raw_pid() as u32;
+        let (input, input_rx) = mpsc::channel(limits.input_chunks);
+        let (output_tx, output) = mpsc::channel(limits.output_chunks);
+        let (pause, pause_rx) = watch::channel(false);
+        let (stop, stop_rx) = watch::channel(false);
+        let (report_tx, report) = watch::channel(None);
+        let (cancel_writer, cancel_writer_rx) = watch::channel(false);
+        let (closing_reader, closing_reader_rx) = watch::channel(false);
+        let (cancel_reader, cancel_reader_rx) = watch::channel(false);
+        let (faults, fault_rx) = mpsc::channel(2);
+        let closed = Arc::new(AtomicBool::new(false));
+        let counters = Arc::new(Counters::default());
+        let owned::Prepared {
+            master,
+            reader,
+            writer,
+        } = prepared;
+        let master = Arc::new(Mutex::new(Some(master)));
+        let tasks = io::IoTasks {
+            reader: tokio::spawn(io::reader(
+                reader,
+                output_tx,
+                limits.chunk_bytes,
+                io::ReaderControl {
+                    pause: pause_rx,
+                    closing: closing_reader_rx,
+                    cancel: cancel_reader_rx,
+                },
+                faults.clone(),
+            )),
+            writer: tokio::spawn(io::writer(writer, input_rx, cancel_writer_rx, faults)),
+        };
+        tokio::spawn(supervisor::run(
+            owned,
+            tasks,
+            supervisor::Controls {
+                stop: stop_rx,
+                faults: fault_rx,
+                closed: closed.clone(),
+                master: master.clone(),
+                cancel_writer,
+                closing_reader,
+                cancel_reader,
+                report: report_tx,
+            },
+            limits,
+        ));
+        Self {
+            pid,
+            master,
+            input,
+            output,
+            pause,
+            stop,
+            observer: ExitObserver { report },
+            counters,
+            closed,
+            chunk_bytes: limits.chunk_bytes,
+        }
+    }
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+    pub fn try_write(&self, bytes: &[u8]) -> Result<(), InputError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(InputError::Closed);
+        }
+        if bytes.len() > self.chunk_bytes {
+            return Err(InputError::TooLarge);
+        }
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let permit = self.input.try_reserve().map_err(|e| match e {
+            mpsc::error::TrySendError::Full(_) => InputError::Full,
+            mpsc::error::TrySendError::Closed(_) => InputError::Closed,
+        })?;
+        permit.send(InputPacket::new(bytes.to_vec(), self.counters.clone()));
+        Ok(())
+    }
+    pub fn pending_write_bytes(&self) -> usize {
+        self.counters.bytes.load(Ordering::Relaxed)
+    }
+    pub fn pending_write_chunks(&self) -> usize {
+        self.counters.chunks.load(Ordering::Relaxed)
+    }
+    pub async fn read(&mut self) -> Option<Vec<u8>> {
+        self.output.recv().await
+    }
+    pub fn resize(&self, geometry: Geometry) -> Result<(), ControlError> {
+        geometry
+            .validate()
+            .map_err(|_| ControlError::InvalidGeometry)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(ControlError::Closed);
+        }
+        let master = self.master.lock().expect("private master lock");
+        owned::resize(master.as_ref().ok_or(ControlError::Closed)?, geometry)
+            .map_err(ControlError::Io)
+    }
+    pub fn geometry(&self) -> Result<Geometry, ControlError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(ControlError::Closed);
+        }
+        let master = self.master.lock().expect("private master lock");
+        owned::geometry(master.as_ref().ok_or(ControlError::Closed)?).map_err(ControlError::Io)
+    }
+    pub fn pause(&self) {
+        self.pause.send_replace(true);
+    }
+    pub fn resume(&self) {
+        self.pause.send_replace(false);
+    }
+    pub fn stop(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.stop.send_replace(true);
+    }
+    pub fn exit_observer(&self) -> ExitObserver {
+        self.observer.clone()
+    }
+}
+impl Drop for Pty {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::BTreeMap, time::Duration};
+    use tokio::time::timeout;
+    fn limits() -> Limits {
+        Limits {
+            grace: Duration::from_millis(20),
+            shutdown_timeout: Duration::from_secs(2),
+            ..Limits::default()
+        }
+    }
+    fn shell(script: &str) -> SpawnSpec {
+        SpawnSpec {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            cwd: "/tmp".into(),
+            env: BTreeMap::new(),
+            geometry: Geometry::default(),
+        }
+    }
+    async fn drain(pty: &mut Pty) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = pty.read().await {
+            bytes.extend(chunk);
+            assert!(bytes.len() < 65536);
+        }
+        bytes
+    }
+    #[test]
+    fn spawning_without_a_runtime_fails_before_creating_a_child() {
+        assert!(matches!(
+            Pty::spawn(shell("exit 99"), limits()),
+            Err(StartError::NoRuntime)
+        ));
+    }
+    #[tokio::test]
+    async fn ownership_loss_does_not_hide_an_output_drain_timeout() {
+        let _serial = SERIAL.lock().await;
+        let (mut owned, prepared) = owned::spawn(&shell("printf 'queued'; exit 0")).unwrap();
+        // Model an external reaper. A full one-byte output queue still prevents draining EOF.
+        owned.child.as_mut().unwrap().wait().unwrap();
+        let pty = Pty::from_owned(
+            owned,
+            prepared,
+            Limits {
+                chunk_bytes: 1,
+                output_chunks: 1,
+                grace: Duration::ZERO,
+                shutdown_timeout: Duration::from_millis(100),
+                ..limits()
+            },
+        );
+        let mut observer = pty.exit_observer();
+        let report = timeout(Duration::from_secs(3), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.cause, Cause::OwnershipLost);
+        assert!(
+            report.timed_out,
+            "IO deadline expiry must be retained: {report:?}"
+        );
+        assert!(!report.io_drained && !report.leader_reaped);
+        assert!(pty.master.lock().unwrap().is_none());
+    }
+    #[tokio::test]
+    async fn public_handle_drains_normal_exit_and_releases_master_before_reporting() {
+        let _serial = SERIAL.lock().await;
+        let mut pty = Pty::spawn(shell("printf 'raw-output'; exit 23"), limits()).unwrap();
+        let mut observer = pty.exit_observer();
+        assert_eq!(
+            timeout(Duration::from_secs(4), drain(&mut pty))
+                .await
+                .unwrap(),
+            b"raw-output"
+        );
+        let report = timeout(Duration::from_secs(4), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.cause, Cause::Exited);
+        assert_eq!(report.code, Some(23));
+        assert!(
+            report.leader_reaped
+                && report.io_drained
+                && !report.group_signal_error
+                && !report.timed_out
+        );
+        assert!(pty.master.lock().unwrap().is_none());
+        assert!(matches!(pty.geometry(), Err(ControlError::Closed)));
+        assert_eq!(pty.try_write(b"after"), Err(InputError::Closed));
+    }
+    #[tokio::test]
+    async fn drop_stops_ignored_term_child_without_closed_pause_watch_spinning() {
+        let _serial = SERIAL.lock().await;
+        let pty = Pty::spawn(
+            shell("trap '' TERM; while :; do /bin/sleep 1; done"),
+            limits(),
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        drop(pty);
+        let report = timeout(Duration::from_secs(4), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            report.leader_reaped && !report.group_signal_error && !report.timed_out,
+            "{report:?}"
+        );
+    }
+    #[tokio::test]
+    async fn pause_resume_and_public_raw_roundtrip_preserve_non_utf8() {
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec!["-c".into(), "import os,tty;tty.setraw(0);os.write(1,b'READY');x=b''\nwhile len(x)<4:x+=os.read(0,4-len(x))\nos.write(1,x)".into()];
+        spec.env.insert("LC_ALL".into(), "C.UTF-8".into());
+        let mut pty = Pty::spawn(spec, limits()).unwrap();
+        let mut observer = pty.exit_observer();
+        pty.pause();
+        assert!(
+            timeout(Duration::from_millis(30), pty.read())
+                .await
+                .is_err()
+        );
+        pty.resume();
+        let mut ready = Vec::new();
+        while ready.len() < 5 {
+            ready.extend(
+                timeout(Duration::from_secs(3), pty.read())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(ready, b"READY");
+        pty.try_write(b"\xff\0AB").unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(4), drain(&mut pty))
+                .await
+                .unwrap(),
+            b"\xff\0AB"
+        );
+        let report = observer.wait().await.unwrap();
+        assert_eq!(report.code, Some(0));
+        assert!(report.io_drained && report.leader_reaped);
+    }
+    #[tokio::test]
+    async fn input_admission_and_cancel_reconcile_pending_counts() {
+        let _serial = SERIAL.lock().await;
+        let mut pty = Pty::spawn(
+            shell("/bin/sleep 10"),
+            Limits {
+                chunk_bytes: 16,
+                input_chunks: 2,
+                ..limits()
+            },
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        assert_eq!(pty.try_write(&[0; 17]), Err(InputError::TooLarge));
+        assert_eq!(pty.pending_write_bytes(), 0);
+        pty.try_write(&[1; 16]).unwrap();
+        pty.try_write(&[2; 16]).unwrap();
+        assert_eq!(pty.try_write(&[3; 1]), Err(InputError::Full));
+        assert_eq!(pty.pending_write_bytes(), 32);
+        assert_eq!(pty.pending_write_chunks(), 2);
+        pty.stop();
+        let _ = timeout(Duration::from_secs(4), drain(&mut pty))
+            .await
+            .unwrap();
+        let report = observer.wait().await.unwrap();
+        assert!(report.leader_reaped && !report.timed_out);
+        assert_eq!(pty.pending_write_bytes(), 0);
+        assert_eq!(pty.pending_write_chunks(), 0);
+    }
+    #[tokio::test]
+    async fn eof_does_not_report_a_live_leader_as_exited() {
+        let _serial = SERIAL.lock().await;
+        let mut pty = Pty::spawn(
+            shell("exec 0<&- 1>&- 2>&-; /bin/sleep 0.2; exit 42"),
+            limits(),
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        assert!(
+            timeout(Duration::from_secs(2), pty.read())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            timeout(Duration::from_millis(20), observer.wait())
+                .await
+                .is_err()
+        );
+        let report = timeout(Duration::from_secs(4), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.code, Some(42));
+        assert_eq!(report.cause, Cause::Exited);
+        assert!(report.io_drained && report.leader_reaped);
+    }
+}

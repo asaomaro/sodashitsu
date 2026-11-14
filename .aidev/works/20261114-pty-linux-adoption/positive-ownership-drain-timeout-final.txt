@@ -1,0 +1,9 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/de4c9e6322be6de1/out/sodashitsu_pty-de4c9e6322be6de1)
+
+running 1 test
+test linux::tests::ownership_loss_does_not_hide_an_output_drain_timeout ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.10s
+

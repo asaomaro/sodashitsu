@@ -33,7 +33,7 @@ flowchart TB
 - tests/linux.rs/fixture child.py/example pty_smoke: 開発専用の実PTY試験。Pythonはfixture言語で製品の常駐PTY依存ではない。
 
 ## インターフェース / データモデル
-公開signature/limits/reportはdesignを正典とする。private `Prepared`はspawn前の登録済master/read/write FDとSIGCHLD購読を所有し、`OwnedChild`は未回収leaderとgroup guard。Spawn失敗ならPrepared/Command/FDがdrop。Childが生まれて以降はGroupGuardでunwind時もgroupを停止し、Tokio Childのreaperへ回収を任せる。kill_on_dropは使わずID再利用後の追加signalを避ける。
+公開signature/limits/reportはdesignを正典とする。private `Prepared`はspawn前の登録済master/read/write FDを所有し、`OwnedChild`は未回収std Child・事前登録済みSIGCHLD購読とgroup guard。Spawn失敗ならPrepared/Command/FDがdrop。Childが生まれて以降はGroupGuardでunwind時もgroupを停止し、事前登録済みSIGCHLDとstd Childを非blocking待機taskへ移して回収を続ける（所有失効時は移さずIDを操作しない）。spawn後のTokio登録は行わず、ID再利用後の追加signalを避ける。
 
 Pty handleはCloneしない。try_writeはbounded permit取得→Vec copy→InputPacket counter retain→send。writerは送信ごとにremaining counterを減らし、packet dropで残分とchunksを解放する。output Vecの再帰cloneや無制限bufferはない。ExitObserverのcloneは観測のみで、callerが保持するwatch参照はcallerの責務。
 
@@ -51,12 +51,12 @@ sequenceDiagram
   S->>S: grace within shutdown deadline
   S->>G: check WNOWAIT ownership, final KILL
   G->>G: disarm all further group signals
-  S->>C: wait after final signal
+  S->>C: try_wait / SIGCHLD after final signal
   S->>IO: join/drain until same deadline, else cancel/abort
   S->>API: report reaped/drained/errors/timeout
 ```
 
-readersはread permit/readiness/pause/cancelをselectし、pauseへの変更やclosingで取消可能にする。closing中はpauseを無視してdrainし、outputが満杯ならdeadlineで不完全を報告する。FDはIOtask join/abort後とhandle dropで解放する。runtimeが終了する前にstop/ExitObserverを待つのはcallerの責務。
+readersはread permit/readiness/pause/cancelをselectし、pauseへの変更やclosingで取消可能にする。closing中はpauseを無視してdrainし、outputが満杯ならdeadlineで不完全を報告する。FDはIOtask join/abort後、reportを出す前にprivate master slotから解放する。handleが残ってもFDを残さず、Controls Dropでも同じslotを解放する。runtimeが終了する前にstop/ExitObserverを待つのはcallerの責務。
 
 ## 設計判断
 新しいOS brokerやprocess共有層は作らず、Linuxのopt-in primitiveへ閉じる。現在のextension-hostの所有原則を参考にするが、NDJSON/承認/拡張APIへの依存は導入しない。polling loop/専用OS threadを増やさず、Tokio readiness/task/channelでidleを待つ。境界が複数で所有状態も非自明なのでarchitectureを独立点検する。

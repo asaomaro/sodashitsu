@@ -1,0 +1,22 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/de4c9e6322be6de1/out/sodashitsu_pty-de4c9e6322be6de1)
+
+running 1 test
+test linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes ... FAILED
+
+failures:
+
+---- linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes stdout ----
+
+thread 'linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes' (3689785) panicked at crates/pty/src/linux/io.rs:256:10:
+called `Result::unwrap()` on an `Err` value: Kind(Interrupted)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::io::tests::interrupted_ready_io_retries_before_real_raw_reads_and_writes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`

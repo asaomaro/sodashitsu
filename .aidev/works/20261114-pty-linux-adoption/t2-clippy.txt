@@ -1,0 +1,7 @@
+    Checking socket2 v0.6.5
+    Checking rustix v1.1.6
+    Checking nix v0.31.3
+    Checking tokio v1.54.1
+    Checking rustix-openpty v0.2.0
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.74s

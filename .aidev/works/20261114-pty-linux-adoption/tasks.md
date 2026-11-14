@@ -18,7 +18,7 @@ FD漏れ/CLOEXECとpre_exec signal状態、native tty/geometry、partial/EAGAIN/
       依存: なし
       AC: AC1, AC3, AC4, AC5
       点検: taskcheck（FD/unsafe/pre_exec/geometry/env/PID所有/失敗経路）、root原典・依存audit、defaultとallfeatures unit、local commit。公開handleとIOはまだ無し
-- [ ] T2: owned核をactivateし有界IO/終了/公開APIを結線
+- [x] T2: owned核をactivateし有界IO/終了/公開APIを結線
       対象: crates/pty/src/{lib.rs,unsupported.rs}、linux/{mod.rs,owned.rs,io.rs,supervisor.rs}、model.rs必要report/API境界、各module内unit/基本実子tests。research A1–A3、architecture全図
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

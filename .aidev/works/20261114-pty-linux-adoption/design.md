@@ -24,7 +24,7 @@ research F1–F7/research-sources.jsonとprobesを入力とする。frozen PtyBa
 ### 起動とFD
 IO/signal/time有効のTokio runtimeが前提（runtime無しはNoRuntime）。geometry/spec/limitsを先に検証し、OwnedFdのPTYをatomic CLOEXECで作る。masterはNONBLOCK、必要なread/write複製もCLOEXEC。slave複製をstdin/out/errへ渡し、parentにslaveを残さない。env_clearと指定map/argv/cwdを使う。pre_execはparentで用意したdefault signal action/空mask、setsid、stdinのTIOCSCTTYだけをasync-signal-safeに行う。fd登録等の失敗し得る準備はchild spawn前に行う。
 
-AsyncFd::registerはprivate OwnedFdを所有し、交換/外部close/forgetを許さない専用関数へunsafeを局所化する。失敗時OwnedFdを破棄。publicにraw FD/Innerを返さない。SIGCHLD購読はspawn前、OwnedChildはgroup guardをchildより先にdropする。
+AsyncFd::registerはprivate OwnedFdを所有し、交換/外部close/forgetを許さない専用関数へunsafeを局所化する。失敗時OwnedFdを破棄。publicにraw FD/Innerを返さない。SIGCHLD購読はspawn前、OwnedChildはstd Child生成前に全fallibleなIO/signal登録を済ませ、group guardをchildより先に扱う。
 
 ### 入出力 / 逆圧
 inputはbounded mpsc permit取得後だけcopy、空inputはopenならno-op、size超過/full/closedは状態を増やさない。成功はqueue受理であり配送保証ではない。writerはpartial write/WouldBlockをreadinessで再試行し、実送信byteをO(1) countersから引く。queued packetのDrop guardが残bytes/chunkを引くため取消/停止/queue破棄でもunderflow/残留しない。
@@ -32,11 +32,11 @@ inputはbounded mpsc permit取得後だけcopy、空inputはopenならno-op、si
 readerはoutput permit取得前にreadせず、chunk_bytes以下でraw readする。pause時は新readを止める（すでにread/queue済み分はread可能）。resumeで再開。EIO/0はslave EOFで、空Vecは配信しない。EOFだけでは生きているleaderを終了扱いしない。入力/出力は別tasks、制御・停止は飽和したqueueを経由しないwatchで行う。resize/get geometryはprivate masterのkernel ioctl、事前検証/closed判定。制御とstopが競合したとき受理済み操作は完了し得る。
 
 ### 終了 / 所有
-supervisorだけがChildを所有し、waitid WNOWAITで終了観測する。最後のgroup signal前にChild.wait/try_waitしない。所有失効ならgroup signalを禁止する。自然終了/stop/IO失敗/出力consumer消失でclosingとなり、新input拒否/cancel writer、readerはpauseを解いて残出力をdrainする。
+supervisorだけがstd Childと事前登録済みSIGCHLD購読を所有し、waitid WNOWAITで終了観測する。最後のgroup signal前にstd Childのwait/try_waitで回収しない。所有失効ならgroup signalを禁止する。自然終了/stop/IO失敗/出力consumer消失でclosingとなり、新input拒否/cancel writer、readerはpauseを解いて残出力をdrainする。
 
-所有中groupへTERM→grace→KILL、以後signal禁止→期限内にChild.waitで回収。通常の同group子孫を対象とし、setsid等で逃げた子をsandboxとして止める保証は無い。read/write tasksは同じshutdown deadlineまでfinish、期限なら取消/abortしてFDを解放し、io_drained=false/timed_out=true等をreport。output queue満杯のままcallerがwaitだけする場合は残出力が失われ得るので、callerはreadとwaitを並行する。
+所有中groupへTERM→grace→KILL、以後signal禁止→期限内にstd Child.try_wait/SIGCHLD待ちで回収する。通常の同group子孫を対象とし、setsid等で逃げた子をsandboxとして止める保証は無い。read/write tasksは同じshutdown deadlineまでfinish、期限なら取消/abortし、report前にprivate master slotもdropしてFDを解放し、io_drained=false/timed_out=true等をreport。output queue満杯のままcallerがwaitだけする場合は残出力が失われ得るので、callerはreadとwaitを並行する。
 
-Dropは停止watchへ要求するだけ。ExitObserverで回収結果を待てる。runtimeを先に閉じる/abortする場合の完全回収は保証せず、callerは全PTYの停止/観測を待ってからruntimeを終える。group guard Dropは最後のbest-effort KILLを行い、PID所有を失ったIDには送らない。期限内にleaderを回収できなければ不完全report、TokioのChild drop/reaperへ待機を委ねる（kill_on_dropは使わず、以後groupにsignalしない）。
+Dropは停止watchへ要求するだけ。ExitObserverで回収結果を待てる。runtimeを先に閉じる/abortする場合の完全回収は保証せず、callerは全PTYの停止/観測を待ってからruntimeを終える。group guard Dropは最後のbest-effort KILLを行い、PID所有を失ったIDには送らない。期限内にleaderを回収できなければ不完全report、登録済みSIGCHLD購読とstd Childを専用の非blocking待機taskへ渡す（新しいgroup signalは行わない）。所有を失った場合は、そのIDを再度wait/killしない。
 
 ## ドメイン固有の考慮
 OS PIDはentity UUIDではない。実利用state/pane/認証/稼働serverを使わず独立fixtureだけを起こす。明示stopとview closeの製品結線は後続。初回計画停止方針は維持し、adoption/handoff/broker未対応をcapabilityで明示する。現finite terminal Sessionはliveへつながない。
