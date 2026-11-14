@@ -1,0 +1,24 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/f2b448c87f7beda7/out/response_role-f2b448c87f7beda7)
+
+running 1 test
+test role_survives_partial_parser_checkpoint_context_notify_resize_and_reset ... FAILED
+
+failures:
+
+---- role_survives_partial_parser_checkpoint_context_notify_resize_and_reset stdout ----
+
+thread 'role_survives_partial_parser_checkpoint_context_notify_resize_and_reset' (3583968) panicked at crates/terminal/tests/response_role.rs:77:9:
+assertion `left == right` failed
+  left: Owner
+ right: Replica
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    role_survives_partial_parser_checkpoint_context_notify_resize_and_reset
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test response_role`

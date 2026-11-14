@@ -1,0 +1,22 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/f2b448c87f7beda7/out/response_role-f2b448c87f7beda7)
+
+running 1 test
+test replicas_suppress_all_query_families_without_response_poison ... FAILED
+
+failures:
+
+---- replicas_suppress_all_query_families_without_response_poison stdout ----
+
+thread 'replicas_suppress_all_query_families_without_response_poison' (3582151) panicked at crates/terminal/tests/response_role.rs:38:46:
+called `Result::unwrap()` on an `Err` value: Poisoned
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    replicas_suppress_all_query_families_without_response_poison
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test response_role`

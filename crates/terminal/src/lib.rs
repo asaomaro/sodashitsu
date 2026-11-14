@@ -22,6 +22,14 @@ use std::sync::{Arc, Mutex};
 const RESPONSE_BYTES: usize = 64 * 1024;
 const RESPONSE_COUNT: usize = 1024;
 
+/// Reply ownership is independent of character width. Replicas only observe state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResponseRole {
+    #[default]
+    Owner,
+    Replica,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WidthProfile {
     #[default]
@@ -161,12 +169,12 @@ impl Responses {
 struct EventSink(Arc<Mutex<query::State>>);
 impl Default for EventSink {
     fn default() -> Self {
-        Self::new(QueryContext::default())
+        Self::new(QueryContext::default(), ResponseRole::Owner)
     }
 }
 impl EventSink {
-    fn new(context: QueryContext) -> Self {
-        Self(Arc::new(Mutex::new(query::State::new(context))))
+    fn new(context: QueryContext, role: ResponseRole) -> Self {
+        Self(Arc::new(Mutex::new(query::State::new(context, role))))
     }
     fn poisoned(&self) -> bool {
         self.0
@@ -184,11 +192,10 @@ impl EventSink {
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
         if let Event::PtyWrite(text) = event {
-            self.0
-                .lock()
-                .expect("private response lock")
-                .responses
-                .push(text);
+            let mut state = self.0.lock().expect("private response lock");
+            if state.role == ResponseRole::Owner {
+                state.responses.push(text);
+            }
         }
     }
     fn send_mirror_event(&self, event: alacritty_terminal::term::query::MirrorEvent<'_>) {
@@ -208,6 +215,7 @@ enum Operation {
 #[derive(Clone)]
 pub struct Checkpoint {
     config: Config,
+    role: ResponseRole,
     initial_context: QueryContext,
     operations: Arc<Vec<Operation>>,
     pending_responses: Responses,
@@ -231,8 +239,20 @@ impl Session {
         Self::new_with_context(config, QueryContext::default())
     }
     pub fn new_with_context(config: Config, context: QueryContext) -> Result<Self, Error> {
+        Self::new_with_context_and_role(config, context, ResponseRole::Owner)
+    }
+    /// Create a finite session with explicit reply ownership and the default context.
+    pub fn new_with_role(config: Config, role: ResponseRole) -> Result<Self, Error> {
+        Self::new_with_context_and_role(config, QueryContext::default(), role)
+    }
+    /// Replicas retain terminal state and metadata, but never enqueue query replies.
+    pub fn new_with_context_and_role(
+        config: Config,
+        context: QueryContext,
+        role: ResponseRole,
+    ) -> Result<Self, Error> {
         let size = config.validate()?;
-        let events = EventSink::new(context);
+        let events = EventSink::new(context, role);
         let mut term = Term::new(
             NativeConfig {
                 scrolling_history: config.scrollback,
@@ -371,6 +391,7 @@ impl Session {
         self.healthy()?;
         Ok(Checkpoint {
             config: self.config,
+            role: self.response_role(),
             initial_context: self.initial_context,
             operations: self.operations.clone(),
             pending_responses: self
@@ -384,7 +405,11 @@ impl Session {
     }
     /// Replay the original accepted operations without re-sending diagnostic responses.
     pub fn restore(checkpoint: &Checkpoint) -> Result<Self, Error> {
-        let mut restored = Self::new_with_context(checkpoint.config, checkpoint.initial_context)?;
+        let mut restored = Self::new_with_context_and_role(
+            checkpoint.config,
+            checkpoint.initial_context,
+            checkpoint.role,
+        )?;
         for op in checkpoint.operations.iter() {
             match op {
                 Operation::Write(text) => restored.write(text)?,
@@ -406,8 +431,15 @@ impl Session {
     }
     /// Restore the original Config dimensions, clearing state, budgets and poison.
     pub fn reset(&mut self) {
-        *self = Self::new_with_context(self.config, self.initial_context)
-            .expect("previously validated config");
+        *self = Self::new_with_context_and_role(
+            self.config,
+            self.initial_context,
+            self.response_role(),
+        )
+        .expect("previously validated config");
+    }
+    pub fn response_role(&self) -> ResponseRole {
+        self.events.0.lock().expect("private response lock").role
     }
     pub fn dimensions(&self) -> (usize, usize) {
         (self.size.cols, self.size.rows)
@@ -435,6 +467,19 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replica_native_events_never_enter_or_overflow_the_response_queue() {
+        let sink = EventSink::new(QueryContext::default(), ResponseRole::Replica);
+        sink.send_event(Event::PtyWrite("x".repeat(RESPONSE_BYTES + 1)));
+        for _ in 0..=RESPONSE_COUNT {
+            sink.send_event(Event::PtyWrite("native".into()));
+        }
+        assert!(!sink.poisoned());
+        assert!(sink.take().is_empty());
+        let state = sink.0.lock().unwrap();
+        assert_eq!(state.responses.bytes, 0);
+        assert!(state.responses.entries.is_empty());
+    }
     #[test]
     fn budgets_preserve_grid_and_parser_state() {
         let config = Config {

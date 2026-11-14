@@ -1,0 +1,10 @@
+# 決定記録
+
+## D1: Replicaの役割をlive資源制御に先行して分離
+ユーザーは全体移行と軽量化・機能維持を承認済み。finite Sessionの幅Replica11を応答役割として誤用しないよう、まず独立に検証できる応答抑止を小workに分ける。liveではjournal/combining/巨大string等の資源制御が別途必要で、このworkの成功でlive使用を許可しない。共有libraryの状態/API/応答境界変更なのでfull/autonomous、実装root直列、点検のみ委譲。ユーザー方針の新規確認は不要。
+
+## D2: opt-in constructorとimmutable role
+Configへのfield追加やtake時だけの廃棄を避け、既存constructorはOwner、追加constructorだけrole指定とする。query/metadataの既存責務分割は移動せず同じStateが応答要否を見る。新しいcomponent/依存方向や複雑な状態遷移は無く、architecture4条件に当たらないため独立architecture工程は省略する。途中role切替やlive資源設計は別work。
+
+## D3: 通常taskと後工程の確認
+T4はtest/review工程で消化し、coding承認時は未チェックを許容する。T1の重要状態変更はtaskcheck、test/smokeだけのT2と文書T3はAGENTSの時間配分に従いcross/finalで点検する。

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "csi",
+    "file": "crates/terminal/src/query.rs",
+    "sha256": "7772d1dfd0e19a7823c5c4f3d9a114827a3b6f4a902fdd764bc6f6b24972f06d",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "native",
+    "file": "crates/terminal/src/lib.rs",
+    "sha256": "ace0fbec38e2f3b71a9534da1395231b8652292dc7eee9415efa57fc61b673a5",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "restore",
+    "file": "crates/terminal/src/lib.rs",
+    "sha256": "ace0fbec38e2f3b71a9534da1395231b8652292dc7eee9415efa57fc61b673a5",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  },
+  {
+    "name": "reset",
+    "file": "crates/terminal/src/lib.rs",
+    "sha256": "ace0fbec38e2f3b71a9534da1395231b8652292dc7eee9415efa57fc61b673a5",
+    "fix_only_reverted": true,
+    "negative_exit": 101,
+    "exact_bytes_restored": true,
+    "positive_exit": 0
+  }
+]

@@ -1,5 +1,5 @@
 use crate::{
-    Responses,
+    ResponseRole, Responses,
     metadata::{Metadata, js_trim, parse_osc7, parse_osc9, sanitize_osc},
 };
 use alacritty_terminal::term::{
@@ -88,6 +88,7 @@ impl Default for QueryContext {
 }
 
 pub(super) struct State {
+    pub role: ResponseRole,
     pub responses: Responses,
     pub context: QueryContext,
     pub metadata: Metadata,
@@ -95,8 +96,9 @@ pub(super) struct State {
     last_appearance: Option<Appearance>,
 }
 impl State {
-    pub fn new(context: QueryContext) -> Self {
+    pub fn new(context: QueryContext, role: ResponseRole) -> Self {
         Self {
+            role,
             responses: Responses::default(),
             context,
             metadata: Metadata::default(),
@@ -105,7 +107,9 @@ impl State {
         }
     }
     pub fn would_notify(&self) -> bool {
-        self.appearance_enabled && self.last_appearance != Some(self.context.appearance)
+        self.role == ResponseRole::Owner
+            && self.appearance_enabled
+            && self.last_appearance != Some(self.context.appearance)
     }
     pub fn notify(&mut self) {
         if self.would_notify() {
@@ -135,7 +139,7 @@ impl State {
                 success,
                 state,
             } => {
-                if success {
+                if success && self.role == ResponseRole::Owner {
                     self.dcs(raw, state);
                 }
             }
@@ -145,6 +149,9 @@ impl State {
                 action,
                 state,
             } => {
+                if self.role == ResponseRole::Replica {
+                    return;
+                }
                 let first = params.iter().next().map_or(0, |p| p.value);
                 if action == 'n'
                     && intermediates == b"?"
@@ -209,7 +216,7 @@ impl State {
                     self.metadata.cwd = Some(Arc::from(path));
                 }
             }
-            10..=12 if body == "?" => {
+            10..=12 if self.role == ResponseRole::Owner && body == "?" => {
                 let color = match number {
                     10 => self.context.palette.foreground,
                     11 => self.context.palette.background,
@@ -218,7 +225,7 @@ impl State {
                 self.responses
                     .push(format!("\x1b]{number};{}\x07", color.report()));
             }
-            4 => {
+            4 if self.role == ResponseRole::Owner => {
                 let mut parts = body.split(';');
                 while let (Some(index), Some(query)) = (parts.next(), parts.next()) {
                     if self.responses.overflow {

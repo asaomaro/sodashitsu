@@ -1,0 +1,32 @@
+{
+  "root_verified": true,
+  "frozen_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "tracked_clean": true,
+  "sources": {
+    "packages/server/src/terminal/Mirror.ts": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+    "packages/tui/src/term/PaneTerminal.ts": "2e7b767f2cfe34c970e85f81e6035e62b4f2a41d6afb3b4127c726747a09ab1e"
+  },
+  "local_head": "3f966fb7c6666d6f38452958fcdb8c0e1ed9c7f9",
+  "local": {
+    "crates/terminal/src/lib.rs": "dc7860d1e091b05e112168416bc68ad1d24e44154380a76bcd0ed3126e74ed82",
+    "crates/terminal/src/query.rs": "ce90a0555d3bfc15347dc5f56c0acddccd11f93a1661848a73e5b8cf74fc6b25",
+    "crates/terminal/tests/compat.rs": "66fe3724a8d01755aad2db851a8221e633aac1250177b46472d167c925bf4b58",
+    "third_party/alacritty_terminal/src/term/query.rs": "a532cfa5b31f925aa2f850b134c5b135a60d3f14077e2036d2e62a909fd62a29",
+    "third_party/alacritty_terminal/src/term/mod.rs": "a3b8004de74f353ba2833f572c92a589c96dd52a5486e4c7a85043458f30265e"
+  },
+  "fixtures": {
+    "tools/compat/terminal/attributes-modes.json": "a48124ca246a0181e1b513eee1e86a819b541c9ab9df015be935794ab0603c03",
+    "tools/compat/terminal/kernel-sha256.json": "10435145e6d71193f9d5f9b6f2cad8b8a334361a2823074dfb8fc98db856c94d",
+    "tools/compat/terminal/vte-sha256.json": "bac3d93f3829c9cf3b6715c5317a284542099f6c65ba759507ec9abcc689f8fe",
+    "tools/compat/terminal/sources.json": "c130272bc725327bf76cee61477fc3e8d5677eb9d303651f98d0ff394b94023f",
+    "tools/compat/terminal/cell-semantics-sources.json": "402905e41757a1ea9d730c9b9319fa9b81c71476090b0744d2d2a0f9488cb3b0",
+    "tools/compat/terminal/query-metadata.json": "10490d6a93041d0686c31e113ca8c45e276e269b467df6b0a4198bddc0b38142",
+    "tools/compat/terminal/attributes-modes-sources.json": "6b387fcbdea528d5a5ebc387e8fb1a74bcffa7af93304f1e8677465ddc38a82c",
+    "tools/compat/terminal/widths.json": "d05dcab150042bdbd7cad805b231d19f1c8517f9aef6493a3f6e70b94984540c",
+    "tools/compat/terminal/known-differences.json": "7e68c2ef9e913f4d41d04c5a1f2ced813dac7c538216857cf02cfc450072fa0f",
+    "tools/compat/terminal/query-metadata-sources.json": "2cbc9a5072a139d23ac057cf5812a96faf228a08003155a459e8defb22e56f65",
+    "tools/compat/terminal/cell-semantics.json": "be8b58264ec3034d5b2218fdf4414fc002ec0a31b4639166f06dddda38ee86dd",
+    "tools/compat/terminal/oracle.json": "13c5210062773c598ea88f47a11d1036f6b664f7ebc3b7612f983b1d26c323bf",
+    "tools/compat/terminal/width-license.json": "fdad365e6d1686ea305828184f4d5dd619e180419a12763d7a18a01482b18844"
+  }
+}

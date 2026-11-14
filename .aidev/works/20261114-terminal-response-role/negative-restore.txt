@@ -1,0 +1,37 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+warning: field `role` is never read
+   --> crates/terminal/src/lib.rs:218:5
+    |
+216 | pub struct Checkpoint {
+    |            ---------- field in this struct
+217 |     config: Config,
+218 |     role: ResponseRole,
+    |     ^^^^
+    |
+    = note: `Checkpoint` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-terminal` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/f2b448c87f7beda7/out/response_role-f2b448c87f7beda7)
+
+running 1 test
+test role_survives_partial_parser_checkpoint_context_notify_resize_and_reset ... FAILED
+
+failures:
+
+---- role_survives_partial_parser_checkpoint_context_notify_resize_and_reset stdout ----
+
+thread 'role_survives_partial_parser_checkpoint_context_notify_resize_and_reset' (3583515) panicked at crates/terminal/tests/response_role.rs:56:13:
+assertion `left == right` failed
+  left: Owner
+ right: Replica
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    role_survives_partial_parser_checkpoint_context_notify_resize_and_reset
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test response_role`
