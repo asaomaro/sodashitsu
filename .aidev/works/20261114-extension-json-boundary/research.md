@@ -23,7 +23,7 @@ prototypeは全て自前temp/target配下で動かし、追加常駐/JavaScript 
 
 ## 実装アンカー
 - A1: crates/protocol/src/raw_json.rs RawJson/parse_raw/UTF16 API。borrowed構文証明を起点に値正規化を新moduleへ置ける。既存訪問は全木を無制限に繰り返さない。
-- A2: crates/extension-host/src/request.rs Request/RequestId/RequestError、crates/extension-host/src/flow.rs Outbox、processのtry_send_line。header/不正行意味とLF/queue所有を接続する。
+- A2: crates/extension-host/src/request.rs Request/RequestId/RequestError、crates/extension-host/src/flow/{mod,outbox}.rs Outbox、processのtry_send_line。header/不正行意味とLF/queue所有を接続する。
 - A3: 原典ExtensionApi.ts handle:187–201、ExtensionProcess.ts send/badLine/handleItem、protocol/extension.ts ExtLine/parseExtRequest/定数（F1 hash）。fixture captureはrootがbody不変のextract/型消去とNode builtin値を実行し、Server entrypointをimportしない。
 - A4: pinned registry ryu-js1.0.3 Cargo.toml/src/{buffer/mod,pretty/mod}.rs。safe Buffer::format_finiteとfinite guard。Cargo manifests/lock/featureはdesign後に変更する。
 - A5: scripts/smoke/.aidev/config.yml、既存request_smoke/flow_smoke/fixture、README/AGENTS/docs/compat/progress。新しい終了するrelease smokeと外部worktree全configured smokeへ拡張する。

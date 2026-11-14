@@ -9,6 +9,7 @@ publish.workspace = true
 default = []
 process = ["dep:tokio", "dep:nix"]
 json = ["dep:sodashitsu-protocol"]
+json-values = ["json", "sodashitsu-protocol/json-values"]
 config = ["json", "dep:sha2"]
 store = ["config", "dep:sodashitsu-persist", "dep:nix"]
 test-support = ["process", "json", "dep:serde_json"]

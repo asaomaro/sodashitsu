@@ -23,3 +23,21 @@
 - 決定: NormalizedJsonはwire表現であってhandlerの権限/型検査用JS値ではないと明記する。native handlerはRawJsonのlast-wins/UTF16とf64（非有限含む）を解釈し、wire出力/forward時に正規化する。数値semantic helperを用意する。Limits::outbound()は入力8MiB/出力8MiB-1/scratch64MiB/work512Miとし、replyの既定profileに使う。
 - 理由 / 代替案: null化したwire表現でnative schemaを検査するとInfinityとnullを取り違える。4MiB入力枠を応答へ流用すると原典で送れる6MiB等の結果を拒否するため。
 - 影響: design再点検2roundは消化済み。rootの原典照合によるこの具体化はarchitecture doccheckと最終reviewへ渡す。方針変更の人間判断は不要、既存の通信互換を維持する補正である。
+
+## D5: outbox実装アンカーの修正
+- 背景: research A2のflow.rsは既にdirectory構成で、直読時にファイルが見つからなかった。
+- 決定: flow/mod.rsとflow/outbox.rs（enqueue/StopRequired/LF）を主担当が検索/直読し、T3でこの契約へ接続する。
+- 理由 / 代替案: 古いアンカーを根拠に重複queueを作らない。
+- 影響: codingのunplanned lookup 1として記録。製品の流量規則は不変更。
+
+## D6: replyの既定profileと共有予算をAPIへ具体化
+- 背景: generic Limits::defaultはincomingなので、そのままreplyの既定引数と誤認すると4MiB超の正常な応答値を拒否する。部品ごとに独立work/output枠を与えると合計が上限を超える。
+- 決定: success/failure/bad_lineはoutbound profileを使う無指定版、*_with_limitsは明示調整版とする。部品ごとに残る出力/workだけを渡し、連結分のcopy workも合算する。固定JSON構文部分を先に枠から差し引き、pieces合計と完成行を照合する。完成payloadにLFは保持せずRequiredでOutboxへmoveする。
+- 理由 / 代替案: 既定経路を安全にし、部分文字列の重複保持も既定最大16MiB内に収める。parts配列は固定stack、別heap queueを作らない。
+- 影響: protocol Limits::validateを公開し、native UTF8用quote_textを同じemitterで追加。T3共有module対象へmod.rsのこの薄いAPIを追加する。idなしsuccess/failureは無作業でNone、不正行ext.errorは生成するというD3の区別を維持。
+
+## D7: 原典handleの例外class依存を出所へ追加
+- 背景: body不変extractしたhandleはRpcError/failを参照する。RpcErrorの所在は当初A3に明記されておらず、protocol/srcを検索してerrors.tsを発見した。
+- 決定: 主担当がerrors.tsのRpcError classとExtensionApi内failを直読し、型消去だけでwrapperへ取り込む。原本/class/function/method/wrapper各hashをfixtureへ記録する。
+- 理由 / 代替案: 例外分類を推測してoracleへ再実装しない。wrapperはrun/Outcome/throw/log/send/stopだけを供給し、server entrypointをimportしない。
+- 影響: unplanned lookupはD5と合わせ2。90 response/9 notification casesにraw数値id/-0/2^53丸め/孤立UTF16/undefined/null/例外を含める。handler例外分類の本実装は上位dispatcherに残し、このworkはwire builderを検証する。

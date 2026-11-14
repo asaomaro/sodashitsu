@@ -1,0 +1,14 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running tests/reply.rs (target/debug/build/sodashitsu-extension-host/635eda6dabbb0f1c/out/reply-635eda6dabbb0f1c)
+
+running 5 tests
+test business_or_serialization_errors_do_not_increment_bad_lines_or_partially_enqueue ... ok
+test frame_budget_and_work_are_shared_across_parts ... ok
+test all_original_nonassociated_errors_match ... ok
+test original_response_bytes_match_including_undefined_null_and_ids ... ok
+test outbound_default_accepts_larger_than_request_and_lf_is_charged_once ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+

@@ -34,7 +34,7 @@ impl Limits {
             ..Self::default()
         }
     }
-    fn validate(self) -> Result<()> {
+    pub fn validate(self) -> Result<()> {
         if self.input_bytes > 0x3fff_ffff
             || self.output_bytes > isize::MAX as usize
             || self.scratch_bytes > isize::MAX as usize
@@ -126,4 +126,12 @@ pub fn normalize_text(text: &str, limits: Limits) -> Result<NormalizedJson> {
     let raw = crate::raw_json::parse_raw(text).map_err(|_| Error(ErrorKind::InvalidJson))?;
     budget.release(validation)?;
     walk::walk(raw, budget)
+}
+
+/// Quotes a borrowed native UTF8 string without allocating an intermediate UTF16 value.
+pub fn quote_text(value: &str, limits: Limits) -> Result<NormalizedJson> {
+    let mut budget = budget::Budget::new(limits)?;
+    let mut output = emit::Output::new();
+    quote_units(value.encode_utf16(), |part| output.push(part, &mut budget))?;
+    Ok(output.finish(budget))
 }

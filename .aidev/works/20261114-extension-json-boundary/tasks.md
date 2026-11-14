@@ -16,8 +16,8 @@ primitive budget/quote/number→索引/walker→reply→release往復/docs→全
       依存: T1
       AC: AC1, AC3
       点検: 独立taskcheck（索引/順序/duplicate/資源/Drop）、local commit
-- [ ] T3: ext.result/ext.error builderとrequest/outbox境界
-      対象: crates/extension-host/Cargo.toml/src/lib.rs/src/reply.rs、tests/reply.rs、同fixture/captureの原典handle/badLine body不変extract。research A2/A3/F2–F4/F10。
+- [x] T3: ext.result/ext.error builderとrequest/outbox境界
+      対象: crates/extension-host/Cargo.toml/src/lib.rs/src/reply.rs、protocol/json_values/mod.rsのLimits検証/quote_text共用、tests/reply.rs、同fixture/captureの原典handle/badLine body不変extract。research A2/A3/F2–F4/F10。
       依存: T2
       AC: AC2, AC3, AC4
       点検: 独立taskcheck（id/欠落/null/escaping/LF/output枠/不正行counter）、local commit

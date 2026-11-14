@@ -5,9 +5,10 @@
   "sources": {
     "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
     "packages/server/src/extensions/ExtensionApi.ts": "5c397beeb48a7336abe26a68cfd66c6199113a924e1ea03efa47a3d4390d6ffe",
-    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4"
+    "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+    "packages/protocol/src/errors.ts": "56eef3298ca22d8b8ad40a751bfda71c12a3bc166bbe25b0600ec731f56bb3e6"
   },
-  "transformation": "Primitive oracle uses unchanged Node JSON.parse/JSON.stringify builtins only; source hashes identify the eventual request/response boundary. No server entrypoints or extension execution.",
+  "transformation": "Value oracle uses Node JSON.parse/JSON.stringify; response/notification bodies use original AST extraction and type erasure. No server entrypoints or extension execution.",
   "numeric": [
     {
       "name": "bits-0",
@@ -25892,5 +25893,1705 @@
       "expectedSameAsInput": true,
       "bytes": 786433
     }
-  ]
+  ],
+  "replies": [
+    {
+      "name": "success-0-0",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": null
+    },
+    {
+      "name": "success-0-1",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": null
+    },
+    {
+      "name": "success-0-2",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": null
+    },
+    {
+      "name": "success-0-3",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": null
+    },
+    {
+      "name": "success-0-4",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": null
+    },
+    {
+      "name": "failure-0-0",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": null
+    },
+    {
+      "name": "failure-0-1",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": null
+    },
+    {
+      "name": "failure-0-2",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": null
+    },
+    {
+      "name": "failure-0-3",
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": null
+    },
+    {
+      "name": "success-1-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true}"
+    },
+    {
+      "name": "success-1-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-1-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-1-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-1-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-1-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-1-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-1-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-1-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-2-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true}"
+    },
+    {
+      "name": "success-2-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-2-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-2-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-2-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-2-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-2-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-2-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-2-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-3-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true}"
+    },
+    {
+      "name": "success-3-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-3-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-3-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-3-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-3-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-3-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-3-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-3-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-4-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true}"
+    },
+    {
+      "name": "success-4-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-4-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-4-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-4-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-4-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-4-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-4-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-4-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-5-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true}"
+    },
+    {
+      "name": "success-5-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-5-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-5-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-5-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-5-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-5-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-5-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-5-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-6-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true}"
+    },
+    {
+      "name": "success-6-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-6-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-6-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-6-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-6-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-6-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-6-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-6-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-7-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true}"
+    },
+    {
+      "name": "success-7-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-7-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-7-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-7-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-7-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-7-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-7-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-7-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-8-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true}"
+    },
+    {
+      "name": "success-8-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-8-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-8-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-8-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-8-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-8-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-8-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-8-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "name": "success-9-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": true,
+      "result": null,
+      "resultAbsent": true,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true}"
+    },
+    {
+      "name": "success-9-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": true,
+      "result": "null",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "name": "success-9-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": true,
+      "result": "{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "name": "success-9-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": true,
+      "result": "\"\\udfff\"",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "name": "success-9-4",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": true,
+      "result": "[]",
+      "resultAbsent": false,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "name": "failure-9-0",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        110,
+        118,
+        97,
+        108,
+        105,
+        100,
+        95,
+        112,
+        97,
+        114,
+        97,
+        109,
+        115
+      ],
+      "messageUnits": [
+        98,
+        97,
+        100,
+        32,
+        97,
+        114,
+        103,
+        117,
+        109,
+        101,
+        110,
+        116
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "name": "failure-9-1",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        111,
+        100,
+        100,
+        10,
+        99,
+        111,
+        100,
+        101
+      ],
+      "messageUnits": [
+        108,
+        105,
+        110,
+        101,
+        10,
+        34,
+        92,
+        55296
+      ],
+      "throwKind": null,
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "name": "failure-9-2",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        110,
+        111,
+        116,
+        95,
+        102,
+        111,
+        117,
+        110,
+        100
+      ],
+      "messageUnits": [
+        109,
+        105,
+        115,
+        115,
+        105,
+        110,
+        103
+      ],
+      "throwKind": "rpc",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "name": "failure-9-3",
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "ok": false,
+      "codeUnits": [
+        105,
+        103,
+        110,
+        111,
+        114,
+        101,
+        100
+      ],
+      "messageUnits": [
+        115,
+        121,
+        110,
+        116,
+        104,
+        101,
+        116,
+        105,
+        99,
+        32,
+        100,
+        101,
+        116,
+        97,
+        105,
+        108
+      ],
+      "throwKind": "error",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    }
+  ],
+  "errors": [
+    {
+      "name": "InvalidJson",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_line\",\"message\":\"the line is not JSON\"}"
+    },
+    {
+      "name": "NotObject",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"the request must be a JSON object\"}"
+    },
+    {
+      "name": "Method",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"method must be a string of 1 to 64 characters\"}"
+    },
+    {
+      "name": "IdNonFinite",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"id must be a finite number or a string\"}"
+    },
+    {
+      "name": "Id",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"id must be a finite number or a string of 1 to 64 characters\"}"
+    },
+    {
+      "name": "Params",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"params must be an object\"}"
+    },
+    {
+      "name": "TooLong",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"line_too_long\",\"message\":\"the line is too long\"}"
+    },
+    {
+      "name": "BadUtf8",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_line\",\"message\":\"the line is not valid UTF-8\"}"
+    },
+    {
+      "name": "Handler",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"the request could not be processed\"}"
+    }
+  ],
+  "extraction": {
+    "typescript": "5.9.3",
+    "parseSourceSha256": "68c502a90d71a34ac44c2b34adb172912dd94ddee22f69e84b00dc80415bbde3",
+    "handleSourceSha256": "485a79812c47c676d911027a3e5c7badfb59a09a2779323c217cbea728b59f2d",
+    "failSourceSha256": "97648dd896ab0f3b6047e7d9e04318972c81085c7f626a59ba0adfb84cb87e0a",
+    "gateSourceSha256": "b724e15539aca965f512393673b3cda69ac0455e10e0444384718a59b89d63cd",
+    "rpcClassSha256": "20a9c24e05625ec3a5b1dcffed09a85b8f89b8e813ea3880dac92f3c83fe8337",
+    "wrapperSha256": "3ad57e753dd8666b978513b0479d7ba4e98cdad860046a4590a09833095a2b31",
+    "note": "Original AST function/class/method text without body edits; TS type erasure only. Wrapper supplies fixed run/Outcome/throw/log/send/stop, never imports a server entrypoint."
+  }
 }
