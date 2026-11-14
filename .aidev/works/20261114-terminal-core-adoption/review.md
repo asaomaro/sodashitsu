@@ -5,3 +5,5 @@ requirements R1 0、design R1 should2（checkpoint Resultと応答再生）修�
 
 ## タスク点検ログ
 T1 fixtureはcross/finalへ集約。移設captureでoracle/widthsの全byte再生成一致を確認。
+
+T2 R1 CHECK ok/FINDINGS0（codec_taskcheck）。rootがproduction owned copyと監査済みprototypeの全file一致を確認。

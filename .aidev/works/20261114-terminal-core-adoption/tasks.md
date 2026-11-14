@@ -18,7 +18,7 @@
       依存: なし
       AC: AC1, AC3, AC4
       点検: fixture/docsとしてcross/final、全byte再生成確認後local commit
-- [ ] T2: 固定alacritty kernelの所有importと3opt-in hook
+- [x] T2: 固定alacritty kernelの所有importと3opt-in hook
       対象: third_party/alacritty_terminal/src/term/mod.rs、同crate元source/license/manifest、差分/provenance。research F12/F13/F15/F20・kernel-probe.patch、architecture vendor。
       依存: T1
       AC: AC2, AC3, AC4

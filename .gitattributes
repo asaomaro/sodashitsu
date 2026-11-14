@@ -23,3 +23,6 @@ fixtures/perf/*.bin binary
 
 # Unified patch context includes a literal space on blank context lines.
 .aidev/works/20261114-terminal-core-adoption/evidence/kernel-probe.patch -text whitespace=-blank-at-eol
+tools/compat/terminal/kernel.patch -text whitespace=-blank-at-eol
+third_party/alacritty_terminal/** -text
+tools/compat/terminal/*.json -text

@@ -1,0 +1,59 @@
+--- upstream/src/term/mod.rs
++++ prototype/src/term/mod.rs
+@@ -285,6 +285,7 @@
+     /// Opposite of the active grid. While the alternate screen buffer is active, this will be the
+     /// primary grid. Otherwise it is the alternate screen buffer.
+     inactive_grid: Grid<Cell>,
++    compatibility_width: Option<fn(char) -> Option<usize>>,
+ 
+     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
+     active_charset: CharsetIndex,
+@@ -423,6 +424,7 @@
+         let damage = TermDamageState::new(num_cols, num_lines);
+ 
+         Term {
++            compatibility_width: None,
+             inactive_grid,
+             scroll_region,
+             event_proxy,
+@@ -651,8 +653,13 @@
+         &mut self.grid
+     }
+ 
++    pub fn set_compatibility_width(&mut self, width: fn(char) -> Option<usize>) { self.compatibility_width = Some(width); }
++    pub fn inactive_grid(&self) -> &Grid<Cell> { &self.inactive_grid }
+     /// Resize terminal to new dimensions.
+-    pub fn resize<S: Dimensions>(&mut self, size: S) {
++    pub fn resize<S: Dimensions>(&mut self, size: S) { self.resize_with_reflow(size, true); }
++    pub fn resize_with_reflow<S: Dimensions>(&mut self, size: S, reflow: bool) {
++        let compatibility_cursor_x = self.grid.cursor.point.column.0 + usize::from(self.grid.cursor.input_needs_wrap);
++        let compatibility_inactive_x = self.inactive_grid.cursor.point.column.0 + usize::from(self.inactive_grid.cursor.input_needs_wrap);
+         let old_cols = self.columns();
+         let old_lines = self.screen_lines();
+ 
+@@ -674,8 +681,14 @@
+         self.vi_mode_cursor.point.line += delta;
+ 
+         let is_alt = self.mode.contains(TermMode::ALT_SCREEN);
+-        self.grid.resize(!is_alt, num_lines, num_cols);
+-        self.inactive_grid.resize(is_alt, num_lines, num_cols);
++        self.grid.resize(!is_alt && reflow, num_lines, num_cols);
++        self.inactive_grid.resize(is_alt && reflow, num_lines, num_cols);
++        if !reflow {
++            self.grid.cursor.point.column = Column(compatibility_cursor_x.min(num_cols - 1));
++            self.grid.cursor.input_needs_wrap = false;
++            self.inactive_grid.cursor.point.column = Column(compatibility_inactive_x.min(num_cols - 1));
++            self.inactive_grid.cursor.input_needs_wrap = false;
++        }
+ 
+         // Invalidate selection and tabs only when necessary.
+         if old_cols != num_cols {
+@@ -1061,7 +1074,7 @@
+     #[inline(never)]
+     fn input(&mut self, c: char) {
+         // Number of cells the char will occupy.
+-        let width = match c.width() {
++        let width = match self.compatibility_width.map_or_else(|| c.width(), |width| width(c)) {
+             Some(width) => width,
+             None => return,
+         };
