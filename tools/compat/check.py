@@ -52,6 +52,7 @@ for row in rows:
     assert row['source']['file'] in (sources.keys() | local_sources) and row['source']['line'] > 0
     if row['transport'] == 'ws-json':
         assert row['status'] in {'captured', 'blocked'}
+        assert row['request_fixture'] == 'rpc-params.ndjson#rpc:' + row['method_or_path']
         assert row['response_fixture'] is None and row['auth_scope'] is None and row['events'] is None
         assert row['coverage']['response'] == row['coverage']['auth_scope'] == row['coverage']['events'] == 'unmapped'
     elif row['transport'] == 'migration-evidence':

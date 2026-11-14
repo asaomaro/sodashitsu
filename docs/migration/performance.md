@@ -40,3 +40,5 @@ validatorはschema/条件/単位/全trial/失敗/noise/raw samplesを検査す�
 採取は1秒のabsolute deadlineに合わせ、readコストを次の待機へ積み重ねない。validatorはnominal intervalとraw interval/終端を照合し、scheduling jitterの許容は500msと明示する。warmup600秒のような別条件や、短いburstサンプルを180秒測定として扱わない。load記録には`inputStartMs`/`inputEndMs`/`drainedAtMs`を含め、16秒の入力とdrainを覆う窓を要求する。
 
 roleは実装に依存しない分類で、server-tuiはserver/tuiと必要なpty-helper/terminal-workerだけ、desktopはdesktopまたはdesktop-core+desktop-uiとmedia-helperだけを対象にする。旧Electronの表示用子もdesktopへ分類し、外部agentは混ぜない。product-totalはserverに加え、実際に有効なdesktop/Node・native拡張/Python/WebView/browserの群を記録する。role名だけでプロセス選別を証明できるものではなく、実際のPID群とcollector fragmentを併記する。
+
+stabilityの30分は`workloadId=ansi-loop-v1`、corpus hash、64KiB/s、総入力1800×65536bytesとinput start/end/drainを記録する。無負荷の30分を一定負荷ケースとしない。drainが入力終了後に続く場合もraw採取を継続し、安定性の最初/最後の5分は入力再生中の時刻から選ぶ。raw時刻はabsoluteな1秒slotからのphase driftも照合する。

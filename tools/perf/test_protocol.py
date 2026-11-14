@@ -109,6 +109,35 @@ class ProtocolTests(unittest.TestCase):
             result = subprocess.run([sys.executable, str(p.REPO / 'tools/perf/protocol.py'), 'validate', str(path), '--conditions', str(p.REPO / 'fixtures/perf/conditions.json')], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn('Traceback', result.stderr)
+    def stability_record(self):
+        record, conditions = self.record('stability'); record['corpusSha256'] = conditions['corpus']['sha256']
+        for trial in record['trials']:
+            trial.update(workloadId='ansi-loop-v1', inputBytes=1800*65536, bytesPerSecond=65536,
+                         drained=True, inputStartMs=0, inputEndMs=1800000, drainedAtMs=1800000)
+            trial['samples'] = [{'elapsedMs': (j+1)*1000, 'memoryBytes': 1024, 'cpuPercent': 0.5} for j in range(1800)]
+        return record, conditions
+    def test_stability_constant_workload_and_corpus_are_required(self):
+        record, conditions = self.stability_record(); self.assertTrue(p.validate(record, conditions)['validRecord'])
+        for field in ['workloadId', 'inputBytes', 'bytesPerSecond', 'drained', 'inputStartMs', 'inputEndMs', 'drainedAtMs']:
+            changed = json.loads(json.dumps(record)); del changed['trials'][0][field]
+            with self.assertRaises((ValueError, KeyError)): p.validate(changed, conditions)
+        del record['corpusSha256']
+        with self.assertRaises(ValueError): p.validate(record, conditions)
+    def test_stability_wrong_rate_or_duration_and_sampling_phase_rejected(self):
+        record, conditions = self.stability_record(); record['trials'][0]['bytesPerSecond'] = 1
+        with self.assertRaises(ValueError): p.validate(record, conditions)
+        record, conditions = self.stability_record(); record['trials'][0]['inputEndMs'] = 1000
+        with self.assertRaises(ValueError): p.validate(record, conditions)
+        record, conditions = self.stability_record()
+        for j, sample in enumerate(record['trials'][0]['samples']): sample['elapsedMs'] = (j+1)*1100
+        record['trials'][0]['drainedAtMs'] = 1980000
+        with self.assertRaises(ValueError): p.validate(record, conditions)
+    def test_stability_sampling_phase_drift_with_same_duration_rejected(self):
+        record, conditions = self.stability_record()
+        for j, sample in enumerate(record['trials'][0]['samples']):
+            sample['elapsedMs'] = (j+1)*1100 if j < 900 else 990000+(j-899)*900
+        self.assertEqual(record['trials'][0]['samples'][-1]['elapsedMs'], 1800000)
+        with self.assertRaises(ValueError): p.validate(record, conditions)
     def test_corpus_exact_size_valid_utf8_and_deterministic(self):
         self.assertEqual(len(p.ansi_corpus()), p.SIZE); self.assertEqual(p.ansi_corpus(), p.ansi_corpus())
         self.assertIn('操舵室', p.ansi_corpus().decode('utf8'))

@@ -14,3 +14,9 @@
 - [should][conv:-] T3: 非object root等がAttributeError exit1になった。object型を明示検査し不正はexit2へ統一。
 - 主担当補足: 1秒sleep+readコストが蓄積しないようabsolute deadlineへ変更。5修正のnegative controlを修正部分だけ戻して失敗→byte一致復元後20tests pass（negative-inventory-perf.txt）。
 - [should][conv:-] cross: AGENTSのsmoke案内に新--contractsを追加し、config/実入口と一致させた。
+
+## 全体レビュー
+ラウンド1: 実装担当とは別contextで要件/価値/正確性/規約/保守性を点検。must0/should2/nit0。
+- [should][conv:-] WS rowのrequest_fixtureが固定NDJSON+method fragmentと一致するか検査していない。
+- [should][conv:-] stabilityで30分の一定負荷/corpus/rate/drainの情報を要求していない。
+- ラウンド1修正: WS fixture/fragmentの完全一致、stabilityの固定corpus/負荷/時刻/drainとraw sampling phaseを追加。修正部だけ旧版へ戻して回帰失敗→byte一致復元後pass（negative-inventory-final.txt）。

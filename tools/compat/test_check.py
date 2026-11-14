@@ -59,6 +59,12 @@ class CheckerTests(unittest.TestCase):
                                for kind in {r['transport'] for r in rows}}
         manifest_path.write_text(json.dumps(data))
         self.assertNotEqual(self.run_check().returncode, 0)
+    def test_missing_ws_fixture_or_fragment_is_rejected(self):
+        for target in ['missing-rpc-fixture.ndjson', 'rpc-params.ndjson#rpc:missing-method']:
+            path = self.root / 'inventory.json'; rows = json.loads(path.read_text())
+            row = next(r for r in rows if r['transport'] == 'ws-json')
+            row['request_fixture'] = target; path.write_text(json.dumps(rows))
+            self.assertNotEqual(self.run_check().returncode, 0)
     def test_unknown_local_evidence_is_rejected(self):
         path = self.root / 'manifest.json'
         data = json.loads(path.read_text())

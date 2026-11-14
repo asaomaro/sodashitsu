@@ -1,0 +1,39 @@
+Rust implementation/manifests unchanged from tested flow-control work (48 tests/clippy/release build pass there). No duplicate full Rust test execution.
+$ node --test tools/compat/output.test.mjs
+✔ reject reference descendants, including symlink aliases, without creating directories (11.626038ms)
+✔ keep previous output when both installation and restore fail (7.685696ms)
+✔ normal replacement preserves generated data and refuses unmanaged files (6.646105ms)
+✔ CLI rejects a reference output before creating its parent (42.02821ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 118.56267
+$ python3 tools/compat/test_check.py
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.777s
+
+OK
+$ python3 tools/perf/test_protocol.py
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 0.059s
+
+OK
+$ python3 tools/perf/test_sample_linux.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK
+$ python3 tools/compat/check.py
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+$ node tools/compat/capture.mjs /workspaces/sodashitsu-main-live-assistant-agents fixtures/contracts --check
+contracts: 285 WS methods, 1140 synthetic params cases; regeneration matches
+$ python3 tools/perf/protocol.py generate fixtures/perf --check
+performance protocol/corpus: regeneration matches
+$ /home/asaomaro/.cargo/bin/cargo fmt --all --check

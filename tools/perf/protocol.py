@@ -116,11 +116,12 @@ def validate(record, conditions):
         samples = trial['samples']; require(isinstance(samples, list) and bool(samples), 'raw samples required')
         require(trial.get('sampleIntervalMs') == conditions['idle']['sampleIntervalMs'], 'nominal sample interval')
         last = 0
-        for sample in samples:
+        for sample_index, sample in enumerate(samples):
             require(isinstance(sample, dict), 'sample must be an object')
             finite(sample['elapsedMs'], 'sample elapsed')
             tolerance = conditions['idle']['schedulingToleranceMs']
             require(abs((sample['elapsedMs'] - last) - 1000) <= tolerance, 'sampling interval outside tolerance')
+            require(abs(sample['elapsedMs'] - (sample_index+1)*1000) <= tolerance, 'sampling phase drift')
             last = sample['elapsedMs']
             finite(sample['memoryBytes'], 'memory bytes'); finite(sample['cpuPercent'], 'CPU percent')
         if scenario == 'idle':
@@ -137,7 +138,18 @@ def validate(record, conditions):
             require(trial['drainedAtMs'] >= trial['inputEndMs'], 'drain must follow replay')
             require(0 <= last - trial['drainedAtMs'] <= 1000+tolerance, 'samples must cover drain without extra idle')
         else:
-            require(len(samples) == 1800 and 1800000 <= last <= 1800000+tolerance, 'stability duration/count')
+            require(len(samples) >= 1800 and last >= 1800000, 'stability duration/count')
+            require(trial.get('workloadId') == 'ansi-loop-v1', 'stability constant workload required')
+            require(record.get('corpusSha256') == conditions['corpus']['sha256'], 'stability corpus')
+            require(trial.get('inputBytes') == 1800*65536 and trial.get('bytesPerSecond') == 65536 and trial.get('drained') is True, 'stability bytes/rate/drain')
+            for key in ['inputStartMs', 'inputEndMs', 'drainedAtMs']:
+                finite(trial[key], key)
+            require(trial['inputStartMs'] <= tolerance, 'stability input start')
+            duration = trial['inputEndMs'] - trial['inputStartMs']
+            require(1800000 <= duration <= 1800000+tolerance, 'stability input duration')
+            require(trial['drainedAtMs'] >= trial['inputEndMs'], 'stability drain must follow input')
+            require(0 <= last - trial['drainedAtMs'] <= 1000+tolerance, 'stability sampling must cover drain')
+            require(sum(sample['elapsedMs'] <= trial['inputEndMs']+tolerance for sample in samples) >= 1800, 'stability load samples')
     result = {'validRecord': True, 'eligibleRecord': not failures and not record['synthetic'] and metadata['platform'] != 'macos', 'failures': failures,
               'synthetic': record['synthetic'], 'formalResult': 'not-compared', 'collectorLimitations': ['macOS PSS collector is unverified'] if metadata['platform'] == 'macos' else []}
     if values and not failures:
