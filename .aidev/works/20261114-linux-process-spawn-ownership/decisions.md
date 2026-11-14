@@ -11,3 +11,6 @@ T3はtest/review工程で消化し、coding承認時の未チェックを許容�
 
 ## D4: raw属性と失敗履歴
 新workのJSON/positive/lib-test rawは末尾空行や改行を保全するため.gitattributesへwork限定規則を追加する。T1アンカー外の支持fileのためunplanned_lookups=1。初回所有失効unitのstd Child.waitによるstdin閉鎖は外部waitpidモデルへ直し、失敗rawを消さずr2を最終成功として参照する。
+
+## D5: local deliver
+最終独立review0、cross0、外部14smoke成功で着地。remote未設定、trackerなし。親T4/全移行は未完了。利用者承認済みのtask別local履歴を維持し、push/PRを行わず次T6へ継続する。

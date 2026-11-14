@@ -1,13 +1,13 @@
 # テスト結果: Linux process spawn所有
 
 ## 実行したもの
-T1の29library tests/0failed/0ignored（t1-lib-tests-r2.txt）とclippy allfeatures/alltargets -D warnings（t1-clippy-final.txt）成功。t1-lib-tests-final.txtという名前の初回失敗は履歴で、現在の最終成功はr2。登録失敗の3stageをisolated test processで実子/FD確認。外部waitpidで所有を失った場合は再wait/killせずOwnershipLostを報告する。既存EOF/2s grace/3s cleanup/200ms drainは維持。workspace fmt/clippy/allfeatures tests/default check/allfeatures release alltargets成功。274passed/0failed/0ignored、51suites（compile-fail docs2含む）＋不変のPTY default-only unsupported1件でunique275。rootのpub API/IO/rate/log/lock/protocol/controller/fixture不変、published archive/source checksum一致はsource-audit.json。外部14smoke/最終reviewは後工程。
+T1の29library tests/0failed/0ignored（t1-lib-tests-r2.txt）とclippy allfeatures/alltargets -D warnings（t1-clippy-final.txt）成功。t1-lib-tests-final.txtという名前の初回失敗は履歴で、現在の最終成功はr2。登録失敗の3stageをisolated test processで実子/FD確認。外部waitpidで所有を失った場合は再wait/killせずOwnershipLostを報告する。既存EOF/2s grace/3s cleanup/200ms drainは維持。workspace fmt/clippy/allfeatures tests/default check/allfeatures release alltargets成功。274passed/0failed/0ignored、51suites（compile-fail docs2含む）＋不変のPTY default-only unsupported1件でunique275。rootのpub API/IO/rate/log/lock/protocol/controller/fixture不変、published archive/source checksum一致はsource-audit.json。外部committed HEAD afdef99の14smoke成功、config exact bytes復元。最終独立review R1指摘0。
 
 ## 受け入れ基準ごとの判定
 - AC1: pass — 実子登録失敗3stage/PID回収/pipe FDとguard birth負対照、fixture安全cleanup/狙ったruntime失敗/exact復旧/positiveを確認。
-- AC2: pass — 既存Node/nativeのprocess/launch/flow/input/request/controllerを含む全274tests/静的検査/default/release成功。pub API/IO本体/limits/rate/lockは不変。release実往復は外部smokeでも確認する。
+- AC2: pass — 既存Node/nativeのprocess/launch/flow/input/request/controllerを含む全274tests/静的検査/default/release成功。pub API/IO本体/limits/rate/lockは不変。Node/native release実往復は外部smokeでも成功。
 - AC3: pass — 既存EOF/normal/group停止/取消/FDと新所有失効unitを検証。2秒grace/3秒全体期限と200ms IO drainの意味を維持し、runtime/逃避子の制約を明記。
-- AC4: 検証中 — root監査/重要taskcheck T1 R1指摘0、全体検証成功。cross/外部14smoke/最終review/local着地を残す。
+- AC4: pass — root監査/重要taskcheck T1 R1指摘0、全体検証成功。cross R1指摘0、外部14smoke成功。最終独立review R1指摘0、local deliverで記録を確定し次taskへ継続。
 
 ## 失敗の証跡
 Guard birthをfallible登録後へ戻したfix-only負対照は、実子の生存/未回収を3秒待って検出。テストは自分がspawnした未回収PIDだけをWNOWAITで確認してKILL/reapし、その後に狙ったassertionを失敗させた。source exact bytes/hash復旧/positive成功（negative-control.json）。以後のsource変更は所有失効の追加unitのみ。
@@ -125,7 +125,7 @@ error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`
 ```
 
 ## 起動確認（smoke）
-後工程で既存14smokeをcommitted外部worktreeで実行する。新しいCLI入口は追加しない。
+committed HEAD afdef99を/tmp/soda-spawn-owner-external-iropwczy/worktreeで実行し14/14成功（external-smoke.txt/env.json）。root設定のSHA256は実行前後855559d50feea4e4f0af485235e747c7348ad4485c085fee7508d560b0cdabc2でexact bytes復元。Node/native実往復を含む。新しいCLI入口は追加していない。
 
 ## 未検証の穴（skip / 環境不足）
 Linux transportのみ。非対応OS/配布/service結線は後続。runtimeを先に終了した場合の完全回収は保証せず、stop/Completionを待つ。通常group子孫が対象でsetsid逃避のsandbox保証はない。

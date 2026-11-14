@@ -26,10 +26,10 @@ Node/Vue/Python製品の書換、NDJSON形式/public APIの変更、拡張承認
 既存の別プロセスNDJSON/Node据置/Rust拡張方針を維持。元repo/稼働server/実state/paneは不変更。実試験は明示的に作ったfixtureのPID/groupだけを操作する。依存ソース/原典の一次照合はroot限定。全体testを理由なく二重実行せず、task単位local commitと最後まで途中push無し。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 子生成後のpipe登録段階の失敗を実子で注入し、停止/回収/FD解放を確認する。修正だけを外す負対照で狙ったruntime失敗を観測し、残したfixtureを安全に片付けてsource exact復旧/positiveを確認する。
-- [ ] AC2: 既存Node/nativeのprocess/launch/flow/input/request/controller回帰とrelease往復、env/argv/cwd/EOF/rate/log/public APIを維持する。default build/非対応条件も維持する。
-- [ ] AC3: 最終signalより前のreap禁止、所有失効/Drop/取消/normal exit/TERM無視の通常group、IO/回収期限の報告とFDを検証し、runtime終了前に待つ前提と残る制約を記録する。
-- [ ] AC4: root一次照合/重要taskcheck/cross/適切なworkspace checks/外部committed14smoke/独立最終reviewと修正再reviewを通し、local着地後も親T4未完了のまま次移行taskへ継続する。
+- [x] AC1: 子生成後のpipe登録段階の失敗を実子で注入し、停止/回収/FD解放を確認する。修正だけを外す負対照で狙ったruntime失敗を観測し、残したfixtureを安全に片付けてsource exact復旧/positiveを確認する。
+- [x] AC2: 既存Node/nativeのprocess/launch/flow/input/request/controller回帰とrelease往復、env/argv/cwd/EOF/rate/log/public APIを維持する。default build/非対応条件も維持する。
+- [x] AC3: 最終signalより前のreap禁止、所有失効/Drop/取消/normal exit/TERM無視の通常group、IO/回収期限の報告とFDを検証し、runtime終了前に待つ前提と残る制約を記録する。
+- [x] AC4: root一次照合/重要taskcheck/cross/適切なworkspace checks/外部committed14smoke/独立最終reviewと修正再reviewを通し、local着地後も親T4未完了のまま次移行taskへ継続する。
 
 ## 未確定事項 / 調査
 現在のTokio Childとpipe/task/cleanupの全経路、private std Childと事前SIGCHLDへ置き換える範囲、登録失敗を安全に再現/cleanupする検査点、IO期限とownershipの既存結合をresearchで確定する。

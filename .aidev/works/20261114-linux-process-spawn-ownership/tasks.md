@@ -23,7 +23,7 @@ private登録callbackで3段階のErrを実子へ注入、PID回収/FDを確認�
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: test/doc/既存checksのみcross/final、root archive/公開shape/lock/source不変を照合。もし製品修正ならT1へ戻す。local commit
-- [ ] T3: 外部14smoke/最終review/local着地（test/review工程で消化）
+- [x] T3: 外部14smoke/最終review/local着地（test/review工程で消化）
       対象: 現work test-result/review/metrics/state、外部committed worktree
       依存: T2
       AC: AC1, AC2, AC3, AC4
