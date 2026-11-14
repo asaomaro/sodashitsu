@@ -42,3 +42,7 @@ validatorはschema/条件/単位/全trial/失敗/noise/raw samplesを検査す�
 roleは実装に依存しない分類で、server-tuiはserver/tuiと必要なpty-helper/terminal-workerだけ、desktopはdesktopまたはdesktop-core+desktop-uiとmedia-helperだけを対象にする。旧Electronの表示用子もdesktopへ分類し、外部agentは混ぜない。product-totalはserverに加え、実際に有効なdesktop/Node・native拡張/Python/WebView/browserの群を記録する。role名だけでプロセス選別を証明できるものではなく、実際のPID群とcollector fragmentを併記する。
 
 stabilityの30分は`workloadId=ansi-loop-v1`、corpus hash、64KiB/s、総入力1800×65536bytesとinput start/end/drainを記録する。無負荷の30分を一定負荷ケースとしない。drainが入力終了後に続く場合もraw採取を継続し、安定性の最初/最後の5分は入力再生中の時刻から選ぶ。raw時刻はabsoluteな1秒slotからのphase driftも照合する。
+
+## 端末エンジンの予備比較
+
+[20261114-terminal-engine-memory](terminal-engine-memory.md)で有限engineだけを測定。履歴5000行・32端末ではRust PSS約525MiB、旧Node約417〜424MiB（幅6/11）であり、保持表現の最適化を先行する。正式server/TUI/製品性能の合否は未判定。

@@ -1,0 +1,11 @@
+{
+  "root_verified": true,
+  "trials": 72,
+  "phases": 108,
+  "samples": 540,
+  "failed": 0,
+  "child_exits_all_zero": true,
+  "histories_all_observed": true,
+  "source_and_artifact_manifest_hashes_verified": true,
+  "full_raw_sha256": "6e6f9ebaf41f6a9040157a191ec280474057246358268b143ef0102c597e9b9e"
+}

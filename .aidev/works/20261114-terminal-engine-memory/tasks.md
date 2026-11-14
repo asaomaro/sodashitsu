@@ -22,7 +22,7 @@ frozen/outside/hashと測定childへのcompiler混入、実履歴数/幅proxyの
       依存: T1, T2
       AC: AC1, AC2, AC4
       点検: taskcheck（timeout/失敗記録/exit/PID/phase/statistics）、実両engine smoke、local commit
-- [ ] T4: 全case実測と判断・台帳
+- [x] T4: 全case実測と判断・台帳
       対象: 現work raw/environment/results、docs/migration/terminal-engine-memory.md（新規）、docs/migration/performance.md/progress.md、親tasksT3。research A5。
       依存: T3
       AC: AC1, AC2, AC3
