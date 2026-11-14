@@ -47,6 +47,7 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
       AC: AC5, AC13
       点検: terminal/PTY は担当 work の taskcheck。
       部分証跡: 20261114-terminal-core-adoption、有限入力state adapter/width6と11/non-reflow/read-only両buffer/checkpoint。全体217tests/外部13smoke/独立最終review0。追加20261114-terminal-attributes-modesで92case各87一致/5query残差を段階受入（全体227tests/外部13smoke/最終review0）、無期限live/ANSI wire/query/metadata/images/PTY/OS実機が残るためT3は未完了。
+      続き: 20261114-terminal-query-metadataでfinite query/metadataを実装中。133×2 active projection/応答/metadata、50path、context/notify/checkpointを検証。engine実メモリ比較とlive/Replica/ANSI/PTY/OSは引き続き未完了。
 - [ ] T4: NDJSON host、Node resolver、停止/逆圧/承認/scope を実装する（W2a）。
       対象: `crates/extension-host`（新規） / research A2、A11〜A13
       依存: T1, T2

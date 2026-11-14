@@ -27,7 +27,7 @@ raw OSC delimiter/abort、u32 main32/sub32、UTF8 C1と非ASCII DCS、group2031/
       依存: T3
       AC: AC2, AC3, AC4, AC5
       点検: taskcheck（C1変換、既定/追加constructor、metadata Arc、query順序/色case/JSNumber/path50、context/notify journal、admission/Poisoned、旧alias）、local commit
-- [ ] T5: 133case/2widthとpartial replay・release smoke/台帳
+- [x] T5: 133case/2widthとpartial replay・release smoke/台帳
       対象: crates/terminal/tests/{compat,session,queries}.rs、examples/terminal_smoke.rs、tools/compat/terminal/known-differences.json、docs/terminal-core.md/docs/migration/progress.md/README.md/AGENTS.md/親tasks.md、監査更新。research A4、design AC1–6。
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5, AC6

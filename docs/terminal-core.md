@@ -1,33 +1,38 @@
 # Rust端末状態コアの段階受入
 
-`sodashitsu-terminal`は有限入力の状態解析・採用試験用libraryです。既存paneを置換していません。実server/TUI/PTYとの接続はまだありません。
+`sodashitsu-terminal`は有限入力の状態解析・採用試験用libraryです。実server/TUI/PTYへはまだ接続していません。
 
 ```sh
 cargo test --locked -p sodashitsu-terminal
 ./scripts/smoke --terminal
 ```
 
-`Session::new(Config)`、`write(&str)`、非reflowの`resize`、borrowed `view`、不変`checkpoint`と`Session::restore`、初期状態へ戻す`reset`を提供します。通常/代替bufferのhistory・cell・wrap・cursorを借用観測でき、必要な時だけ`view().projection()`で所有する診断データを作れます。checkpointは入力操作列から実parserを再実行する内部形式であり、ANSI snapshot/保存形式/WebSocketではありません。Nodeはlibrary/smokeの実行に不要です。
+`Session::new(Config)` / `new_with_context(Config, QueryContext)`、`write(&str)`、非reflow resize、borrowed view、不変checkpoint/restore、新batchへ戻すresetを提供します。通常/代替bufferのhistory/cell/行wrap/cursorを借用観測し、必要な時だけprojectionを所有できます。Nodeはfixture採取だけで、library/smokeの実行には不要です。
 
 | 対象 | 成立範囲 |
 |---|---|
-| 文字幅 | frozen headlessのUnicode6とTUI Unicode11のscalar幅を固定。全scalarを元providerの採取runと検査。grapheme/画像描画全体の保証ではない |
-| 状態処理 | buffer/cursor/属性/link、blink/overline/OSC8論理下線、mode45 reverse-wrap/DECSTR、非reflow resize、入力分割、両bufferと履歴のcheckpoint再生 |
-| 端末応答 | native PtyWriteの診断採取のみ。原典互換応答としてPTYに送信禁止 |
-| 画像/ファイル/貼付け/clipboard/IME | 未移植。Vueと既存TUIの機能を廃止しない |
-| 製品の再接続/保存 | 原典ANSI serializer/metadata/query対応は次工程。今回のcheckpointで代用禁止 |
-| PTY/OS | Linux上の単体テストのみ。PTY所有/handoff/ConPTY、Windows/macOS実機は未検証 |
+| 文字幅 | frozen headless Unicode6/TUI Unicode11のscalar幅。grapheme/画像描画全体の保証ではない |
+| 状態 | 属性/link/blink/overline/OSC8論理下線、mode45/DECSTR、非reflow resize、両buffer/historyと入力分割/checkpoint |
+| query | DA/DSR/CPR/DECRQM/DECRQSS、色/pixel/appearanceの固定原典比較、順序と無応答。唯一のPTY応答所有者との実結線は次工程 |
+| metadata | immutable snapshotのtitle/progress/cwd、設定・通知・path helperの比較。pathの存在やアクセス許可は調べない |
+| 未移植 | 継続live/ANSI snapshot・history serializer/画像/ファイル/貼付け/clipboard/IME/実PTY/handoff/ConPTY/UI/実OS検証 |
 
-frozen HEADは`176b20258b2082fa92b70abebc07e08e3023caef`。`tools/compat/terminal/oracle.json`は47case/34path caseを採取した原典で、pathは将来metadata移植の比較入力として保存しています。現在path処理をRustへ移植したという意味ではありません。属性/modeの追加45caseを含む`attributes-modes.json`は92caseです。Mirror6/Replica11各92caseについてactive projectionの87caseが一致し、端末問い合わせ応答の5caseは期待する差そのものを固定して検査します。`known-differences.json`は差が増えても減ってもテスト失敗となり、全面互換の合格表ではありません。null cellと明示spaceはこのprojectionで同じ空白へ正規化します。TUI側はwidth初期化だけを比較し、画像filter/描画/応答ownership全体を再現していません。
+frozen HEADは176b20258b2082fa92b70abebc07e08e3023caef。原典oracle.jsonの47case、attributes-modes.jsonの92caseを保持し、query-metadata.jsonの133case×2幅profileでactive診断projection・応答の順序/有無・typed metadataが一致します。文字分割/内部checkpointは両buffer/history/flags/行wrap/mode/metadata/応答を比較します。pathは原典34に追加16を含む50caseをLinux上で両platformの字句処理として検査しています。Windows/macOSの実PTY/GUI検証の代わりではありません。
 
-入力は文字列なので、UTF8 decoderは後続PTY層の責務です。1つのwrite内でも複数writeの間でも制御列を保持します。累計UTF8入力は既定4MiB（最大64MiB）、操作数は既定65536（最大1M）で、使い切れば追加を拒否します。無期限liveに接続する前に別の継続資源制御を実装してください。寸法はrequested各辺1..4096、内部幅>=2、visible面積<=1M、history<=10000。cell上界`cols*(2*rows+history)`は既定2M（指定最大48M）で先に検査します。極端な寸法/historyが既定で拒否される制約を製品設定へ黙って持ち込まないでください。
+`known-differences.json`はこの133caseで残差ゼロを要求します。null cellと印字spaceはprojectionで同じ空白へ正規化しています。全hidden stateや未採取ANSIの全面互換を意味しません。Replica11は幅の選択であり、実TUIの画像filter/応答抑止/ownershipを移植したものではありません。実TUI接続前に応答生成/転送を止めるroleを実装し、応答queueを放置してPoisonedにしない必要があります。Web/TUIの二重応答を防ぐ責務は今後の結線で維持します。
 
-拒否されたwrite/resizeのadmissionは状態を変更しません。native応答は64KiB/1024件を超えると処理途中の部分反映を伴う`Poisoned`になり、resetまで変更とcheckpointを拒否します。復元中は再生応答を操作ごとに排出し、checkpoint時点で未取得だった応答だけを復元します。GUI/clipboard等のeventは実行しません。owned projectionはcell metadataとcopyするtext/linkの論理payloadを先に数え、8MiBを超えれば`ObservationBudget`を返します。借用観測は可能です。
+`take_responses()`は今回比較した互換応答を返します。旧take_native_responsesはdeprecated aliasです。未完成のlive/PTYへ直接つなぎません。QueryContextはPalette/Appearance/CwdPlatformの値で、update_contextは設定を変えるだけ、notify_appearance_may_have_changedは2031登録中の実際の明暗変更だけ通知します。queryは完了時点の設定を読みます。HexColorは入力#RRGGBBを検証し内部6桁のcaseを保持、不正は原典と同じ黒のfallbackです。
 
-所有kernelは`third_party/alacritty_terminal`の0.26.0（Apache-2.0、MSRV1.85.0、default feature無効）。初期のwidth callback/inactive readonly getter/non-reflow resizeに加え、明示enableの属性/mode/行wrap互換処理を所有します。VTE0.15.0（Apache-2.0 OR MIT、MSRV1.62.1）も所有し、SGR/DECSTR/C0 linefeedの既定無効hookを追加しています。Cell flagsはu32、Rowは前行からのwrapを独立に保持し、行移動にはlayout依存のunsafeを使いません。`Attributes`はblink/overlineを公開し、URLのあるcellのunderlineは論理値です（描画style/画素一致の保証ではありません）。`BufferView::wrapped_from_previous`がcanonical行情報で、元の`wrapped`はnative末尾cell markerの診断です。source hash/patch/ライセンスを`tools/compat/terminal`とvendor内に保持しています。widthデータ元のMIT noticeも保持しています。依存にPTY関連crateが含まれますが、本libraryからOS処理は呼びません。Rust workspaceは1.100を使用しています。
+metadata()はprivate Arc<str>を共有するimmutable Metadataを返し、title()/progress()/cwd_hint()から読めます。titleは前後空白を保持、progressは原典のOSC9 body文字列です。無効OSC7はcwdをnull、無効OSC9;9は以前の値を維持します。識別子だけのOSC2はtitle空、OSC7はcwd nullにします。入力RISはmetadata/current contextを保持し2031を解除、DECSTRは2031も保持します。cursorBlink/convertEol optionsと描画overrideは別の寿命です。Session.resetは元寸法/初期context/空metadataへ戻す別の新batch操作です。
 
-sizeofやcell/入力予算はRSSの厳密上限・削減率ではありません。合成parser試験で製品全体性能を達成したとは判定しません。親T3は未完了を維持し、次に継続sessionの資源制御、追加ANSI互換、metadata/query、ANSI snapshot/history互換、PTY採用とOS検証を進めます。
+checkpointはprivate op journalを同じparserへ再生する内部形式で、ANSI/保存形式/WebSocketではありません。context変更/通知も順序を記録し、再生応答をopごとに排出、保存時点の未取得分だけ戻します。多数のcheckpoint/snapshotをcallerが保持する場合のメモリはcaller側にも残ります。
 
-整形チェックは`cargo fmt -- --check`でworkspace memberを対象にします。`--all`は固定外部crateまで別規則で再整形するため付けません。外部sourceはhash/patchを別途照合します。
+入力はUTF8文字列で、byte decoderは後続PTY層の責務です。Unicode C1 codepointを7bit表現へ変換し、ST以外は未完了stringを先に取消します。UTF8 continuation一般をC1扱いしません。制御列は複数writeの間でも保持します。累計UTF8入力は既定4MiB/最大64MiB、操作数65536/最大1M、history<=10000。requested各辺1..4096、内部幅>=2、visible面積<=1M、論理cell admissionはcols*(2*rows+history)、既定2M/最大48Mです。
 
-今回のLinux ABIでCell24bytes/Row40bytesを観測しました。追加Row boolはserde false省略/legacy defaultを備えますが、native ABI/serde表現を製品保存形式とは扱いません。既定kernel/native handlerの意味を保つテストとowned patchを更新時に照合してください。
+admission拒否は状態を変更しません。共有response queueは64KiB/1024件、超過時は部分処理を伴うsticky Poisonedとなりresetまで変更/checkpointを拒否します。owned projectionはmetadataとコピーするtext/linkの論理payloadを先に数え8MiB超ならObservationBudget。選択OSC/DCS handlerには原典の10000000 UTF16 unit上限を適用します。raw parserの一時領域や既存Storageの各grid最大1000未使用行cache/Vec容量は論理admissionそのものではありません。sizeofやこれらの予算をRSS上限・削減率とは呼びません。継続liveの資源制御は別途必要です。
+
+所有kernelはalacritty_terminal0.26.0（Apache-2.0、宣言MSRV1.85.0）、VTE0.15.0（Apache-2.0 OR MIT、宣言MSRV1.62.1）。std opt-in constructors/borrowed hooks/u32 main32-sub32、属性/行wrap/query stateを所有し、default/nativeと非stdを独立検査します。Cell24bytes/Row40bytesは今回Linux ABIでの観測で、他OSやRSSの保証ではありません。Cell flagsはu32、native_flags/native_mode_bits/ABI/optional serdeは製品wire/persistence形式ではありません。元wrappedはnative末尾cell marker診断、wrapped_from_previousが独立Row状態です。query callbackにhost/GUI/clipboardサービスは持たせません。
+
+URL解析はurl2.5.8を固定。packageのMSRV1.63とlocked transitive graphの最低版は別で、workspaceはRust1.100を使用します。依存license/lock/追加28packageの記録はquery workのt4-dependencies.json、所有source/hash/patch/更新noticeはtools/compat/terminalとvendor内にあります。width/parameter契約のxterm MIT noticeも保持しています。
+
+整形はcargo fmt -- --checkでworkspace memberを対象にします。--allは固定外部crateまで異なる規則で再整形するため付けません。foreign sourceはhash/patchで別途監査します。親T3は未完了。次にengineの実メモリ比較、継続session資源制御/Replica role/追加ANSI・history wire/PTYとOS検証を進め、正式性能は親T12で判定します。

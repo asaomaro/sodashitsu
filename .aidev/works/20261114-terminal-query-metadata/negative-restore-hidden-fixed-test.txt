@@ -1,0 +1,24 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.55s
+     Running tests/compat.rs (target/debug/build/sodashitsu-terminal/5228ae9a7182a38f/out/compat-5228ae9a7182a38f)
+
+running 1 test
+test fixed_original_matrix_and_split_checkpoint_replay ... FAILED
+
+failures:
+
+---- fixed_original_matrix_and_split_checkpoint_replay stdout ----
+
+thread 'fixed_original_matrix_and_split_checkpoint_replay' (3169895) panicked at crates/terminal/tests/compat.rs:191:13:
+assertion `left == right` failed: future query checkpoint Mirror6/query-appearance-decstr
+  left: (["\u{1b}[?9;2$y", "\u{1b}[?12;2$y", "\u{1b}[20;2$y", "\u{1b}[?66;2$y", "\u{1b}[?1002;2$y", "\u{1b}[?1006;2$y", "\u{1b}[?1016;2$y", "\u{1b}[?2026;2$y", "\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}", "\u{1b}[?997;2n", "\u{1b}P1$r0\"q\u{1b}\\", "\u{1b}[?997;1n"], Metadata { title: "", progress: None, cwd: None })
+ right: (["\u{1b}[?9;2$y", "\u{1b}[?12;2$y", "\u{1b}[20;2$y", "\u{1b}[?66;2$y", "\u{1b}[?1002;2$y", "\u{1b}[?1006;2$y", "\u{1b}[?1016;2$y", "\u{1b}[?2026;2$y", "\u{1b}]10;rgb:f8f8/f8f8/f2f2\u{7}", "\u{1b}[?997;2n", "\u{1b}P1$r0\"q\u{1b}\\"], Metadata { title: "", progress: None, cwd: None })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fixed_original_matrix_and_split_checkpoint_replay
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.18s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test compat`

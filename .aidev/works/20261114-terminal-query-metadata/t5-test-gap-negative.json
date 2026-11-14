@@ -1,0 +1,10 @@
+{
+  "injected_defect": "restore loses appearance subscription",
+  "old_test_exit": 0,
+  "fixed_test_exit": 101,
+  "fixed_test_runtime_assertion_failed": true,
+  "production_exact_bytes_restored": true,
+  "production_sha256": "dc7860d1e091b05e112168416bc68ad1d24e44154380a76bcd0ed3126e74ed82",
+  "test_exact_bytes_restored": true,
+  "test_sha256": "86c7b673d718f0691c6a2392e0b676a4c1cfed527f8f4cb2077124de6619cf34"
+}

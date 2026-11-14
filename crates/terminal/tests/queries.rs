@@ -203,3 +203,26 @@ fn context_and_notify_obey_operation_admission_and_sticky_poison() {
     s.reset();
     assert!(!s.is_poisoned());
 }
+
+#[test]
+fn windows_context_is_preserved_by_checkpoint_and_new_batch_reset() {
+    let context = QueryContext {
+        cwd_platform: CwdPlatform::Windows,
+        ..QueryContext::default()
+    };
+    let mut s = Session::new_with_context(Config::default(), context).unwrap();
+    s.write("\x1b]9;9;C:/a/../b\x07").unwrap();
+    assert_eq!(s.metadata().cwd_hint(), Some("C:\\b"));
+    let mut restored = Session::restore(&s.checkpoint().unwrap()).unwrap();
+    assert_eq!(restored.metadata(), s.metadata());
+    restored.write("\x1b]7;file://host/C:/Users/u\x07").unwrap();
+    assert_eq!(restored.metadata().cwd_hint(), Some("C:\\Users\\u"));
+    restored.reset();
+    restored
+        .write("\x1b]9;9;//server/share/a/../b/\x07")
+        .unwrap();
+    assert_eq!(
+        restored.metadata().cwd_hint(),
+        Some("\\\\server\\share\\b\\")
+    );
+}

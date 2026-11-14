@@ -1,4 +1,6 @@
-use sodashitsu_terminal::{Config, Session, WidthProfile};
+use sodashitsu_terminal::{
+    Appearance, Config, CwdPlatform, HexColor, QueryContext, Session, WidthProfile,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (width, expected_x) in [(WidthProfile::Mirror6, 5), (WidthProfile::Replica11, 7)] {
@@ -45,8 +47,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(attrs.underline && !attrs.blink && !attrs.overline);
     }
     assert_eq!(s.view().projection()?, restored.view().projection()?);
+    let mut context = QueryContext {
+        cwd_platform: CwdPlatform::Posix,
+        ..QueryContext::default()
+    };
+    context.palette.foreground = HexColor::from_source("#AaBbCc");
+    let mut s = Session::new_with_context(
+        Config {
+            cols: 8,
+            rows: 3,
+            scrollback: 8,
+            ..Config::default()
+        },
+        context,
+    )?;
+    s.write(
+        "\x1b]2;before\x07\x1b]9;4;1;42\x07\x1b]7;file:///tmp/soda%20smoke\x07\x1b[?2031h\x1b]10;",
+    )?;
+    let mut restored = Session::restore(&s.checkpoint()?)?;
+    context.palette.foreground = HexColor::from_source("#123456");
+    context.appearance = Appearance::Light;
+    for term in [&mut s, &mut restored] {
+        term.update_context(context)?;
+        term.write("?\x07\x1b[14t\x1b[16t\x1bP$qm\x1b\\")?;
+        term.notify_appearance_may_have_changed()?;
+        assert_eq!(
+            term.take_responses(),
+            [
+                "\x1b]10;rgb:1212/3434/5656\x07",
+                "\x1b[4;51;72t",
+                "\x1b[6;17;9t",
+                "\x1bP1$r0m\x1b\\",
+                "\x1b[?997;2n"
+            ]
+        );
+        assert_eq!(term.metadata().cwd_hint(), Some("/tmp/soda smoke"));
+        term.write("\x1bc")?;
+        term.notify_appearance_may_have_changed()?;
+        assert_eq!(term.metadata().title(), "before");
+        assert!(term.take_responses().is_empty());
+        term.reset();
+        assert_eq!(term.metadata().title(), "");
+        term.write("\x1b]10;?\x07")?;
+        assert_eq!(term.take_responses(), ["\x1b]10;rgb:AaAa/BbBb/CcCc\x07"]);
+    }
     println!(
-        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap; native diagnostics only"
+        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications; finite adoption only"
     );
     Ok(())
 }

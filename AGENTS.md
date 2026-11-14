@@ -40,6 +40,6 @@
 
 JSON境界を変更するときは `docs/compat.md` の「JSON値と応答の境界」を確認する。nativeでの数値検証とwire正規化を混同せず、replyの生成失敗でbad-lineやqueueを変更しない。Node/nativeのrelease往復は `./scripts/smoke --json-boundary`。
 
-端末状態コアは `docs/terminal-core.md` を先に読む。finite input Sessionをlive paneへ接続しない。native query出力を互換PTY応答として送らない。不変の原典47caseと属性/modeを含む92case/2width profileの既知差は tools/compat/terminal/known-differences.json。差が増減したら原典をrootで確認してから改訂する。
+端末状態コアは`docs/terminal-core.md`を先に読む。finite Sessionをlive paneへ接続しない。互換query/metadataは原典133case/2widthと50pathの比較範囲で検証し、実PTYの単一応答ownerとReplica roleは未結線。deprecated take_native_responsesはtake_responsesのalias。固定47/92caseも保持し、known-differences.jsonの差が増減したらrootで原典を確認してから改訂する。
 
 整形チェックはvirtual workspaceの`cargo fmt -- --check`を使う（全memberを対象）。`cargo fmt --all`はpath依存の固定外部sourceまで再帰するため使わない。owned alacrittyはupstream規約を保持し、tools/compat/terminal/kernel-sha256.json/patchで別途監査する。

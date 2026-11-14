@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use sodashitsu_terminal::{
-    Appearance, Color, Config, CwdPlatform, QueryContext, Session, WidthProfile,
+    Appearance, Color, Config, CwdPlatform, HexColor, QueryContext, Session, WidthProfile,
 };
 
 fn color(c: Color) -> (u32, i64) {
@@ -19,7 +19,8 @@ fn projection(s: &mut Session) -> Value {
         "attrs": p.cells.iter().map(|r| r.iter().map(|c| {let a=c.attributes;let(fm,f)=color(a.foreground);let(bm,b)=color(a.background);json!([fm,f,bm,b,a.bold,a.dim,a.italic,a.underline,a.blink,a.inverse,a.hidden,a.strikethrough,a.overline])}).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "links": p.cells.iter().map(|r| r.iter().map(|c| c.hyperlink.clone()).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "inputModes": {"bracketedPaste":p.bracketed_paste,"applicationCursorKeys":p.application_cursor_keys},
-        "alternate": p.alternate, "responses": s.take_responses()
+        "alternate": p.alternate, "responses": s.take_responses(),
+        "metadata": {"title":s.metadata().title(),"progress":s.metadata().progress(),"cwd":s.metadata().cwd_hint()}
     })
 }
 fn expected(c: &Value, profile: WidthProfile) -> Value {
@@ -35,7 +36,7 @@ fn expected(c: &Value, profile: WidthProfile) -> Value {
     json!({"dimensions":[s["cols"],s["rows"]],"cursor":[b["cursorX"],b["cursorY"]],
         "cells":lines.iter().map(|r|r["cells"].as_array().unwrap().iter().map(|c|{let glyph=c[0].as_str().unwrap();json!([if glyph.is_empty()&&c[1]!=0 {" "}else{glyph},c[1]])}).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "attrs":lines.iter().map(|r|r["cells"].as_array().unwrap().iter().map(|c|Value::Array(c.as_array().unwrap()[2..].to_vec())).collect::<Vec<_>>()).collect::<Vec<_>>(),
-        "links":s["activeLinks"].as_array().unwrap()[base..base+rows],"inputModes":s["inputModes"],"alternate":b["type"]=="alternate","responses":c["expected"]["responses"]})
+        "links":s["activeLinks"].as_array().unwrap()[base..base+rows],"inputModes":s["inputModes"],"alternate":b["type"]=="alternate","responses":c["expected"]["responses"],"metadata":{"title":c["expected"]["title"],"progress":c["expected"]["progress"],"cwd":c["expected"]["cwd"]}})
 }
 fn run(c: &Value, profile: WidthProfile, split: bool) -> Session {
     let mut context = QueryContext {
@@ -79,6 +80,13 @@ fn run(c: &Value, profile: WidthProfile, split: bool) -> Session {
             s.update_context(context).unwrap();
             s.notify_appearance_may_have_changed().unwrap();
         }
+        if op["palette"].is_string() {
+            context.palette.foreground = HexColor::from_source("#AaBbCc");
+            context.palette.background = HexColor::from_source("invalid");
+            context.palette.cursor = HexColor::from_source("#123456");
+            context.palette.ansi[1] = HexColor::from_source("#AbCdEf");
+            s.update_context(context).unwrap();
+        }
     }
     s
 }
@@ -86,6 +94,7 @@ fn native_full(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
     let v = s.view();
     (
         v.native_mode_bits(),
+        s.metadata(),
         [v.normal(), v.alternate()].map(|b| {
             (
                 b.cursor(),
@@ -104,10 +113,25 @@ fn native_full(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
         }),
     )
 }
+fn followup(r: &mut Session) -> (Vec<String>, sodashitsu_terminal::Metadata) {
+    assert!(r.take_responses().is_empty());
+    r.write("\x1b[?9$p\x1b[?12$p\x1b[20$p\x1b[?66$p\x1b[?1002$p\x1b[?1006$p\x1b[?1016$p\x1b[?2026$p\x1b]10;?\x07\x1b[?996n\x1bP$q\"q\x1b\\").unwrap();
+    let mut context = QueryContext {
+        cwd_platform: CwdPlatform::Posix,
+        appearance: Appearance::Light,
+        ..QueryContext::default()
+    };
+    r.update_context(context).unwrap();
+    r.notify_appearance_may_have_changed().unwrap();
+    context.appearance = Appearance::Dark;
+    r.update_context(context).unwrap();
+    r.notify_appearance_may_have_changed().unwrap();
+    (r.take_responses(), r.metadata())
+}
 #[test]
 fn fixed_original_matrix_and_split_checkpoint_replay() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../tools/compat/terminal/attributes-modes.json"
+        "../../../tools/compat/terminal/query-metadata.json"
     ))
     .unwrap();
     let known: Value = serde_json::from_str(include_str!(
@@ -115,7 +139,7 @@ fn fixed_original_matrix_and_split_checkpoint_replay() {
     ))
     .unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 92);
+    assert_eq!(cases.len(), 133);
     for (key, profile) in [
         ("Mirror6", WidthProfile::Mirror6),
         ("Replica11", WidthProfile::Replica11),
@@ -161,6 +185,17 @@ fn fixed_original_matrix_and_split_checkpoint_replay() {
                 json!(differences),
                 known[key][name],
                 "native differences changed {key}/{name}"
+            );
+            let live = followup(&mut s);
+            assert_eq!(
+                live,
+                followup(&mut split),
+                "future query split {key}/{name}"
+            );
+            assert_eq!(
+                live,
+                followup(&mut restored),
+                "future query checkpoint {key}/{name}"
             );
         }
     }
