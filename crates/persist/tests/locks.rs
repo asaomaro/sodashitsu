@@ -225,3 +225,23 @@ async fn wrong_parent_lease_and_invalid_retry_refuse() {
     assert_eq!(fs::read_dir(temp.0.join("a")).unwrap().count(), 0);
     assert_eq!(fs::read_dir(temp.0.join("b")).unwrap().count(), 0);
 }
+#[tokio::test]
+async fn lost_lock_permissions_preserve_lock_and_refuse_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    let e = run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        let lease = LockLease::acquire(ctx, &parent, Path::new("state"), LockOptions::default())?;
+        fs::set_permissions(root.join("state.lock"), fs::Permissions::from_mode(0o666)).unwrap();
+        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"never")?
+            .commit(ctx, Some(&lease))
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(e.kind, Kind::Permissions);
+    assert_eq!(e.effect, TargetEffect::None);
+    assert!(e.cleanup_incomplete);
+    assert!(temp.0.join("state.lock").exists());
+    assert!(!temp.0.join("state").exists());
+}

@@ -309,6 +309,27 @@ mod linux {
             }
         }
     }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn owner_loss_is_rejected_even_with_unchanged_identity_and_times() {
+            let own = file::current_uid().unwrap();
+            let meta = Metadata {
+                identity: Identity {
+                    device: 1,
+                    inode: 2,
+                },
+                file_type: FileType::Regular,
+                uid: own.wrapping_add(1),
+                mode: 0o600,
+                len: 8,
+                mtime: (0, 0),
+                ctime: (0, 0),
+            };
+            assert_eq!(check_meta(meta).unwrap_err().kind, Kind::WrongOwner);
+        }
+    }
 }
 #[cfg(target_os = "linux")]
 pub use linux::LockLease;

@@ -23,3 +23,9 @@
 - 決定: 終了済runtimeのhandle内でstartし、Tokioによる開始前closure破棄、callback未実行、WorkerLost/settled/slot/busy解放を確認するtestのみをT5へ追加。製品logicは変更しない。
 - 理由 / 代替案: started syscallのabort保証と区別して、guard lifecycleの実際の破棄経路を確認する。
 - 影響: T5対象のtest追加を明記しcross/final点検対象へ。根拠補完としてpinned Tokio runtime/blocking/pool.rsのshutdown/drainを主担当が直読（research A3の関連実装への追加lookup 1）。
+
+## D5: test工程で受入境界の試験を補完
+- 背景: AC照合でmissing errno/redaction、lock権限喪失、owner不一致の直接assertを補完する。
+- 決定: test工程の不足test追加として5件目file/9件目lock/owner検査unitを追加。製品logicは変更しない。owner変更の実chownは行わずmetadata注入で拒否分岐を検証、実owner変更競合は未検証とする。
+- 理由 / 代替案: 元source/live/stateへの書込みや権限変更を必要としない試験で、受入に対応する観測を増やす。
+- 影響: 全workspace 121 tests/0 failed/0 ignored（compile-fail 2を含む）。このtest差分も最終独立reviewへ渡す。crossは製品差分101b1beまで0件で完了済み。

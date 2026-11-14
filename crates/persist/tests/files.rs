@@ -174,3 +174,15 @@ async fn cancellation_stops_new_file_io() {
     cancel.settled().await;
     assert!(!temp.0.join("never").exists());
 }
+#[tokio::test]
+async fn missing_file_preserves_errno_without_path() {
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    let error = run(move |ctx| {
+        BoundedFile::open(ctx, &root.join("secret-name"), ReadPolicy::private(16)?)?.read(ctx)
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(error.os_code, Some(nix::libc::ENOENT));
+    assert!(!format!("{error:?}").contains("secret-name"));
+}
