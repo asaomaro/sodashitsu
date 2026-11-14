@@ -47,3 +47,16 @@
 - 決定: root補助fileの各readは65536bytes、超過は読めない補助fileとしてroot探索を続行/非rootにする。canonical OS pathがUTF8でない場合はrootとして採用しない。root path長は原典手書き.lengthのUTF16<=1024を維持する。これはZodのcode point長と区別する。
 - 理由 / 代替案: unbounded allocationやreplacement文字の別pathを承認鍵へ使うより、安全側に拒否する。巨大だが有効な.git file（gitdir後の65537空白）は旧root検出/Rust不採用の差を明示試験し、同値達成扱いにしない。
 - 影響: capture-configへ原典3modules(projectRoot/workspaceLabel/withTimeout)を型消去で追加し、実tempのfile load32/root13とgitConfigValue10を採取。body変更なし・原本hash記録・元repo/live/stateは不変更。T4対象へcapture/fixtureとstore_commonを追加（同work既存fixtureの拡張）。正常root12ケース/file32/config10は一致。将来hostのエラー表示/再読込設計へ差分を引き継ぐ。
+
+## D10: store APIで時刻と保存結果の責任を明示する
+- 背景: 共通Operationは固定persist Errorを持ち、domainのfuture/legacy/limitは別種別。IO errorをdomain payloadに閉じ込めるとTargetEffect/cleanup trackerの付与を失う。
+- 決定: WriteOperation/WriteOutcomeでdomain結果をflattenし、InProgressとcancel monitorを保つ。内部liftはPersistence Errorを必ず共通Operationの外側Errorへ戻し、tracker付与後にStoreErrorへ変換する。実rename失敗Unknownをdomain APIで確認する。cloneはWriterGateを共有。
+- 理由 / 代替案: future/limit等の未書換え判断と、rename結果不確定を同じ成功にしない。StoreErrorへ元のError本文/pathを入れない。
+- 影響: 決定時刻atはhostがUTC clockから取得して引数へ明示し、lock待機前にcaptureする。store内の新runtime/date依存は追加しない。保存schemaの1–40 code pointsを検証し、正常hostは原典同様の固定ISO millisを渡す。legacyの読込/trim方針は不変。生成bytesにも512/128KiB上限を掛け、元実装が書いた後に読めなくなる過大outputは書換え前に拒否する。
+- 状態の単一writer: StateStoreの別instance同時writeをsession所有の代替にせず、同じinstanceのcloneを使う。共通poolとbusyをqueued/取消後も実完了まで保持し、session lockの実証は上位hostに残す。ApprovalStoreは別instance間もLockLeaseでread-modify-replaceする。
+
+## D11: 保存先directoryの作成責任を区別する
+- 背景: T5点検者が承認/状態でParentDir::openとcreate_privateが異なる理由を質問。rootが原典acquire/writeFileAtomicを直読して回答した（指摘ではなく確認）。
+- 決定: 承認は既存sessionRootへlockをcreate-newし、directory自体が無ければ失敗。missing対応は承認fileの欠損。状態は元atomic helperがmkdir recursiveするため新規private directoryを作れる。
+- 理由 / 代替案: 原典の責任差を維持する。状態ではpinしたparentにread_atするため準備dirを読込前に作るが、取消でtarget commitは始めず、空準備dirが残り得る共通契約を継承する。
+- 影響: 上位session作成が承認directoryを準備する。state-dirを勝手にchmodせず、既存の不適切なowner/modeは共通層が拒否する。

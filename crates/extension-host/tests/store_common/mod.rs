@@ -54,3 +54,37 @@ pub async fn run<T: Send + 'static>(
         other => panic!("unexpected {other:?}"),
     }
 }
+pub async fn finish<T>(op: Result<sodashitsu_persist::operation::Operation<T>>) -> Result<T> {
+    match op.unwrap().wait().await {
+        Outcome::Finished(r) => r,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+pub async fn written(
+    op: sodashitsu_extension_host::store::StoreResult<
+        sodashitsu_extension_host::store::WriteOperation,
+    >,
+) -> sodashitsu_extension_host::store::StoreResult<sodashitsu_extension_host::store::WriteReport> {
+    use sodashitsu_extension_host::store::WriteOutcome;
+    match op?.wait().await {
+        WriteOutcome::Finished(result) => result,
+        WriteOutcome::CommitInProgress(pending) => pending.wait().await,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+pub fn text(value: &serde_json::Value) -> sodashitsu_protocol::raw_json::Utf16String {
+    use sodashitsu_protocol::raw_json::{Utf16String, parse_raw};
+    if let Some(value) = value.as_str() {
+        return Utf16String::from(value);
+    }
+    let raw = format!(
+        "\"{}\"",
+        value["$utf16"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| format!("\\u{:04x}", u.as_u64().unwrap()))
+            .collect::<String>()
+    );
+    parse_raw(&raw).unwrap().string_utf16(4096).unwrap()
+}

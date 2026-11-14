@@ -1,0 +1,26 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running tests/approval_store.rs (target/debug/build/sodashitsu-extension-host/0c87dd6845c79aba/out/approval_store-0c87dd6845c79aba)
+
+running 7 tests
+test invalid_decision_fields_never_create_records ... ok
+test busy_clone_cancelled_lock_wait_cannot_later_write ... ok
+test future_and_unreadable_are_preserved_and_corrupt_repaired ... ok
+test signature_tracks_access_and_replace_and_errors_keep_effect ... ok
+test original_read_and_mutation_oracles_match_real_files ... ok
+test independent_instances_read_latest_under_one_lease ... ok
+test retention_matches_iso_policy_and_legacy_refusal_preserves_bytes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/state_store.rs (target/debug/build/sodashitsu-extension-host/59fd304f323a29e9/out/state_store-59fd304f323a29e9)
+
+running 5 tests
+test queued_state_write_keeps_clone_busy_until_cancelled_worker_returns ... ok
+test invalid_keys_do_not_corrupt_valid_state ... ok
+test unreadable_is_preserved_and_missing_can_be_created_privately ... ok
+test original_state_read_oracle_preserves_utf16_and_fail_closed ... ok
+test original_state_mutations_match_and_over_limit_is_unchanged ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

@@ -27,7 +27,7 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       AC: AC2
       前提: 別workで共通persistを実装/検証/deliverし、公開contractとtestsをこのworkへ参照記録する。
       点検: 独立taskcheck（OS file/所有/permission/race）、local commit
-- [ ] T5: approval/stateの実store、lock/commit結果とbusyを結線
+- [x] T5: approval/stateの実store、lock/commit結果とbusyを結線
       対象: crates/extension-host/src/store/{approval,state,mod}.rs、tests/approval_store.rs/state_store.rs。research A3/A4/F8–F13、architecture operation契約。
       依存: T4
       AC: AC3, AC4
