@@ -20,3 +20,8 @@
 - [should][conv:-] WS rowのrequest_fixtureが固定NDJSON+method fragmentと一致するか検査していない。
 - [should][conv:-] stabilityで30分の一定負荷/corpus/rate/drainの情報を要求していない。
 - ラウンド1修正: WS fixture/fragmentの完全一致、stabilityの固定corpus/負荷/時刻/drainとraw sampling phaseを追加。修正部だけ旧版へ戻して回帰失敗→byte一致復元後pass（negative-inventory-final.txt）。
+
+ラウンド2: 前回2件の修正と今回差分を独立reviewerが再点検。CHECK: ok / FINDINGS: 0。通算must0/should2/nit0、未解決0。
+
+## 判定
+W0の準備受入を通過。WSのservice契約/Rust実装、formal性能比較、OS実機、全体ACの完了ではない。W1a binary codecは既存独立workと今回smokeで実証済みなので、W0 deliver後に親T1/T2だけ受入更新する。人間reviewは未実施。途中pushせず次workへ継続する。

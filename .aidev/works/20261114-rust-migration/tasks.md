@@ -29,16 +29,18 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
 
 ## タスク
 
-- [ ] T1: 契約/機能台帳、oracle/corpus、同条件性能 baseline を固定する（W0）。
+- [x] T1: 契約/機能台帳、oracle/corpus、同条件性能 baseline を固定する（W0）。
       対象: `tools/compat`, `tools/perf`, `docs/migration`（新規） / design E1〜E13、research A1〜A20
       依存: なし
       AC: AC3, AC4, AC5, AC13, AC14, AC16
       点検: protocol/安全に関わる実装は担当 work の taskcheck。文書は最後の cross/review。
-- [ ] T2: Rust binary codec と frame-inspect を独立実装し、旧 codec と比較する（W1a）。
+      証跡: 20261114-contract-baseline-inventory deliver、WS285/1140params/578入口/590原本hash/36tool tests/隔離6smokes。formal性能は未実施の準備受入。
+- [x] T2: Rust binary codec と frame-inspect を独立実装し、旧 codec と比較する（W1a）。
       対象: `crates/protocol`, `crates/sodactl`, `fixtures`（新規） / research A1、evidence/protocol-fixtures.json
       依存: T1
       AC: AC1, AC3, AC16
       点検: codec/CLI は担当 work の taskcheck。
+      証跡: 20261114-binary-frame-compat / 6eecc0b、decode288/encode12、crates/protocol/src/lib.rs、今回の隔離frame smokeもpass。
 - [ ] T3: terminal core/PTY の採用試験と adapter を OS ごとに実装する（W1b）。
       対象: `crates/terminal`, `crates/pty`（新規） / research A6〜A10
       依存: T1, T2

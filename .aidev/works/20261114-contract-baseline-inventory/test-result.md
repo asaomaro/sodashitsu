@@ -1,7 +1,7 @@
 # テスト結果: 契約・性能入力の準備
 
 ## 実行したもの
-- Node output tests 4、Python compat validator tests 8、perf protocol tests 15、Linux collector tests 5: 合計32 passed / 0 failed / 0 skipped。
+- Node output tests 4、Python compat validator tests 9、perf protocol tests 18、Linux collector tests 5: 合計36 passed / 0 failed / 0 skipped。
 - WS285method/1140合成params、578入口、5既知証跡hash、590原本hashを検証。source再生成とperf入力再生成がbyte一致。
 - Rustコード/Cargo/toolchainは810a53aから無変更。直前flow workの全48tests/clippy/release build合格を継承し、同一全体テストを重複実行しない。fmt --checkは再確認pass。
 - 独立した作業フォルダでrelease buildと6入口smokeを実行（後節）。
@@ -285,3 +285,90 @@ contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 case
 performance protocol/corpus: regeneration matches
 smoke: pass (exit 0, 6 本)
 ```
+
+## 最終review修正のnegative control
+
+```text
+$ python3 tools/compat/test_check.py CheckerTests.test_missing_ws_fixture_or_fragment_is_rejected
+F
+======================================================================
+FAIL: test_missing_ws_fixture_or_fragment_is_rejected (__main__.CheckerTests.test_missing_ws_fixture_or_fragment_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/compat/test_check.py", line 67, in test_missing_ws_fixture_or_fragment_is_rejected
+    self.assertNotEqual(self.run_check().returncode, 0)
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 1 test in 0.073s
+
+FAILED (failures=1)
+
+restored SHA256 c5f6280bdb6d4f515cb86b7ae55e0b6783b58ef8e5a7f029819ee357a558640b
+
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_stability_constant_workload_and_corpus_are_required ProtocolTests.test_stability_wrong_rate_or_duration_and_sampling_phase_rejected
+FF
+======================================================================
+FAIL: test_stability_constant_workload_and_corpus_are_required (__main__.ProtocolTests.test_stability_constant_workload_and_corpus_are_required)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 123, in test_stability_constant_workload_and_corpus_are_required
+    with self.assertRaises((ValueError, KeyError)): p.validate(changed, conditions)
+AssertionError: (<class 'ValueError'>, <class 'KeyError'>) not raised
+
+======================================================================
+FAIL: test_stability_wrong_rate_or_duration_and_sampling_phase_rejected (__main__.ProtocolTests.test_stability_wrong_rate_or_duration_and_sampling_phase_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 128, in test_stability_wrong_rate_or_duration_and_sampling_phase_rejected
+    with self.assertRaises(ValueError): p.validate(record, conditions)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.015s
+
+FAILED (failures=2)
+
+restored SHA256 992d5b0cde4c192e65305220c3095da8713500dee4884ca00d768208f3ec8be8
+
+$ python3 tools/perf/test_protocol.py ProtocolTests.test_stability_sampling_phase_drift_with_same_duration_rejected
+F
+======================================================================
+FAIL: test_stability_sampling_phase_drift_with_same_duration_rejected (__main__.ProtocolTests.test_stability_sampling_phase_drift_with_same_duration_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_protocol.py", line 140, in test_stability_sampling_phase_drift_with_same_duration_rejected
+    with self.assertRaises(ValueError): p.validate(record, conditions)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (failures=1)
+```
+
+## 修正後の起動確認
+実装commit 8bf7676を外部worktreeへcheckoutし6本を再実行。コード/fixtureの作業差分なし、進捗文書だけ別途review対象。configはbyte一致復元。
+
+```text
+smoke: 20261114-contract-baseline-inventory
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-contracts-smoke-final-rucey3w2/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+smoke: pass (exit 0, 6 本)
+```
+
+## 最終判定
+AC1–AC4の準備範囲を通過。独立最終review should2件を追加commitで修正し再点検後0件。36tool tests/隔離smoke6本、元source590hashを確認。人間review未実施。

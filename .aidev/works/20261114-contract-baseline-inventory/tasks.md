@@ -18,7 +18,7 @@ W0準備の一つのwork。source/schema inventory→その他入口/evidence→
       依存: T2
       AC: AC3, AC4
       点検: manifest validatorは独立taskcheck、cross/最終review、local commit
-- [ ] T4: 全チェック/外部smoke/最終reviewと全体準備台帳同期（test/review/deliver工程）
+- [x] T4: 全チェック/外部smoke/最終reviewと全体準備台帳同期（test/review/deliver工程）
       対象: 現work test-result/review、全体tasks.md T1と完了したbinary T2の証跡参照、docs/migration/progress.md（新規）。
       依存: T3
       AC: AC4

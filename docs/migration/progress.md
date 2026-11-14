@@ -1,0 +1,20 @@
+# Rust移行の段階受入
+
+全体の正典は[requirements](../../.aidev/works/20261114-rust-migration/requirements.md)と[tasks](../../.aidev/works/20261114-rust-migration/tasks.md)。準備や独立libraryの検証を、稼働server/製品全体の完成として扱わない。
+
+| 段階 | 範囲 | 状態・根拠 |
+|---|---|---|
+| W0 / T1 | 契約・機能・基準入力 | 準備受入済み（20261114-contract-baseline-inventory）。WS285method/1140params、全578入口、590source hash。[台帳](contracts.md)・[性能条件](performance.md)。serviceのauth/response/eventsは未取得、formal比較未実施 |
+| W1a / T2 | binary codec / frame-inspect | 独立実装と旧oracle decode288/encode12を検証済み。[証跡](../../.aidev/works/20261114-binary-frame-compat/test-result.md)。全体T2へ受入反映済み。server接続の完成ではない |
+| W1b / T3 | terminal/PTY採用試験 | 未着手 |
+| W2a / T4 | extension host | line/process/launch/flowのlibraryと実Node/native fixtureを検証済み。JSON/routing/approval/scope/pump/restartは未完了 |
+| W2b / T5 | JS/native package | 未着手 |
+| W3a / T6 | domain/persist/auth/read-only server | 未着手 |
+| W3b / T7 | PTY所有/更新/再接続 | 未着手 |
+| W3c / T8 | agent/graph/usage/ask/display/schedule/workspace/remote | 未着手 |
+| W4 / T9 | CLI/TUI機能群 | 診断CLIのみ。製品のCLI/TUIは未移植 |
+| W5a/b / T10 | native desktop / WebView | 未着手 |
+| W5c / T11 | media / Python接続 | 未着手。既存Python維持方針 |
+| W6 / T12 | 統合・OS・性能・配布・切戻し | 未着手。計画停止は方針承認済みだが稼働適用未実施 |
+
+参照元はHEAD `176b20258b2082fa92b70abebc07e08e3023caef`の原典source。初回稼働distとの同値やformal性能は推定しない。途中pushせず、検証/点検済みtaskごとのlocal commitを保ち、利用者判断が必要な場合以外は次の未完了taskへ継続する。

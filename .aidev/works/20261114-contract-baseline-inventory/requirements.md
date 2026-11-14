@@ -9,10 +9,10 @@
 対象外: 各serviceのRust移植、全メソッドのresponse/error/event/auth意味の完成、実環境変更、formal性能の合格判定。未取得項目はunmapped/nullとして残し、schemaからservice契約を推測しない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 固定HEAD/hashのMETHOD_SCHEMASを原典TSから隔離変換・実行し、全runtime method keyを欠落なく記録する。paramsのnull/配列/空object/合成ID入力を元schemaで検証し、schemaVersion/sourceCommit/sourceFileSha256/oracleRuntime/caseId/request/expected/normalization/limitationsを保持する。
-- [ ] AC2: HTTP/CLI/保存形式/機能入口をsource anchorとともに台帳化し、未検証のauth/response/events/OSは未取得と明示する。規定の台帳列id/transport/method_or_path/source/request_fixture/response_fixture/error_fixtures/events/auth_scope/owner/os/stage/statusを持つ。生成の対象範囲と検出できない入口を記録する。
-- [ ] AC3: binary/line/process/launch/flowの既存検証証跡を台帳から辿れる。formal性能の固定条件と予備計測3回を区別し、入力corpus/実行manifest/30回latency・起動/p95の再利用可能な採取手順を整える。予備値をformal合格や新旧比較として扱わない。
-- [ ] AC4: 再生成の決定性・schema/列/参照整合・fixture入力の機密不使用を検証し、fmt/clippy/tests/build/smokeと独立レビューを通す。W0の準備完了と全体ACの実証未完了を区別して受入台帳を同期する。
+- [x] AC1: 固定HEAD/hashのMETHOD_SCHEMASを原典TSから隔離変換・実行し、全runtime method keyを欠落なく記録する。paramsのnull/配列/空object/合成ID入力を元schemaで検証し、schemaVersion/sourceCommit/sourceFileSha256/oracleRuntime/caseId/request/expected/normalization/limitationsを保持する。
+- [x] AC2: HTTP/CLI/保存形式/機能入口をsource anchorとともに台帳化し、未検証のauth/response/events/OSは未取得と明示する。規定の台帳列id/transport/method_or_path/source/request_fixture/response_fixture/error_fixtures/events/auth_scope/owner/os/stage/statusを持つ。生成の対象範囲と検出できない入口を記録する。
+- [x] AC3: binary/line/process/launch/flowの既存検証証跡を台帳から辿れる。formal性能の固定条件と予備計測3回を区別し、入力corpus/実行manifest/30回latency・起動/p95の再利用可能な採取手順を整える。予備値をformal合格や新旧比較として扱わない。
+- [x] AC4: 再生成の決定性・schema/列/参照整合・fixture入力の機密不使用を検証し、fmt/clippy/tests/build/smokeと独立レビューを通す。W0の準備完了と全体ACの実証未完了を区別して受入台帳を同期する。
 
 ## 制約 / 未確定
 原本repo/稼働系/state/pane不変更。出力に実際の利用者環境/会話/tokenは使わない。unknownやblockedを成功扱いにしない。

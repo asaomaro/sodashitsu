@@ -1,7 +1,10 @@
 {
-  "snapshotCommit": "f47d5ef5a9f646ac3c32a8bc14c37c3441139ae5",
-  "worktree": "/tmp/soda-contracts-smoke-worktree-je8qvryt/worktree",
-  "productDiffEmpty": true,
+  "snapshotCommit": "8bf76766b3abf391afc1710d651adb144d2cf14f",
+  "worktree": "/tmp/soda-contracts-smoke-final-rucey3w2/worktree",
+  "productCodeAndFixturesClean": true,
+  "untrackedDocumentation": [
+    "docs/migration/progress.md"
+  ],
   "exitCode": 0,
   "targetDir": "/workspaces/sodashiitsu-rust/target"
 }
