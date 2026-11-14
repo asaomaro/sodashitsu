@@ -57,3 +57,8 @@ tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
 .aidev/works/20261114-linux-process-spawn-ownership/*.json -text
 .aidev/works/20261114-linux-process-spawn-ownership/positive-*.txt -text whitespace=-blank-at-eof
 .aidev/works/20261114-linux-process-spawn-ownership/t1-lib-tests*.txt -text whitespace=-blank-at-eof
+
+# Preserve session schema oracle/provenance and raw cargo diagnostics.
+tools/compat/session/*.json -text
+.aidev/works/20261114-session-domain/*.json -text
+.aidev/works/20261114-session-domain/t2-tests*.txt -text whitespace=-blank-at-eof

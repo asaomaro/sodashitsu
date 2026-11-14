@@ -17,7 +17,7 @@ flowchart LR
 ## モジュールと責務
 - crates/domain/src/lib.rs: public document/Error/固定budget、parse前depth走査とparse後全node計数/finite数値。成功Valueをprivate所有、as_value/into_value/to_jsonだけ公開。
 - crates/domain/src/schema.rs: object Field/check helper、必須/optional/default、strict/strip。layout/tab/workspace/rootを組み立て、関連plugin/view/assistantも検証する。
-- crates/domain/src/scalars.rs: UTF16長、ASCII regexの終端LF、UUID/version/variant、assistant base36 name/kind/launchSettingsの値制約。
+- crates/domain/src/scalars.rs: Unicode codepoint長、ASCII regexの終端LF拒否、UUID/version/variant、assistant base36 name/kind/launchSettingsの値制約。
 - tools/compat/session/capture.mjs/oracle.json: rootによるfrozen AST抽出の独立比較入力。runtime crateへ依存しない。
 - crates/domain/tests/session.rs: 全oracleの受理/正規化比較とbudget/JSON境界。examples/session_smoke.rs: release corpusの実読み込み検証。外部fixtureだけを読む。
 

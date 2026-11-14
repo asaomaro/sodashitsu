@@ -68,13 +68,20 @@ add('assistant-uppercase',(s,w)=>w.assistant={...binding,deviceId:uuid.toUpperCa
 for(const [field,v] of [['name','asst-bad'],['kind','unknown'],['extra',1],['paneId','p1'],['launchSettings',{}],['launchSettings',{effort:'high',model:'model:test'}],['launchSettings',{model:'bad model'}],['launchSettings',{extra:1}],['sessionId','bad space'],['lastInstanceId',uuid]])add('assistant-'+field+'-'+cases.length,(s,w)=>w.assistant={...binding,[field]:v});
 // Every required/optional shape is probed independently, including nested rescue.
 for(const [scope,fields] of [['root',['savedAt','groups','workspaces','focus']],['workspace',['assistant','id','label','autoLabel','groupId','repoKey','isLinkedWorktree','worktreeKey','representative','cwd','projectDir','activeTabId','tabs']],['tab',['id','label','focusedPaneId','zoomedPaneId','layout','nativeView','plugin','perspective','displayPaneId','views','panes']],['pane',['virtual','id','label','cwd','shell','status','agentSession','agentSessionHistory']]])for(const field of fields)for(const value of [null,42,false,[],{}])add(`${scope}-${field}-${JSON.stringify(value)}`,(s,w,t,p)=>({root:s,workspace:w,tab:t,pane:p}[scope][field]=value));
-for(const id of ['00000000-0000-0000-0000-000000000000','ffffffff-ffff-ffff-ffff-ffffffffffff','00000000-0000-1000-8000-000000000001','00000000-0000-8000-b000-000000000001','00000000-0000-9000-8000-000000000001','00000000-0000-4000-7000-000000000001',uuid+'\n'])add('uuid-'+id,(s,w,t)=>t.views=[{...view,id}]);
+for(const id of ['00000000-0000-0000-0000-000000000000','ffffffff-ffff-ffff-ffff-ffffffffffff','FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF','00000000-0000-1000-8000-000000000001','00000000-0000-8000-b000-000000000001','00000000-0000-9000-8000-000000000001','00000000-0000-4000-7000-000000000001',uuid+'\n'])add('uuid-'+id,(s,w,t)=>t.views=[{...view,id}]);
 for(const v of [null,{}, {kind:'x',sessionId:'id'}, {kind:'x',sessionId:'id',reportedAt:9007199254740993}])add('agent-ref-'+cases.length,(s,w,t,p)=>p.agentSession=v);
 for(const v of [[],[{id:'g',label:'',collapsed:false,extra:1}],[{id:'g',label:'x'}]])add('groups-'+cases.length,s=>s.groups=v);
 for(const field of ['id','extensionKey','display','paneId','target','placement','viewId'])add('view-missing-'+field,(s,w,t)=>{const v={...view};delete v[field];t.views=[v];});
 for(const effort of ['','none','minimal','low','medium','high','xhigh','max','ultra','bad'])add('effort-'+effort,(s,w)=>w.assistant={...binding,launchSettings:{effort}});
 for(const id of ['00000000-0000-0000-0000-000000000000','ffffffff-ffff-ffff-ffff-ffffffffffff','ABCDEFAB-CDEF-4ABC-8ABC-ABCDEFABCDEF'])add('assistant-device-'+id,(s,w)=>w.assistant={...binding,deviceId:id,name:'asst-'+BigInt('0x'+id.replaceAll('-','')).toString(36)});
-const data={referenceHead:git('rev-parse','HEAD'),node:process.version,zod:createRequire(join(ref,'packages/server/package.json'))('zod/package.json').version,sources,cases};
+for(const n of [4096,4097])add('project-codepoints-'+n,(s,w)=>w.projectDir='😀'.repeat(n));
+for(const field of ['repoGroups','layout'])add('proto-record-'+field,s=>{const record=JSON.parse('{"__proto__":42,"constructor":"kept"}');s[field]=field==='layout'?{top:[],groups:JSON.parse('{"__proto__":42,"constructor":[]}'),ungrouped:[]}:record;});
+const differences=[];
+for(const [name,raw] of [
+ ['unpaired-surrogate',String.raw`{"schema":1,"savedAt":"\ud800","workspaces":[],"focus":null}`],
+ ['nonfinite-unknown',String.raw`{"schema":1,"savedAt":"","workspaces":[],"focus":null,"unknown":1e400}`],
+]) {const result=schema.safeParse(JSON.parse(raw));assert(result.success);differences.push({name,raw,sourceAccepted:true,sourceOutputJson:JSON.stringify(result.data),rustError:'InvalidJson',reason:'Rust JSON value boundary rejects unpaired surrogate or nonfinite number without silently changing saved data'});}
+const data={referenceHead:git('rev-parse','HEAD'),node:process.version,zod:createRequire(join(ref,'packages/server/package.json'))('zod/package.json').version,sources,cases,differences};
 await writeFile(out,JSON.stringify(data,null,2)+'\n');
 assert.equal(git('status','--porcelain','--untracked-files=no'),'');
 console.log(JSON.stringify({cases:cases.length,accepted:cases.filter(x=>x.accepted).length,sources:sources.length}));

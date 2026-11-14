@@ -69,7 +69,10 @@
   ],
   "zodRegexPath": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/regexes.js",
   "zodRegexSha256": "24fc98f6fc9175e50ff29d28b040e3b4ac5650de19914d45ee27b853d367ecc6",
-  "oracleSha256": "37b36c1685fc618c9b412c82ea31942584e5599de1cb795f47341b72febe615a",
-  "cases": 324,
-  "accepted": 94
+  "oracleSha256": "4db5390981123941e8c20bb22d26449f8a005b3cd1c02dd9d427f9cef135ae0f",
+  "cases": 329,
+  "accepted": 97,
+  "explicitJsonBoundaryDifferences": 2,
+  "zodChecksSha256": "bc42543274218aa7ef72192b3218d2a4a399e53df8de240a04d9ff275096f563",
+  "zodSchemasSha256": "e632b655441418f0593153abc6809fd81cf3e0782d810622d0a4fa50ef6e182e"
 }

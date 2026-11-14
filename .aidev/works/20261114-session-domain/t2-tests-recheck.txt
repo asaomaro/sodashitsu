@@ -1,0 +1,25 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-domain/b26f193837ea5825/out/sodashitsu_domain-b26f193837ea5825)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (target/debug/build/sodashitsu-domain/9e18d5ce26b97eae/out/session-9e18d5ce26b97eae)
+
+running 5 tests
+test duplicate_keys_and_binary64_match_json_parse ... ok
+test malformed_json_errors_do_not_expose_values ... ok
+test explicit_source_json_boundary_differences_fail_closed ... ok
+test frozen_schema_acceptance_and_normalization ... ok
+test byte_depth_and_node_budgets_include_unknown_values ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests sodashitsu_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
