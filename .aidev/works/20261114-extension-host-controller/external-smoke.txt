@@ -1,30 +1,30 @@
 smoke: 20261114-extension-host-controller
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke
 smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --lines
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --lines
 smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --process
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --process
 process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --launch
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --launch
 launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
 launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
 explicit custom runtime executed: True
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --flow
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --flow
 flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --contracts
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --contracts
 contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
 performance protocol/corpus: regeneration matches
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --requests
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --requests
 request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --input
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --input
 input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --persist
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --persist
 persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
 persistence_smoke: release two-process read/modify/write passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --config
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --config
 config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --json-boundary
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --json-boundary
 JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
-$ cd /tmp/soda-controller-external-0moridra/worktree && ./scripts/smoke --controller
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --controller
 controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
 smoke: pass (exit 0, 12 本)

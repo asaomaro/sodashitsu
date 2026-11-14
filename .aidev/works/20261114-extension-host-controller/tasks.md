@@ -36,7 +36,7 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: T5
       AC: AC1, AC2, AC3, AC4, AC5, AC6
       点検: fixture/docsはcross/finalへ集約、targeted release smoke後local commit
-- [ ] T7: 全体検証/独立最終review/着地（test/reviewで消化）
+- [x] T7: 全体検証/独立最終review/着地（test/reviewで消化）
       対象: 現work test-result/review/evidence/walkthrough、workspace fmt/clippy/tests/default/release、外部worktree全configured smoke、source/oracle再採取hash/依存確認。
       依存: T6, T8
       AC: AC1, AC2, AC3, AC4, AC5, AC6

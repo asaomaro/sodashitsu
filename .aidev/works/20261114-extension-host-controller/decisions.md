@@ -131,3 +131,9 @@
 - 決定: finishedはslot回収/exit/logを反映した後request_reconcileを呼ぶ。正常終了登録のExitedはstart_oneの既存判定で維持し、空いた枠を必要とする他のeligible登録を再評価する。古いrunのclosing解放でも現在世代に空きができるため、通知だけで終わらせない。
 - 理由 / 代替案: 周期的な全reconcileを追加するより、実際の資源回収イベントでdirtyを立てる。5秒pollの偶然の再読込みに依存しない。APIのreloadや設定変更で試験を成立させない。
 - 影響: T8をreview修正のtaskとして追加し、T7のtest/review完了はそれにも依存させた。既存33件fixtureを共通化、1件だけファイルgateで正常終了させ、approval signature不変のまま次の登録起動とExited保持を実子で検証する。fix-only revertと独立taskcheck/再review、全体test/smokeを改めて通す。
+
+## D23: controller層をlocal着地し、次はT3 terminal採用試験へ継続
+- 背景: T1–T6/T8実装とT7検証が完了し、最終must1の修正後206tests/外部12smoke/独立再review0を満たした。親の製品移行全体は未完了で、利用者はwork deliverで止めず全未完了taskへ継続するよう指示している。
+- 決定: controller workのみを段階受入し、parent T4は実サービス/製品結線が残るため未完了のまま証跡を追記する。次は依存T1/T2を満たす未着手T3のterminal core/PTY採用試験から、別full/autonomous aidev workで進める。技術候補は採用済み親設計を入力に実装前調査で検証し、OS実機の未検証を完成扱いしない。
+- 理由 / 代替案: NoServicesとlibrary成功を製品の全service/GUI/配布完成へ読み替えない。新しいremoteや公開先を作らず、全task完了までpushしない利用者方針を維持する。
+- 影響: 今回のlocal task履歴は保持しsquash/rebaseしない。review差戻しで追加したT8は独立taskcheckと全体再test/元reviewerの不変条件再reviewを通した。crossは規定2round完了済み、最終再reviewでも結合条件を点検した。最終approve reviewの通算mustは1を記録する。

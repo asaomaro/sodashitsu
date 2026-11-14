@@ -1,11 +1,9 @@
 {
   "base": "20d6374",
-  "head": "a6fd879d58b3bddc2ca4748601b9a1105ef76e7b",
-  "excludes": [
-    ".aidev/"
-  ],
+  "product_head": "c22fee4",
+  "scope": "base to working tree, excluding .aidev; includes final progress documentation",
   "files_changed": 29,
-  "insertions": 13243,
+  "insertions": 13378,
   "deletions": 20,
   "files": [
     {
@@ -70,7 +68,7 @@
     },
     {
       "path": "crates/extension-host/src/controller/runtime.rs",
-      "insertions": 1659,
+      "insertions": 1661,
       "deletions": 0
     },
     {
@@ -120,7 +118,7 @@
     },
     {
       "path": "crates/extension-host/tests/controller_runtime.rs",
-      "insertions": 1258,
+      "insertions": 1391,
       "deletions": 0
     },
     {

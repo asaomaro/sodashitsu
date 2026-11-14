@@ -51,6 +51,7 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
       依存: T1, T2
       AC: AC6, AC8, AC9
       点検: protocol/process/承認は担当 work の taskcheck。
+      部分証跡: 20261114-extension-host-controller / c22fee4、controller libraryのapproval/scope/recheck/UUID/epoch/restart/有限pump/保存追跡を独立検証。全体206tests/外部12smoke、最終must1修正/再review0。実サービス/長時間async adapter、package/製品server結線は後続で、部分成功だけでは全体ACをチェックしない。
 - [ ] T5: manifest1互換と native manifest2 の inert 導入/配布を実装する（W2b）。
       対象: `crates/plugin-package`, `examples`（新規） / research A14、design「native 拡張パッケージ」
       依存: T4

@@ -1,7 +1,7 @@
 # テスト結果: 拡張host controller
 
 ## 実行したもの
-- `cargo test --workspace --all-features`: 205 passed / 0 failed / 0 ignored。`workspace-tests.txt`に全出力。
+- 修正後 `cargo test --workspace --all-features`: 206 passed / 0 failed / 0 ignored。`workspace-tests.txt`に全出力。修正前205件の出力はt7-round1-workspace-tests.txt。
 - workspace fmt/clippy（全features/targets、warnings拒否）、default featureなしcheck成功。rawはworkspace-fmt/clippy/default.txt。
 - release全workspace/allfeatures/alltargets成功（workspace-release.txt）。外部detached worktreeの12 smoke成功（external-smoke.txt/env.json）、root設定のbytes復旧を確認。
 - 原典HEAD/8source hash/追跡file cleanとcontroller oracleの再採取・全bytes一致。`oracle-regeneration.json`。100exit/28gate/36scope/20retry/1032UTC/display limits。
@@ -220,3 +220,40 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; fin
 ```
 
 fix-only revertで31対32が失敗、元bytes/hash39817fdffa75fa4c5c9e4b32c18784b0d9d0b26c3a406d8c6cd9503eca829dcaへ厳密復旧後pass。関連runtime 18 passed/0failed、clippy成功。修正後の全workspace/external smokeと独立再reviewはこれから実施する。
+
+## review修正後の全体再検証
+
+206passed/0failed/0ignored、fmt/clippy/default/release成功。c22fee4の外部worktree `/tmp/soda-controller-external-7bfnlxw8/worktree` で12smoke成功、root設定bytes復旧。修正前のsmokeはround1-external-smoke.txt/env.jsonへ保持。
+
+```text
+smoke: 20261114-extension-host-controller
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --requests
+request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --input
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --persist
+persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
+persistence_smoke: release two-process read/modify/write passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
+$ cd /tmp/soda-controller-external-7bfnlxw8/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+smoke: pass (exit 0, 12 本)
+```

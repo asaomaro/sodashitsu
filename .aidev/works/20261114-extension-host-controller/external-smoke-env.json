@@ -1,6 +1,6 @@
 {
-  "head": "a6fd879d58b3bddc2ca4748601b9a1105ef76e7b",
-  "external_worktree": "/tmp/soda-controller-external-0moridra/worktree",
+  "head": "c22fee4bce1cd25d0c5b256bcb7075f040c103f3",
+  "external_worktree": "/tmp/soda-controller-external-7bfnlxw8/worktree",
   "root": "/workspaces/sodashiitsu-rust",
   "commands": 12,
   "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",

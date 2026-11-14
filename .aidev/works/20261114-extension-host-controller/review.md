@@ -33,3 +33,6 @@ cross round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。新public Resou
 - [must][conv:-] controller/runtime.rs:936 / :1304 実子枠の解放がdirtyを立てず、32起動+1OverLimitの1正常終了後も31running/1OverLimit/1Exitedで停滞する / 対応: codingへ差戻し。正常Exitedを維持した空枠再評価と実子回帰をT8として追加する。reviewer /root/controller_final_review、限定reproは/tmp/soda-final-review-0eswr1fx/src/main.rs、rawを現workへ保存。
 
 T8 taskcheck round1: /root/request_raw_taskcheck CHECK ok / FINDINGS0。finished→dirty/Notify→maintenance→start_oneのExited保護/他登録起動を点検。runtime18testsとclippy成功、negative-capacity-reclaim.txtでfixのみrevert時31対32失敗、厳密復旧して同じ実子gate回帰pass。最終review round1の修正をlocal commitし、全体testと同じ不変条件の独立再reviewへ進む。
+
+## ラウンド2（独立再review）
+/root/controller_final_review CHECK ok / FINDINGS0。c22fee4の修正差分と、admission/closing回収→finished→dirty→maintenance→start_oneのExited維持/OverLimit再評価という不変条件全体を再点検。206tests/0failed/0ignored、fmt/clippy/default/release、修正版c22fee4の外部12smoke成功。最終reviewの通算はmust1（修正済）、should0/nit0。T7の検証/独立点検を完了しlocal deliverへ進む。
