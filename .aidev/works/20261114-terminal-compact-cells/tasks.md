@@ -12,7 +12,7 @@ tag/論理bit31・COW/clone/drop/guard unwind/SendSync、NoneとSome(empty)、cu
       依存: なし
       AC: AC1, AC3, AC4, AC5
       点検: taskcheck（実入力/Ready/CPU/PSS/old-new baseline出所/失敗回収）、serdegold原典330はrootで照合、local commit。Cell本体はまだ変えない
-- [ ] T2: provenanceを保つ16byte storageと所有テスト
+- [x] T2: provenanceを保つ16byte storageと所有テスト
       対象: third_party/alacritty_terminal/src/term/cell/storage.rs（新規）、cell.rsへのcfg(test) module入口のみ、kernel-sha256.json/kernel.patch、SODASHITSU.md。research A1/A7、architecture所有guard。
       依存: T1
       AC: AC2, AC3, AC5

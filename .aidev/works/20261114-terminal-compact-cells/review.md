@@ -13,3 +13,5 @@ T1 root途中検証: rich生成でJS二重escapeを検出しJSON.stringifyへ修
 ## タスク点検ログ
 
 T1 R1 CHECK ok/FINDINGS0。serde330/3checks、35perf tests、Node/Rust12trial rich smoke、paired8trial、clippy成功。old Cell/source hash不変の間にrich対応baseline artifactをSHA名で保持。元gold330/機能47/92/133/50pathを変更せず、比較器の役割/入力/カウンタ/失敗記録を独立点検。
+
+T2 R1 CHECK ok/FINDINGS0。test-only private storageの全unsafe/strong count/union tag/logical bit31/guard/COW/Weak/SendSyncを独立点検。元kernel132+新storage9=141lib成功後、Weak/unwind追加の最終10storageが通常/Miri strict/ASANで成功。clone retainを省くmutation controlは対象Weak assertionでruntime失敗しexact bytes/hash復旧・全10Miri成功。runtimeのCellはまだ24byte。

@@ -1,0 +1,16 @@
+{
+  "all_hashes_match": true,
+  "files": 29,
+  "patch_exact": true,
+  "changed_files": [
+    "Cargo.toml",
+    "src/event.rs",
+    "src/grid/row.rs",
+    "src/grid/storage.rs",
+    "src/term/cell.rs",
+    "src/term/mod.rs",
+    "src/term/query.rs",
+    "src/term/cell/storage.rs"
+  ],
+  "new_storage_scope": "test-only; active Cell still24"
+}

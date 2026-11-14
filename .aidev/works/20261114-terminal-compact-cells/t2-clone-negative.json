@@ -1,0 +1,9 @@
+{
+  "scope": "mutation control on new test-only storage, not a previous product bug",
+  "fix_only_removed": "rare clone strong-count retain",
+  "negative_exit": 101,
+  "runtime_assertion_failed": true,
+  "exact_bytes_restored": true,
+  "storage_sha256": "e2203e7b0f5818e06022ea7248d1a70c4e8c48ec39b17372e90af0d37e2e259a",
+  "restored_all10_miri_exit": 0
+}

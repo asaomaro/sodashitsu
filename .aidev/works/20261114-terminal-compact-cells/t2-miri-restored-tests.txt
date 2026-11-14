@@ -1,0 +1,17 @@
+
+running 10 tests
+test term::cell::storage::tests::all_32_flag_bits_survive_promotion_clone_and_demotion ... ok
+test term::cell::storage::tests::common_cells_are_16_bytes_and_keep_native_color_values ... ok
+test term::cell::storage::tests::copy_on_write_isolates_colors_marks_and_high_flags ... ok
+test term::cell::storage::tests::cross_thread_mutation_does_not_change_shared_payload ... ok
+test term::cell::storage::tests::each_clone_releases_its_own_count ... ok
+test term::cell::storage::tests::extra_only_restore_preserves_character_colors_and_full_flags ... ok
+test term::cell::storage::tests::known_flags_stay_local_without_cloning_extra_data ... ok
+test term::cell::storage::tests::none_and_some_empty_are_distinct_and_clearing_can_demote ... ok
+test term::cell::storage::tests::restore_guard_recovers_after_panicking_shared_mutation ... ok
+test term::cell::storage::tests::weak_dissociation_and_panicking_demotion_restore_valid_storage ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 132 filtered out; finished in 1.70s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/miri-compact/miri/x86_64-unknown-linux-gnu/debug/build/alacritty_terminal/736456e683a3b24d/out/alacritty_terminal-736456e683a3b24d)

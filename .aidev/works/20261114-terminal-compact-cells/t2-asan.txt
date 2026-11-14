@@ -1,0 +1,53 @@
+   Compiling serde_core v1.0.229
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling memchr v2.8.3
+   Compiling rustix v1.1.6
+   Compiling serde v1.0.229
+   Compiling parking_lot_core v0.9.12
+   Compiling linux-raw-sys v0.12.1
+   Compiling zmij v1.0.23
+   Compiling cfg-if v1.0.5
+   Compiling smallvec v1.16.5
+   Compiling signal-hook v0.4.6
+   Compiling serde_json v1.0.154
+   Compiling scopeguard v1.2.0
+   Compiling cursor-icon v1.2.0
+   Compiling regex-syntax v0.8.11
+   Compiling itoa v1.0.19
+   Compiling log v0.4.35
+   Compiling arrayvec v0.7.8
+   Compiling unicode-width v0.2.3
+   Compiling home v0.5.12
+   Compiling base64 v0.22.1
+   Compiling lock_api v0.4.14
+   Compiling aho-corasick v1.1.5
+   Compiling syn v3.0.10
+   Compiling regex-automata v0.4.18
+   Compiling errno v0.3.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.229
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.90s
+     Running unittests src/lib.rs (target/asan-compact/x86_64-unknown-linux-gnu/debug/build/alacritty_terminal/bf6971c8abd56f2f/out/alacritty_terminal-bf6971c8abd56f2f)
+
+running 9 tests
+test term::cell::storage::tests::all_32_flag_bits_survive_promotion_clone_and_demotion ... ok
+test term::cell::storage::tests::copy_on_write_isolates_colors_marks_and_high_flags ... ok
+test term::cell::storage::tests::each_clone_releases_its_own_count ... ok
+test term::cell::storage::tests::common_cells_are_16_bytes_and_keep_native_color_values ... ok
+test term::cell::storage::tests::extra_only_restore_preserves_character_colors_and_full_flags ... ok
+test term::cell::storage::tests::cross_thread_mutation_does_not_change_shared_payload ... ok
+test term::cell::storage::tests::known_flags_stay_local_without_cloning_extra_data ... ok
+test term::cell::storage::tests::none_and_some_empty_are_distinct_and_clearing_can_demote ... ok
+test term::cell::storage::tests::restore_guard_recovers_after_panicking_shared_mutation ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 132 filtered out; finished in 0.00s
+
