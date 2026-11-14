@@ -7,7 +7,7 @@
 下の依存に従う。原典/外部の照合はrootだけが行い、独立点検は内部差分/契約に限定する。
 
 ## リスク / テスト方針
-- VTE default false/no-opとnative enable前の挙動をgeneric Handler trace/実Termで検査する。色引数をSGRに誤解しない。元の47caseを保った92case×2profileでactive projection86一致/5query残差を固定する。
+- VTE default false/no-opとnative enable前の挙動をgeneric Handler trace/実Termで検査する。色引数をSGRに誤解しない。元の47caseを保った92case×2profileでactive projection87一致/5query残差を固定する。
 - 新flagsの保持・解除・cursor復元current extended attrs/pending wrap・DECSTR/RIS・soft wrapのnative前行marker・wide gap・scroll margins・分割/checkpointを確認する。
 - budgets/admission無変更/Poisoned/owned projection増幅防止を維持。fix-only負対照とexact bytes/hash復旧を保存する。
 - fmt全workspace member、clippy全features全targets、workspace tests/default/release、外部detached worktree既存13smoke。foreign codeはhash/patchで監査する。
@@ -33,7 +33,7 @@
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck（新属性/型幅/canonical row getter/論理下線/予算/partial parser/checkpoint）、local commit。--terminalを拡張し入口13本は維持
-- [ ] T5: 全体checks/外部13smoke/最終reviewとlocal着地（test/review工程）
+- [x] T5: 全体checks/外部13smoke/最終reviewとlocal着地（test/review工程）
       対象: 現work test-result/review/evidence、workspace checks、source再採取/各vendor監査、外部worktree artifacts。
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5

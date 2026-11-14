@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-attributes-external-is2pyx3e/worktree",
+  "product_head": "0285801d0f86e254131377360c6e48a9cd17dcd1",
+  "config_original_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f"
+}

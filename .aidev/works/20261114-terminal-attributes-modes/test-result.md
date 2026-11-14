@@ -4,14 +4,15 @@
 - T3: terminal20tests/clippy成功、default parser/native opt-in、row metadata serdeを検証。
 - T4: terminal21tests/clippy成功、92case×2profile各87一致/5responses差、文字分割/checkpoint両buffer/history、部分mode parser/属性/reset/論理下線を検証。
 - 92case原典全byte再採取一致、旧47case object不変、bundle/map/原典6source hash一致・frozen tracked clean。
-- 全workspace checksと外部13smokeは後述で追記する。
+- cargo fmt -- --check / clippy --workspace --all-features --all-targets --locked -- -D warnings / check --workspace --locked / build --workspace --all-features --all-targets --release --locked: pass。
+- cargo test --workspace --all-features --locked: 227 passed / 0 failed / 0 ignored（44suites、compile-fail doctest2含む）。workspace-tests.txt。外部13smokeは後述。
 
 ## 受け入れ基準ごとの判定
 - AC1: pass — 固定原典hash/commit、92case全byte再採取、旧47case不変。
 - AC2: pass — blink/overline/OSC8論理下線、mode45、DECSTR/cursor restore等の実kernel/Session比較。
 - AC3: pass（宣言範囲）— 92case×2profile、一括/文字分割/checkpoint復元、5query残差固定。full hidden state/ANSI/metadata/PTYは次work。
 - AC4: pass — 依存license/manifest/source hash/patch/default callback、論理予算とnative cache/sizeofの限界を記録。
-- AC5: pending — cross/workspace checks/外部smoke/独立最終reviewを実施中。
+- AC5: checks pass — taskchecks/crossの機能指摘解消、workspace227件成功、外部13smoke成功。独立最終review R1指摘0で完了。
 
 ## 失敗の証跡
 T3実装時にwrap rowの既存末尾cell依存、C0とINDの混同、およびRow layout固定swapを検出して修正。T4結線でwide内部placeholderのEXPLICIT_SPACE誤判定を検出して修正。実failure/負対照のraw logsを以下に保存する。fix-onlyで戻して再ビルドした3+2負対照は対象runtime assertionで失敗しexact bytes/hash復旧後にterminal全21件成功。
@@ -243,7 +244,42 @@ error: test failed, to rerun pass `-p sodashitsu-terminal --test compat`
 ```
 
 ## 起動確認（smoke）
-外部detached worktreeで既存13入口を確認予定。既存--terminalを拡張したため新入口は無し。
+外部detached worktree `/tmp/soda-attributes-external-is2pyx3e/worktree` の製品commit0285801から既存13入口を確認し成功。root設定はfinallyでexact bytes復旧（external-smoke-env.json）。既存--terminalを拡張したため新入口は無し。
+
+```text
+smoke: 20261114-terminal-attributes-modes
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --contracts
+contracts: structure/manifest links/synthetic inputs passed (578 rows, 1140 cases)
+performance protocol/corpus: regeneration matches
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --requests
+request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --input
+input smoke: 2 explicit runtimes, real line pacing, UTF8/sanitized/tail logs, EOF and stop during rate wait passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --persist
+persistence_smoke: read/lock/replace/cancel/pending/cleanup passed
+persistence_smoke: release two-process read/modify/write passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-attributes-external-is2pyx3e/worktree && ./scripts/smoke --terminal
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap; native diagnostics only
+smoke: pass (exit 0, 13 本)
+```
 
 ## 未検証の穴（skip / 環境不足）
 継続live/ANSI snapshot/history/query/metadata/images/PTY/OS実機/正式性能は親T3/T12の残作業。有限libraryの段階受入であり置換/全互換/削減率とは扱わない。

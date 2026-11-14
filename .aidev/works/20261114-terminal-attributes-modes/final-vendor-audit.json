@@ -1,0 +1,22 @@
+{
+  "alacritty_terminal": {
+    "all_hashes_match": true,
+    "patch_exact": true,
+    "changed_files": [
+      "Cargo.toml",
+      "src/grid/row.rs",
+      "src/grid/storage.rs",
+      "src/term/cell.rs",
+      "src/term/mod.rs"
+    ],
+    "files_verified": 27
+  },
+  "vte": {
+    "all_hashes_match": true,
+    "patch_exact": true,
+    "changed_files": [
+      "src/ansi.rs"
+    ],
+    "files_verified": 8
+  }
+}

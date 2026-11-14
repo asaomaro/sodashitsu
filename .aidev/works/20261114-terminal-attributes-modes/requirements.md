@@ -41,11 +41,11 @@
 - N5: 仮想memory/sizeofをRSS削減と呼ばず、正式性能は親T12へ残す。大きなsource importは独自変更と分けて監査し、数十fileの独自実装へ膨らむならdesign/tasksで分割する。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 原典の追加contract/fixtureがfileまたはbundle/commit/hash/版つきで保存され、全byte再採取一致をrootが確認する。
-- [ ] AC2: blink/overline/link underlineとreverse-wrapについて、指定・解除・組合せ・reset等の宣言範囲の比較を実Rust stateが通過する。最小4caseを既知差から解消する。
-- [ ] AC3: 既存47case×2profileに退行が無く、追加caseの一括/分割/checkpoint再生、mode/cursor/属性等の境界を確認できる。残る未成立はcaseと台帳に明示する。
-- [ ] AC4: 固定依存/owned source/patch/license/既定動作/資源境界を記録し、外部取得・採用理由が一次資料へ辿れる。
-- [ ] AC5: 必要なworkspace checks、原典比較/異常系/負対照、作業外worktreeの既存13+必要追加smoke、doccheck/taskchecks/cross/独立最終reviewを完了しlocal着地する。親T3を未完了で維持し次の残タスクへ継続する。
+- [x] AC1: 原典の追加contract/fixtureがfileまたはbundle/commit/hash/版つきで保存され、全byte再採取一致をrootが確認する。
+- [x] AC2: blink/overline/link underlineとreverse-wrapについて、指定・解除・組合せ・reset等の宣言範囲の比較を実Rust stateが通過する。最小4caseを既知差から解消する。
+- [x] AC3: 既存47case×2profileに退行が無く、追加caseの一括/分割/checkpoint再生、mode/cursor/属性等の境界を確認できる。残る未成立はcaseと台帳に明示する。
+- [x] AC4: 固定依存/owned source/patch/license/既定動作/資源境界を記録し、外部取得・採用理由が一次資料へ辿れる。
+- [x] AC5: 必要なworkspace checks、原典比較/異常系/負対照、作業外worktreeの既存13+必要追加smoke、doccheck/taskchecks/cross/独立最終reviewを完了しlocal着地する。親T3を未完了で維持し次の残タスクへ継続する。
 
 ## 未確定事項 / 調査
 - 原典のblink/overline/link underline、reverse-wrapの正確な状態・消去/保存復元・margin境界。
