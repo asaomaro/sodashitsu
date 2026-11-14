@@ -1,0 +1,58 @@
+[
+  {
+    "args": [],
+    "stdin": "",
+    "exit": 1,
+    "stderr": "Error: \"expected panes(1|9|32) profile(6|11) state(empty|history)\"\n"
+  },
+  {
+    "args": [
+      "0",
+      "6",
+      "empty"
+    ],
+    "stdin": "",
+    "exit": 1,
+    "stderr": "Error: \"expected panes(1|9|32) profile(6|11) state(empty|history)\"\n"
+  },
+  {
+    "args": [
+      "1",
+      "5",
+      "empty"
+    ],
+    "stdin": "",
+    "exit": 1,
+    "stderr": "Error: \"expected panes(1|9|32) profile(6|11) state(empty|history)\"\n"
+  },
+  {
+    "args": [
+      "1",
+      "6",
+      "other"
+    ],
+    "stdin": "",
+    "exit": 1,
+    "stderr": "Error: \"expected panes(1|9|32) profile(6|11) state(empty|history)\"\n"
+  },
+  {
+    "args": [
+      "1",
+      "6",
+      "empty"
+    ],
+    "stdin": "invalid\n",
+    "exit": 1,
+    "stderr": "Error: \"invalid control\"\n"
+  },
+  {
+    "args": [
+      "1",
+      "6",
+      "empty"
+    ],
+    "stdin": "",
+    "exit": 0,
+    "stderr": ""
+  }
+]

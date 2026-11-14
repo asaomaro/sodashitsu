@@ -12,7 +12,7 @@ frozen/outside/hashと測定childへのcompiler混入、実履歴数/幅proxyの
       依存: なし
       AC: AC1, AC2, AC4
       点検: taskcheck（guard/outside/子lifecycle/protocol）、rootで原典hash/宣言照合、local commit
-- [ ] T2: finite Sessionのrelease memory子
+- [x] T2: finite Sessionのrelease memory子
       対象: crates/terminal/examples/engine_memory.rs（新規）。research A3/A4。
       依存: T1
       AC: AC1, AC2, AC4

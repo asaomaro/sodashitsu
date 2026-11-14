@@ -1,0 +1,82 @@
+[
+  {
+    "alternateActive": false,
+    "columns": 132,
+    "cursor": [
+      0,
+      0
+    ],
+    "firstLine": "",
+    "histories": [
+      0
+    ],
+    "implementation": "candidate",
+    "inputBytes": 0,
+    "panes": 1,
+    "profile": 6,
+    "rows": 43,
+    "schemaVersion": 1,
+    "scrollback": 5000,
+    "state": "empty"
+  },
+  {
+    "alternateActive": false,
+    "columns": 132,
+    "cursor": [
+      0,
+      42
+    ],
+    "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "histories": [
+      5000
+    ],
+    "implementation": "candidate",
+    "inputBytes": 732000,
+    "panes": 1,
+    "profile": 6,
+    "rows": 43,
+    "schemaVersion": 1,
+    "scrollback": 5000,
+    "state": "history"
+  },
+  {
+    "alternateActive": false,
+    "columns": 132,
+    "cursor": [
+      0,
+      0
+    ],
+    "firstLine": "",
+    "histories": [
+      0
+    ],
+    "implementation": "candidate",
+    "inputBytes": 0,
+    "panes": 1,
+    "profile": 11,
+    "rows": 43,
+    "schemaVersion": 1,
+    "scrollback": 5000,
+    "state": "empty"
+  },
+  {
+    "alternateActive": false,
+    "columns": 132,
+    "cursor": [
+      0,
+      42
+    ],
+    "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "histories": [
+      5000
+    ],
+    "implementation": "candidate",
+    "inputBytes": 732000,
+    "panes": 1,
+    "profile": 11,
+    "rows": 43,
+    "schemaVersion": 1,
+    "scrollback": 5000,
+    "state": "history"
+  }
+]
