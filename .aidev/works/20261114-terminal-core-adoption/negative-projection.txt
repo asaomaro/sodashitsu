@@ -1,0 +1,22 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running tests/session.rs (target/debug/build/sodashitsu-terminal/9c8e3aaf9f80af13/out/session-9c8e3aaf9f80af13)
+
+running 1 test
+test projection_rejects_shared_link_amplification_without_changing_state ... FAILED
+
+failures:
+
+---- projection_rejects_shared_link_amplification_without_changing_state stdout ----
+
+thread 'projection_rejects_shared_link_amplification_without_changing_state' (2471945) panicked at crates/terminal/tests/session.rs:162:5:
+assertion failed: matches!(s.view().projection(), Err(Error::ObservationBudget))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    projection_rejects_shared_link_amplification_without_changing_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test session`

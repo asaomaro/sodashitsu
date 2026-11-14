@@ -28,7 +28,7 @@
       依存: T2
       AC: AC2, AC3, AC4, AC5
       点検: taskcheck（admission無変更/正規化/Poisoned/予算）、local commit
-- [ ] T4: 借用state観測と不変checkpoint/restore/reset
+- [x] T4: 借用state観測と不変checkpoint/restore/reset
       対象: crates/terminal/src/lib.rs（必要ならview.rsへ分割）、tests/session.rs。design view/checkpoint、architecture View/CellRef/restore。
       依存: T3
       AC: AC2, AC3, AC5

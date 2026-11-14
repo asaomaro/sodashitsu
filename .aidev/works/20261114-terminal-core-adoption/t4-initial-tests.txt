@@ -1,0 +1,139 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+error[E0502]: cannot borrow `original` as mutable because it is also borrowed as immutable
+   --> crates/terminal/tests/session.rs:106:5
+    |
+105 |     let state = full_state(&original);
+    |                            --------- immutable borrow occurs here
+106 |     original.write("2mchanged").unwrap();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+...
+109 |     assert_eq!(full_state(&restored), state);
+    |     ---------------------------------------- immutable borrow later used here
+    |
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:105:17
+    |
+105 |     let state = full_state(&original);
+    |                 ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+error[E0502]: cannot borrow `original` as mutable because it is also borrowed as immutable
+   --> crates/terminal/tests/session.rs:107:5
+    |
+105 |     let state = full_state(&original);
+    |                            --------- immutable borrow occurs here
+106 |     original.write("2mchanged").unwrap();
+107 |     original.resize(10, 4).unwrap();
+    |     ^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+108 |     let mut restored = Session::restore(&checkpoint).unwrap();
+109 |     assert_eq!(full_state(&restored), state);
+    |     ---------------------------------------- immutable borrow later used here
+    |
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:105:17
+    |
+105 |     let state = full_state(&original);
+    |                 ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+error[E0597]: `restored` does not live long enough
+   --> crates/terminal/tests/session.rs:109:27
+    |
+108 |     let mut restored = Session::restore(&checkpoint).unwrap();
+    |         ------------ binding `restored` declared here
+109 |     assert_eq!(full_state(&restored), state);
+    |                           ^^^^^^^^^ borrowed value does not live long enough
+...
+126 | }
+    | -
+    | |
+    | `restored` dropped here while still borrowed
+    | borrow might be used here, when `state` is dropped and runs the destructor for type `impl Debug + PartialEq`
+    |
+    = note: values in a scope are dropped in the opposite order they are defined
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:109:16
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+error[E0502]: cannot borrow `restored` as mutable because it is also borrowed as immutable
+   --> crates/terminal/tests/session.rs:112:9
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                           --------- immutable borrow occurs here
+...
+112 |         restored.write(input).unwrap();
+    |         ^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+...
+126 | }
+    | - immutable borrow might be used here, when `state` is dropped and runs the destructor for type `impl Debug + PartialEq`
+    |
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:109:16
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+error[E0502]: cannot borrow `restored` as mutable because it is also borrowed as immutable
+   --> crates/terminal/tests/session.rs:117:9
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                           --------- immutable borrow occurs here
+...
+117 |         restored.take_native_responses(),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+...
+126 | }
+    | - immutable borrow might be used here, when `state` is dropped and runs the destructor for type `impl Debug + PartialEq`
+    |
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:109:16
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+error[E0502]: cannot borrow `restored` as mutable because it is also borrowed as immutable
+   --> crates/terminal/tests/session.rs:123:5
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                           --------- immutable borrow occurs here
+...
+123 |     restored.reset();
+    |     ^^^^^^^^^^^^^^^^ mutable borrow occurs here
+...
+126 | }
+    | - immutable borrow might be used here, when `state` is dropped and runs the destructor for type `impl Debug + PartialEq`
+    |
+note: this call may capture more lifetimes than intended, because Rust 2024 has adjusted the `impl Trait` lifetime capture rules
+   --> crates/terminal/tests/session.rs:109:16
+    |
+109 |     assert_eq!(full_state(&restored), state);
+    |                ^^^^^^^^^^^^^^^^^^^^^
+help: use the precise capturing `use<...>` syntax to make the captures explicit
+    |
+ 73 | fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    |                                                                +++++++
+
+Some errors have detailed explanations: E0502, E0597.
+For more information about an error, try `rustc --explain E0502`.
+error: could not compile `sodashitsu-terminal` (test "session") due to 6 previous errors
+warning: build failed, waiting for other jobs to finish...

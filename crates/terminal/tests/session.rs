@@ -69,3 +69,102 @@ fn all_configuration_limits_are_checked() {
         Err(Error::HistoryLimit)
     ));
 }
+
+fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    let v = s.view();
+    let buffers = [v.normal(), v.alternate()].map(|b| {
+        (
+            b.cursor(),
+            b.history_lines(),
+            b.line_range()
+                .map(|y| {
+                    (
+                        b.wrapped(y),
+                        (0..b.columns())
+                            .map(|x| b.cell(y, x).unwrap().to_owned())
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )
+    });
+    (s.dimensions(), v.native_mode_bits(), buffers)
+}
+
+#[test]
+fn checkpoint_is_immutable_and_replays_both_buffers_history_and_pending_parser() {
+    let config = Config {
+        cols: 8,
+        rows: 3,
+        scrollback: 8,
+        ..Config::default()
+    };
+    let mut original = Session::new(config).unwrap();
+    original.write("old\r\n1\r\n2\r\n3\r\n4\x1b[31m紅\x1b[?1049halt\x1b]8;;https://example.test\x1b\\link\x1b[3").unwrap();
+    let checkpoint = original.checkpoint().unwrap();
+    let state = full_state(&original);
+    original.write("2mchanged").unwrap();
+    original.resize(10, 4).unwrap();
+    let mut restored = Session::restore(&checkpoint).unwrap();
+    assert_eq!(full_state(&restored), state);
+    let mut another = Session::restore(&checkpoint).unwrap();
+    for input in ["2m追記", "\x1b[?1049l", "\r\nback\x1b[6n"] {
+        restored.write(input).unwrap();
+        another.write(input).unwrap();
+        assert_eq!(full_state(&restored), full_state(&another));
+    }
+    assert_eq!(
+        restored.take_native_responses(),
+        another.take_native_responses()
+    );
+    assert!(restored.view().normal().history_lines() > 0);
+    assert!(restored.view().normal().cell(-100, 0).is_none());
+    assert!(restored.view().normal().cell(0, 100).is_none());
+    restored.reset();
+    assert_eq!(restored.dimensions(), (8, 3));
+    assert_eq!(restored.view().active().cursor(), (0, 0));
+}
+
+#[test]
+fn restore_drains_replay_replies_and_reinstates_only_pending_responses() {
+    let mut s = Session::new(Config::default()).unwrap();
+    for _ in 0..8 {
+        s.write(&"\x1b[6n".repeat(500)).unwrap();
+        assert_eq!(s.take_native_responses().len(), 500);
+    }
+    s.write("X\x1b[6n").unwrap();
+    let checkpoint = s.checkpoint().unwrap();
+    let mut restored = Session::restore(&checkpoint).unwrap();
+    assert_eq!(restored.take_native_responses(), ["\x1b[1;2R"]);
+    assert_eq!(s.take_native_responses(), ["\x1b[1;2R"]);
+    assert_eq!(full_state(&s), full_state(&restored));
+    assert_eq!(s.operation_count(), restored.operation_count());
+    assert_eq!(s.accepted_input_bytes(), restored.accepted_input_bytes());
+    s.write(&"\x1b[6n".repeat(1025)).unwrap_err();
+    assert!(matches!(s.checkpoint(), Err(Error::Poisoned)));
+}
+
+#[test]
+fn projection_rejects_shared_link_amplification_without_changing_state() {
+    let mut s = Session::new(Config {
+        cols: 64,
+        rows: 2,
+        scrollback: 0,
+        ..Config::default()
+    })
+    .unwrap();
+    let link = "x".repeat(300_000);
+    s.write(&format!(
+        "\x1b]8;;https://example.test/{link}\x1b\\{}",
+        "a".repeat(64)
+    ))
+    .unwrap();
+    assert!(matches!(
+        s.view().projection(),
+        Err(Error::ObservationBudget)
+    ));
+    assert_eq!(s.view().active().cursor(), (64, 0));
+    assert!(s.checkpoint().is_ok());
+    s.reset();
+    assert!(s.view().projection().is_ok());
+}

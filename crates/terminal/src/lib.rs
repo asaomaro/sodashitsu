@@ -2,7 +2,9 @@
 //! Native replies are diagnostics and must not be forwarded as compatible PTY replies.
 #![forbid(unsafe_code)]
 
+mod view;
 mod widths;
+pub use view::{Attributes, BufferView, CellData, CellRef, Color, Projection, View};
 
 use alacritty_terminal::{
     Term,
@@ -68,6 +70,8 @@ pub enum Error {
     CellBudget,
     InputBudget,
     OperationBudget,
+    /// Owned diagnostic projection would exceed the copied-payload budget.
+    ObservationBudget,
     /// The last write may have changed the screen. Reset before further mutations/checkpoint.
     Poisoned,
 }
@@ -172,6 +176,14 @@ enum Operation {
     Resize(Size),
 }
 
+/// Private, in-memory replay checkpoint; not ANSI, a wire protocol, or persistent data.
+#[derive(Clone)]
+pub struct Checkpoint {
+    config: Config,
+    operations: Arc<Vec<Operation>>,
+    pending_responses: Responses,
+}
+
 /// An isolated, finite input session. Reset or create another for another input batch.
 /// The cumulative byte/operation limits deliberately forbid unbounded live use.
 /// No child process, PTY, GUI, clipboard access or timer is started.
@@ -250,6 +262,30 @@ impl Session {
         self.term.resize_with_reflow(size, false);
         self.size = size;
         Ok(())
+    }
+    pub fn checkpoint(&self) -> Result<Checkpoint, Error> {
+        self.healthy()?;
+        Ok(Checkpoint {
+            config: self.config,
+            operations: self.operations.clone(),
+            pending_responses: self.events.0.lock().expect("private response lock").clone(),
+        })
+    }
+    /// Replay the original accepted operations without re-sending diagnostic responses.
+    pub fn restore(checkpoint: &Checkpoint) -> Result<Self, Error> {
+        let mut restored = Self::new(checkpoint.config)?;
+        for op in checkpoint.operations.iter() {
+            match op {
+                Operation::Write(text) => restored.write(text)?,
+                Operation::Resize(size) => restored.resize(size.cols, size.rows)?,
+            }
+            restored.take_native_responses();
+        }
+        *restored.events.0.lock().expect("private response lock") =
+            checkpoint.pending_responses.clone();
+        // Share the validated immutable operation history after replay, avoiding a retained duplicate.
+        restored.operations = checkpoint.operations.clone();
+        Ok(restored)
     }
     /// Restore the original Config dimensions, clearing state, budgets and poison.
     pub fn reset(&mut self) {

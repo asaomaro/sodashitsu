@@ -1,0 +1,22 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.56s
+     Running tests/session.rs (target/debug/build/sodashitsu-terminal/9c8e3aaf9f80af13/out/session-9c8e3aaf9f80af13)
+
+running 1 test
+test restore_drains_replay_replies_and_reinstates_only_pending_responses ... FAILED
+
+failures:
+
+---- restore_drains_replay_replies_and_reinstates_only_pending_responses stdout ----
+
+thread 'restore_drains_replay_replies_and_reinstates_only_pending_responses' (2472165) panicked at crates/terminal/tests/session.rs:137:54:
+called `Result::unwrap()` on an `Err` value: Poisoned
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    restore_drains_replay_replies_and_reinstates_only_pending_responses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test session`

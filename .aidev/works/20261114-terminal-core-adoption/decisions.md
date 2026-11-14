@@ -8,3 +8,6 @@
 
 ## D2: alacritty kernelを有限sessionとして段階採用
 rootの原典/候補直接比較を根拠に、3つのopt-in hookを所有コピーで保守する。native vt100よりmode/属性の欠落が少なく、geometry差を小さいhookで減らせた。両候補ともdrop-inではない。まずbounded-input state adapterと内部replay checkpointを提供し、無期限live/ANSI wire serializer/metadata/query/画像等は次の互換workで実装する。親T3を完了にしない。累計予算を持つこの層を製品paneへ結線することは禁止する。これは機能廃止や新製品制約の承認ではなく、未結線の内部層の技術判断である。
+
+## D3: owned診断出力の増幅防止
+T4実装中のroot自己点検で、共有OSC8 URIを全cellへcopyするprojectionが巨大化することを発見。生成前にmetadata+text/link payload8MiBを検査しObservationBudgetを返す。借用観測は維持、原典機能/製品制約の変更ではない。独立R1は0だが追加変更をR2で点検する。

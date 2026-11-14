@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "projection",
+    "exit": 101,
+    "restored_sha256": "b51a07bc29813a9a5e87c8f4a179b5d44e984edd67f58d71a89fcb102f02a52c",
+    "fix_only_removed": true
+  },
+  {
+    "kind": "replay",
+    "exit": 101,
+    "restored_sha256": "c177a091145e05cb3f1c1759110956379697b0597a482c62b9f4d2419be4ee96",
+    "fix_only_removed": true
+  }
+]
