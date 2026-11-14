@@ -1,0 +1,26 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.90s
+     Running tests/parser_controls.rs (target/debug/build/sodashitsu-terminal/821135e28dd88759/out/parser_controls-821135e28dd88759)
+
+running 1 test
+test complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort ... FAILED
+
+failures:
+
+---- complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort stdout ----
+
+thread 'complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort' (2939175) panicked at crates/terminal/tests/parser_controls.rs:81:5:
+assertion `left == right` failed
+  left: [([50, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 49, 48, 49, 49, 49, 50, 49, 51, 49, 52, 49, 53, 49, 54, 49, 55, 49, 56, 49, 57, 50, 48, 50, 49, 50, 50, 50, 51], true, true), ([50, 228, 184, 173, 230, 150, 173], false, false)]
+ right: [([50, 59, 48, 59, 49, 59, 50, 59, 51, 59, 52, 59, 53, 59, 54, 59, 55, 59, 56, 59, 57, 59, 49, 48, 59, 49, 49, 59, 49, 50, 59, 49, 51, 59, 49, 52, 59, 49, 53, 59, 49, 54, 59, 49, 55, 59, 49, 56, 59, 49, 57, 59, 50, 48, 59, 50, 49, 59, 50, 50, 59, 50, 51], true, true), ([50, 59, 228, 184, 173, 230, 150, 173], false, false)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test parser_controls`

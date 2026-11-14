@@ -12,7 +12,7 @@ raw OSC delimiter/abort、u32 main32/sub32、UTF8 C1と非ASCII DCS、group2031/
       依存: なし
       AC: AC1, AC2, AC4, AC5
       点検: fixture/docsのみcross/final。133case/path50全byte再採取、元92不変確認後local commit
-- [ ] T2: VTE std opt-in control parserとdefault trace
+- [x] T2: VTE std opt-in control parserとdefault trace
       対象: third_party/vte/src/{lib,ansi}.rsと新規xterm_params.rs、SODASHITSU.md/必要license、crates/terminal/tests/parser_defaults.rsと新規parser_controls.rs、tools/compat/terminal/{vte-sha256.json,vte.patch}。research A1/F12–F14、design parser。
       依存: T1
       AC: AC2, AC3, AC5

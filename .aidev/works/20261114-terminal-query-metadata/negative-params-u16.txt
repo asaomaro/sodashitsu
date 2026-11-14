@@ -1,0 +1,26 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.96s
+     Running tests/parser_controls.rs (target/debug/build/sodashitsu-terminal/821135e28dd88759/out/parser_controls-821135e28dd88759)
+
+running 1 test
+test parameters_keep_u32_saturation_and_independent_main_sub_limits ... FAILED
+
+failures:
+
+---- parameters_keep_u32_saturation_and_independent_main_sub_limits stdout ----
+
+thread 'parameters_keep_u32_saturation_and_independent_main_sub_limits' (2938664) panicked at crates/terminal/tests/parser_controls.rs:109:5:
+assertion `left == right` failed
+  left: ([(65535, []), (65535, []), (25, [1])], [63, 36], 'p')
+ right: ([(65536, []), (2147483647, []), (25, [1])], [63, 36], 'p')
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    parameters_keep_u32_saturation_and_independent_main_sub_limits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test parser_controls`

@@ -1,0 +1,7 @@
+[workspace]
+[package]
+name = "soda-vte-nostd-check"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+vte = { path = "/workspaces/sodashiitsu-rust/third_party/vte", default-features = false, features = ["ansi"] }

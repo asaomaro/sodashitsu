@@ -31,6 +31,8 @@ use log::debug;
 use serde::{Deserialize, Serialize};
 
 use crate::{Params, ParamsIter};
+#[cfg(feature = "std")]
+use crate::XtermParams;
 
 /// Maximum time before a synchronized update is aborted.
 const SYNC_UPDATE_TIMEOUT: Duration = Duration::from_millis(150);
@@ -242,11 +244,41 @@ fn parse_number(input: &[u8]) -> Option<u8> {
 /// Internal state for VTE processor.
 #[derive(Debug, Default)]
 struct ProcessorState<T: Timeout> {
+    #[cfg(feature = "std")]
+    xterm_controls: bool,
+    #[cfg(feature = "std")]
+    xterm_dcs: Option<DcsPayload>,
     /// Last processed character for repetition.
     preceding_char: Option<char>,
 
     /// State for synchronized terminal updates.
     sync_state: SyncState<T>,
+}
+
+/// Only selected DCS handlers retain a payload. The limit follows the source
+/// handler's UTF-16 length; input supplied by the finite facade is valid UTF-8.
+#[cfg(feature = "std")]
+#[derive(Debug, Default)]
+struct DcsPayload {
+    bytes: Vec<u8>,
+    units: usize,
+    overflow: bool,
+}
+
+#[cfg(feature = "std")]
+impl DcsPayload {
+    fn push(&mut self, byte: u8) {
+        if self.overflow { return; }
+        if byte < 0x80 || byte >= 0xC0 {
+            self.units += if byte >= 0xF0 { 2 } else { 1 };
+        }
+        if self.units > 10_000_000 {
+            self.overflow = true;
+            self.bytes.clear();
+            return;
+        }
+        self.bytes.push(byte);
+    }
 }
 
 #[derive(Debug)]
@@ -286,6 +318,15 @@ impl<T: Timeout> Processor<T> {
     #[inline]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Opt-in complete control callbacks; the default constructor is unchanged.
+    #[cfg(feature = "std")]
+    pub fn new_xterm() -> Self {
+        Self {
+            parser: crate::Parser::new_xterm(),
+            state: ProcessorState { xterm_controls: true, ..ProcessorState::default() },
+        }
     }
 
     /// Synchronized update timeout.
@@ -493,6 +534,18 @@ pub trait Timeout: Default {
 /// XXX Should probably not provide default impls for everything, but it makes
 /// writing specific handler impls for tests far easier.
 pub trait Handler {
+    /// Complete controls before native information loss. False retains native dispatch.
+    #[cfg(feature = "std")]
+    fn xterm_csi(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
+    #[cfg(feature = "std")]
+    fn xterm_osc(&mut self, _raw: &[u8], _success: bool, _bell: bool) -> bool { false }
+    #[cfg(feature = "std")]
+    fn xterm_dcs_start(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
+    #[cfg(feature = "std")]
+    fn xterm_dcs_end(&mut self, _raw: &[u8], _success: bool) {}
+    #[cfg(feature = "std")]
+    fn xterm_esc(&mut self, _intermediates: &[u8], _byte: u8) -> bool { false }
+
     /// Optional SGR group handler. Returning true consumes this group only.
     /// Color arguments consumed by the original parser are not separate groups here.
     /// The default preserves the original attribute dispatch.
@@ -1302,6 +1355,32 @@ where
     H: Handler + 'a,
     T: Timeout,
 {
+    #[cfg(feature = "std")]
+    fn xterm_csi_dispatch(&mut self, params: &XtermParams, intermediates: &[u8], action: char) -> bool {
+        self.handler.xterm_csi(params, intermediates, action)
+    }
+
+    #[cfg(feature = "std")]
+    fn xterm_osc_dispatch(&mut self, raw: &[u8], success: bool, bell: bool) -> bool {
+        self.handler.xterm_osc(raw, success, bell)
+    }
+
+    #[cfg(feature = "std")]
+    fn xterm_hook(&mut self, params: &XtermParams, intermediates: &[u8], action: char) -> bool {
+        if self.handler.xterm_dcs_start(params, intermediates, action) {
+            self.state.xterm_dcs = Some(DcsPayload::default());
+            true
+        } else { false }
+    }
+
+    #[cfg(feature = "std")]
+    fn xterm_unhook(&mut self, success: bool) -> bool {
+        if let Some(payload) = self.state.xterm_dcs.take() {
+            self.handler.xterm_dcs_end(&payload.bytes, success && !payload.overflow);
+            true
+        } else { false }
+    }
+
     #[inline]
     fn print(&mut self, c: char) {
         self.handler.input(c);
@@ -1337,6 +1416,11 @@ where
 
     #[inline]
     fn put(&mut self, byte: u8) {
+        #[cfg(feature = "std")]
+        if let Some(payload) = &mut self.state.xterm_dcs {
+            payload.push(byte);
+            return;
+        }
         debug!("[unhandled put] byte={:?}", byte);
     }
 
@@ -1792,6 +1876,8 @@ where
 
     #[inline]
     fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
+        #[cfg(feature = "std")]
+        if self.state.xterm_controls && !_ignore && self.handler.xterm_esc(intermediates, byte) { return; }
         macro_rules! unhandled {
             () => {{
                 debug!(

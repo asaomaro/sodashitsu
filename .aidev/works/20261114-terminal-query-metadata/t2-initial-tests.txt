@@ -1,0 +1,61 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/ce8df7f158182118/out/sodashitsu_terminal-ce8df7f158182118)
+
+running 3 tests
+test tests::event_byte_and_count_caps_are_sticky ... ok
+test tests::budgets_preserve_grid_and_parser_state ... ok
+test widths::tests::every_original_width_run_and_scalar_matches ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/compat.rs (target/debug/build/sodashitsu-terminal/249eefecbb47d14f/out/compat-249eefecbb47d14f)
+
+running 2 tests
+test profile_selection_and_ris_use_original_widths ... ok
+test fixed_original_matrix_and_split_checkpoint_replay ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/kernel_compat.rs (target/debug/build/sodashitsu-terminal/31eaea8280eabf91/out/kernel_compat-31eaea8280eabf91)
+
+running 6 tests
+test attributes_and_sgr21_extend_only_explicit_opt_in ... ok
+test decstr_preserves_screen_and_cursor_but_resets_state_ris_keeps_opt_in ... ok
+test restore_preserves_current_extended_data_and_releases_pending_wrap ... ok
+test reverse_wrap_respects_pending_wide_and_scroll_boundaries ... ok
+test reverse_wrap_clears_marker_and_dirties_only_affected_rows ... ok
+test reverse_wrap_survives_previous_row_edits ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/parser_defaults.rs (target/debug/build/sodashitsu-terminal/886c8f642e7a7b9d/out/parser_defaults-886c8f642e7a7b9d)
+
+running 3 tests
+test c0_hook_keeps_default_linefeed_dispatch_and_never_intercepts_ind ... ok
+test color_arguments_are_consumed_by_original_iterator_and_hook_true_skips_default ... ok
+test default_optional_hooks_preserve_original_dispatch ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (target/debug/build/sodashitsu-terminal/f0b413c260d8d621/out/session-f0b413c260d8d621)
+
+running 7 tests
+test all_configuration_limits_are_checked ... ok
+test effective_dimensions_are_checked_before_allocation_and_resize ... ok
+test compatible_attributes_and_row_state_survive_partial_checkpoint ... ok
+test real_query_overflow_requires_reset_and_never_opens_host_services ... ok
+test checkpoint_is_immutable_and_replays_both_buffers_history_and_pending_parser ... ok
+test projection_rejects_shared_link_amplification_without_changing_state ... ok
+test restore_drains_replay_replies_and_reinstates_only_pending_responses ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests sodashitsu_terminal
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "params-u16",
+    "test": "parameters_keep_u32_saturation_and_independent_main_sub_limits",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "36a245c55ba8e1bc744a01b8d1ea6578681dd3347ac504b2ff797c9f634dd5ff"
+  },
+  {
+    "kind": "osc-delimiters",
+    "test": "complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "8f606b5f90a19ad3f428c2b820d5b65b6966c65f061454df3c84cf480c695e2b"
+  },
+  {
+    "kind": "dcs-utf8",
+    "test": "complete_osc_and_selected_dcs_keep_delimiters_unicode_and_abort",
+    "exit": 101,
+    "runtime_assertion_failed": true,
+    "fix_only_reverted": true,
+    "exact_bytes_restored": true,
+    "restored_sha256": "8f606b5f90a19ad3f428c2b820d5b65b6966c65f061454df3c84cf480c695e2b"
+  }
+]
