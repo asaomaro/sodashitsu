@@ -18,7 +18,7 @@ async fn replaces_whole_bytes_with_private_mode_and_cleans_temp() {
         let parent = ParentDir::open(ctx, &root)?;
         let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), &vec![b'x'; 131072])?;
         assert_eq!(fs::read(root.join("state")).unwrap(), b"before");
-        assert!(write.commit(ctx)?.replaced);
+        assert!(write.commit(ctx, None)?.replaced);
         assert_eq!(fs::read(root.join("state")).unwrap(), vec![b'x'; 131072]);
         assert_eq!(
             fs::metadata(root.join("state"))
@@ -31,7 +31,7 @@ async fn replaces_whole_bytes_with_private_mode_and_cleans_temp() {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         let second = PreparedWrite::prepare(ctx, &parent, Path::new("other"), b"no")?;
         assert_eq!(
-            second.commit(ctx).unwrap_err().kind,
+            second.commit(ctx, None).unwrap_err().kind,
             Kind::AlreadyCommitting
         );
         assert!(!root.join("other").exists());
@@ -54,7 +54,9 @@ async fn cancelled_after_prepare_cannot_replace_target() {
             let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?;
             entered.send(()).unwrap();
             gate.recv().unwrap();
-            report.send(write.commit(ctx).unwrap_err().kind).unwrap();
+            report
+                .send(write.commit(ctx, None).unwrap_err().kind)
+                .unwrap();
             Ok(())
         })
         .unwrap();
@@ -81,7 +83,10 @@ async fn rejects_replaced_parent_before_rename_and_cleans_owned_temp() {
         let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?;
         fs::rename(&path, root.join("old")).unwrap();
         fs::create_dir(&path).unwrap();
-        assert_eq!(write.commit(ctx).unwrap_err().kind, Kind::ParentChanged);
+        assert_eq!(
+            write.commit(ctx, None).unwrap_err().kind,
+            Kind::ParentChanged
+        );
         assert!(!path.join("state").exists());
         assert_eq!(fs::read(root.join("old/state")).unwrap(), b"before");
         assert_eq!(fs::read_dir(root.join("old")).unwrap().count(), 1);
@@ -100,7 +105,7 @@ async fn replaced_temp_data_is_preserved_and_reported() {
         let tmp = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
         fs::remove_file(tmp.join("data")).unwrap();
         fs::write(tmp.join("data"), b"foreign").unwrap();
-        let e = write.commit(ctx).unwrap_err();
+        let e = write.commit(ctx, None).unwrap_err();
         assert_eq!(e.kind, Kind::IdentityChanged);
         assert_eq!(fs::read(tmp.join("data")).unwrap(), b"foreign");
         assert!(!root.join("state").exists());
@@ -118,7 +123,7 @@ async fn rename_failure_is_unknown_and_existing_symlink_is_replaced() {
     fs::create_dir(root.join("state")).unwrap();
     let r = run(move |ctx| {
         let parent = ParentDir::open(ctx, &root)?;
-        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?.commit(ctx)
+        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?.commit(ctx, None)
     })
     .await
     .unwrap_err();
@@ -131,7 +136,7 @@ async fn rename_failure_is_unknown_and_existing_symlink_is_replaced() {
     let root = temp.0.clone();
     run(move |ctx| {
         let parent = ParentDir::open(ctx, &root)?;
-        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?.commit(ctx)
+        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?.commit(ctx, None)
     })
     .await
     .unwrap();
@@ -152,7 +157,7 @@ async fn cleanup_error_after_rename_keeps_replaced_effect_and_foreign_entry() {
         let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?;
         let tmp = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
         fs::write(tmp.join("foreign"), b"keep").unwrap();
-        write.commit(ctx)
+        write.commit(ctx, None)
     })
     .await
     .unwrap_err();

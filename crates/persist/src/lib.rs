@@ -10,3 +10,5 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub mod atomic;
 #[cfg(feature = "io")]
 pub mod file;
+#[cfg(feature = "io")]
+pub mod lock;

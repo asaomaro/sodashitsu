@@ -214,9 +214,20 @@ mod linux {
                 target: target.to_owned(),
             })
         }
-        /// T4 adds the optional matching lock lease to this entry point.
-        pub fn commit(self, context: &Context) -> Result<AtomicReport> {
-            self.commit_checked(context, || Ok(()))
+        /// A supplied lease must still own this exact parent/target.
+        pub fn commit(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+        ) -> Result<AtomicReport> {
+            let parent = self.temporary.parent;
+            let target = self.target.clone();
+            self.commit_checked(context, || {
+                if let Some(lease) = lease {
+                    lease.verify_for(context, parent, &target)?;
+                }
+                Ok(())
+            })
         }
         fn commit_checked(
             mut self,
@@ -302,6 +313,8 @@ mod linux {
 }
 #[cfg(target_os = "linux")]
 pub use linux::PreparedWrite;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{identity_at, os, random_name};
 #[cfg(not(target_os = "linux"))]
 mod unsupported {
     use super::*;
@@ -318,7 +331,11 @@ mod unsupported {
                 crate::Stage::Prepare,
             ))
         }
-        pub fn commit(self, _: &Context) -> Result<AtomicReport> {
+        pub fn commit(
+            self,
+            _: &Context,
+            _: Option<&crate::lock::LockLease<'_>>,
+        ) -> Result<AtomicReport> {
             Err(crate::Error::new(
                 crate::Kind::Unsupported,
                 crate::Stage::Commit,

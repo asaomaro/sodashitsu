@@ -21,7 +21,7 @@ operation→same-fd file→atomic single owner→lockとatomic結線→smoke/doc
       依存: T2
       AC: AC2, AC3
       点検: 独立taskcheck（確定/取消/cleanup/identity）、local commit
-- [ ] T4: lock lease/flock/stale/atomicへの対応lease検査
+- [x] T4: lock lease/flock/stale/atomicへの対応lease検査
       対象: crates/persist/src/lock.rsとLinux内部、atomic.rs、tests/locks.rs、src/bin/fixture.rs、Cargo.toml（test-support fixture）。research A2/F6/F7。
       依存: T3
       AC: AC3, AC4

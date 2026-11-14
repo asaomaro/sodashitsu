@@ -1,0 +1,77 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/d4171f8d7efe84e9/out/sodashitsu_persist-d4171f8d7efe84e9)
+
+running 11 tests
+test operation::tests::claim_rechecks_deadline_inside_serialized_transition ... ok
+test file::tests::short_reads_interrupts_and_growth_limit ... ok
+test file::tests::canceled_after_open_does_not_begin_stat ... ok
+test operation::tests::cancellation_retains_slot_and_busy_until_actual_completion ... ok
+test atomic::linux::tests::real_rename_started_commit_survives_deadline ... ok
+test operation::tests::deadline_prevents_late_commit_and_retains_slot ... ok
+test operation::tests::commit_wins_deadline_and_explicit_cancel ... ok
+test operation::tests::validates_admission_without_leaking_writer ... ok
+test operation::tests::panic_and_cleanup_preserve_target_effect ... ok
+test operation::tests::drop_cancels_and_wakes_retry_wait ... ok
+test operation::tests::success_and_invalid_timeout ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/fixture.rs (target/debug/build/sodashitsu-persist/a8a66b80724c14d5/out/soda_persist_fixture-a8a66b80724c14d5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/atomic.rs (target/debug/build/sodashitsu-persist/26a0919b1da1c227/out/atomic-26a0919b1da1c227)
+
+running 6 tests
+test cleanup_error_after_rename_keeps_replaced_effect_and_foreign_entry ... ok
+test cancelled_after_prepare_cannot_replace_target ... ok
+test replaced_temp_data_is_preserved_and_reported ... ok
+test rejects_replaced_parent_before_rename_and_cleans_owned_temp ... ok
+test rename_failure_is_unknown_and_existing_symlink_is_replaced ... ok
+test replaces_whole_bytes_with_private_mode_and_cleans_temp ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/files.rs (target/debug/build/sodashitsu-persist/186fb8a5c964489d/out/files-186fb8a5c964489d)
+
+running 4 tests
+test cancellation_stops_new_file_io ... ok
+test rejects_symlink_fifo_directory_owner_and_writable_file ... ok
+test same_descriptor_survives_path_replacement_and_limits ... ok
+test parent_creation_modes_and_identity_are_checked ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lock_process.rs (target/debug/build/sodashitsu-persist/c49123bf62f88ea8/out/lock_process-c49123bf62f88ea8)
+
+running 2 tests
+test crashed_process_leaves_recoverable_lock ... ok
+test two_processes_preserve_every_read_modify_write ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/locks.rs (target/debug/build/sodashitsu-persist/7947de555b8d4fb3/out/locks-7947de555b8d4fb3)
+
+running 8 tests
+test cancellation_releases_owned_lease_when_worker_returns ... ok
+test replacement_inode_is_not_removed_even_with_same_mark ... ok
+test stale_abandoned_lock_recovered_but_symlink_and_large_lock_rejected ... ok
+test foreign_mark_is_not_removed_and_cannot_authorize_commit ... ok
+test lease_covers_read_modify_replace_and_releases ... ok
+test wrong_target_lease_refuses_before_rename ... ok
+test wrong_parent_lease_and_invalid_retry_refuse ... ok
+test active_flock_is_not_stolen_even_when_stale_threshold_zero ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests sodashitsu_persist
+
+running 2 tests
+test crates/persist/src/operation.rs - operation::Context (line 166) - compile fail ... ok
+test crates/persist/src/file.rs - file::BoundedFile (line 222) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
