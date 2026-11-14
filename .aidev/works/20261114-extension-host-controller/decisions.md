@@ -35,3 +35,15 @@
 - 決定: 原典bodyは不変のままfixed pluginOperations.stoppedを供給し、wrapperのnoteを収集して「extension exit handling failed」が無いことをassertする。fixtureを再採取する。
 - 理由 / 代替案: 誤ったharness結果へ製品状態遷移を合わせない。原典に異常が無い経路の比較を成立させる。
 - 影響: 初回不一致の生出力をt1-initial-fixture-failure.txtへ保存。製品bug修正ではなくoracle依存補正。dates1032ケースも原典Node Dateから追加。
+
+## D7: bounded readの分類とpruneの保存責務
+- 背景: T2はread/desired/再確認を実装し、mutating actionsとPending追跡はT5で一緒に完成させる。
+- 決定: Pass.effective_desiredはtransientでも既存projectの承認失効を独立適用する。root pruneの候補検出はT2、実際のapproved-only保存/再readはT5の単一write slot経由にする。project file readsも共通pool2に合わせ2つずつ進める。
+- 理由 / 代替案: read helperの中に結果追跡の無い保存を作らず、Busy/timeoutを確定rootなしや確定設定としてcacheしない。file数が多いと全体passは各file2秒の複数batchになるが、stop/epoch失効は独立する。
+- 影響: T2modelにwatch通知を加え、stop/invalid中read futureを破棄してcommon operationを取消す。persist Kindのvariant位置がアンカーになかったためerror.rsを検索/直読（unplanned lookup1）。
+
+## D8: 確定disabled破損とroot探索失敗を保守的に優先
+- 背景: T2 taskcheck round1 must1/should1。effective_desiredはtransient時に確定StateLoad::Failも捨てており、force root失敗はsaw_timeoutにしか反映しなかった。
+- 決定: StateLoad::Failが確定したpassは他のreadがtransientでも全disabledを適用する。State自体がtimeout/Busyならこの印を立てず現実行維持。root解決失敗は旧bindingを既存scope用に保持してもtransientにし新規起動を見送る。
+- 理由 / 代替案: 原典reconcileのtransient早期returnは組合せState破損を維持するが、Rust側では要件のfailclosedを保守的に優先する。root再検証に失敗した状態で新しいcommandを起動しない。
+- 影響: 原典との保守的な追加拒否としてdocsへ記す。2ケースのfix-only revertでそれぞれ失敗し、negative-transient-disabled.txtを保存、cmp復旧後files9/model8tests pass。designの確定StateLoad::Fail/期限切れ新規見送りを具体化。

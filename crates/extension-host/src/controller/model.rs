@@ -372,7 +372,7 @@ struct Fence {
     roots: BTreeMap<String, RootBinding>,
     runs: BTreeMap<String, Registered>,
 }
-struct RegistryInner(Mutex<Fence>);
+struct RegistryInner(Mutex<Fence>, tokio::sync::watch::Sender<u64>);
 /// Caller-owned authority domain. Creating a separate Registry cannot forge a
 /// capability in an existing controller's private domain.
 #[derive(Clone)]
@@ -384,14 +384,17 @@ impl Default for Registry {
 }
 impl Registry {
     pub fn new() -> Self {
-        Self(Arc::new(RegistryInner(Mutex::new(Fence {
-            stopped: true,
-            snapshot_valid: true,
-            epoch: 0,
-            snapshot: Arc::default(),
-            roots: BTreeMap::new(),
-            runs: BTreeMap::new(),
-        }))))
+        Self(Arc::new(RegistryInner(
+            Mutex::new(Fence {
+                stopped: true,
+                snapshot_valid: true,
+                epoch: 0,
+                snapshot: Arc::default(),
+                roots: BTreeMap::new(),
+                runs: BTreeMap::new(),
+            }),
+            tokio::sync::watch::channel(0).0,
+        )))
     }
     pub fn begin(&self) -> Result<u64, ModelError> {
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -412,6 +415,7 @@ impl Registry {
         f.stopped = true;
         f.epoch = f.epoch.saturating_add(1);
         f.runs.clear();
+        self.0.1.send_replace(f.epoch);
     }
     pub fn publish(&self, snapshot: SessionSnapshot) -> Result<(), ModelError> {
         let valid = snapshot.validate();
@@ -422,6 +426,7 @@ impl Registry {
             f.runs.clear();
             f.snapshot_valid = false;
             f.epoch = f.epoch.saturating_add(1);
+            self.0.1.send_replace(f.epoch);
             return valid;
         }
         f.snapshot_valid = true;
@@ -441,6 +446,29 @@ impl Registry {
             .unwrap_or_else(|p| p.into_inner())
             .snapshot
             .clone()
+    }
+    pub fn is_live(&self, epoch: u64) -> bool {
+        let f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        !f.stopped && f.snapshot_valid && f.epoch == epoch
+    }
+    pub fn roots(&self) -> BTreeMap<String, RootBinding> {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .roots
+            .clone()
+    }
+    pub async fn aborted(&self, epoch: u64) {
+        let mut changed = self.0.1.subscribe();
+        loop {
+            if !self.is_live(epoch) {
+                return;
+            }
+            if changed.changed().await.is_err() {
+                return;
+            }
+        }
     }
     pub fn publish_roots(
         &self,

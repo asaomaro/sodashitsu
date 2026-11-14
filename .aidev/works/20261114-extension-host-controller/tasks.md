@@ -11,7 +11,7 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（状態/失効/UTC/UUID/scope/保有枠）、local commit
-- [ ] T2: 有限read/root解決/desired reconciliationとfailclosed承認
+- [x] T2: 有限read/root解決/desired reconciliationとfailclosed承認
       対象: controller/reconcile.rs（新規）、model/modの結線、tests/controller_files.rs（新規）、store既存API（reconcile実装時の参照）。research A2/F2/F5/F7/F10、architecture readとPending枠。
       依存: T1
       AC: AC1, AC2, AC3, AC4

@@ -1,0 +1,31 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.63s
+     Running tests/controller_files.rs (target/debug/build/sodashitsu-extension-host/d9f0de9867f029b1/out/controller_files-d9f0de9867f029b1)
+
+running 2 tests
+test conservative_fail_closed_corrupt_state_overrides_transient ... FAILED
+test conservative_fail_closed_forced_root_failure_prevents_new_starts ... FAILED
+
+failures:
+
+---- conservative_fail_closed_corrupt_state_overrides_transient stdout ----
+
+thread 'conservative_fail_closed_corrupt_state_overrides_transient' (1771030) panicked at crates/extension-host/tests/controller_files.rs:309:5:
+assertion `left == right` failed: definite corrupt disabled state overrides a transient config failure
+  left: Eligible
+ right: Disabled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- conservative_fail_closed_forced_root_failure_prevents_new_starts stdout ----
+
+thread 'conservative_fail_closed_forced_root_failure_prevents_new_starts' (1771031) panicked at crates/extension-host/tests/controller_files.rs:339:5:
+failed forced resolution suppresses new starts even when the prior root binding is retained
+
+
+failures:
+    conservative_fail_closed_corrupt_state_overrides_transient
+    conservative_fail_closed_forced_root_failure_prevents_new_starts
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_files`

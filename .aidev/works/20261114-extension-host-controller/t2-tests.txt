@@ -1,0 +1,31 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.68s
+     Running tests/controller_files.rs (target/debug/build/sodashitsu-extension-host/d9f0de9867f029b1/out/controller_files-d9f0de9867f029b1)
+
+running 9 tests
+test busy_io_is_transient_but_approval_is_empty_and_no_none_root_is_cached ... ok
+test conservative_fail_closed_corrupt_state_overrides_transient ... ok
+test conservative_fail_closed_forced_root_failure_prevents_new_starts ... ok
+test stopped_while_read_is_queued_returns_stale_and_does_not_publish_roots ... ok
+test rejected_config_is_empty_and_unreadable_approval_is_pending ... ok
+test disabled_and_corrupt_state_fail_closed_and_write_reservation_blocks_start ... ok
+test folder_change_discards_stale_roots_and_force_refreshes_known_null ... ok
+test transient_pass_preserves_user_but_revokes_project_and_prunes_only_missing_roots ... ok
+test real_user_and_project_config_approval_rechecks ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/a99fb22e339e2976/out/controller_model-a99fb22e339e2976)
+
+running 8 tests
+test invalid_snapshot_revokes_non_pane_authority_and_blocks_admission ... ok
+test invalid_snapshot_closes_scope_and_does_not_partially_publish ... ok
+test registry_admission_is_finite_and_authorities_do_not_keep_domain_alive ... ok
+test stale_run_and_folder_changes_revoke_mutation ... ok
+test stop_serializes_after_guarded_mutation_and_then_rejects_late_work ... ok
+test original_exit_and_retry_transitions ... ok
+test original_scope_and_utc_bytes ... ok
+test uuid_v4_entropy_and_format ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

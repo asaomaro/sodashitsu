@@ -5,3 +5,8 @@
 - T1 round1 should1: snapshotパス上限検査前のfolder cloneをborrowed str検査へ修正。拒否前の追加大規模path割当を避ける。clippy全workspace成功。[conv:-]
 
 T1 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。失効barrierとborrowed path検査を再点検。8testsと全workspace clippy成功。fix-only revert/厳密復旧sha256=10f03797e9a2aa110efdb109c3602e65bdb40542b2e9a4bc80267761fc4a3245。
+
+- T2 round1 must1: transient時にも確定StateLoad::Failを全disabledへ優先。state timeoutは区別して現実行維持。mixed状態の回帰テストを追加。[conv:-]
+- T2 round1 should1: forced root探索失敗をtransientへ反映し、新規起動を抑止。real symlink loopで旧binding保持と新規抑止を検証。両fixだけrevertで2件failed、negative-transient-disabled.txt、cmp復旧後files9/model8pass。[conv:-]
+
+T2 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。状態破損と一時失敗の区別、root失敗時の新規抑止を再点検。files9/model8とworkspace clippy成功。
