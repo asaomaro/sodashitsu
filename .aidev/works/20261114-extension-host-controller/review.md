@@ -14,3 +14,8 @@ T2 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。状態破損と一
 - T3 round1 must1: old stopがnew epochのactive/statusを消す競合。stop_cutでepoch/completionを捕捉、旧epochのみretire、statusはState→Registry順で再確認。不正snapshotの遅い後片付けにも同じcutを使う。実phase間の新start試験、fix filterだけrevertのnegative-stop-cut.txt、cmp復旧を保存。[conv:-]
 
 T3 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。stop_cut/epoch別cleanup/State取得後再確認/invalid publish cutと新旧childの分離を再点検。lib generation1+runtime6（実32子上限）+model8/files9と全workspace clippy成功。旧transportを含む全extension-host testsも成功。stdin/stdout Ports pumpと所有service cleanupはT4へ。
+
+- T4 round1 must1: scope確認後のqueued panes/owned actionが旧scopeへ届く競合。entryと共にrevision/pane metaを保持し、最終転送承認のfenceで再確認。旧通知を再生成/破棄し、scope依存応答は相関idを保った安全errorへ置換。final guardだけrevertで3件failed、negative-final-scope.txtとcmp復旧を保存。[conv:-]
+- T4内検証: handler期限/悪い行floodでio_drainedと実子回収を混同したslot保持を修正（D13）、通常stopでは受信側を捨てず失効後drain（D14）。負対照2件を保存。初回drop counter testはfront/ackの契約を飛ばしたharnessを既存drain helperへ訂正（製品fixではない、t4-initial-drop-counter-tests.txt）。
+
+T4 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。final scope fenceとentry metadata所有/coalesce/evict、safe相関error、closed exception、revisionの変更条件/枯渇を再点検。全extension-host131tests/0failed/0ignored、workspace clippy/default check成功。scope送信3件・reader drain・EOF未到達slot解放のfix-only負対照を保存。

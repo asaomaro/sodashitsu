@@ -5,7 +5,8 @@
   "sources": {
     "packages/server/src/extensions/ExtensionHost.ts": "5c70751a1b7d1354956f2b9190237c67efccc3dd485e6e2e393378cb31748dbc",
     "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
-    "packages/server/src/extensions/approval.ts": "1dcff1f2d4fd863d6e2b9b1e4a119c3e5ff4c5d49508ab244206ea864f66be3e"
+    "packages/server/src/extensions/approval.ts": "1dcff1f2d4fd863d6e2b9b1e4a119c3e5ff4c5d49508ab244206ea864f66be3e",
+    "packages/protocol/src/display.ts": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801"
   },
   "extraction": {
     "methods": [
@@ -30,7 +31,7 @@
       "enforceApprovals": "3855f1325457ad3303279b306b2451d8178157d4db5d1d90020761deb768467a",
       "approvalState": "377f93ab85fff1bc1293a937fe70f5cda906ed7449364bef4ea633ae5237d0a4"
     },
-    "wrapperHash": "b6e7324a123dcbb434cb664e6603cb2fe75b1d5f49dd823c16d763fefae97165",
+    "wrapperHash": "3db27eda45d46b802d0ce50e60f1dddbc40f51416dcda0762f4c86b5811a7ada",
     "note": "Original method bodies unchanged, TS erased. Fixed stores/clock/process/snapshot ports. No server entrypoint, filesystem writes or extension command execution."
   },
   "exits": [
@@ -6020,5 +6021,32 @@
       "ms": 253154837357829,
       "expected": "9992-02-27T20:09:17.829Z"
     }
-  ]
+  ],
+  "displayLimits": {
+    "contentBytes": 2097152,
+    "titleChars": 80,
+    "panelsPerPane": 4,
+    "bandsPerPane": 2,
+    "total": 64,
+    "serverBytes": 33554432,
+    "panelSize": {
+      "min": 160,
+      "max": 800,
+      "default": 320
+    },
+    "bandSize": {
+      "min": 24,
+      "max": 96,
+      "default": 32
+    },
+    "setPerSec": 10,
+    "setBytesBurst": 8388608,
+    "setBytesPerSec": 2097152,
+    "sendBytes": 65536,
+    "actionDataBytes": 8192,
+    "waitersPerPane": 4,
+    "eventQueue": 64,
+    "waitMaxMs": 60000,
+    "requestLineBytes": 4194304
+  }
 }

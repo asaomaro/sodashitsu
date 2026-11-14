@@ -9,7 +9,8 @@
     "packages/server/src/extensions/ExtensionProcess.ts": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
     "packages/server/src/extensions/approval.ts": "1dcff1f2d4fd863d6e2b9b1e4a119c3e5ff4c5d49508ab244206ea864f66be3e",
     "packages/protocol/src/extension.ts": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
-    "docs/extensions.md": "129ecffc97193e8e0d4f6bd346e8298f6f59e11be900087451b01eb48f29ffda"
+    "docs/extensions.md": "129ecffc97193e8e0d4f6bd346e8298f6f59e11be900087451b01eb48f29ffda",
+    "packages/protocol/src/display.ts": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801"
   },
   "local_head": "20d6374",
   "local_sha256": {

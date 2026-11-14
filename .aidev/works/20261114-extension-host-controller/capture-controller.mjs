@@ -9,7 +9,7 @@ const [refArg,outArg]=process.argv.slice(2);assert(refArg&&outArg);
 const ref=resolve(refArg),out=resolve(outArg);await checkOutputBoundary(ref,out);
 const git=(...a)=>execFileSync('git',['-C',ref,...a],{encoding:'utf8'});
 const head=git('rev-parse','HEAD').trim();assert.equal(head,'176b20258b2082fa92b70abebc07e08e3023caef');assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
-const files=['packages/server/src/extensions/ExtensionHost.ts','packages/protocol/src/extension.ts','packages/server/src/extensions/approval.ts'];
+const files=['packages/server/src/extensions/ExtensionHost.ts','packages/protocol/src/extension.ts','packages/server/src/extensions/approval.ts','packages/protocol/src/display.ts'];
 const texts=await Promise.all(files.map(f=>readFile(join(ref,f),'utf8')));
 const ts=createRequire(join(ref,'package.json'))('typescript');
 const trees=texts.map((t,i)=>ts.createSourceFile(files[i],t,ts.ScriptTarget.Latest,true));
@@ -19,8 +19,13 @@ const bodies=names.map(name=>{const m=cls.members.find(m=>m.name?.getText(trees[
 const constants=[];
 for(const name of ['EXTENSION_CRASH_MAX','EXTENSION_RETRY_AFTER_TIMEOUT'])for(const s of trees[1].statements)if(ts.isVariableStatement(s))for(const d of s.declarationList.declarations)if(d.name.getText(trees[1])===name)constants.push(`const ${name}=${d.initializer.getText(trees[1])};`);
 const digestSource=trees[2].statements.filter(n=>(ts.isFunctionDeclaration(n)&&n.name?.text==='entryDigest')||(ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(trees[2])==='sha256'))).map(n=>n.getText(trees[2])).join('\n');
+const displayFn=trees[3].statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='displayLimits').getText(trees[3]);
+const displayVars=new Map();for(const statement of trees[3].statements)if(ts.isVariableStatement(statement))for(const d of statement.declarationList.declarations)displayVars.set(d.name.getText(trees[3]),d.initializer.getText(trees[3]));
+const selected=new Set();function selectDisplay(text){for(const name of text.match(/[A-Z][A-Z_0-9]+/g)??[])if(displayVars.has(name)&&!selected.has(name)){selected.add(name);selectDisplay(displayVars.get(name));}}
+selectDisplay(displayFn);const displaySource=[...selected].reverse().map(n=>`const ${n}=${displayVars.get(n)};`).join('\n')+'\n'+displayFn;
 const entry={id:'fixture',command:'node fixture.mjs',description:null,enabled:true,allow:[],onUnresponsive:'pass',cwd:null};
 const wrapper=`import {createHash} from 'node:crypto';\n${constants.join('\n')}\n${digestSource}
+${displaySource}
 const buildExtensionEnv=()=>({});
 const loadUserExtensionsFile=async(_p,deps)=>deps.load();
 const loadProjectExtensionsFile=async(_p,deps)=>deps.load();
@@ -45,7 +50,7 @@ export class Oracle {
 }
 export {entryDigest};`;
 const compiled=ts.transpileModule(wrapper,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022},reportDiagnostics:true});assert(!compiled.diagnostics?.some(d=>d.category===ts.DiagnosticCategory.Error));
-const {Oracle}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputText).toString('base64'));
+const {Oracle,displayLimits}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputText).toString('base64'));
 const exits=[];
 for(const failures of [0,1,3,4,7])for(const uptimeMs of [0,59999,60000,60001])for(const reason of ['exited','crashed','spawn_failed','bad_lines','not_reading']){
  const h=new Oracle(entry);await h.startOne(h.key);h.status.get(h.key).failures=failures;
@@ -82,5 +87,5 @@ const retries=[];for(const previous of [0,1,2,3,4])for(const saw of [false,true]
 const timestamps=[0,1,999,1000,86400000,951782400000,4107542400000,253402300799999]; for(let i=0;i<1024;i++)timestamps.push(Number(BigInt(i)*247463184123n%253402300800000n));
 const dates=timestamps.map(ms=>({ms,expected:new Date(ms).toISOString()}));
 const sha=s=>createHash('sha256').update(s).digest('hex');
-await writeFile(out,JSON.stringify({head,node:process.version,typescript:ts.version,sources:Object.fromEntries(files.map((f,i)=>[f,sha(texts[i])])),extraction:{methods:names,methodHashes:Object.fromEntries(names.map((n,i)=>[n,sha(bodies[i])])),wrapperHash:sha(wrapper),note:'Original method bodies unchanged, TS erased. Fixed stores/clock/process/snapshot ports. No server entrypoint, filesystem writes or extension command execution.'},exits,gates,scopes,retries,dates},null,2)+'\n');
+await writeFile(out,JSON.stringify({head,node:process.version,typescript:ts.version,sources:Object.fromEntries(files.map((f,i)=>[f,sha(texts[i])])),extraction:{methods:names,methodHashes:Object.fromEntries(names.map((n,i)=>[n,sha(bodies[i])])),wrapperHash:sha(wrapper),note:'Original method bodies unchanged, TS erased. Fixed stores/clock/process/snapshot ports. No server entrypoint, filesystem writes or extension command execution.'},exits,gates,scopes,retries,dates,displayLimits:displayLimits()},null,2)+'\n');
 console.log(`controller oracle: ${exits.length} exit, ${gates.length} gate, ${scopes.length} scope, ${retries.length} retry`);

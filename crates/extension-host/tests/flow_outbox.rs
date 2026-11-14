@@ -174,3 +174,22 @@ fn queue_does_not_retain_unused_string_capacity() {
         returned.capacity()
     );
 }
+
+#[test]
+fn upstream_drops_merge_with_saturated_queue_without_losing_counts() {
+    let mut q = Outbox::default();
+    for _ in 0..OUT_QUEUE_LINES {
+        q.enqueue("x".into(), Delivery::Required).unwrap();
+    }
+    q.note_dropped(27);
+    assert_eq!(q.stats().pending_drops, 27);
+    let lines = drain(&mut q);
+    assert_eq!(lines.len(), OUT_QUEUE_LINES + 1);
+    assert!(lines[..OUT_QUEUE_LINES].iter().all(|line| line == "x"));
+    assert_eq!(
+        lines.last().unwrap(),
+        r#"{"type":"ext.dropped","count":27}"#
+    );
+    assert_eq!(q.stats().pending_drops, 0);
+    assert_eq!(q.stats().bytes, 0);
+}

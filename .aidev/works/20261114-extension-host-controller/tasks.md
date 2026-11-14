@@ -21,8 +21,8 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: T2
       AC: AC1, AC2, AC3
       点検: taskcheck（spawn/stop競合/UUID/runId/枠/実子終了）、local commit
-- [ ] T4: bounded stdout/stderr/request worker/Ports/reply/outbox/owned events
-      対象: controller/{pump,ports}.rs（新規）、runtime/model/mod結線、tests/controller_runtime.rsのIO/service/scope cases。research A3/F6/F8/F12、architecture pool/packet/locks/mailbox/log。
+- [x] T4: bounded stdout/stderr/request worker/Ports/reply/outbox/owned events
+      対象: controller/{pump,ports}.rs（新規）、runtime/model/mod結線、flow/{mod,outbox}.rsのtag保持とdrop合算API、request.rsのparser証明付きRequestId Clone、tests/controller_runtime.rsのIO/service/scope cases。research A3/F6/F8/F12、architecture pool/packet/locks/mailbox/log。
       依存: T3
       AC: AC2, AC3, AC4
       点検: taskcheck（permit/async失効/部分応答/逆圧/handler deadline/所有資源）、local commit

@@ -1,10 +1,14 @@
 //! Serialized management with an independently revocable process admission fence.
 use super::{
     model::*,
+    ports::{NoServices, OwnedEvent, Ports, RunContext},
+    pump::{self, Item, Mailbox, ScopeMeta},
     reconcile::{CheckError, Desired, Files},
 };
 use crate::{
+    flow::Delivery,
     launch::{self, Environment, PrepareError},
+    logs::{LogBuffer, LogSnapshot},
     process::{self, LaunchSpec, Process, ReadLimits, SharedInput, StartError},
 };
 use sodashitsu_persist::operation::{OperationPool, Outcome};
@@ -15,11 +19,11 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 #[derive(Debug)]
 pub enum Error {
@@ -95,9 +99,14 @@ impl fmt::Debug for Options {
         f.debug_struct("Options").finish_non_exhaustive()
     }
 }
-struct Run {
-    process: Arc<Process>,
+pub(super) struct Run {
+    pub(super) process: Arc<Process>,
     authority: Authority,
+    pub(super) context: RunContext,
+    pub(super) log: Mutex<LogBuffer>,
+    pub(super) notify: Arc<Notify>,
+    reason: AtomicU8,
+    cleaned: AtomicBool,
     started: Instant,
 }
 #[derive(Default)]
@@ -105,9 +114,55 @@ struct State {
     desired: Vec<Desired>,
     status: BTreeMap<String, Status>,
     active: BTreeMap<String, Arc<Run>>,
+    logs: BTreeMap<String, (Arc<LogSnapshot>, u64)>,
+    evicted: BTreeMap<String, u64>,
+    log_bytes: usize,
+    log_sequence: u64,
 }
-struct Shared {
+impl State {
+    fn store_log(&mut self, key: String, log: LogSnapshot) {
+        if !self.desired.iter().any(|d| d.key == key) {
+            return;
+        }
+        if let Some((old, _)) = self.logs.remove(&key) {
+            self.log_bytes = self.log_bytes.saturating_sub(log_bytes(&old));
+        }
+        self.evicted.remove(&key);
+        self.log_sequence = self.log_sequence.saturating_add(1);
+        self.log_bytes = self.log_bytes.saturating_add(log_bytes(&log));
+        self.logs.insert(key, (Arc::new(log), self.log_sequence));
+        while self.logs.len() > 32 || self.log_bytes > 8 * 1024 * 1024 {
+            let Some(key) = self
+                .logs
+                .iter()
+                .min_by_key(|(_, (_, seq))| *seq)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            let (log, _) = self.logs.remove(&key).expect("selected log");
+            self.log_bytes = self.log_bytes.saturating_sub(log_bytes(&log));
+            self.evicted
+                .insert(key, log.dropped.saturating_add(log.lines.len() as u64));
+        }
+        self.evicted
+            .retain(|key, _| self.desired.iter().any(|d| &d.key == key));
+    }
+}
+fn log_bytes(log: &LogSnapshot) -> usize {
+    log.lines.iter().fold(
+        log.lines
+            .capacity()
+            .saturating_mul(std::mem::size_of::<Vec<u16>>()),
+        |n, line| n.saturating_add(line.capacity().saturating_mul(2)),
+    )
+}
+pub(super) struct Shared {
     registry: Registry,
+    pub(super) ports: Arc<dyn Ports>,
+    pub(super) mailbox: Mailbox,
+    pub(super) work: OperationPool,
+    pub(super) work_notify: Notify,
     files: Files,
     options: Options,
     operations: Semaphore,
@@ -144,6 +199,7 @@ pub struct View {
     pub failures: u32,
     pub run_id: Option<RunId>,
     pub digest: crate::approval::Digest,
+    pub last_exit: Option<LastExit>,
 }
 #[derive(Debug)]
 pub struct StopReport {
@@ -152,6 +208,12 @@ pub struct StopReport {
 }
 impl Controller {
     pub fn new(options: Options) -> Result<Self, Error> {
+        Self::with_ports(
+            options,
+            Arc::new(NoServices::new().map_err(|_| Error::Internal)?),
+        )
+    }
+    pub fn with_ports(options: Options, ports: Arc<dyn Ports>) -> Result<Self, Error> {
         if !cfg!(target_os = "linux") {
             return Err(Error::Unsupported);
         }
@@ -171,6 +233,10 @@ impl Controller {
         Ok(Self {
             shared: Arc::new(Shared {
                 registry,
+                ports,
+                mailbox: Mailbox::default(),
+                work: OperationPool::new(),
+                work_notify: Notify::new(),
                 files,
                 options,
                 operations: Semaphore::new(1),
@@ -188,7 +254,62 @@ impl Controller {
             .map_err(|(_, epoch)| {
                 self.shared.retire_through(epoch);
                 Error::Scope
-            })
+            })?;
+        let ids: Vec<_> = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .active
+            .values()
+            .map(|r| r.authority.run_id().clone())
+            .collect();
+        for id in ids {
+            self.shared.mailbox.panes(&id);
+        }
+        Ok(())
+    }
+    pub fn log(&self, key: &str) -> Result<LogSnapshot, Error> {
+        let (run, saved, evicted) = {
+            let mut s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !s.desired.iter().any(|d| d.key == key) {
+                return Err(Error::NotFound);
+            }
+            let run = s.active.get(key).cloned();
+            s.log_sequence = s.log_sequence.saturating_add(1);
+            let seq = s.log_sequence;
+            let saved = s.logs.get_mut(key).map(|(log, stamp)| {
+                *stamp = seq;
+                log.clone()
+            });
+            (run, saved, s.evicted.get(key).copied().unwrap_or(0))
+        };
+        if let Some(run) = run {
+            return Ok(run.log.lock().unwrap_or_else(|p| p.into_inner()).snapshot());
+        }
+        Ok(saved.map_or(
+            LogSnapshot {
+                lines: Vec::new(),
+                dropped: evicted,
+            },
+            |log| LogSnapshot {
+                lines: log.lines.clone(),
+                dropped: log.dropped,
+            },
+        ))
+    }
+    pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
+        self.shared.mailbox.post(
+            run_id,
+            Item {
+                text: event.text,
+                delivery: Delivery::Droppable,
+                metadata: Some(ScopeMeta::Owned {
+                    pane: event.pane,
+                    reason: event.reason,
+                }),
+            },
+        )
     }
     pub fn completion(&self, key: &str) -> Option<process::Completion> {
         self.shared
@@ -235,6 +356,7 @@ impl Controller {
                     failures: st.map_or(0, |s| s.failures),
                     run_id: run.map(|r| r.authority.run_id().clone()),
                     digest: d.digest,
+                    last_exit: st.and_then(|s| s.last_exit.clone()),
                 }
             })
             .collect()
@@ -300,6 +422,7 @@ impl Controller {
         };
         if let Some(run) = run {
             self.shared.registry.revoke(key, run.authority.run_id());
+            self.shared.cleanup(&run);
             run.process.request_stop();
             let report = run.process.wait().await;
             if process_complete(&report) {
@@ -326,6 +449,7 @@ impl Shared {
             .filter(|(_, run)| run.authority.epoch() <= epoch)
             .map(|(key, _)| key.clone())
             .collect();
+        let mut removed = Vec::new();
         for key in keys {
             let run = s.active.remove(&key).expect("selected active run");
             if let Some(st) = s.status.get_mut(&key) {
@@ -333,12 +457,17 @@ impl Shared {
                 st.next_retry_at = None;
                 st.last_exit = Some(stopped_exit(run.authority.run_id().clone()));
             }
+            removed.push(run);
         }
         let current = self.registry.epoch();
         if current <= epoch && !self.registry.is_live(current) {
             for st in s.status.values_mut() {
                 st.next_retry_at = None;
             }
+        }
+        drop(s);
+        for run in removed {
+            self.cleanup(&run);
         }
     }
     fn now(&self) -> u64 {
@@ -403,6 +532,7 @@ impl Shared {
         // Revocation already happened. Parallel transport managers stop independently;
         // await completions only, with their existing bounded manager deadlines.
         for run in stop {
+            self.cleanup(&run);
             run.process.request_stop();
             let report = run.process.wait().await;
             if process_complete(&report) {
@@ -559,7 +689,7 @@ impl Shared {
             }) {
                 return Err(Error::Stale);
             }
-            let (authority, process) = match self.registry.admit(
+            let (authority, mut process) = match self.registry.admit(
                 epoch,
                 &d,
                 id.clone(),
@@ -585,11 +715,21 @@ impl Shared {
                     return Err(e);
                 }
             };
+            let stdout = process.take_stdout().expect("new piped process");
+            let stderr = process.take_stderr().expect("new piped process");
+            let context = RunContext::new(&d, authority.clone());
             let run = Arc::new(Run {
                 process: Arc::new(process),
                 authority,
+                context,
+                log: Mutex::new(LogBuffer::default()),
+                notify: Arc::new(Notify::new()),
+                reason: AtomicU8::new(0),
+                cleaned: AtomicBool::new(false),
                 started: Instant::now(),
             });
+            self.mailbox
+                .register(run.authority.run_id().clone(), run.notify.clone());
             s.active.insert(key.into(), run.clone());
             let st = s
                 .status
@@ -597,54 +737,88 @@ impl Shared {
                 .or_insert_with(|| Status::new(d.digest));
             st.state = RunState::Running;
             st.next_retry_at = None;
-            run
+            (run, stdout, stderr)
         };
-        let shared = self.clone();
-        let key = key.to_owned();
-        tokio::spawn(async move {
-            let report = run.process.wait().await;
-            if process_complete(&report) {
-                shared.registry.child_finished(run.authority.run_id());
-            }
-            let mut s = shared.state.lock().unwrap_or_else(|p| p.into_inner());
-            let current = s
-                .active
-                .get(&key)
-                .is_some_and(|r| r.authority.run_id() == run.authority.run_id());
-            let reason = if current
-                && report.code == Some(0)
-                && report.signal.is_none()
-                && report.cause == process::Cause::Exited
-            {
-                ExitReason::Exited
-            } else if current && report.cause != process::Cause::StopRequested {
-                ExitReason::Crashed
-            } else {
-                ExitReason::Stopped
-            };
-            if current {
-                s.active.remove(&key);
-                shared.registry.revoke(&key, run.authority.run_id());
-                let now = shared.now();
-                if let Some(st) = s.status.get_mut(&key) {
-                    st.exited(
-                        reason,
-                        run.started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                        now,
-                    );
-                    st.last_exit = Some(last_exit(run.authority.run_id().clone(), reason, &report));
-                }
-            } else if let Some(exit) = s
-                .status
-                .get_mut(&key)
-                .and_then(|s| s.last_exit.as_mut())
-                .filter(|e| &e.run_id == run.authority.run_id())
-            {
-                exit.code = report.code;
-                exit.signal = report.signal;
-            }
-        });
+        pump::attach(self.clone(), run.0, run.1, run.2);
         Ok(())
+    }
+    pub(super) fn finished(&self, run: &Run, report: process::ExitReport) {
+        let key = run.authority.key().to_owned();
+        self.registry.revoke(&key, run.authority.run_id());
+        self.cleanup(run);
+        if process_complete(&report) {
+            self.registry.child_finished(run.authority.run_id());
+        }
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let current = s
+            .active
+            .get(&key)
+            .is_some_and(|r| r.authority.run_id() == run.authority.run_id());
+        let reason = if let Some(reason) = run.requested_reason() {
+            reason
+        } else if current
+            && report.code == Some(0)
+            && report.signal.is_none()
+            && report.cause == process::Cause::Exited
+        {
+            ExitReason::Exited
+        } else if current && report.cause != process::Cause::StopRequested {
+            ExitReason::Crashed
+        } else {
+            ExitReason::Stopped
+        };
+        if current {
+            s.active.remove(&key);
+            self.registry.revoke(&key, run.authority.run_id());
+            let now = self.now();
+            if let Some(st) = s.status.get_mut(&key) {
+                st.exited(
+                    reason,
+                    run.started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    now,
+                );
+                st.last_exit = Some(last_exit(run.authority.run_id().clone(), reason, &report));
+            }
+        } else if let Some(exit) = s
+            .status
+            .get_mut(&key)
+            .and_then(|s| s.last_exit.as_mut())
+            .filter(|e| &e.run_id == run.authority.run_id())
+        {
+            exit.code = report.code;
+            exit.signal = report.signal;
+        }
+        drop(s);
+        self.capture_log(run);
+    }
+    fn capture_log(&self, run: &Run) {
+        let log = run.log.lock().unwrap_or_else(|p| p.into_inner()).snapshot();
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if s.status
+            .get(run.authority.key())
+            .and_then(|s| s.last_exit.as_ref())
+            .is_some_and(|e| &e.run_id == run.authority.run_id())
+        {
+            s.store_log(run.authority.key().into(), log);
+        }
+    }
+    fn cleanup(&self, run: &Run) {
+        if !run.cleaned.swap(true, Ordering::AcqRel) {
+            self.capture_log(run);
+            self.mailbox.remove(run.authority.run_id());
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.ports.stopped(&run.context)
+            }));
+        }
+    }
+    pub(super) fn fail_run(&self, run: &Run, reason: ExitReason) {
+        let _ =
+            run.reason
+                .compare_exchange(0, reason as u8 + 1, Ordering::AcqRel, Ordering::Acquire);
+        self.registry
+            .revoke(run.authority.key(), run.authority.run_id());
+        self.cleanup(run);
+        run.process.request_stop();
     }
     fn status(&self, epoch: u64, key: &str, state: RunState) {
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -652,6 +826,25 @@ impl Shared {
             && let Some(st) = s.status.get_mut(key)
         {
             st.state = state;
+        }
+    }
+}
+impl Run {
+    fn requested_reason(&self) -> Option<ExitReason> {
+        let n = self.reason.load(Ordering::Acquire);
+        if n == 0 {
+            None
+        } else {
+            [
+                ExitReason::Exited,
+                ExitReason::Crashed,
+                ExitReason::SpawnFailed,
+                ExitReason::BadLines,
+                ExitReason::NotReading,
+                ExitReason::Stopped,
+            ]
+            .get((n - 1) as usize)
+            .copied()
         }
     }
 }
@@ -669,7 +862,7 @@ fn last_exit(run_id: RunId, reason: ExitReason, report: &process::ExitReport) ->
 }
 
 fn process_complete(r: &process::ExitReport) -> bool {
-    r.leader_reaped && r.io_drained && !r.timed_out && !r.group_signal_error
+    r.leader_reaped && !r.timed_out && !r.group_signal_error
 }
 fn stopped_exit(run_id: RunId) -> LastExit {
     let ms = SystemTime::now()
@@ -701,7 +894,7 @@ mod generation_tests {
         let file = path.join("extensions.json");
         std::fs::write(
             &file,
-            r#"{"extensions":[{"id":"fixture","command":"exec /bin/cat"}]}"#,
+            r#"{"extensions":[{"id":"fixture","command":"exec /bin/sleep 60"}]}"#,
         )
         .unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -725,5 +918,90 @@ mod generation_tests {
         assert!(report.complete);
         assert_eq!(after[0].run_id.as_ref(), Some(&id));
         assert_eq!(after[0].state, RunState::Running);
+    }
+}
+
+#[cfg(test)]
+mod retained_log_tests {
+    use super::*;
+    fn controller() -> Controller {
+        use crate::{
+            approval::entry_digest,
+            config::{PathFlavor, Scope, parse_extensions_json},
+        };
+        let root = std::env::temp_dir();
+        let c = Controller::new(Options::new(root.clone(), root.clone(), root)).unwrap();
+        let mut state = c.shared.state.lock().unwrap();
+        for i in 0..40 {
+            let body = format!(r#"{{"extensions":[{{"id":"fixture{i}","command":"noop"}}]}}"#);
+            let entry = parse_extensions_json(&body, PathFlavor::Posix, Scope::User)
+                .entries
+                .remove(0);
+            state.desired.push(Desired {
+                key: format!("user:fixture{i}"),
+                digest: entry_digest("", entry.entry()),
+                entry,
+                scope: Scope::User,
+                root: None,
+                config_path: PathBuf::new(),
+                decision: Decision::Eligible,
+                disabled_by_user: false,
+                group_writable: false,
+            });
+        }
+        drop(state);
+        c
+    }
+    #[test]
+    fn retained_logs_obey_total_byte_budget_and_report_evicted_lines() {
+        let c = controller();
+        let mut state = c.shared.state.lock().unwrap();
+        for i in 0..6 {
+            state.store_log(
+                format!("user:fixture{i}"),
+                LogSnapshot {
+                    lines: vec![vec![65; 4096]; 200],
+                    dropped: 7,
+                },
+            );
+        }
+        assert!(state.log_bytes <= 8 * 1024 * 1024);
+        assert_eq!(state.logs.len(), 5);
+        drop(state);
+        let old = c.log("user:fixture0").unwrap();
+        assert!(old.lines.is_empty());
+        assert_eq!(old.dropped, 207);
+    }
+    #[test]
+    fn reading_a_retained_log_updates_lru_and_count_never_exceeds_32() {
+        let c = controller();
+        {
+            let mut state = c.shared.state.lock().unwrap();
+            for i in 0..32 {
+                state.store_log(
+                    format!("user:fixture{i}"),
+                    LogSnapshot {
+                        lines: vec![vec![i as u16]],
+                        dropped: 0,
+                    },
+                );
+            }
+        }
+        assert_eq!(c.log("user:fixture0").unwrap().lines, vec![vec![0]]);
+        {
+            let mut state = c.shared.state.lock().unwrap();
+            state.store_log(
+                "user:fixture32".into(),
+                LogSnapshot {
+                    lines: vec![vec![32]],
+                    dropped: 0,
+                },
+            );
+            assert_eq!(state.logs.len(), 32);
+        }
+        assert_eq!(c.log("user:fixture0").unwrap().lines, vec![vec![0]]);
+        let old = c.log("user:fixture1").unwrap();
+        assert!(old.lines.is_empty());
+        assert_eq!(old.dropped, 1);
     }
 }

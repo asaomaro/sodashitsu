@@ -333,7 +333,7 @@ impl SessionSnapshot {
         Ok(())
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootBinding {
     pub folder: Folder,
     pub root: Option<String>,
@@ -368,14 +368,63 @@ struct Registered {
     root: Option<String>,
     allow: Vec<Allow>,
 }
+fn workspace_in_scope(run: &Registered, w: &Workspace, binding: Option<&RootBinding>) -> bool {
+    run.scope == Scope::User
+        || binding.is_some_and(|b| {
+            run.root.is_some()
+                && b.root == run.root
+                && b.folder.explicit_project == w.project_dir.is_some()
+                && b.folder.path == w.project_dir.as_deref().unwrap_or(&w.cwd)
+        })
+}
 struct Fence {
     stopped: bool,
     snapshot_valid: bool,
+    revision: u64,
     epoch: u64,
     snapshot: Arc<SessionSnapshot>,
+    workspace_index: BTreeMap<String, usize>,
+    pane_index: BTreeMap<String, usize>,
     roots: BTreeMap<String, RootBinding>,
     runs: BTreeMap<String, Registered>,
     children: BTreeMap<RunId, crate::process::StopHandle>,
+}
+impl Fence {
+    fn invalidate_snapshot(&mut self) {
+        self.stopped = true;
+        self.snapshot_valid = false;
+        self.snapshot = Arc::default();
+        self.workspace_index.clear();
+        self.pane_index.clear();
+        self.roots.clear();
+        self.runs.clear();
+        self.epoch = self.epoch.saturating_add(1);
+        for child in self.children.values() {
+            child.request_stop();
+        }
+    }
+    fn scope_changed(&self, next: &SessionSnapshot) -> bool {
+        if self.snapshot.workspaces.len() != next.workspaces.len()
+            || self.snapshot.panes.len() != next.panes.len()
+        {
+            return true;
+        }
+        next.workspaces.iter().any(|w| {
+            self.workspace_index
+                .get(&w.id)
+                .and_then(|i| self.snapshot.workspaces.get(*i))
+                .is_none_or(|old| {
+                    old.project_dir.is_some() != w.project_dir.is_some()
+                        || old.project_dir.as_deref().unwrap_or(&old.cwd)
+                            != w.project_dir.as_deref().unwrap_or(&w.cwd)
+                })
+        }) || next.panes.iter().any(|p| {
+            self.pane_index
+                .get(&p.id)
+                .and_then(|i| self.snapshot.panes.get(*i))
+                .is_none_or(|old| old.workspace_id != p.workspace_id)
+        })
+    }
 }
 struct RegistryInner(Mutex<Fence>, tokio::sync::watch::Sender<u64>);
 /// Caller-owned authority domain. Creating a separate Registry cannot forge a
@@ -393,8 +442,11 @@ impl Registry {
             Mutex::new(Fence {
                 stopped: true,
                 snapshot_valid: true,
+                revision: 0,
                 epoch: 0,
                 snapshot: Arc::default(),
+                workspace_index: BTreeMap::new(),
+                pane_index: BTreeMap::new(),
                 roots: BTreeMap::new(),
                 runs: BTreeMap::new(),
                 children: BTreeMap::new(),
@@ -444,17 +496,17 @@ impl Registry {
         let valid = snapshot.validate();
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(error) = valid {
-            f.stopped = true;
-            f.snapshot = Arc::default();
-            f.roots.clear();
-            f.runs.clear();
-            for child in f.children.values() {
-                child.request_stop();
-            }
-            f.snapshot_valid = false;
-            f.epoch = f.epoch.saturating_add(1);
+            f.invalidate_snapshot();
             self.0.1.send_replace(f.epoch);
             return Err((error, f.epoch));
+        }
+        if f.scope_changed(&snapshot) {
+            let Some(revision) = f.revision.checked_add(1) else {
+                f.invalidate_snapshot();
+                self.0.1.send_replace(f.epoch);
+                return Err((ModelError::Limit, f.epoch));
+            };
+            f.revision = revision;
         }
         f.snapshot_valid = true;
         f.roots.retain(|id, b| {
@@ -463,7 +515,20 @@ impl Registry {
                 .iter()
                 .any(|w| &w.id == id && w.folder() == b.folder)
         });
+        f.workspace_index = snapshot
+            .workspaces
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (w.id.clone(), i))
+            .collect();
+        f.pane_index = snapshot
+            .panes
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), i))
+            .collect();
         f.snapshot = Arc::new(snapshot);
+        self.0.1.send_replace(f.epoch);
         Ok(())
     }
     pub fn snapshot(&self) -> Arc<SessionSnapshot> {
@@ -509,15 +574,26 @@ impl Registry {
         if f.stopped || f.epoch != epoch {
             return Err(ModelError::Stale);
         }
-        f.roots = roots
+        let roots: BTreeMap<_, _> = roots
             .into_iter()
             .filter(|(id, b)| {
-                f.snapshot
-                    .workspaces
-                    .iter()
-                    .any(|w| &w.id == id && w.folder() == b.folder)
+                f.snapshot.workspaces.iter().any(|w| {
+                    &w.id == id
+                        && w.project_dir.is_some() == b.folder.explicit_project
+                        && w.project_dir.as_deref().unwrap_or(&w.cwd) == b.folder.path
+                })
             })
             .collect();
+        if f.roots != roots {
+            let Some(revision) = f.revision.checked_add(1) else {
+                f.invalidate_snapshot();
+                self.0.1.send_replace(f.epoch);
+                return Err(ModelError::Limit);
+            };
+            f.revision = revision;
+        }
+        f.roots = roots;
+        self.0.1.send_replace(f.epoch);
         Ok(())
     }
     pub fn register(
@@ -672,8 +748,70 @@ impl Authority {
     pub fn run_id(&self) -> &RunId {
         &self.id
     }
+    pub async fn revoked(&self) {
+        let Some(inner) = self.registry.upgrade() else {
+            return;
+        };
+        let mut changed = inner.1.subscribe();
+        drop(inner);
+        loop {
+            if !self.is_current() {
+                return;
+            }
+            if changed.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+    pub(super) fn panes(&self) -> Result<(Arc<SessionSnapshot>, Vec<usize>, u64), ModelError> {
+        let inner = self.registry.upgrade().ok_or(ModelError::Stopped)?;
+        let f = inner.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.stopped || !f.snapshot_valid || f.epoch != self.epoch {
+            return Err(ModelError::Stale);
+        }
+        let run = f
+            .runs
+            .get(&self.key)
+            .filter(|r| r.id == self.id)
+            .ok_or(ModelError::Stale)?;
+        let mut indices = Vec::new();
+        indices
+            .try_reserve_exact(f.snapshot.panes.len())
+            .map_err(|_| ModelError::Limit)?;
+        for (i, p) in f.snapshot.panes.iter().enumerate() {
+            let Some(w) = f
+                .workspace_index
+                .get(&p.workspace_id)
+                .and_then(|i| f.snapshot.workspaces.get(*i))
+            else {
+                continue;
+            };
+            let in_scope = workspace_in_scope(run, w, f.roots.get(&w.id));
+            if in_scope {
+                indices.push(i);
+            }
+        }
+        Ok((f.snapshot.clone(), indices, f.revision))
+    }
     pub fn is_current(&self) -> bool {
         self.with_run(|| ()).is_ok()
+    }
+    pub(super) fn with_revision<T>(
+        &self,
+        revision: u64,
+        mutation: impl FnOnce() -> T,
+    ) -> Result<T, ModelError> {
+        let inner = self.registry.upgrade().ok_or(ModelError::Stopped)?;
+        let f = inner.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.stopped
+            || !f.snapshot_valid
+            || f.epoch != self.epoch
+            || f.revision != revision
+            || !f.runs.get(&self.key).is_some_and(|r| r.id == self.id)
+        {
+            return Err(ModelError::Stale);
+        }
+        Ok(mutation())
     }
     pub fn with_run<T>(&self, mutation: impl FnOnce() -> T) -> Result<T, ModelError> {
         self.guarded(None, None, mutation)
@@ -710,27 +848,90 @@ impl Authority {
         }
         if let Some(pane) = pane {
             let p = f
-                .snapshot
-                .panes
-                .iter()
-                .find(|p| p.id == pane)
+                .pane_index
+                .get(pane)
+                .and_then(|i| f.snapshot.panes.get(*i))
                 .ok_or(ModelError::OutOfScope)?;
             let w = f
-                .snapshot
-                .workspaces
-                .iter()
-                .find(|w| w.id == p.workspace_id)
+                .workspace_index
+                .get(&p.workspace_id)
+                .and_then(|i| f.snapshot.workspaces.get(*i))
                 .ok_or(ModelError::OutOfScope)?;
-            if !in_scope(
-                run.scope,
-                run.root.as_deref(),
-                true,
-                Some(&w.folder()),
-                f.roots.get(&w.id),
-            ) {
+            if !workspace_in_scope(run, w, f.roots.get(&w.id)) {
                 return Err(ModelError::OutOfScope);
             }
         }
         Ok(mutation())
+    }
+}
+
+#[cfg(test)]
+mod revision_tests {
+    use super::*;
+    fn workspace() -> Workspace {
+        Workspace {
+            id: "00000000-0000-4000-8000-000000000001".into(),
+            cwd: "/repo".into(),
+            project_dir: None,
+        }
+    }
+    #[test]
+    fn exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp() {
+        let r = Registry::new();
+        let epoch = r.begin().unwrap();
+        let a = r
+            .register(
+                epoch,
+                "user:fixture".into(),
+                RunId::new().unwrap(),
+                Scope::User,
+                None,
+                vec![],
+            )
+            .unwrap();
+        r.0.0.lock().unwrap().revision = u64::MAX;
+        assert_eq!(
+            r.publish(SessionSnapshot {
+                workspaces: vec![workspace()],
+                panes: vec![]
+            })
+            .unwrap_err(),
+            ModelError::Limit
+        );
+        assert!(!a.is_current());
+        assert!(!r.is_live(epoch));
+        let r = Registry::new();
+        r.publish(SessionSnapshot {
+            workspaces: vec![workspace()],
+            panes: vec![],
+        })
+        .unwrap();
+        let epoch = r.begin().unwrap();
+        let a = r
+            .register(
+                epoch,
+                "user:fixture".into(),
+                RunId::new().unwrap(),
+                Scope::User,
+                None,
+                vec![],
+            )
+            .unwrap();
+        r.0.0.lock().unwrap().revision = u64::MAX;
+        assert_eq!(
+            r.publish_roots(
+                epoch,
+                BTreeMap::from([(
+                    workspace().id,
+                    RootBinding {
+                        folder: workspace().folder(),
+                        root: Some("/repo".into())
+                    }
+                )])
+            )
+            .unwrap_err(),
+            ModelError::Limit
+        );
+        assert!(!a.is_current());
     }
 }

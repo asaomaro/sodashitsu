@@ -1,0 +1,12 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/158a4fcbd5d6e9d9/out/sodashitsu_extension_host-158a4fcbd5d6e9d9)
+
+running 4 tests
+test controller::pump::scope_send_tests::late_scope_change_returns_safe_correlated_error_for_queued_panes_reply ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_already_enqueued_action_and_rewrites_closed ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_queued_panes_before_transport_acceptance ... ok
+test controller::pump::scope_send_tests::non_scope_metadata_changes_do_not_invalidate_the_scope_stamp ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+

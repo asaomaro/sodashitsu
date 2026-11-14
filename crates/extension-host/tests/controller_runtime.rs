@@ -26,8 +26,8 @@ impl LaunchResolver for Native {
         _: &sodashitsu_extension_host::controller::reconcile::Desired,
     ) -> Result<Executable, PrepareError> {
         Ok(Executable::Native {
-            program: "/bin/cat".into(),
-            args: vec![],
+            program: "/bin/sleep".into(),
+            args: vec!["60".into()],
         })
     }
 }
@@ -118,8 +118,8 @@ impl LaunchResolver for Gated {
             }
         } else {
             Executable::Native {
-                program: "/bin/cat".into(),
-                args: vec![],
+                program: "/bin/sleep".into(),
+                args: vec!["60".into()],
             }
         })
     }
@@ -195,7 +195,7 @@ async fn real_legacy_command_normal_exit_and_reload() {
     let h = Harness::new(Arc::new(
         sodashitsu_extension_host::controller::runtime::Legacy,
     ));
-    h.config("exit 0");
+    h.config("/bin/sleep 0.05; exit 0");
     h.controller.start().await.unwrap();
     let completion = h.controller.completion("user:fixture");
     if let Some(c) = completion {
@@ -277,4 +277,574 @@ async fn admission_counts_real_children_including_closing_at_32() {
     assert!(h.controller.live_children() <= 32);
     assert!(h.controller.stop().await.complete);
     idle(&h.controller).await;
+}
+
+fn raw_field<'a>(
+    object: sodashitsu_protocol::raw_json::RawJson<'a>,
+    name: &str,
+) -> Option<sodashitsu_protocol::raw_json::RawJson<'a>> {
+    let mut result = None;
+    object
+        .visit_object_fields(|k, v| {
+            if k.string_matches(name) {
+                result = Some(v)
+            }
+        })
+        .ok()?;
+    result
+}
+struct EchoPorts {
+    base: sodashitsu_extension_host::controller::ports::NoServices,
+    calls: std::sync::atomic::AtomicUsize,
+    stops: std::sync::atomic::AtomicUsize,
+    nonfinite: AtomicBool,
+}
+impl EchoPorts {
+    fn new() -> Self {
+        Self {
+            base: sodashitsu_extension_host::controller::ports::NoServices::new().unwrap(),
+            calls: 0.into(),
+            stops: 0.into(),
+            nonfinite: false.into(),
+        }
+    }
+}
+impl sodashitsu_extension_host::controller::ports::Ports for EchoPorts {
+    fn features(
+        &self,
+        c: &sodashitsu_extension_host::controller::ports::RunContext,
+    ) -> Result<
+        sodashitsu_extension_host::controller::ports::Features,
+        sodashitsu_extension_host::controller::ports::BusinessError,
+    > {
+        let mut f = self.base.features(c)?;
+        f.methods.push("compat.echo".into());
+        Ok(f)
+    }
+    fn handle<'a>(
+        &'a self,
+        c: &'a sodashitsu_extension_host::controller::ports::RunContext,
+        r: &'a sodashitsu_extension_host::request::Request<'a>,
+    ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
+        Box::pin(async move {
+            use sodashitsu_extension_host::controller::ports::BusinessError;
+            c.authority
+                .with_run(|| self.calls.fetch_add(1, Ordering::AcqRel))
+                .map_err(|_| BusinessError::internal())?;
+            let value = r.params().and_then(|p| raw_field(p, "value"));
+            if let Some(value) = value
+                && value.kind() == sodashitsu_protocol::raw_json::Kind::Number
+                && sodashitsu_protocol::json_values::number_semantic(value)
+                    .unwrap()
+                    .is_infinite()
+            {
+                self.nonfinite.store(true, Ordering::Release);
+            }
+            value
+                .map(|v| {
+                    sodashitsu_protocol::json_values::normalize(
+                        v,
+                        sodashitsu_protocol::json_values::Limits::outbound(),
+                    )
+                    .map_err(|_| BusinessError::internal())
+                })
+                .transpose()
+        })
+    }
+    fn stopped(&self, c: &sodashitsu_extension_host::controller::ports::RunContext) {
+        assert!(!c.authority.is_current());
+        self.stops.fetch_add(1, Ordering::AcqRel);
+    }
+}
+struct Script {
+    body: String,
+    path: PathBuf,
+}
+impl LaunchResolver for Script {
+    fn select(
+        &self,
+        _: &sodashitsu_extension_host::controller::reconcile::Desired,
+    ) -> Result<Executable, PrepareError> {
+        Ok(Executable::Native {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                self.body.clone().into(),
+                "controller-peer".into(),
+                self.path.as_os_str().to_owned(),
+            ],
+        })
+    }
+}
+#[tokio::test]
+async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private_log() {
+    use sodashitsu_protocol::raw_json::parse_raw;
+    let temp = Temp::new();
+    let output = temp.0.join("reply.jsonl");
+    let mut script = String::from(": > \"$1\"\nprintf 'private diagnostic\\n' >&2\n");
+    let read = "IFS= read -r line || exit 90; printf '%s\\n' \"$line\" >> \"$1\"\n";
+    script.push_str(read);
+    script.push_str(read);
+    for (request, reply) in [
+        (
+            r#"{"method":"compat.echo","id":1,"params":{"value":1e400}}"#,
+            true,
+        ),
+        (r#"{"method":"not-supported","id":2}"#, true),
+        ("!", true),
+        (r#"{"method":"compat.echo","params":{"value":4}}"#, false),
+        (
+            r#"{"method":"compat.echo","id":3,"params":{"value":"\ud800"}}"#,
+            true,
+        ),
+    ] {
+        script.push_str(&format!("printf '%s\\n' '{request}'\n"));
+        if reply {
+            script.push_str(read);
+        }
+    }
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let config = state.join("extensions.json");
+    fs::write(
+        &config,
+        r#"{"extensions":[{"id":"fixture","command":"fixture-peer"}]}"#,
+    )
+    .unwrap();
+    mode(config, 0o600);
+    let ports = Arc::new(EchoPorts::new());
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(Script {
+        body: script,
+        path: output.clone(),
+    });
+    let c = Controller::with_ports(options, ports.clone()).unwrap();
+    c.start().await.unwrap();
+    let completion = c.completion("user:fixture").unwrap();
+    let report = timeout(Duration::from_secs(8), completion.wait())
+        .await
+        .unwrap();
+    assert_eq!(report.code, Some(0));
+    idle(&c).await;
+    let text = fs::read_to_string(output).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    let hello: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(hello["type"], "ext.hello");
+    assert_eq!(
+        hello["methods"],
+        serde_json::json!(["ext.features", "ext.panes", "compat.echo"])
+    );
+    assert_eq!(hello["display"]["scriptEnabled"], false);
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/extensions/controller.json")).unwrap();
+    assert_eq!(hello["display"]["limits"], oracle["displayLimits"]);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[1]).unwrap(),
+        serde_json::json!({"type":"ext.panes","panes":[]})
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[2]).unwrap(),
+        serde_json::json!({"type":"ext.result","id":1,"ok":true,"result":null})
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[3]).unwrap()["error"]["code"],
+        "unsupported"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[4]).unwrap()["type"],
+        "ext.error"
+    );
+    assert_eq!(
+        raw_field(parse_raw(lines[5]).unwrap(), "result")
+            .unwrap()
+            .string_utf16(1)
+            .unwrap()
+            .units(),
+        &[0xd800]
+    );
+    assert_eq!(ports.calls.load(Ordering::Acquire), 3);
+    assert!(ports.nonfinite.load(Ordering::Acquire));
+    assert_eq!(ports.stops.load(Ordering::Acquire), 1);
+    let log = c.log("user:fixture").unwrap();
+    assert_eq!(
+        log.lines,
+        vec!["private diagnostic".encode_utf16().collect::<Vec<_>>()]
+    );
+    assert_eq!(log.dropped, 0);
+    assert!(c.stop().await.complete);
+}
+
+struct GatePorts {
+    base: EchoPorts,
+    release: AtomicBool,
+    active: std::sync::atomic::AtomicUsize,
+    max: std::sync::atomic::AtomicUsize,
+    entered: tokio::sync::Notify,
+    gate: tokio::sync::Notify,
+}
+impl GatePorts {
+    fn new() -> Self {
+        Self {
+            base: EchoPorts::new(),
+            release: false.into(),
+            active: 0.into(),
+            max: 0.into(),
+            entered: tokio::sync::Notify::new(),
+            gate: tokio::sync::Notify::new(),
+        }
+    }
+}
+struct Active<'a>(&'a std::sync::atomic::AtomicUsize);
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+impl sodashitsu_extension_host::controller::ports::Ports for GatePorts {
+    fn features(
+        &self,
+        c: &sodashitsu_extension_host::controller::ports::RunContext,
+    ) -> Result<
+        sodashitsu_extension_host::controller::ports::Features,
+        sodashitsu_extension_host::controller::ports::BusinessError,
+    > {
+        self.base.features(c)
+    }
+    fn handle<'a>(
+        &'a self,
+        c: &'a sodashitsu_extension_host::controller::ports::RunContext,
+        r: &'a sodashitsu_extension_host::request::Request<'a>,
+    ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
+        Box::pin(async move {
+            let n = self.active.fetch_add(1, Ordering::AcqRel) + 1;
+            self.max.fetch_max(n, Ordering::AcqRel);
+            let _active = Active(&self.active);
+            self.entered.notify_one();
+            let notified = self.gate.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if !self.release.load(Ordering::Acquire) {
+                notified.await;
+            }
+            self.base.handle(c, r).await
+        })
+    }
+    fn stopped(&self, c: &sodashitsu_extension_host::controller::ports::RunContext) {
+        self.base.stopped(c);
+    }
+}
+struct PerEntryScript {
+    body: String,
+    directory: PathBuf,
+}
+impl LaunchResolver for PerEntryScript {
+    fn select(
+        &self,
+        d: &sodashitsu_extension_host::controller::reconcile::Desired,
+    ) -> Result<Executable, PrepareError> {
+        Ok(Executable::Native {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                self.body.clone().into(),
+                "controller-peer".into(),
+                self.directory.join(&d.entry.entry().id).into_os_string(),
+            ],
+        })
+    }
+}
+fn waiting_peer() -> String {
+    String::from(
+        "IFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":1}}'\nIFS= read -r result || exit 93\nprintf '%s\\n' \"$result\" > \"$1\"\n",
+    )
+}
+#[tokio::test]
+async fn controller_request_workers_are_two_and_third_packet_waits_without_loss() {
+    let temp = Temp::new();
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let path = state.join("extensions.json");
+    fs::write(&path,serde_json::json!({"extensions":[{"id":"a","command":"peer"},{"id":"b","command":"peer"},{"id":"c","command":"peer"}]}).to_string()).unwrap();
+    mode(path, 0o600);
+    let ports = Arc::new(GatePorts::new());
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(PerEntryScript {
+        body: waiting_peer(),
+        directory: temp.0.clone(),
+    });
+    let c = Controller::with_ports(options, ports.clone()).unwrap();
+    c.start().await.unwrap();
+    let completions: Vec<_> = ["user:a", "user:b", "user:c"]
+        .iter()
+        .map(|key| c.completion(key).unwrap())
+        .collect();
+    timeout(Duration::from_secs(3), async {
+        while ports.active.load(Ordering::Acquire) < 2 {
+            ports.entered.notified().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(ports.max.load(Ordering::Acquire), 2);
+    assert_eq!(c.live_children(), 3);
+    ports.release.store(true, Ordering::Release);
+    ports.gate.notify_waiters();
+    for completion in completions {
+        let r = timeout(Duration::from_secs(8), completion.wait())
+            .await
+            .unwrap();
+        assert_eq!(r.code, Some(0));
+    }
+    idle(&c).await;
+    assert_eq!(ports.base.calls.load(Ordering::Acquire), 3);
+    assert_eq!(ports.max.load(Ordering::Acquire), 2);
+    assert_eq!(ports.active.load(Ordering::Acquire), 0);
+    assert_eq!(ports.base.stops.load(Ordering::Acquire), 3);
+    for name in ["a", "b", "c"] {
+        let line = fs::read_to_string(temp.0.join(name)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(line.trim()).unwrap()["result"],
+            1
+        );
+    }
+    c.stop().await;
+}
+#[tokio::test]
+async fn controller_handler_deadline_revokes_before_delayed_side_effect() {
+    let temp = Temp::new();
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let path = state.join("extensions.json");
+    fs::write(
+        &path,
+        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+    )
+    .unwrap();
+    mode(path, 0o600);
+    let ports = Arc::new(GatePorts::new());
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(Script {
+        body: waiting_peer(),
+        path: temp.0.join("must-not-exist"),
+    });
+    let c = Controller::with_ports(options, ports.clone()).unwrap();
+    c.start().await.unwrap();
+    let completion = c.completion("user:fixture").unwrap();
+    timeout(Duration::from_secs(3), async {
+        while ports.active.load(Ordering::Acquire) == 0 {
+            ports.entered.notified().await;
+        }
+    })
+    .await
+    .unwrap();
+    timeout(Duration::from_secs(8), completion.wait())
+        .await
+        .unwrap();
+    idle(&c).await;
+    ports.release.store(true, Ordering::Release);
+    ports.gate.notify_waiters();
+    assert_eq!(ports.base.calls.load(Ordering::Acquire), 0);
+    assert_eq!(ports.active.load(Ordering::Acquire), 0);
+    assert_eq!(ports.base.stops.load(Ordering::Acquire), 1);
+    assert_eq!(
+        c.snapshot()[0].last_exit.as_ref().unwrap().reason,
+        sodashitsu_extension_host::controller::model::ExitReason::NotReading
+    );
+    assert!(!temp.0.join("must-not-exist").exists());
+    c.stop().await;
+}
+
+struct EventPorts {
+    base: EchoPorts,
+    ready: Mutex<
+        Option<
+            tokio::sync::oneshot::Sender<sodashitsu_extension_host::controller::ports::RunContext>,
+        >,
+    >,
+    closed: std::sync::atomic::AtomicUsize,
+}
+impl sodashitsu_extension_host::controller::ports::Ports for EventPorts {
+    fn features(
+        &self,
+        c: &sodashitsu_extension_host::controller::ports::RunContext,
+    ) -> Result<
+        sodashitsu_extension_host::controller::ports::Features,
+        sodashitsu_extension_host::controller::ports::BusinessError,
+    > {
+        let mut f = self.base.base.features(c)?;
+        f.methods.push("compat.ready".into());
+        f.events
+            .extend(["display.action".into(), "display.closed".into()]);
+        Ok(f)
+    }
+    fn handle<'a>(
+        &'a self,
+        c: &'a sodashitsu_extension_host::controller::ports::RunContext,
+        _: &'a sodashitsu_extension_host::request::Request<'a>,
+    ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
+        Box::pin(async move {
+            if let Some(tx) = self.ready.lock().unwrap().take() {
+                let _ = tx.send(c.clone());
+            }
+            Ok(None)
+        })
+    }
+    fn close_owned(&self, _: &sodashitsu_extension_host::controller::ports::RunContext, _: &str) {
+        self.closed.fetch_add(1, Ordering::AcqRel);
+    }
+    fn stopped(&self, c: &sodashitsu_extension_host::controller::ports::RunContext) {
+        self.base.stopped(c);
+    }
+}
+#[tokio::test]
+async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped() {
+    use sodashitsu_extension_host::controller::{
+        model::{Pane, SessionSnapshot, Workspace},
+        ports::OwnedEvent,
+    };
+    use sodashitsu_protocol::json_values::{Limits, normalize_text};
+    const WS: &str = "00000000-0000-4000-8000-000000000001";
+    const PANE: &str = "00000000-0000-4000-8000-000000000002";
+    let temp = Temp::new();
+    let output = temp.0.join("events.jsonl");
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let config = state.join("extensions.json");
+    fs::write(
+        &config,
+        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+    )
+    .unwrap();
+    mode(config, 0o600);
+    let (ready, entered) = tokio::sync::oneshot::channel();
+    let ports = Arc::new(EventPorts {
+        base: EchoPorts::new(),
+        ready: Mutex::new(Some(ready)),
+        closed: 0.into(),
+    });
+    let body = String::from(
+        ": > \"$1\"\nIFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"compat.ready\"}'\nn=0\nwhile IFS= read -r line; do\n printf '%s\\n' \"$line\" >> \"$1\"\n case \"$line\" in *'\"type\":\"display.closed\"'*) n=$((n+1)); if [ \"$n\" -eq 2 ]; then exit 0; fi;; esac\ndone\nexit 93\n",
+    );
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(Script {
+        body,
+        path: output.clone(),
+    });
+    let c = Controller::with_ports(options, ports.clone()).unwrap();
+    let wire = format!(
+        r#"{{"id":"{PANE}","workspaceId":"{WS}","label":null,"workspaceLabel":"test","workspaceCwd":"/test","agent":null}}"#
+    );
+    c.publish_snapshot(SessionSnapshot {
+        workspaces: vec![Workspace {
+            id: WS.into(),
+            cwd: temp.0.to_str().unwrap().into(),
+            project_dir: None,
+        }],
+        panes: vec![Pane {
+            id: PANE.into(),
+            workspace_id: WS.into(),
+            wire: normalize_text(&wire, Limits::default()).unwrap(),
+        }],
+    })
+    .unwrap();
+    c.start().await.unwrap();
+    let completion = c.completion("user:fixture").unwrap();
+    let context = timeout(Duration::from_secs(3), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    let action = format!(
+        r#"{{"type":"display.action","paneId":"{PANE}","name":"test","rev":1,"action":"click","at":"2026-11-14T00:00:00.000Z"}}"#
+    );
+    let event = OwnedEvent::from_json(normalize_text(&action, Limits::default()).unwrap()).unwrap();
+    assert!(
+        context
+            .authority
+            .with_pane(PANE, || c.owned_event(context.authority.run_id(), event))
+            .unwrap(),
+        "posting from a guarded domain callback must not lock the authority fence again"
+    );
+    c.publish_snapshot(SessionSnapshot::default()).unwrap();
+    for reason in ["ttl", "pane_closed"] {
+        let line = format!(
+            r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"{reason}","at":"2026-11-14T00:00:00.000Z"}}"#
+        );
+        assert!(c.owned_event(
+            context.authority.run_id(),
+            OwnedEvent::from_json(normalize_text(&line, Limits::default()).unwrap()).unwrap()
+        ));
+    }
+    let report = timeout(Duration::from_secs(8), completion.wait())
+        .await
+        .unwrap();
+    assert_eq!(report.code, Some(0));
+    idle(&c).await;
+    let lines = fs::read_to_string(output).unwrap();
+    let events: Vec<serde_json::Value> = lines
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert!(!events.iter().any(|e| e["type"] == "display.action"));
+    let closed: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "display.closed")
+        .collect();
+    assert_eq!(closed.len(), 2);
+    assert_eq!(closed[0]["reason"], "out_of_scope");
+    assert_eq!(closed[1]["reason"], "pane_closed");
+    assert!(ports.closed.load(Ordering::Acquire) >= 1);
+    assert_eq!(ports.base.stops.load(Ordering::Acquire), 1);
+    c.stop().await;
+}
+
+#[tokio::test]
+async fn bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_reader() {
+    use sodashitsu_extension_host::controller::model::ExitReason;
+    let temp = Temp::new();
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let config = state.join("extensions.json");
+    fs::write(
+        &config,
+        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+    )
+    .unwrap();
+    mode(config, 0o600);
+    let body = String::from(
+        "i=0\nwhile [ \"$i\" -lt 1000 ]; do printf '!\\n'; i=$((i+1)); done\nwhile IFS= read -r line; do :; done\n",
+    );
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(Script {
+        body,
+        path: temp.0.join("unused"),
+    });
+    let c = Controller::new(options).unwrap();
+    c.start().await.unwrap();
+    let completion = c.completion("user:fixture").unwrap();
+    let report = timeout(Duration::from_secs(8), completion.wait())
+        .await
+        .unwrap();
+    assert!(report.leader_reaped && !report.timed_out && !report.group_signal_error);
+    assert!(
+        !report.io_drained,
+        "the rate-paced trailing flood cannot reach EOF in the 200ms drain window"
+    );
+    idle(&c).await;
+    assert_eq!(
+        c.snapshot()[0].last_exit.as_ref().unwrap().reason,
+        ExitReason::BadLines
+    );
+    assert_eq!(c.snapshot()[0].failures, 1);
+    assert!(c.stop().await.complete);
 }

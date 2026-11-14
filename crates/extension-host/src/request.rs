@@ -44,13 +44,13 @@ impl fmt::Display for RequestError {
     }
 }
 impl std::error::Error for RequestError {}
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum IdValue {
     String(Utf16String),
     Number(f64),
 }
 /// Only the parser can construct an id, so numeric values are always finite.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RequestId(IdValue);
 impl RequestId {
     pub fn string(&self) -> Option<&Utf16String> {

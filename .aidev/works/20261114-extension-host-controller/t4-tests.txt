@@ -1,0 +1,265 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.15s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/48108f870f7257c8/out/sodashitsu_extension_host-48108f870f7257c8)
+
+running 23 tests
+test controller::model::revision_tests::exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp ... ok
+test controller::pump::scope_send_tests::non_scope_metadata_changes_do_not_invalidate_the_scope_stamp ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_already_enqueued_action_and_rewrites_closed ... ok
+test controller::pump::scope_send_tests::late_scope_change_returns_safe_correlated_error_for_queued_panes_reply ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_queued_panes_before_transport_acceptance ... ok
+test flow::outbox::metadata_tests::coalescing_and_eviction_drop_the_exact_owned_metadata ... ok
+test process::io::rate_tests::line_budget_keeps_item_and_byte_permit_until_cancel ... ok
+test controller::runtime::retained_log_tests::reading_a_retained_log_updates_lru_and_count_never_exceeds_32 ... ok
+test process::io::tests::accepted_queue_is_bounded_and_close_rejects ... ok
+test process::io::rate_tests::shared_total_throttles_multiple_actual_readers ... ok
+test process::io::rate_tests::non_newline_stdout_is_charged_before_next_read_and_cancelled ... ok
+test process::io::rate_tests::stdout_and_stderr_receiver_close_interrupt_rate_waits ... ok
+test process::io::tests::writer_stall_is_bounded_and_releases_permits ... ok
+test process::limits::tests::minimum_charge_stderr_and_line_refill ... ok
+test process::limits::tests::shared_epoch_total_and_processing_time ... ok
+test process::linux::tests::reap_deadline_reports_incomplete_instead_of_hanging ... ok
+test process::io::tests::cleanup_handles_one_reader_finishing_before_the_other ... ok
+test controller::pump::tests::mailbox_has_per_run_count_global_byte_limit_and_shared_drop_accounting ... ok
+test controller::runtime::retained_log_tests::retained_logs_obey_total_byte_budget_and_report_evicted_lines ... ok
+test process::io::tests::byte_budget_includes_lf_and_refuses_oversize ... ok
+test config::unicode::tests::every_codepoint_matches_the_frozen_oracle ... ok
+test process::linux::tests::normal_stdio_close_waits_for_the_leader ... ok
+test controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.02s
+
+     Running unittests src/bin/fixture.rs (target/debug/build/sodashitsu-extension-host/b2a3c285be5a6b4d/out/soda_extension_fixture-b2a3c285be5a6b4d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/approval.rs (target/debug/build/sodashitsu-extension-host/141b4b9e9157412e/out/approval-141b4b9e9157412e)
+
+running 6 tests
+test original_mutation_plans ... ok
+test original_digests_and_instance_keys ... ok
+test legacy_utf16_fields_and_codepoint_bounds_roundtrip ... ok
+test original_approval_read_schema ... ok
+test original_lookup_priority_previous_and_list ... ok
+test original_retention_and_safe_legacy_refusal ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/approval_store.rs (target/debug/build/sodashitsu-extension-host/e9845f323091a9b0/out/approval_store-e9845f323091a9b0)
+
+running 7 tests
+test invalid_decision_fields_never_create_records ... ok
+test busy_clone_cancelled_lock_wait_cannot_later_write ... ok
+test signature_tracks_access_and_replace_and_errors_keep_effect ... ok
+test future_and_unreadable_are_preserved_and_corrupt_repaired ... ok
+test original_read_and_mutation_oracles_match_real_files ... ok
+test independent_instances_read_latest_under_one_lease ... ok
+test retention_matches_iso_policy_and_legacy_refusal_preserves_bytes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/config.rs (target/debug/build/sodashitsu-extension-host/2dbdf7cc30dc157f/out/config-2dbdf7cc30dc157f)
+
+running 4 tests
+test codepoint_limits_and_no_payload_in_debug ... ok
+test bounded_input_deep_unknown_and_last_wins ... ok
+test path_flavors_match_original_node_path_variants ... ok
+test every_original_config_case ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/config_files.rs (target/debug/build/sodashitsu-extension-host/34171381dd71394a/out/config_files-34171381dd71394a)
+
+running 4 tests
+test cancellation_after_started_read_is_not_cached_as_empty ... ok
+test config_store_admission_obeys_the_host_shared_pool ... ok
+test async_store_uses_shared_pool_and_redacts_project_path ... ok
+test original_file_load_cases_match_in_owned_directories ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/controller_files.rs (target/debug/build/sodashitsu-extension-host/bdddd0c44f73305b/out/controller_files-bdddd0c44f73305b)
+
+running 9 tests
+test busy_io_is_transient_but_approval_is_empty_and_no_none_root_is_cached ... ok
+test stopped_while_read_is_queued_returns_stale_and_does_not_publish_roots ... ok
+test conservative_fail_closed_forced_root_failure_prevents_new_starts ... ok
+test rejected_config_is_empty_and_unreadable_approval_is_pending ... ok
+test conservative_fail_closed_corrupt_state_overrides_transient ... ok
+test folder_change_discards_stale_roots_and_force_refreshes_known_null ... ok
+test disabled_and_corrupt_state_fail_closed_and_write_reservation_blocks_start ... ok
+test transient_pass_preserves_user_but_revokes_project_and_prunes_only_missing_roots ... ok
+test real_user_and_project_config_approval_rechecks ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/8faff9ca1cb40a08/out/controller_model-8faff9ca1cb40a08)
+
+running 8 tests
+test invalid_snapshot_closes_scope_and_does_not_partially_publish ... ok
+test invalid_snapshot_revokes_non_pane_authority_and_blocks_admission ... ok
+test registry_admission_is_finite_and_authorities_do_not_keep_domain_alive ... ok
+test stale_run_and_folder_changes_revoke_mutation ... ok
+test stop_serializes_after_guarded_mutation_and_then_rejects_late_work ... ok
+test original_exit_and_retry_transitions ... ok
+test original_scope_and_utc_bytes ... ok
+test uuid_v4_entropy_and_format ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/f2189e17b5be90b7/out/controller_runtime-f2189e17b5be90b7)
+
+running 11 tests
+test config_change_during_prepare_is_checked_again_before_spawn ... ok
+test last_user_handle_drop_stops_owned_process_even_with_monitor_alive ... ok
+test stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded ... ok
+test owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped ... ok
+test controller_pump_hello_panes_raw_values_notifications_errors_and_private_log ... ok
+test controller_request_workers_are_two_and_third_packet_waits_without_loss ... ok
+test admission_counts_real_children_including_closing_at_32 ... ok
+test bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_reader ... ok
+test controller_handler_deadline_revokes_before_delayed_side_effect ... ok
+test real_legacy_command_normal_exit_and_reload ... ok
+test explicit_native_start_repeat_restart_stop_and_restart_after_stop ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.05s
+
+     Running tests/flow_outbox.rs (target/debug/build/sodashitsu-extension-host/c946edacfc2d5d3e/out/flow_outbox-c946edacfc2d5d3e)
+
+running 9 tests
+test coalesce_replaces_in_place_without_counting_drop ... ok
+test queue_does_not_retain_unused_string_capacity ... ok
+test transport_and_outbox_capacity_constants_match ... ok
+test utf8_and_lf_are_counted_and_invalid_lf_preserves_state ... ok
+test upstream_drops_merge_with_saturated_queue_without_losing_counts ... ok
+test drop_marker_count_is_recovered_when_the_marker_is_evicted ... ok
+test oversized_coalesce_preserves_old_snapshot_and_bounds ... ok
+test exact_byte_capacity_and_required_overflow_are_explicit_and_sticky ... ok
+test original_queue_traces ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/flow_rate.rs (target/debug/build/sodashitsu-extension-host/c7281afd7e1d4276/out/flow_rate-c7281afd7e1d4276)
+
+running 3 tests
+test invalid_rates_rejected_and_standard_rates_preserved ... ok
+test rollback_and_fractional_debt_wait ... ok
+test original_bucket_oracles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/launch_environment.rs (target/debug/build/sodashitsu-extension-host/a8dec727862e411b/out/launch_environment-a8dec727862e411b)
+
+running 2 tests
+test raw_os_values_and_path_are_preserved ... ok
+test old_posix_environment_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/launch_node.rs (target/debug/build/sodashitsu-extension-host/06d24e51a019f8ec/out/launch_node-06d24e51a019f8ec)
+
+running 6 tests
+test adapters_preserve_argv_and_legacy_command ... ok
+test node_in_non_utf8_directory ... ok
+test explicit_priority_errors_and_no_execution ... ok
+test excludes_self_via_symlink_and_hardlink_and_path_continues ... ok
+test path_order_skips_nonfiles_nonexec_and_missing ... ok
+test relative_and_empty_user_path_use_explicit_cwd_project_drops_them ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/logs.rs (target/debug/build/sodashitsu-extension-host/b77f0e121fcd334b/out/logs-b77f0e121fcd334b)
+
+running 3 tests
+test oversized_or_finished_push_does_not_mutate ... ok
+test original_stderr_all_steps ... ok
+test full_ring_and_partial_line_have_fixed_unit_bounds ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/oracle.rs (target/debug/build/sodashitsu-extension-host/7738de769899c933/out/oracle-7738de769899c933)
+
+running 1 test
+test matches_existing_reader_at_every_action ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/process.rs (target/debug/build/sodashitsu-extension-host/2857993f4c350539/out/process-2857993f4c350539)
+
+running 13 tests
+test spawn_failures_do_not_become_successful_processes ... ok
+test runtime_shutdown_guard_stops_the_owned_group ... ok
+test dropping_a_receiver_cancels_even_an_idle_child ... ok
+test closed_child_stdin_reports_io_failure ... ok
+test handle_drop_cleans_up_and_completion_survives ... ok
+test ignored_term_and_descendants_are_killed ... ok
+test eof_drains_already_accepted_lines_and_packets_hold_their_budget ... ok
+test partial_utf8_invalid_line_and_partial_eof_are_preserved ... ok
+test natural_exit_sweeps_descendants ... ok
+test native_and_node_echo_share_the_transport ... ok
+test unread_stdin_is_bounded_including_inflight_and_stop_works ... ok
+test held_packets_do_not_hide_receiver_closure_from_permit_waiters ... ok
+test unread_stdout_and_stderr_are_bounded_and_cancellable ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.61s
+
+     Running tests/project_root.rs (target/debug/build/sodashitsu-extension-host/333b343cdf82c1f0/out/project_root-333b343cdf82c1f0)
+
+running 5 tests
+test cancelled_discovery_propagates_instead_of_non_repository ... ok
+test forbidden_non_utf8_and_missing_explicit_paths_are_rejected ... ok
+test path_length_is_utf16_units_for_root_discovery ... ok
+test original_git_config_corner_cases_match ... ok
+test original_project_roots_and_explicit_bounded_metadata_difference ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/reply.rs (target/debug/build/sodashitsu-extension-host/68c7a48a66677860/out/reply-68c7a48a66677860)
+
+running 5 tests
+test business_or_serialization_errors_do_not_increment_bad_lines_or_partially_enqueue ... ok
+test frame_budget_and_work_are_shared_across_parts ... ok
+test all_original_nonassociated_errors_match ... ok
+test original_response_bytes_match_including_undefined_null_and_ids ... ok
+test outbound_default_accepts_larger_than_request_and_lf_is_charged_once ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+     Running tests/requests.rs (target/debug/build/sodashitsu-extension-host/701251e635883e42/out/requests-701251e635883e42)
+
+running 4 tests
+test stopped_never_resets_or_overflows ... ok
+test params_borrow_and_keep_unnormalized_payload ... ok
+test all_original_counter_steps ... ok
+test all_original_header_decisions ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/state.rs (target/debug/build/sodashitsu-extension-host/bb8e5f4d32da11de/out/state-bb8e5f4d32da11de)
+
+running 3 tests
+test codepoint_length_and_empty_key_rejection ... ok
+test original_state_reads_and_surrogates ... ok
+test original_state_change_plans ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/state_store.rs (target/debug/build/sodashitsu-extension-host/ccea867d6fc97261/out/state_store-ccea867d6fc97261)
+
+running 5 tests
+test queued_state_write_keeps_clone_busy_until_cancelled_worker_returns ... ok
+test invalid_keys_do_not_corrupt_valid_state ... ok
+test unreadable_is_preserved_and_missing_can_be_created_privately ... ok
+test original_state_read_oracle_preserves_utf16_and_fail_closed ... ok
+test original_state_mutations_match_and_over_limit_is_unchanged ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests sodashitsu_extension_host
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

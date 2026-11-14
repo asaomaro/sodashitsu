@@ -14,3 +14,6 @@ pub const PUMP_MS: u64 = 8;
 pub const BAD_LINES_MAX: usize = 20;
 pub const OUT_QUEUE_LINES: usize = 512;
 pub const OUT_QUEUE_BYTES: usize = 8 * 1024 * 1024;
+
+#[cfg(feature = "controller")]
+pub(crate) use outbox::TaggedOutbox;

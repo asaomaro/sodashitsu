@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.03s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/90018a62619156cd/out/controller_runtime-90018a62619156cd)
+
+running 3 tests
+test controller_request_workers_are_two_and_third_packet_waits_without_loss ... ok
+test controller_pump_hello_panes_raw_values_notifications_errors_and_private_log ... ok
+test controller_handler_deadline_revokes_before_delayed_side_effect ... FAILED
+
+failures:
+
+---- controller_handler_deadline_revokes_before_delayed_side_effect stdout ----
+
+thread 'controller_handler_deadline_revokes_before_delayed_side_effect' (1876044) panicked at crates/extension-host/tests/controller_runtime.rs:67:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller_handler_deadline_revokes_before_delayed_side_effect
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 9.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

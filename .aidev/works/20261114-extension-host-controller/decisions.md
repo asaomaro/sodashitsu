@@ -65,3 +65,27 @@
 - 決定: Registry.stop_cutは失効epochとその時点のcompletionsを同じfence内で捕捉する。State後片付けはauthority.epoch<=cutのrunのみ、status更新もState取得後にRegistryを確認。stop()は新世代のcompletionを後から取り込まない。不正snapshotも失効epochを返す内部入口を使い、古い失敗処理が新世代を止め直さない。
 - 理由 / 代替案: stopの2つの実際のphaseの間へ新startを置く決定的unit試験で再現し、新世代の実子/一覧を維持する。fixのepoch filterだけrevertでnegative-stop-cut.txtが失敗、cmp復旧後成功。
 - 影響: invalid snapshotはstoppedにして明示startまでadmissionしない。新しいvalid snapshotだけで古い操作権を復活させない。同期fenceとState→Registryの規則は不変、T3 round2で新規則を含め再点検。
+
+## D12: hello/display型の具体的な出力契約を追加照合
+- 背景: T4のPorts境界で、未実装serviceを広告しないhelloにも完全なdisplay limitsの形が必要。research F12はextension.tsのextLimitsのみで、DisplayLimits定義のアンカーが不足していた。
+- 決定: rootがprotocol/src/display.ts:173/196/281を検索/直読し、displayLimits関数bodyと参照constだけをAST抽出して既存controller oracleへ追加する。NoServicesはmethodsをext.features/ext.panesだけにし、display機能をfalse/空としてprotocolのlimits形を保つ。
+- 理由 / 代替案: 空のlimits objectや未実装method広告で既存拡張を誤導しない。実serviceのPorts adapterは後続でその実機能を広告する。
+- 影響: unplanned lookupは2（D7のpersist error定義と今回）。T4接続に必要なOutboxの外部drop数合算APIもT4の共有protocol対象へ明記しtaskcheckで点検する。
+
+## D13: pump待機と実子回収の判定をIOの意味に合わせる
+- 背景: T4のhandler期限試験で子はreaped済みなのにslotが残った。rootが既存process/io.rs IoTasks.finish:152を直読し、io_drained=falseはEOFまでの読取り成功を表さないだけで、200ms後のabort/joinは別途完了していると確認。linux.rsはglobal deadline超過をtimed_outへ反映する。
+- 決定: slot解放/StopReport.completeはleader_reapedかつ!timed_outかつ!group_signal_errorで判定し、io_drainedはデータ末尾を保持できたかの別の証跡としてreportsに残す。bad-line floodでread rate待ちを残した実子に対し、fixだけrevertでnegative-drain-slot-release.txtの失敗、cmp復旧後成功。
+- 理由 / 代替案: 意図した受信停止/aborted readerを実子の生存と混同して永久に32枠を消費しない。unsafeなPID再操作はしない。
+- 影響: D9のio_drainedも必要という推論を訂正。idle pumpはNotifyで待機し、5msは実際の送信逆圧、worker枠待ちは通知+10msfallbackのみ。metadataはArc共有、Native async Portsは現在2worker/2秒制限のため、長時間task/app serviceはT8の移植時に非同期完了/制御planeとの結線を再設計・検証してから広告する。現workはそれらを実装済みとしない。
+
+## D14: 失効後はstdoutを捨ててdrainし、panes生成も有限workerへ
+- 背景: T4全体検証で最後のuser handle Drop時にstdout receiverを先に落とし、通常終了でもio_drained=falseになることを観測した。panesの大きいJSON生成をasync loop上で行うと他の処理を遅らせる。
+- 決定: 失効後は要求を実行せずstdout packetをdrainし、managerのEOF/abortによるsender終了を待つ。panes構築/正規化はrequestと同じworker2枠へ送る。idleはNotify待機、mailbox callbackはauthority/state lockを取らずguard中からpost可能。
+- 理由 / 代替案: cleanup前に操作権を落としつつtransport readerのEOFを妨げない。worker待ちはrunごと1個で無制限spawnを作らない。negative-reader-drain.txtでfix-only revert失敗、cmp復旧後成功。stderr monitorは独立し、遅いold exitがnew logを上書きしないrunId確認も行う。
+- 影響: pending long task/app servicesはD13の通り別途T8で非同期制御planeを検証する。現NoServicesはそれらを広告しない。T4 taskcheckは追加した共有Outbox drop API/metadata index/epoch/log/worker規則も点検する。
+
+## D15: scope証明をqueue entryと共に保持し、転送の承認直前に再確認
+- 背景: T4 taskcheck round1 must1。生成時/metadata mailbox取出し時のscope確認だけでは、その後transport Full中にfolder/paneが変わり古いpanes/actionが送れる。
+- 決定: 内部TaggedOutbox<M>へmetaをentryと共に保持し、coalesce/evictで正確に破棄する。従来公開Outboxはunit metaのaliasでwire/byte/queue契約を維持。panesにはscope revision、owned/actionにはpaneを保持し、fence内の最終try_send_lineで検査する。旧panes通知は破棄/再生成、scope外actionは破棄、closedは公開5項目だけでout_of_scopeへ（pane_closedを維持）。queued pane依存の成功応答も安全なnot_found応答へ置換し、parser証明を維持したClone RequestIdで相関を保つ。
+- 理由 / 代替案: transportへのownership移譲を転送承認の線形化点とする。既に承認したpipe書込みを途中で切って不完全NDJSONを作る保証にはしない。revisionはscope membership/folder/root対応の変更だけに増やし、単なるlabel/agent state変更で要求を失敗させない。counter枯渇はscopeを閉じ、wrapしない。
+- 影響: ScopeMetaはmax512entry、pane36/理由64UTF16/id64UTF16の補助領域でwire8MiBと別枠。final guardだけrevertでpanes/action/UTF16 id付replyの3回帰が失敗（negative-final-scope.txt）、cmp復旧後成功。ext.featuresは現在Portsへ問い合わせdisplay設定を読み直す。新しいNative SDK helper、RequestId Clone、default std-only/元queue oracleもT4 round2対象に含める。
