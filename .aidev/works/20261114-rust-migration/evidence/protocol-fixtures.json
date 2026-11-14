@@ -1,0 +1,101 @@
+{
+  "node": "v26.13.1",
+  "source": "/workspaces/sodashitsu-main-live-assistant-agents/packages/protocol/src/frames.ts",
+  "sha256": "f66ae0903cd7dcbe2fb8481f6a0468b118c9e965a9a4b56d4306af6961d5662f",
+  "fixtures": [
+    {
+      "name": "output",
+      "hex": "012431313131313131312d323232322d343333332d383434342d3535353535353535353535351b5b33316dff",
+      "decoded": {
+        "type": 1,
+        "paneId": "11111111-2222-4333-8444-555555555555",
+        "chunk": {
+          "bytes": [
+            27,
+            91,
+            51,
+            49,
+            109,
+            255
+          ]
+        }
+      }
+    },
+    {
+      "name": "input",
+      "hex": "032431313131313131312d323232322d343333332d383434342d353535353535353535353535e6938de888b5e5aea40d",
+      "decoded": {
+        "type": 3,
+        "paneId": "11111111-2222-4333-8444-555555555555",
+        "bytes": {
+          "bytes": [
+            230,
+            147,
+            141,
+            232,
+            136,
+            181,
+            229,
+            174,
+            164,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "name": "snapshot",
+      "hex": "022431313131313131312d323232322d343333332d383434342d35353535353535353535353584002b001b5b33316de6938de888b5e5aea4f09f9880",
+      "decoded": {
+        "type": 2,
+        "paneId": "11111111-2222-4333-8444-555555555555",
+        "cols": 132,
+        "rows": 43,
+        "text": "\u001b[31m操舵室😀"
+      }
+    },
+    {
+      "name": "short",
+      "hex": "",
+      "error": {
+        "name": "RangeError",
+        "message": "frame too short"
+      }
+    },
+    {
+      "name": "truncated_id",
+      "hex": "010441",
+      "error": {
+        "name": "RangeError",
+        "message": "frame truncated (pane id)"
+      }
+    },
+    {
+      "name": "truncated_snapshot",
+      "hex": "020050",
+      "error": {
+        "name": "RangeError",
+        "message": "frame truncated (snapshot header)"
+      }
+    },
+    {
+      "name": "unknown",
+      "hex": "ff00",
+      "error": {
+        "name": "RangeError",
+        "message": "unknown frame type: 255"
+      }
+    },
+    {
+      "name": "invalid_utf8_snapshot",
+      "hex": "020050001800ff",
+      "decoded": {
+        "type": 2,
+        "paneId": "",
+        "cols": 80,
+        "rows": 24,
+        "text": "�"
+      }
+    }
+  ]
+}

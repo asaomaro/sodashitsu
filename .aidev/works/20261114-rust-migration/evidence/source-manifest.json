@@ -1,0 +1,144 @@
+{
+  "observedAtUtc": "2026-11-14T02:36:17.531624+00:00",
+  "sourceRoot": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "commit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "trackedStatus": "",
+  "sourceDistEquivalence": "unverified",
+  "tools": {
+    "node": "/run/user/1000/fnm_multishells/10368_1794614515618/bin/node",
+    "cargo": null,
+    "rustc": null
+  },
+  "files": [
+    {
+      "path": "packages/protocol/src/frames.ts",
+      "sha256": "f66ae0903cd7dcbe2fb8481f6a0468b118c9e965a9a4b56d4306af6961d5662f",
+      "bytes": 3424
+    },
+    {
+      "path": "packages/protocol/src/extension.ts",
+      "sha256": "712636a20d369d9fdfdee16c81bbdf18831f264acbb5cc2131d7c4ad9404d832",
+      "bytes": 16504
+    },
+    {
+      "path": "packages/server/src/persist/SessionFile.ts",
+      "sha256": "db8fa47f33ab40a514d98aa98a3d862333ba7906b3c5a2c7c6df34d68c17f993",
+      "bytes": 11278
+    },
+    {
+      "path": "packages/server/src/persist/atomicFile.ts",
+      "sha256": "75a5f9b5aabd2ca2c6ec5f347e23ff9844183629bdae017ab4eea7713871ec0d",
+      "bytes": 3390
+    },
+    {
+      "path": "packages/server/src/ws/WsServerWs.ts",
+      "sha256": "1703fb72760806d623e5ffee666b41998fe4c011b48ed640cf68f70a95ca58c7",
+      "bytes": 11834
+    },
+    {
+      "path": "packages/server/src/terminal/Mirror.ts",
+      "sha256": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+      "bytes": 22399
+    },
+    {
+      "path": "packages/tui/src/term/PaneTerminal.ts",
+      "sha256": "2e7b767f2cfe34c970e85f81e6035e62b4f2a41d6afb3b4127c726747a09ab1e",
+      "bytes": 14194
+    },
+    {
+      "path": "packages/server/src/pty/NodePtyBackend.ts",
+      "sha256": "d7be40eb09b4a8a8e80fbe5cf56190fbf565ffef350f3c99500a4e65c65e09f8",
+      "bytes": 10664
+    },
+    {
+      "path": "packages/server/src/pty/WorkerPtyBackend.ts",
+      "sha256": "4ec429f246c299bbdd7fc55abc2e3ab25030b2199ca2df85592d9afffd2834e0",
+      "bytes": 4663
+    },
+    {
+      "path": "packages/server/src/handoff/HandoffManifest.ts",
+      "sha256": "3c657ab838013cf39b7723e72783c0f536c93a4f4ebd85d0aa663a4eafc10448",
+      "bytes": 12677
+    },
+    {
+      "path": "packages/server/src/handoff/preflight.ts",
+      "sha256": "d0a6dc1ce48cbb84ff87b3f557257d1dd359508a0c2d21a08977188dc94cfb62",
+      "bytes": 9676
+    },
+    {
+      "path": "packages/server/src/main.ts",
+      "sha256": "f0648fbfdb5ba781c4966b38c665e7d39cec7420cc8193fd0e54d9d0024050dc",
+      "bytes": 16166
+    },
+    {
+      "path": "packages/server/src/extensions/lineReader.ts",
+      "sha256": "f7b343b836b07f12b364693b536341140db0f2f32cf7c737ac3adfad1dfbd46c",
+      "bytes": 4144
+    },
+    {
+      "path": "packages/server/src/extensions/ExtensionProcess.ts",
+      "sha256": "70687fca797fabba4ceb7fee5961debc9dfdb42b59715ea954d5e40d0a74ecd4",
+      "bytes": 27946
+    },
+    {
+      "path": "packages/server/src/extensions/extensionLaunch.ts",
+      "sha256": "4450df7b767ad7c6e04d7b8f0112901a1850416151adfe13276ab6eb9910414a",
+      "bytes": 5802
+    },
+    {
+      "path": "packages/client-core/src/node/pluginPackage.ts",
+      "sha256": "d179b9002e4c2558903453916110bf80cac0a893ad46688bef2a8bd6b9bc0839",
+      "bytes": 16707
+    },
+    {
+      "path": "packages/desktop-assistant/src/main.ts",
+      "sha256": "64eacda1701d72621ce169d52cc7b2adbd39d643cbc7c8f6b6efb13cf64ef232",
+      "bytes": 106639
+    },
+    {
+      "path": "packages/desktop-assistant/src/security.ts",
+      "sha256": "8c89fe3809f4d4cefcd873e460f16eb482673f73a0e2b8ea4f766f075db24f32",
+      "bytes": 5560
+    },
+    {
+      "path": "packages/desktop-assistant/assets/settings.js",
+      "sha256": "4c03368e42f503e720aff5558ddcdd756eca54afb7039ab25e066b47416d6cb1",
+      "bytes": 17128
+    },
+    {
+      "path": "packages/desktop-assistant/assets/bubble.js",
+      "sha256": "7b331f78df70afb95ea9b9fc505cd34ae7537a2c84ac0abbdf0cb99e0d64b3e9",
+      "bytes": 22963
+    },
+    {
+      "path": "packages/desktop-assistant/assets/recording.js",
+      "sha256": "d4be45b4ca14757309699bbde4b3925e5cfecbe4237f0fb78cd2828961481c1a",
+      "bytes": 11015
+    },
+    {
+      "path": "packages/desktop-assistant/assets/capture.js",
+      "sha256": "68aac2c3b26752a1f5e99623e0dd3de570e2dfd37591664183cfdd7eb878d273",
+      "bytes": 4772
+    },
+    {
+      "path": "packages/desktop-assistant/assets/tools.js",
+      "sha256": "e7cc40ef6d4a7b7aff9d5b19066f3ab89aef16543a0807ca051600c9a05ed35d",
+      "bytes": 13525
+    },
+    {
+      "path": "packages/server/package.json",
+      "sha256": "a7b6a26374e48b6d984d8c61debb3e6992c11f4bf8d7615fd2b61a19ab14c8ee",
+      "bytes": 1178
+    },
+    {
+      "path": "packages/server/src/agent/AgentMonitor.ts",
+      "sha256": "d2b2b020abd55df83a6a135da429e0b0ab9805ee3d67a3b03ea35bda16eadd20",
+      "bytes": 13733
+    },
+    {
+      "path": "packages/server/src/platform/LinuxProcessInspector.ts",
+      "sha256": "963ce9a98dd43a396993cbfd40f755703e28812de6b3623ada79b0b2aa533492",
+      "bytes": 5901
+    }
+  ]
+}

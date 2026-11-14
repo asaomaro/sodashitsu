@@ -1,0 +1,91 @@
+# タスク: Rust 移行全体の段階受入
+
+## 実装方針
+
+独立して検証・配布できる部分は別 work にする（subtask ではない）。
+この tasks は全体進捗の受入台帳であり、巨大な単一 coding/PR を指示しない。
+各項目は担当 work の build/test/smoke/独立 review/deliver と必要な統合検証が終わったときだけチェックする。
+全体 AC は全段階の実証までチェックしない。文書作成/試作/部分実装を製品完成に読み替えない。
+
+## 作業順序と依存関係
+
+下の `依存:` に従う。各 work の先行入力が独立して固定済みなら、その部分の別 work は先行できる。
+例: W1a binary は research の source hash と8ケースを起点にでき、全 API 台帳の完成を待つ必要はない。
+この先行は依存した契約部分だけに限り、全体タスクの完了や依存達成は記録しない。
+単独の work に本全体 work の deliver 依存を置くと循環するため、採用済み design/fixture の hash を入力にする。
+
+## リスク / 留意点
+
+- Node→Rust 初回切替の停止可否は回答待ち。T12 の稼働切替判断を確定しない。
+- 最終 OS 成立を推測しない。実機がなければ未検証として残す。
+- 別 work へ移っても current と CLI 状態を保つ。全体 work の coding 完了を先に承認しない。
+- Rust ツールチェーンと Node 開発用依存を製品常駐依存と区別する。
+
+## テスト方針
+
+各 work は専用の受入基準と実 smoke を持ち、重要タスクに taskcheck、最後に cross と独立 review を行う。
+T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だけで全体完了としない。
+予算は design「性能予算 / 比較方法」、元資料は research 実装アンカーを参照する。
+
+## タスク
+
+- [ ] T1: 契約/機能台帳、oracle/corpus、同条件性能 baseline を固定する（W0）。
+      対象: `tools/compat`, `tools/perf`, `docs/migration`（新規） / design E1〜E13、research A1〜A20
+      依存: なし
+      AC: AC3, AC4, AC5, AC13, AC14, AC16
+      点検: protocol/安全に関わる実装は担当 work の taskcheck。文書は最後の cross/review。
+- [ ] T2: Rust binary codec と frame-inspect を独立実装し、旧 codec と比較する（W1a）。
+      対象: `crates/protocol`, `crates/sodactl`, `fixtures`（新規） / research A1、evidence/protocol-fixtures.json
+      依存: T1
+      AC: AC1, AC3, AC16
+      点検: codec/CLI は担当 work の taskcheck。
+- [ ] T3: terminal core/PTY の採用試験と adapter を OS ごとに実装する（W1b）。
+      対象: `crates/terminal`, `crates/pty`（新規） / research A6〜A10
+      依存: T1, T2
+      AC: AC5, AC13
+      点検: terminal/PTY は担当 work の taskcheck。
+- [ ] T4: NDJSON host、Node resolver、停止/逆圧/承認/scope を実装する（W2a）。
+      対象: `crates/extension-host`（新規） / research A2、A11〜A13
+      依存: T1, T2
+      AC: AC6, AC8, AC9
+      点検: protocol/process/承認は担当 work の taskcheck。
+- [ ] T5: manifest1互換と native manifest2 の inert 導入/配布を実装する（W2b）。
+      対象: `crates/plugin-package`, `examples`（新規） / research A14、design「native 拡張パッケージ」
+      依存: T4
+      AC: AC7, AC8, AC9, AC17
+      点検: パス/権限/整合性/配布は担当 work の taskcheck。
+- [ ] T6: domain/persist/auth/read-only transport を段階実装する（W3a）。
+      対象: `crates/domain`, `crates/persist`, `crates/server`（新規） / research A3〜A5
+      依存: T1, T2
+      AC: AC2, AC3, AC8
+      点検: 状態/保存/認証は担当 work の taskcheck。
+- [ ] T7: PTY/terminal の mutation、再接続/所有権/更新機能を統合する（W3b）。
+      対象: `crates/server`, `crates/terminal`, `crates/pty` / research A3〜A10
+      依存: T3, T6
+      AC: AC1, AC2, AC3, AC5, AC15
+      点検: 状態/PTY/更新/認証は担当 work の taskcheck。
+- [ ] T8: agent/graph/usage/ask/display/schedule/workspace/remote を service ごとに移植する（W3c）。
+      対象: `crates/server` 内 service ports（新規） / design E11、research A19
+      依存: T4, T5, T7
+      AC: AC1, AC3, AC8, AC16
+      点検: 状態/protocol/安全を担当 work の taskcheck。網羅性は全体 review。
+- [ ] T9: CLI/TUI の機能群を移植し、既存機能表へ対応付ける（W4）。
+      対象: `crates/sodactl`, `crates/tui`（新規） / research A7、design E11
+      依存: T3, T6, T7, T8
+      AC: AC4, AC5, AC17
+      点検: terminal/操作/レイアウトは担当 work の taskcheck。
+- [ ] T10: native desktop core/UI と必要時 WebView host を実装する（W5a/b）。
+      対象: `crates/desktop-core`, `crates/desktop-ui`, `crates/webview-host`（新規） / research A15、A16、A18
+      依存: T1, T6, T7
+      AC: AC10, AC11, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+      点検: 権限/状態/入力/レイアウトは担当 work の taskcheck。実 OS UI は test/review。
+- [ ] T11: native メディア操作と Python 音声接続を実装する（W5c）。
+      対象: `crates/media`（新規） / research A17、A18
+      依存: T10
+      AC: AC10, AC12, AC-I2
+      点検: lease/取消/権限/資源終了は担当 work の taskcheck。
+- [ ] T12: 統合/OS実機/性能/配布/移行切戻しと文書を検証する（W6）。
+      対象: `tools/perf`, `docs/migration`, OS検証台帳（新規） / design「性能予算」「段階」、research A8〜A10
+      依存: T5, T8, T9, T10, T11
+      AC: AC13, AC14, AC15, AC16, AC17
+      点検: 更新/状態に taskcheck。実地 smoke/関係 E2E/最終独立 review と修正再reviewを省略しない。

@@ -1,0 +1,74 @@
+[
+    {
+        "Pid":  31616,
+        "PPid":  22700,
+        "Name":  "electron.exe",
+        "WSMiB":  40.9,
+        "PrivateMiB":  23,
+        "CPUSeconds":  0.078125,
+        "Command":  "electron.exe C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\app-e515b1c1e838d8cfce631e6922940f70be6d0ecfb9def2dd7385b0dc7f84e3ab\\dist\\managed-relay.cjs --soda-managed"
+    },
+    {
+        "Pid":  31056,
+        "PPid":  31616,
+        "Name":  "electron.exe",
+        "WSMiB":  131.6,
+        "PrivateMiB":  100.5,
+        "CPUSeconds":  9.46875,
+        "Command":  "C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\v45.1.0-win32-x64-55eaba17abff7b5b\\ready-81f94c1f-ffa2-4374-8a56-f6c21b5f972a\\engine\\electron.exe C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\app-e515b1c1e838d8cfce631e6922940f70be6d0ecfb9def2dd7385b0dc7f84e3ab --soda-managed --soda-managed-channel=5a1aa7e9-dbb1-4dcc-b209-aa959744ffdd"
+    },
+    {
+        "Pid":  30660,
+        "PPid":  31056,
+        "Name":  "electron.exe",
+        "WSMiB":  65.4,
+        "PrivateMiB":  17,
+        "CPUSeconds":  1.515625,
+        "Command":  "\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\v45.1.0-win32-x64-55eaba17abff7b5b\\ready-81f94c1f-ffa2-4374-8a56-f6c21b5f972a\\engine\\electron.exe\" --type=gpu-process --gpu-recent-crash-count=0 --user-data-dir=\"C:\\Users\\makku\\AppData\\Roaming\\Sodashitsu Assistant\" --gpu-preferences=WAAAAAAAAADgAAAEAAAAAAAAAAAAAGAAQAAAAAAAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA= --use-gl=angle --use-angle=d3d11-warp-webgl --field-trial-handle=1888,i,7215560289681420585,10384274091401740620,262144 --enable-features=AllowWindowCaptureExclusionInRemoteSessions,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1892,i,3494585682153695282,16998755651613344238,4 --trace-process-track-uuid=3190708988185955192 --mojo-platform-channel-handle=1880 /prefetch:2"
+    },
+    {
+        "Pid":  21432,
+        "PPid":  31056,
+        "Name":  "electron.exe",
+        "WSMiB":  53.4,
+        "PrivateMiB":  12.7,
+        "CPUSeconds":  0.390625,
+        "Command":  "\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\v45.1.0-win32-x64-55eaba17abff7b5b\\ready-81f94c1f-ffa2-4374-8a56-f6c21b5f972a\\engine\\electron.exe\" --type=utility --utility-sub-type=network.mojom.NetworkService --lang=ja --service-sandbox-type=none --user-data-dir=\"C:\\Users\\makku\\AppData\\Roaming\\Sodashitsu Assistant\" --standard-schemes=soda-assistant --secure-schemes=soda-assistant --fetch-schemes=soda-assistant --field-trial-handle=1888,i,7215560289681420585,10384274091401740620,262144 --enable-features=AllowWindowCaptureExclusionInRemoteSessions,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1892,i,3494585682153695282,16998755651613344238,4 --trace-process-track-uuid=3190708989122997041 --mojo-platform-channel-handle=2084 /prefetch:11"
+    },
+    {
+        "Pid":  31808,
+        "PPid":  31056,
+        "Name":  "electron.exe",
+        "WSMiB":  91.9,
+        "PrivateMiB":  36.8,
+        "CPUSeconds":  1.25,
+        "Command":  "\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\v45.1.0-win32-x64-55eaba17abff7b5b\\ready-81f94c1f-ffa2-4374-8a56-f6c21b5f972a\\engine\\electron.exe\" --type=renderer --user-data-dir=\"C:\\Users\\makku\\AppData\\Roaming\\Sodashitsu Assistant\" --standard-schemes=soda-assistant --secure-schemes=soda-assistant --fetch-schemes=soda-assistant --app-user-model-id=io.sodashitsu.assistant --app-path=\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\app-e515b1c1e838d8cfce631e6922940f70be6d0ecfb9def2dd7385b0dc7f84e3ab\" --enable-sandbox --allow-file-access-from-files --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=ja --device-scale-factor=2 --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=4 --launch-time-ticks=25057913977 --field-trial-handle=1888,i,7215560289681420585,10384274091401740620,262144 --enable-features=AllowWindowCaptureExclusionInRemoteSessions,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1892,i,3494585682153695282,16998755651613344238,4 --trace-process-track-uuid=3190708990060038890 --mojo-platform-channel-handle=3704 /prefetch:1"
+    },
+    {
+        "Pid":  13560,
+        "PPid":  22700,
+        "Name":  "python.exe",
+        "WSMiB":  15.3,
+        "PrivateMiB":  9.3,
+        "CPUSeconds":  0.0625,
+        "Command":  "python.exe -u -c \"import os,sys; p=sys.argv[1]; sys.path.insert(0,p) if p else None; os.environ[\\\"PYTHONPATH\\\"]=p; os.environ[\\\"PYTHONUTF8\\\"]=\\\"1\\\"; sys.argv=sys.argv[2:]; import runpy; sys.path.insert(0,os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0],run_name=\\\"__main__\\\")\" C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Voice\\0.17.1-directml\\python \\\\wsl.localhost\\Ubuntu\\workspaces\\sodashitsu-main-live-assistant-agents\\packages\\server\\assets\\voice-core\\resident.py"
+    },
+    {
+        "Pid":  25960,
+        "PPid":  13560,
+        "Name":  "python.exe",
+        "WSMiB":  258.7,
+        "PrivateMiB":  1016.4,
+        "CPUSeconds":  2.484375,
+        "Command":  "C:\\Users\\makku\\AppData\\Local\\Programs\\Python\\Python313\\python.exe \\\\wsl.localhost\\Ubuntu\\workspaces\\sodashitsu-main-live-assistant-agents\\packages\\server\\assets\\voice-core\\resident.py --execute"
+    },
+    {
+        "Pid":  12284,
+        "PPid":  31056,
+        "Name":  "electron.exe",
+        "WSMiB":  96.8,
+        "PrivateMiB":  34.5,
+        "CPUSeconds":  1.40625,
+        "Command":  "\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\v45.1.0-win32-x64-55eaba17abff7b5b\\ready-81f94c1f-ffa2-4374-8a56-f6c21b5f972a\\engine\\electron.exe\" --type=renderer --user-data-dir=\"C:\\Users\\makku\\AppData\\Roaming\\Sodashitsu Assistant\" --standard-schemes=soda-assistant --secure-schemes=soda-assistant --fetch-schemes=soda-assistant --app-user-model-id=io.sodashitsu.assistant --app-path=\"C:\\Users\\makku\\AppData\\Local\\Sodashitsu-Assistant-Host\\app-e515b1c1e838d8cfce631e6922940f70be6d0ecfb9def2dd7385b0dc7f84e3ab\" --enable-sandbox --allow-file-access-from-files --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=ja --device-scale-factor=2 --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=5 --launch-time-ticks=25278277065 --field-trial-handle=1888,i,7215560289681420585,10384274091401740620,262144 --enable-features=AllowWindowCaptureExclusionInRemoteSessions,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1892,i,3494585682153695282,16998755651613344238,4 --trace-process-track-uuid=3190708990997080739 --mojo-platform-channel-handle=4036 /prefetch:1"
+    }
+]

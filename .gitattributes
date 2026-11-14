@@ -3,3 +3,6 @@
 **/bin/aidev text eol=lf
 *.ps1 text eol=crlf
 
+
+# Archived measurements must retain the exact bytes referenced by SHA-256.
+docs/migration/evidence/** -text

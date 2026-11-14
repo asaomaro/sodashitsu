@@ -1,0 +1,13 @@
+ユーザーと合意した移行方針（実装未着手）
+目的：エージェント実行基盤Sodashitsuの常駐資源を軽量化する。
+1. サーババックエンド、CLI(sodactl含む)、TUI、デスクトップエージェントの処理をRustへ移行する。
+2. WebフロントエンドはVue維持。既存WebSocket/HTTP API契約（binary terminal frames、認証、イベント等）維持を前提に画面変更を最小化。
+3. デスクトップ立ち絵・会話・通知・設定はRust native UIを検討/採用する方向。操舵室ウィンドウ・エージェントウィンドウは既存Vue機能（画像paste/drop/IME/clipboard/ask等含む）同等性を維持するためWebViewを必要時だけ起動する方向。エージェント/PTYはserver側で継続稼働、UI再接続。native UI toolkit/WebView方式/OS実機実現性は未決定・未検証。
+4. 音声合成Pythonはそのまま。
+5. 既存JavaScript拡張はNode.js据え置き。Rust実行ファイル製拡張の起動・配布に対応する。Bun移行/QuickJS/Boa/共通JS SDKは今回の対象外で後日判断。
+6. 拡張は別プロセス+stdin/stdout NDJSON、stderrログを維持。既存Node拡張コードの移植は不要を目指す。OS/CPU別native entry配布仕様を追加する方向。
+7. 現拡張は利用者と同じOS権限で、別プロセスはsandboxを意味しない。PJ extensions.jsonは承認したcommand等だけ起動。承認対象は登録内容で実ファイル内容ではない現境界を認識。
+既知の実測：/tmp/soda-resource-audit/summary.json, samples.json, windows-sample.json, bench-results.json, report.factcheck.md。
+Linux server CPU8.8%/RSS207MiB、TUI0.6%/125MiB、Yukkuriプロジェクト拡張16.1%/199MiB、他3拡張合計156MiB。4workspaces/6tabs/9panes/5agents。Window assistant ElectronWS486.5MiB、voicePythonWS274MiB/privatebytes1025.7MiB。短い2minサンプル、CPU stack/heap profile未取得、完全idle/長期leakは未検証、終盤にreadonly単発ベンチが重なる。Yukkuri499件completion cold約2s/CPU1.89s/readFile50MiB、10sec cache。実行中サーバは /workspaces/sodashitsu-main-live-assistant-agents/packages/server/dist/main.js。root /workspaces/sodashitsu は大量未コミットあり。コード変更しないこと。
+重要：ユーザー最新方針はNode.js拡張維持。既にいったんBun方針だったが取り消し、Node維持+Rust拡張を最新として扱う。メモリ削減率の過去の仮定350-450MiB/目標30-80MiBなどは実測予測としては使わない。
+レビュー依頼：賛成ありきにせず、方針に対抗する立場で欠陥、取りこぼし、互換破壊、軽量化に対する費用/効果、段階移行/rollback、維持すべき安全境界、NDJSON限界、native UI/WebView lifecycle、Node拡張据置の残コストを評価。現repo/live codeを根拠に事実と推論を分け、重大度と採用前の必須修正/条件を示す。

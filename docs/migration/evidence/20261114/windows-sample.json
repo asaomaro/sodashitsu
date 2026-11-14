@@ -1,0 +1,50 @@
+[
+    {
+        "Pid":  31616,
+        "CPUPercent":  0,
+        "WSMiB":  40.9,
+        "PrivateMiB":  23
+    },
+    {
+        "Pid":  31056,
+        "CPUPercent":  1.143,
+        "WSMiB":  136.1,
+        "PrivateMiB":  104.7
+    },
+    {
+        "Pid":  30660,
+        "CPUPercent":  0.831,
+        "WSMiB":  65.4,
+        "PrivateMiB":  17
+    },
+    {
+        "Pid":  21432,
+        "CPUPercent":  0,
+        "WSMiB":  53.4,
+        "PrivateMiB":  12.7
+    },
+    {
+        "Pid":  31808,
+        "CPUPercent":  0,
+        "WSMiB":  91.4,
+        "PrivateMiB":  36.3
+    },
+    {
+        "Pid":  12284,
+        "CPUPercent":  0.831,
+        "WSMiB":  99.3,
+        "PrivateMiB":  36.8
+    },
+    {
+        "Pid":  13560,
+        "CPUPercent":  0,
+        "WSMiB":  15.3,
+        "PrivateMiB":  9.3
+    },
+    {
+        "Pid":  25960,
+        "CPUPercent":  0,
+        "WSMiB":  258.7,
+        "PrivateMiB":  1016.4
+    }
+]

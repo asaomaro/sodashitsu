@@ -1,0 +1,7 @@
+{
+  "kind": "preliminary isolated calibration; not formal performance acceptance",
+  "kernel": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "composeServerDistSha256": "98c78c2d30a92b85afb1068eb1bec0079dc416cfa49ca1036eeaf4014f23e090",
+  "sourceDistEquivalence": "unverified",
+  "runs": 3
+}

@@ -1,0 +1,14 @@
+起動中の状態を2分間、5秒間隔で実測した。4 workspace・6 tab・9 pane、エージェント5件（Codex 4・Muse 1）、拡張4プロセス。1コア=100%のCPU使用率、メモリは最終RSS。
+サーバ PID8841 CPU平均8.8%、5秒区間最大11.8%、RSS207 MiB、PSS169 MiB。
+TUI PID8095 平均0.6%、RSS125 MiB、PSS88 MiB。
+Yukkuri Studioプロジェクト拡張 PID12733 平均16.1%、最大36.5%、RSS199 MiB、PSS163 MiB。
+その他3拡張の合計 平均約0.07%、RSS156 MiB、PSS91 MiB。
+以上6プロセス合計はRSS約686 MiB、PSS約511 MiB、CPU約25.6%。シェルと周辺サービスは含めない。メモリ共有の重複を按分するPSSを併記。
+Windows側アシスタントElectronは6プロセスでWorking Set合計約480 MiB、Private Bytes合計約225 MiB。音声Python2プロセスでWorking Set合計約274 MiB、Private Bytes合計約1026 MiB。Private Bytesは物理常駐量ではなく、Linux RSSと同じ意味ではない。
+Codex/Museの選定7プロセスのスナップショット合計はRSS約1502 MiB、PSS約1187 MiB（実行中の短命な子は対象外）。本体のRust化ではこれら外部エージェントの使用量は直接減らない。
+Yukkuriの台帳は499件、1046737 bytes。実稼働拡張のrchar増分は平均約6.65 MiB/秒、実ディスク読み取りread_bytes増分は0だった。rcharはread系のバイト数でソケット等も含み、ファイル読み取りのみに限定できない。
+同じプラグイン版の読み取り専用関数を別プロセスで1回ずつ実行。completionStateのキャッシュ未ヒット時は約1.99秒・CPU時間1.89秒・readFile合計50.1 MiB、キャッシュヒット時は約1 ms。全499件のyoutubeView/thumbnailDescriptor等の一覧メタデータ読み取りは約0.47秒・CPU時間0.73秒・readFile合計29.0 MiB。この全件ベンチは実画面の絞り込み状態を再現しておらず、実稼働周期の内訳を確定するものではない。同一ホスト上で短時間実行し、2分計測の終盤と重なった。
+実装上、拡張は2秒ごとに定期処理、completionStateは10秒キャッシュ。本体AgentMonitorは通常500/1000msでpaneを判定、LinuxProcessInspectorは/proc全体を走査し同時実行中だけ結果を共有する。本体CPUのどの割合をこの処理が占めるかはCPUプロファイル未取得のため未確定。
+判断：軽量化余地はあるが、この実測だけで全面Rust化を決める根拠は足りない。まずYukkuriの全件再確認・メタデータ再読込削減、未使用拡張と任意のアシスタント/音声基盤の常駐方針、本体プロセス監視の走査頻度を検討する。安全確認を除去せず、キャッシュ境界と無効化を設計する。その後プロファイルで支配的と確認した処理をRust抽出候補にし、固定メモリ予算を満たせなければサーバ全体の置換を比較試作する。削減率は未測定。
+本体は現在の作業ディレクトリではなく /workspaces/sodashitsu-main-live-assistant-agents/packages/server/dist/main.js から起動している。ソースはそのworktreeを参照したがdistとソースの完全一致は未検証。
+再起動、設定変更、拡張停止、コード修正は行っていない。2分間でリーク有無や長期増加は判定できない。ブラウザ自身、GPU/VRAM、Windows側の全周辺プロセスは網羅していない。

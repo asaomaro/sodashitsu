@@ -1,0 +1,77 @@
+{
+  "archived_at_utc": "2026-11-14T02:27:40.001218+00:00",
+  "files": [
+    {
+      "file": "summary.json",
+      "sha256": "71d8e49677929fb3e1eb39ef42c37d8e30b26cc51a993a7bb2cb53185fd5c337",
+      "bytes": 3527,
+      "source": "/tmp/soda-resource-audit/summary.json"
+    },
+    {
+      "file": "samples.json",
+      "sha256": "f8b649020287c13d6f5506bb1edb64c5b03c811f3b331cb8a9d73350234ff787",
+      "bytes": 88660,
+      "source": "/tmp/soda-resource-audit/samples.json"
+    },
+    {
+      "file": "windows-processes.json",
+      "sha256": "e61abc0cbfce9afd6a92f6029b7514f7cd540bc15e6627bc8a4efb6df4c64cfb",
+      "bytes": 7723,
+      "source": "/tmp/soda-resource-audit/windows-processes.json"
+    },
+    {
+      "file": "windows-sample.json",
+      "sha256": "72f9e4fa79260dc8fe0f3701e3dc708f6742f0ebea39c49f6496db7549fb5ebd",
+      "bytes": 977,
+      "source": "/tmp/soda-resource-audit/windows-sample.json"
+    },
+    {
+      "file": "agents.json",
+      "sha256": "261358015765950a2beac8d9c23b8c0ccfcaedd2210fb71ce7d0ecc345327ab3",
+      "bytes": 585,
+      "source": "/tmp/soda-resource-audit/agents.json"
+    },
+    {
+      "file": "bench-results.json",
+      "sha256": "3467c502abb6c4aa6014ff2f1d509a7c9a263d20bceb1b10216f0fe9016b49f9",
+      "bytes": 420,
+      "source": "/tmp/soda-resource-audit/bench-results.json"
+    },
+    {
+      "file": "sample.py",
+      "sha256": "4c62278c179f3377703c64534f39119a084274e0cba94e8c7ef81da8498879ab",
+      "bytes": 2336,
+      "source": "/tmp/soda-resource-audit/sample.py"
+    },
+    {
+      "file": "readonly-bench.mjs",
+      "sha256": "57bfbc93e81d3fd37544031f2794c8040a3a79cccafbba30ddfaf42fd2513d7a",
+      "bytes": 1663,
+      "source": "/tmp/soda-resource-audit/readonly-bench.mjs"
+    },
+    {
+      "file": "snapshot.json",
+      "sha256": "827abbadeb9fdd046f7fe80545464531d274649948146513a7683054cbdcc6b0",
+      "bytes": 9203,
+      "source": "/tmp/soda-resource-audit/snapshot.json"
+    },
+    {
+      "file": "extensions.json",
+      "sha256": "068760bbd0d44fa5e477eee9f714cd08d3699b8144a0f34146026bdd2a128ead",
+      "bytes": 4004,
+      "source": "/tmp/soda-resource-audit/extensions.json"
+    },
+    {
+      "file": "report.txt",
+      "sha256": "958a7e9a65a6d00379322e8750cb6f81435a0b0f1d7cbdbd52f17317efeec719",
+      "bytes": 3539,
+      "source": "/tmp/soda-resource-audit/report.txt"
+    },
+    {
+      "file": "report.factcheck.md",
+      "sha256": "5199bf8f2d1f18d637f3c0333a0c6443ac8e220cb9985621ded140a4393f8991",
+      "bytes": 5956,
+      "source": "/tmp/soda-resource-audit/report.factcheck.md"
+    }
+  ]
+}

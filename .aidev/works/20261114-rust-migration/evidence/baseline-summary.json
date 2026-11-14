@@ -1,0 +1,45 @@
+{
+  "kind": "preliminary calibration; server process, 1 idle pane, 1 raw websocket, no browser/TUI/extensions",
+  "warmupSec": 5,
+  "sampleSec": 30,
+  "repetitions": 3,
+  "runs": [
+    {
+      "run": "baseline-server-1.json",
+      "startupMs": 1104.966606,
+      "cpuPercent": 2.048232422833499,
+      "medianPssMiB": 141.4912109375,
+      "medianRssMiB": 185.44140625
+    },
+    {
+      "run": "baseline-server-2.json",
+      "startupMs": 681.2273379999999,
+      "cpuPercent": 1.6786940723884147,
+      "medianPssMiB": 133.34326171875,
+      "medianRssMiB": 177.291015625
+    },
+    {
+      "run": "baseline-server-3.json",
+      "startupMs": 672.8033690000001,
+      "cpuPercent": 2.1572948162880907,
+      "medianPssMiB": 142.1650390625,
+      "medianRssMiB": 186.13671875
+    }
+  ],
+  "medians": {
+    "startupMs": 681.2273379999999,
+    "cpuPercent": 2.048232422833499,
+    "medianPssMiB": 141.4912109375,
+    "medianRssMiB": 185.44140625
+  },
+  "probeSha256": "f6b468f7a809fb0bf6828d7bfba6912dbae47bd2b1d38e1fcf475eb90c5bbe70",
+  "limitations": [
+    "source/dist equivalence unverified",
+    "startup includes dynamic imports and setup before listen",
+    "no real terminal input beyond shell startup",
+    "no Node TUI/browser/desktop measurement",
+    "5s warmup is shorter than formal protocol",
+    "sampling includes /proc/self reads",
+    "shared host workload uncontrolled"
+  ]
+}

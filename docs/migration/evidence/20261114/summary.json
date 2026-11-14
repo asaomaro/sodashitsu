@@ -1,0 +1,132 @@
+{
+  "cpu_units": "100%=one logical CPU",
+  "elapsed_monotonic_seconds": 120.33990779999999,
+  "utc_start": "2026-11-14T00:24:04.977161+00:00",
+  "utc_end": "2026-11-14T00:26:02.256500+00:00",
+  "linux": [
+    {
+      "pid": 8095,
+      "name": "TUI",
+      "cpu_mean_percent": 0.573329659856873,
+      "cpu_max_5sec_percent": 1.593764446964218,
+      "rss_final_mib": 125.2265625,
+      "pss_final_mib": 88.06640625,
+      "rchar_mean_mib_sec": 0.00018907595328758177,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 0
+    },
+    {
+      "pid": 8841,
+      "name": "server",
+      "cpu_mean_percent": 8.824460071202212,
+      "cpu_max_5sec_percent": 11.777097302640565,
+      "rss_final_mib": 206.6640625,
+      "pss_final_mib": 169.142578125,
+      "rchar_mean_mib_sec": 0.9703162425935177,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 32768
+    },
+    {
+      "pid": 12638,
+      "name": "Yukkuri Studio user extension",
+      "cpu_mean_percent": 0.06649645014790613,
+      "cpu_max_5sec_percent": 0.1996564551706445,
+      "rss_final_mib": 54.27734375,
+      "pss_final_mib": 54.044921875,
+      "rchar_mean_mib_sec": 3.5248263754528606e-05,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 0
+    },
+    {
+      "pid": 12685,
+      "name": "commit-graph extension",
+      "cpu_mean_percent": 0.0,
+      "cpu_max_5sec_percent": 0.0,
+      "rss_final_mib": 51.3515625,
+      "pss_final_mib": 18.734375,
+      "rchar_mean_mib_sec": 9.509932127705421e-07,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 0
+    },
+    {
+      "pid": 12709,
+      "name": "vscode-desktop extension",
+      "cpu_mean_percent": 0.0,
+      "cpu_max_5sec_percent": 0.0,
+      "rss_final_mib": 49.875,
+      "pss_final_mib": 17.951171875,
+      "rchar_mean_mib_sec": 0.0,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 0
+    },
+    {
+      "pid": 12733,
+      "name": "Yukkuri Studio project extension",
+      "cpu_mean_percent": 16.14587989802963,
+      "cpu_max_5sec_percent": 36.52896282005463,
+      "rss_final_mib": 198.91796875,
+      "pss_final_mib": 163.3564453125,
+      "rchar_mean_mib_sec": 6.6459307932481195,
+      "read_bytes_disk_total": 0,
+      "write_bytes_disk_total": 0
+    }
+  ],
+  "windows_30sec": [
+    {
+      "Pid": 31616,
+      "CPUPercent": 0,
+      "WSMiB": 40.9,
+      "PrivateMiB": 23
+    },
+    {
+      "Pid": 31056,
+      "CPUPercent": 1.143,
+      "WSMiB": 136.1,
+      "PrivateMiB": 104.7
+    },
+    {
+      "Pid": 30660,
+      "CPUPercent": 0.831,
+      "WSMiB": 65.4,
+      "PrivateMiB": 17
+    },
+    {
+      "Pid": 21432,
+      "CPUPercent": 0,
+      "WSMiB": 53.4,
+      "PrivateMiB": 12.7
+    },
+    {
+      "Pid": 31808,
+      "CPUPercent": 0,
+      "WSMiB": 91.4,
+      "PrivateMiB": 36.3
+    },
+    {
+      "Pid": 12284,
+      "CPUPercent": 0.831,
+      "WSMiB": 99.3,
+      "PrivateMiB": 36.8
+    },
+    {
+      "Pid": 13560,
+      "CPUPercent": 0,
+      "WSMiB": 15.3,
+      "PrivateMiB": 9.3
+    },
+    {
+      "Pid": 25960,
+      "CPUPercent": 0,
+      "WSMiB": 258.7,
+      "PrivateMiB": 1016.4
+    }
+  ],
+  "limitations": [
+    "No CPU stack profile or heap profile",
+    "No isolated idle or load scaling benchmark",
+    "Single read-only plugin benchmark ran during late measurement",
+    "No long-term leak assessment",
+    "Windows Working Set and Linux RSS may include shared pages; Private Bytes is committed private memory, not physical resident memory",
+    "Source/dist equivalence not verified"
+  ]
+}
