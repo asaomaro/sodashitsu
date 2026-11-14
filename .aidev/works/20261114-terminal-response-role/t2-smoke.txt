@@ -1,0 +1,4 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `release` profile [optimized] target(s) in 2.62s
+     Running `target/release/examples/terminal_smoke`
+terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications, explicit replica reply suppression; finite adoption only

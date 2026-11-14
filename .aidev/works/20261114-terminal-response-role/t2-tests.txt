@@ -1,0 +1,13 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/f2b448c87f7beda7/out/response_role-f2b448c87f7beda7)
+
+running 5 tests
+test replica_still_enforces_finite_admission_budgets ... ok
+test constructors_keep_owner_default_independent_of_width ... ok
+test role_survives_partial_parser_checkpoint_context_notify_resize_and_reset ... ok
+test replicas_suppress_all_query_families_without_response_poison ... ok
+test original_133_cases_preserve_state_for_both_roles_widths_and_split_replicas ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+

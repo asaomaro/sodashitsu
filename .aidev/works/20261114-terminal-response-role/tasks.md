@@ -18,7 +18,7 @@ OSC metadataまで抑止/notifyやnative入口の漏れ/reset restoreのOwner化
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（role/native/compat/metadata/復元/既定互換）、基本tests/負対照、local commit
-- [ ] T2: 元corpusのrole横断比較とrelease起動経路
+- [x] T2: 元corpusのrole横断比較とrelease起動経路
       対象: crates/terminal/tests/response_role.rsの133case op/state比較、lib.rs native入口testの補完、examples/terminal_smoke.rs、research A3/A4
       依存: T1
       AC: AC1, AC2, AC3, AC4

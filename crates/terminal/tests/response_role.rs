@@ -1,5 +1,7 @@
+use serde_json::Value;
 use sodashitsu_terminal::{
-    Appearance, Config, Error, Limits, QueryContext, ResponseRole, Session, WidthProfile,
+    Appearance, Config, CwdPlatform, Error, HexColor, Limits, QueryContext, ResponseRole, Session,
+    WidthProfile,
 };
 
 fn config(width: WidthProfile) -> Config {
@@ -111,4 +113,135 @@ fn replica_still_enforces_finite_admission_budgets() {
     assert_eq!(s.resize(11, 3), Err(Error::OperationBudget));
     assert_eq!(s.dimensions(), (12, 3));
     assert!(!s.is_poisoned());
+}
+
+fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
+    let v = s.view();
+    (
+        v.native_mode_bits(),
+        s.metadata(),
+        v.alternate_active(),
+        [v.normal(), v.alternate()].map(|b| {
+            (
+                b.cursor(),
+                b.line_range()
+                    .map(|y| {
+                        (
+                            b.wrapped(y),
+                            b.wrapped_from_previous(y),
+                            (0..b.columns())
+                                .map(|x| b.cell(y, x).unwrap().to_owned())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }),
+    )
+}
+
+#[test]
+fn original_133_cases_preserve_state_for_both_roles_widths_and_split_replicas() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tools/compat/terminal/query-metadata.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 133);
+    for width in [WidthProfile::Mirror6, WidthProfile::Replica11] {
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let config = Config {
+                cols: c["cols"].as_u64().unwrap() as usize,
+                rows: c["rows"].as_u64().unwrap() as usize,
+                scrollback: c["scrollback"].as_u64().unwrap() as usize,
+                width,
+                ..Config::default()
+            };
+            let mut context = QueryContext {
+                cwd_platform: CwdPlatform::Posix,
+                ..QueryContext::default()
+            };
+            let mut sessions = [
+                ResponseRole::Owner,
+                ResponseRole::Replica,
+                ResponseRole::Replica,
+            ]
+            .map(|role| Session::new_with_context_and_role(config, context, role).unwrap());
+            let mut owner_replies = Vec::new();
+            for op in c["ops"].as_array().unwrap() {
+                if let Some(appearance) = op["appearance"].as_str() {
+                    context.appearance = if appearance == "light" {
+                        Appearance::Light
+                    } else {
+                        Appearance::Dark
+                    };
+                }
+                if op["palette"].is_string() {
+                    context.palette.foreground = HexColor::from_source("#AaBbCc");
+                    context.palette.background = HexColor::from_source("invalid");
+                    context.palette.cursor = HexColor::from_source("#123456");
+                    context.palette.ansi[1] = HexColor::from_source("#AbCdEf");
+                }
+                for (i, s) in sessions.iter_mut().enumerate() {
+                    if let Some(text) = op["write"].as_str() {
+                        if i == 2 {
+                            for ch in text.chars() {
+                                s.write(ch.encode_utf8(&mut [0; 4])).unwrap();
+                            }
+                        } else {
+                            s.write(text).unwrap();
+                        }
+                    }
+                    if let Some(size) = op["resize"].as_array() {
+                        s.resize(
+                            size[0].as_u64().unwrap() as usize,
+                            size[1].as_u64().unwrap() as usize,
+                        )
+                        .unwrap();
+                    }
+                    if op["appearance"].is_string() || op["palette"].is_string() {
+                        s.update_context(context).unwrap();
+                    }
+                    if op["appearance"].is_string() {
+                        s.notify_appearance_may_have_changed().unwrap();
+                    }
+                    if i == 0 {
+                        owner_replies.extend(s.take_responses());
+                    } else {
+                        assert!(
+                            s.take_responses().is_empty(),
+                            "replica reply {width:?}/{name}"
+                        );
+                    }
+                    assert!(!s.is_poisoned(), "poison {width:?}/{name}");
+                }
+                assert_eq!(
+                    full_state(&sessions[0]),
+                    full_state(&sessions[1]),
+                    "role state {width:?}/{name}"
+                );
+                assert_eq!(
+                    full_state(&sessions[0]),
+                    full_state(&sessions[2]),
+                    "split state {width:?}/{name}"
+                );
+            }
+            assert_eq!(
+                serde_json::json!(owner_replies),
+                c["expected"]["responses"],
+                "owner replies {width:?}/{name}"
+            );
+            for s in &sessions[1..] {
+                let mut restored = Session::restore(&s.checkpoint().unwrap()).unwrap();
+                assert_eq!(restored.response_role(), ResponseRole::Replica);
+                assert_eq!(
+                    full_state(s),
+                    full_state(&restored),
+                    "restored state {width:?}/{name}"
+                );
+                assert!(restored.take_responses().is_empty());
+            }
+        }
+    }
 }

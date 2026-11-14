@@ -1,5 +1,5 @@
 use sodashitsu_terminal::{
-    Appearance, Config, CwdPlatform, HexColor, QueryContext, Session, WidthProfile,
+    Appearance, Config, CwdPlatform, HexColor, QueryContext, ResponseRole, Session, WidthProfile,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -91,8 +91,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         term.write("\x1b]10;?\x07")?;
         assert_eq!(term.take_responses(), ["\x1b]10;rgb:AaAa/BbBb/CcCc\x07"]);
     }
+    for width in [WidthProfile::Mirror6, WidthProfile::Replica11] {
+        let mut replica = Session::new_with_role(
+            Config {
+                cols: 12,
+                rows: 3,
+                scrollback: 8,
+                width,
+                ..Config::default()
+            },
+            ResponseRole::Replica,
+        )?;
+        replica.write("\x1b]2;replica\x07\x1b[?2031h\x1b]10;")?;
+        let mut restored = Session::restore(&replica.checkpoint()?)?;
+        restored.write(&"?\x07\x1b[6n\x1bP$qm\x1b\\".repeat(2000))?;
+        assert!(restored.take_responses().is_empty());
+        assert!(!restored.is_poisoned());
+        assert_eq!(restored.metadata().title(), "replica");
+        restored.reset();
+        assert_eq!(restored.response_role(), ResponseRole::Replica);
+        restored.write("\x1b[c")?;
+        assert!(restored.take_responses().is_empty());
+    }
     println!(
-        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications; finite adoption only"
+        "terminal smoke: 2 width profiles, buffers/history, resize, checkpoint/replay, reset, attributes, reverse wrap, compatible queries/metadata/context notifications, explicit replica reply suppression; finite adoption only"
     );
     Ok(())
 }

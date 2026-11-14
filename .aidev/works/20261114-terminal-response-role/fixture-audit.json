@@ -1,0 +1,19 @@
+{
+  "root_verified": true,
+  "all_original_bytes_unchanged": true,
+  "checks": {
+    "tools/compat/terminal/attributes-modes.json": true,
+    "tools/compat/terminal/kernel-sha256.json": true,
+    "tools/compat/terminal/vte-sha256.json": true,
+    "tools/compat/terminal/sources.json": true,
+    "tools/compat/terminal/cell-semantics-sources.json": true,
+    "tools/compat/terminal/query-metadata.json": true,
+    "tools/compat/terminal/attributes-modes-sources.json": true,
+    "tools/compat/terminal/widths.json": true,
+    "tools/compat/terminal/known-differences.json": true,
+    "tools/compat/terminal/query-metadata-sources.json": true,
+    "tools/compat/terminal/cell-semantics.json": true,
+    "tools/compat/terminal/oracle.json": true,
+    "tools/compat/terminal/width-license.json": true
+  }
+}
