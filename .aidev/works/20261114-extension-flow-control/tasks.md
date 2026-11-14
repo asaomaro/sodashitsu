@@ -18,7 +18,7 @@
       依存: T2
       AC: AC3, AC4
       点検: cross/独立最終reviewへ統合、targeted smoke後local commit
-- [ ] T4: 全チェック/外部worktree smoke/独立review（test/review工程で消化）
+- [x] T4: 全チェック/外部worktree smoke/独立review（test/review工程で消化）
       対象: 現work test-result.md/review.md、workspace checks、全体受入台帳。
       依存: T3
       AC: AC4

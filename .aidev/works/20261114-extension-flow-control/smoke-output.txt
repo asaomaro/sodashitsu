@@ -1,0 +1,14 @@
+smoke: 20261114-extension-flow-control
+$ cd /tmp/soda-flow-smoke-worktree-ms80f6xk/worktree && ./scripts/smoke
+smoke: release CLI file/hex, raw bytes, UTF-8/BOM and error contracts passed (9 invocations)
+$ cd /tmp/soda-flow-smoke-worktree-ms80f6xk/worktree && ./scripts/smoke --lines
+smoke: release line CLI, UTF-8/BOM, partial EOF and 4 MiB bounds passed (9 invocations)
+$ cd /tmp/soda-flow-smoke-worktree-ms80f6xk/worktree && ./scripts/smoke --process
+process smoke: 2 explicit runtimes, UTF-8, stderr and EOF cleanup passed
+$ cd /tmp/soda-flow-smoke-worktree-ms80f6xk/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-flow-smoke-worktree-ms80f6xk/worktree && ./scripts/smoke --flow
+flow smoke: 2 explicit runtimes, bounded queue, 600 notifications, dropped counts and EOF passed
+smoke: pass (exit 0, 5 本)

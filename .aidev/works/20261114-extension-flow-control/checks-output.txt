@@ -1,0 +1,151 @@
+$ /home/asaomaro/.cargo/bin/cargo fmt --all --check
+$ /home/asaomaro/.cargo/bin/cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+$ /home/asaomaro/.cargo/bin/cargo test --workspace --all-features --locked
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.38s
+     Running unittests src/main.rs (target/debug/build/sodactl/e136baab78ab6e63/out/sodactl-e136baab78ab6e63)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/sodactl/c8fcd9008a4904b8/out/cli-c8fcd9008a4904b8)
+
+running 4 tests
+test invalid_hex_usage_and_io_have_distinct_errors ... ok
+test file_reads_raw_bytes_and_snapshot ... ok
+test bounded_file_input_accepts_limit_and_rejects_one_more ... ok
+test hex_matches_entire_external_oracle ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/lines.rs (target/debug/build/sodactl/f6756e175e2b0bec/out/lines-f6756e175e2b0bec)
+
+running 3 tests
+test hex_reports_lines_utf8_bom_and_ignores_unfinished_tail ... ok
+test parser_and_input_limits_are_shared ... ok
+test file_matches_default_limit_oracle ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/a2eced8c691f548a/out/sodashitsu_extension_host-a2eced8c691f548a)
+
+running 6 tests
+test process::io::tests::cleanup_handles_one_reader_finishing_before_the_other ... ok
+test process::io::tests::accepted_queue_is_bounded_and_close_rejects ... ok
+test process::io::tests::writer_stall_is_bounded_and_releases_permits ... ok
+test process::linux::tests::reap_deadline_reports_incomplete_instead_of_hanging ... ok
+test process::io::tests::byte_budget_includes_lf_and_refuses_oversize ... ok
+test process::linux::tests::normal_stdio_close_waits_for_the_leader ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.21s
+
+     Running unittests src/bin/fixture.rs (target/debug/build/sodashitsu-extension-host/fa15ef8606e03195/out/soda_extension_fixture-fa15ef8606e03195)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/flow_outbox.rs (target/debug/build/sodashitsu-extension-host/4b59219d0bef9025/out/flow_outbox-4b59219d0bef9025)
+
+running 8 tests
+test coalesce_replaces_in_place_without_counting_drop ... ok
+test transport_and_outbox_capacity_constants_match ... ok
+test queue_does_not_retain_unused_string_capacity ... ok
+test utf8_and_lf_are_counted_and_invalid_lf_preserves_state ... ok
+test drop_marker_count_is_recovered_when_the_marker_is_evicted ... ok
+test oversized_coalesce_preserves_old_snapshot_and_bounds ... ok
+test exact_byte_capacity_and_required_overflow_are_explicit_and_sticky ... ok
+test original_queue_traces ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/flow_rate.rs (target/debug/build/sodashitsu-extension-host/c10ac365b933cdda/out/flow_rate-c10ac365b933cdda)
+
+running 3 tests
+test invalid_rates_rejected_and_standard_rates_preserved ... ok
+test rollback_and_fractional_debt_wait ... ok
+test original_bucket_oracles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/launch_environment.rs (target/debug/build/sodashitsu-extension-host/e8b59e1c36e510b6/out/launch_environment-e8b59e1c36e510b6)
+
+running 2 tests
+test raw_os_values_and_path_are_preserved ... ok
+test old_posix_environment_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/launch_node.rs (target/debug/build/sodashitsu-extension-host/4ab237706a9272d0/out/launch_node-4ab237706a9272d0)
+
+running 6 tests
+test adapters_preserve_argv_and_legacy_command ... ok
+test excludes_self_via_symlink_and_hardlink_and_path_continues ... ok
+test node_in_non_utf8_directory ... ok
+test explicit_priority_errors_and_no_execution ... ok
+test relative_and_empty_user_path_use_explicit_cwd_project_drops_them ... ok
+test path_order_skips_nonfiles_nonexec_and_missing ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/oracle.rs (target/debug/build/sodashitsu-extension-host/9680bf823ae8322f/out/oracle-9680bf823ae8322f)
+
+running 1 test
+test matches_existing_reader_at_every_action ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/process.rs (target/debug/build/sodashitsu-extension-host/f1b7d0de82415f48/out/process-f1b7d0de82415f48)
+
+running 13 tests
+test runtime_shutdown_guard_stops_the_owned_group ... ok
+test spawn_failures_do_not_become_successful_processes ... ok
+test handle_drop_cleans_up_and_completion_survives ... ok
+test closed_child_stdin_reports_io_failure ... ok
+test dropping_a_receiver_cancels_even_an_idle_child ... ok
+test ignored_term_and_descendants_are_killed ... ok
+test partial_utf8_invalid_line_and_partial_eof_are_preserved ... ok
+test eof_drains_already_accepted_lines_and_packets_hold_their_budget ... ok
+test natural_exit_sweeps_descendants ... ok
+test native_and_node_echo_share_the_transport ... ok
+test unread_stdin_is_bounded_including_inflight_and_stop_works ... ok
+test held_packets_do_not_hide_receiver_closure_from_permit_waiters ... ok
+test unread_stdout_and_stderr_are_bounded_and_cancellable ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.61s
+
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-protocol/aa7738499e0d7043/out/sodashitsu_protocol-aa7738499e0d7043)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/oracle.rs (target/debug/build/sodashitsu-protocol/d5f2ead624db655e/out/oracle-d5f2ead624db655e)
+
+running 2 tests
+test encode_matches_existing_typescript_oracle ... ok
+test decode_matches_existing_typescript_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_extension_host
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked
+    Finished `release` profile [optimized] target(s) in 0.01s
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --examples
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `release` profile [optimized] target(s) in 3.48s

@@ -1,0 +1,3 @@
+Reference HEAD 176b20258b2082fa92b70abebc07e08e3023caef
+All three original SHA256 values reverified; tracked reference files clean.
+No mutation of original repository, live server, panes or production state.

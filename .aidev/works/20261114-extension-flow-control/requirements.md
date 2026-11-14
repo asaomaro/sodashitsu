@@ -20,10 +20,10 @@ Coalesce置換で上限を超える旧経路があっても、Rustでは8MiBを�
 - 保守担当者として、旧規則との比較と差分を追える状態を求める（AC4）。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 旧Token/Debtを原本から実行した出所/hash付きfixtureと比較し、burst/refill/refund/時刻逆行/借入・待機切上げを確認する。
-- [ ] AC2: 512行/8MiB（LF込み）を常時守り、古いdroppableから除去、ext.panes置換、破棄数の引継ぎを検証する。
-- [ ] AC3: 非破棄応答が入らない場合は明示StopRequired、droppableはDropped。popで受信した行はqueue所有を離れ、transport予算と二重の無制限queueにならないAPI/責任を文書化する。
-- [ ] AC4: 既存機能の回帰、fmt/clippy/tests/buildと外部smoke、独立taskcheck/cross/final reviewを通す。タスクごとのlocal commitと継続方針を記録し、途中pushしない。
+- [x] AC1: 旧Token/Debtを原本から実行した出所/hash付きfixtureと比較し、burst/refill/refund/時刻逆行/借入・待機切上げを確認する。
+- [x] AC2: 512行/8MiB（LF込み）を常時守り、古いdroppableから除去、ext.panes置換、破棄数の引継ぎを検証する。
+- [x] AC3: 非破棄応答が入らない場合は明示StopRequired、droppableはDropped。popで受信した行はqueue所有を離れ、transport予算と二重の無制限queueにならないAPI/責任を文書化する。
+- [x] AC4: 既存機能の回帰、fmt/clippy/tests/buildと外部smoke、独立taskcheck/cross/final reviewを通す。タスクごとのlocal commitと継続方針を記録し、途中pushしない。
 
 ## 未確定 / 調査
 旧send/flushの順序とcount付通知の再破棄、clockの扱いをresearchで固定する。GUIなし。
