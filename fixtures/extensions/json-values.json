@@ -27584,6 +27584,376 @@
       "expected": "{\"type\":\"ext.error\",\"code\":\"bad_request\",\"message\":\"the request could not be processed\"}"
     }
   ],
+  "peers": [
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"value\":null}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"value\":[]}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": null
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"hello\",\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"hello\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":-0,\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":0,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e20,\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":100000000000000000000,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":1e21,\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":1e+21,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":9007199254740993,\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":9007199254740992,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\ud800\",\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\ud800\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"\\u0000﻿\",\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"\\u0000﻿\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"value\":null}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":null}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"value\":{\"2\":1,\"1\":-0,\"z\":1e400,\"a\":1,\"a\":2}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":{\"1\":0,\"2\":1,\"z\":null,\"a\":2}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"value\":\"\\udfff\"}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":\"\\udfff\"}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"value\":[]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":true,\"result\":[]}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"failure\":{\"code\":\"invalid_params\",\"message\":\"bad argument\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"invalid_params\",\"message\":\"bad argument\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"failure\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\",\"kind\":null}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"odd\\ncode\",\"message\":\"line\\n\\\"\\\\\\ud800\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"failure\":{\"code\":\"not_found\",\"message\":\"missing\",\"kind\":\"rpc\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"missing\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.echo\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"params\":{\"failure\":{\"code\":\"ignored\",\"message\":\"synthetic detail\",\"kind\":\"error\"}}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+    },
+    {
+      "request": "{\"method\":\"compat.limit\",\"id\":\"limit\",\"params\":{\"value\":[1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20,1e20]}}",
+      "expected": "{\"type\":\"ext.result\",\"id\":\"limit\",\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"fixture output budget\"}}"
+    },
+    {
+      "request": "!",
+      "expected": "{\"type\":\"ext.error\",\"code\":\"bad_line\",\"message\":\"the line is not JSON\"}"
+    }
+  ],
   "extraction": {
     "typescript": "5.9.3",
     "parseSourceSha256": "68c502a90d71a34ac44c2b34adb172912dd94ddee22f69e84b00dc80415bbde3",

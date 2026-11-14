@@ -1,0 +1,2 @@
+$ ./scripts/smoke --json-boundary
+JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed

@@ -7,7 +7,7 @@
 | W0 / T1 | 契約・機能・基準入力 | 準備受入済み（20261114-contract-baseline-inventory）。WS285method/1140params、全578入口、590source hash。[台帳](contracts.md)・[性能条件](performance.md)。serviceのauth/response/eventsは未取得、formal比較未実施 |
 | W1a / T2 | binary codec / frame-inspect | 独立実装と旧oracle decode288/encode12を検証済み。[証跡](../../.aidev/works/20261114-binary-frame-compat/test-result.md)。全体T2へ受入反映済み。server接続の完成ではない |
 | W1b / T3 | terminal/PTY採用試験 | 未着手 |
-| W2a / T4 | extension host | line/process/launch/flow/request/logのlibrary、明示policyの受信rate結線と実Node/native fixtureを検証済み。設定schema/root探索・digest・approval/disabled storeを実装。[独立検証](../../.aidev/works/20261114-extension-config-approval/test-result.md)は全体142tests/外部10smoke成功。paramsのJS正規化/routing/承認と無効状態を起動直前に再確認するscope controller/restartは未完了 |
+| W2a / T4 | extension host | line/process/launch/flow/request/logのlibrary、明示policyの受信rate結線と実Node/native fixtureを検証済み。設定schema/root探索・digest・approval/disabled storeを実装。[独立検証](../../.aidev/works/20261114-extension-config-approval/test-result.md)は全体142tests/外部10smoke成功。JS値正規化と応答builder、実Node/native往復を追加。routing/承認と無効状態を起動直前に再確認するscope controller/restartは未完了 |
 | W2b / T5 | JS/native package | 未着手 |
 | W3a / T6 | domain/persist/auth/read-only server | 共通persist library（有限read・取消/commit・atomic replace・協調lock）を先行実装。[独立検証](../../.aidev/works/20261114-secure-file-transactions/test-result.md)は全体121tests/外部9smoke成功。domain/store結線・auth/serverは未完了 |
 | W3b / T7 | PTY所有/更新/再接続 | 未着手 |

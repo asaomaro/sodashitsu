@@ -37,3 +37,5 @@
 - E2E を書く・直すとき → .aidev/conventions/e2e-observe-browser.md
 - 不具合を直して回帰テストを足すとき → .aidev/conventions/regression-negative-control.md
 <!-- /aidev:conventions -->
+
+JSON境界を変更するときは `docs/compat.md` の「JSON値と応答の境界」を確認する。nativeでの数値検証とwire正規化を混同せず、replyの生成失敗でbad-lineやqueueを変更しない。Node/nativeのrelease往復は `./scripts/smoke --json-boundary`。

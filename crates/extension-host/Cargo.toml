@@ -57,3 +57,7 @@ required-features = ["test-support"]
 [[example]]
 name = "config_smoke"
 required-features = ["test-support", "store"]
+
+[[example]]
+name = "json_boundary_smoke"
+required-features = ["test-support", "json-values"]

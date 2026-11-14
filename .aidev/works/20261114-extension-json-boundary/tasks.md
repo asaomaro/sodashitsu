@@ -21,7 +21,7 @@ primitive budget/quote/number→索引/walker→reply→release往復/docs→全
       依存: T2
       AC: AC2, AC3, AC4
       点検: 独立taskcheck（id/欠落/null/escaping/LF/output枠/不正行counter）、local commit
-- [ ] T4: release json_boundary_smoke/Node・native fixture/docs
+- [x] T4: release json_boundary_smoke/Node・native fixture/docs
       対象: crates/extension-host/examples/json_boundary_smoke.rs/src/bin/fixture.rs/Cargo.toml、fixtures/process/json-boundary.mjs、scripts/smokeと対応launcher、.aidev/config.yml、AGENTS.md/README.md/docs/compat.md/docs/migration/progress.md。research A5。
       依存: T3
       AC: AC4

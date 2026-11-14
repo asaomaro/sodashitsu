@@ -44,9 +44,13 @@ case "${1:-frames}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support,store --example config_smoke
     python3 scripts/smoke_config.py "$soda_target/release/examples/config_smoke"
     ;;
+  --json-boundary)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support,json-values --bin soda-extension-fixture --example json_boundary_smoke
+    python3 scripts/smoke_process.py "$soda_target/release/examples/json_boundary_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/json-boundary.mjs
+    ;;
   --contracts)
     python3 tools/compat/check.py
     python3 tools/perf/protocol.py generate fixtures/perf --check
     ;;
-  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input, --persist, --config or --contracts' >&2; exit 2 ;;
+  *) echo 'smoke: expected no argument, --lines, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary or --contracts' >&2; exit 2 ;;
 esac

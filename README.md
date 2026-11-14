@@ -50,3 +50,5 @@ cargo build --release --locked
 ```
 
 [互換検証・開発手順](docs/compat.md)。実利用の soda/sodactl へ置換しないでください。
+
+JSON値・拡張応答のlibrary境界は `./scripts/smoke --json-boundary` でNode/nativeの往復を検証できます。承認に基づく製品hostの起動・routingは引き続き移植中です。

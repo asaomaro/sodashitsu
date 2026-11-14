@@ -31,6 +31,26 @@ fn main() {
     io::stdout().flush().unwrap();
     eprintln!("fixture diagnostic");
     match mode.as_str() {
+        #[cfg(feature = "json-values")]
+        "json-boundary" => {
+            let data: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../fixtures/extensions/json-values.json"
+            ))
+            .unwrap();
+            let mut input = io::stdin().lock().lines();
+            assert_eq!(input.next().unwrap().unwrap(), "go");
+            for peer in data["peers"].as_array().unwrap() {
+                println!("{}", peer["request"].as_str().unwrap());
+                io::stdout().flush().unwrap();
+                if let Some(expected) = peer["expected"].as_str() {
+                    assert_eq!(input.next().unwrap().unwrap(), expected);
+                }
+            }
+            println!("{{\"method\":\"compat.done\"}}");
+            io::stdout().flush().unwrap();
+            assert!(input.next().is_none());
+        }
+
         "environment" => {
             for key in [
                 "SODACTL_URL",

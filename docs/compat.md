@@ -219,3 +219,11 @@ writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認�
 この層は拡張を起動しません。上位hostは起動直前にcanonical root/現在設定/digest/承認/disabledを再読込して一致を確認する責任があります。未確定writeでは新規起動を見送り、取消対象runは隔離/停止します。scope/routing/pump/restart/package導入は後続です。storeの追加だけでhost全体やserverの完成とは表示しません。
 
 原典fixtureはparser157+edge20、path18、Unicode746ranges、stringify41、digest15/key8/lookup9、approval10/state9のread、approval5/state7のmutation、retention3、実file32/root13/git-config10です。実root12ケースは一致し、巨大.gitの1ケースは上記の明示拒否を確認します。release smokeは独立tempでuser/project/root/digest/approve/deny/revoke/disabled/reload/future保持を通し、登録commandを実行しません。
+
+### JSON値と応答の境界
+
+`protocol/json-values` はNodeのJSON.parse後の値を送信する場合の表現を再現します。有限f64はryu-js、非有限値はnull、負のゼロは0、文字列はUTF16の孤立surrogateもescapeします。objectは重複keyの最後の値と最初の位置を保ち、array index keyを先頭へ数値順に置きます。反復索引とwalkerを使い、入力・出力・所有scratch容量・workを制限します。allocatorの管理費まで含むRSS上限ではありません。native handlerでの数値検証は`number_semantic`で行い、Infinityをnullに変える送信処理と分けます。
+
+`extension-host/json-values`のreplyはidなしの要求には応答せず、欠落resultと明示nullを区別します。完成した行だけをOutboxへ渡し、LFはqueue/transportで一度だけ加算します。business errorや生成予算の失敗はbad-lineを増やしません。既定incomingは4MiB、outbound値は8MiB、最終応答はLF込み8MiBです。scratch既定64MiB、work既定512Mi単位。予算超過時のhost判断は後続controllerで扱います。
+
+`./scripts/smoke --json-boundary`は独立tempのNode/native子プロセスに90ケースの要求を出させ、原典の応答bytesとの一致、生成上限超過後の応答、不正行通知とreset、LFと子の終了まで確認します。このfixture dispatcherはサービスrouting/認可を実装していません。原典比較は数値4119・文字列47・container143・deep10・応答90・通知9。Rust追加の深さ500000は資源/stack試験で、原典互換の主張とは分けます。

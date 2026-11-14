@@ -56,6 +56,14 @@ for(const [idIndex,id] of ids.entries()) {
 }
 const faults=[['InvalidJson',{kind:'line',text:'x'}],['NotObject',{kind:'line',text:'[]'}],['Method',{kind:'line',text:'{}'}],['IdNonFinite',{kind:'line',text:'{"method":"m","id":1e400}'}],['Id',{kind:'line',text:'{"method":"m","id":true}'}],['Params',{kind:'line',text:'{"method":"m","params":null}'}],['TooLong',{kind:'too_long'}],['BadUtf8',{kind:'bad_utf8'}],['Handler',{kind:'line',text:'{"method":"m"}'}]];
 const errors=faults.map(([name,item])=>{const gate=new original.Gate();gate.throwHandler=name==='Handler';gate.handleItem(item);assert.equal(gate.sent.length,1);return {name,expected:JSON.stringify(gate.sent[0])};});
+const peers=replies.map(c=>{
+ const params=c.ok?(c.resultAbsent?'{}':'{"value":'+c.result+'}') : JSON.stringify({failure:{code:String.fromCharCode(...c.codeUnits),message:String.fromCharCode(...c.messageUnits),kind:c.throwKind}});
+ return {request:c.request.replace('"params":{}','"params":'+params),expected:c.expected};
+});
+const limitRequest='{"method":"compat.limit","id":"limit","params":{"value":['+Array(100).fill('1e20').join(',')+']}}';
+const limitParsed=original.parseExtRequest(limitRequest);assert(limitParsed.ok);
+peers.push({request:limitRequest,expected:JSON.stringify(original.envelope(limitParsed.request,{ok:false,code:'internal',message:'fixture output budget'}))});
+peers.push({request:'!',expected:errors.find(c=>c.name==='InvalidJson').expected});
 const sha=value=>createHash('sha256').update(value).digest('hex');const extraction={typescript:ts.version,parseSourceSha256:sha(parseSource),handleSourceSha256:sha(handleSource),failSourceSha256:sha(failSource),gateSourceSha256:sha(gateSource),rpcClassSha256:sha(rpc),wrapperSha256:sha(wrapper),note:'Original AST function/class/method text without body edits; TS type erasure only. Wrapper supplies fixed run/Outcome/throw/log/send/stop, never imports a server entrypoint.'};
-await writeFile(output,JSON.stringify({head,node:process.version,v8:process.versions.v8,sources,transformation:'Value oracle uses Node JSON.parse/JSON.stringify; response/notification bodies use original AST extraction and type erasure. No server entrypoints or extension execution.',numeric,strings,containers,deep,replies,errors,extraction},null,2)+'\n');
+await writeFile(output,JSON.stringify({head,node:process.version,v8:process.versions.v8,sources,transformation:'Value oracle uses Node JSON.parse/JSON.stringify; response/notification bodies use original AST extraction and type erasure. No server entrypoints or extension execution.',numeric,strings,containers,deep,replies,errors,peers,extraction},null,2)+'\n');
 console.log(`JSON primitives oracle: ${numeric.length} numbers, ${strings.length} strings, ${containers.length} containers, ${deep.length} deep, ${replies.length} replies, ${errors.length} errors`);
