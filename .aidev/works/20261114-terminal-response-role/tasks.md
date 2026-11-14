@@ -28,7 +28,7 @@ OSC metadataまで抑止/notifyやnative入口の漏れ/reset restoreのOwner化
       依存: T2
       AC: AC1, AC2, AC3, AC4
       点検: 文書のみcross/final、全体検証の結果を記録、親T3/live未完了を維持、local commit
-- [ ] T4: 外部smoke/最終review/local着地（test/review工程で消化）
+- [x] T4: 外部smoke/最終review/local着地（test/review工程で消化）
       対象: 現work test-result/review/metrics/state、外部committed detached worktree
       依存: T3
       AC: AC1, AC2, AC3, AC4

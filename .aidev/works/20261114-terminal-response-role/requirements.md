@@ -26,10 +26,10 @@
 Node/Python/Vue/既存製品wire/所有kernelの意味を維持。参照元repo/実利用state/稼働プロセスは不変更。原典照合はrootのみ。必要な新API以外は既存constructor/Config/Checkpointの利用を維持する。taskごとlocal commit、途中push無し。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 既存constructor/所有役割は元133case×2幅と47/92/50pathを変更せず通過し、既存query/notify/予算の意味を維持する。
-- [ ] AC2: 表示用複製は両幅で全query/通知/native応答経路を抑止し、応答queue上限を超える問い合わせ列でも応答滞留せず解析が継続する。状態とmetadataは所有役割と一致する比較範囲を明記する。
-- [ ] AC3: checkpoint/restore/resetと入力分割/context変更後も役割が維持され、複製の未取得応答は常に空。既存有限予算は有効なまま。
-- [ ] AC4: 元fixture不変/負対照/重要taskcheck/cross/適切なworkspace検証/外部smoke/独立最終reviewと修正再reviewを通し、local commit後も親T3未完了で次へ継続する。
+- [x] AC1: 既存constructor/所有役割は元133case×2幅と47/92/50pathを変更せず通過し、既存query/notify/予算の意味を維持する。
+- [x] AC2: 表示用複製は両幅で全query/通知/native応答経路を抑止し、応答queue上限を超える問い合わせ列でも応答滞留せず解析が継続する。状態とmetadataは所有役割と一致する比較範囲を明記する。
+- [x] AC3: checkpoint/restore/resetと入力分割/context変更後も役割が維持され、複製の未取得応答は常に空。既存有限予算は有効なまま。
+- [x] AC4: 元fixture不変/負対照/重要taskcheck/cross/適切なworkspace検証/外部smoke/独立最終reviewと修正再reviewを通し、local commit後も親T3未完了で次へ継続する。
 
 ## 未確定事項 / 調査
 現EventSinkと互換query State/native PtyWriteの全生成経路、checkpointに役割を引継ぐ場所、既存Configのsource互換を保つAPI、原典TUIの非転送責務をresearchで一次照合する。

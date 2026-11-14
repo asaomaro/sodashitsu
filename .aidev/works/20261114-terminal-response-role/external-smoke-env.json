@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-role-external-btjyzr9b/worktree",
+  "product_head": "5bfaf3672077d2b3be3604e0a8f0348d94deb55f",
+  "config_original_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "17c86723bba6d6c2d2e1cac507904c6db967ebd5b459bcddae6e435127e8d05f"
+}
