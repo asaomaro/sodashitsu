@@ -38,6 +38,9 @@ pub enum Error {
     InvalidOptions,
     NotFound,
     Internal,
+    ScreenRequired,
+    StaleRegistration,
+    Store(crate::store::StoreError),
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,6 +67,26 @@ pub enum Executable {
 }
 /// Trusted registry adapter: selects an executable, never executes it. All modes
 /// still pass identical file/approval/disabled/epoch admission checks.
+pub trait Clock: Send + Sync {
+    fn monotonic_ms(&self) -> u64;
+    fn utc_ms(&self) -> u64;
+}
+pub struct RealClock(Instant);
+impl Default for RealClock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+impl Clock for RealClock {
+    fn monotonic_ms(&self) -> u64 {
+        self.0.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
+    fn utc_ms(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis().min(253_402_300_799_999) as u64)
+    }
+}
 pub trait LaunchResolver: Send + Sync {
     fn select(&self, entry: &Desired) -> Result<Executable, PrepareError>;
 }
@@ -81,6 +104,7 @@ pub struct Options {
     pub base_env: Environment,
     pub server_url: Option<OsString>,
     pub resolver: Arc<dyn LaunchResolver>,
+    pub clock: Arc<dyn Clock>,
 }
 impl Options {
     pub fn new(state_dir: PathBuf, session_root: PathBuf, home_dir: PathBuf) -> Self {
@@ -91,6 +115,7 @@ impl Options {
             base_env: Environment::new(),
             server_url: None,
             resolver: Arc::new(Legacy),
+            clock: Arc::new(RealClock::default()),
         }
     }
 }
@@ -107,17 +132,26 @@ pub(super) struct Run {
     pub(super) notify: Arc<Notify>,
     reason: AtomicU8,
     cleaned: AtomicBool,
-    started: Instant,
+    started: u64,
 }
 #[derive(Default)]
-struct State {
-    desired: Vec<Desired>,
+pub(super) struct State {
+    pub(super) desired: Vec<Desired>,
     status: BTreeMap<String, Status>,
     active: BTreeMap<String, Arc<Run>>,
     logs: BTreeMap<String, (Arc<LogSnapshot>, u64)>,
     evicted: BTreeMap<String, u64>,
     log_bytes: usize,
     log_sequence: u64,
+    problems: Vec<super::reconcile::Problem>,
+    roots_uncertain: bool,
+    retries: TimeoutRetries,
+    next_scope: u64,
+    panes_first: Option<u64>,
+    panes_due: Option<u64>,
+    next_poll: u64,
+    signature: Option<crate::store::Signature>,
+    pub(super) pending: Option<super::actions::WriteTicket>,
 }
 impl State {
     fn store_log(&mut self, key: String, log: LogSnapshot) {
@@ -158,23 +192,28 @@ fn log_bytes(log: &LogSnapshot) -> usize {
     )
 }
 pub(super) struct Shared {
-    registry: Registry,
+    pub(super) registry: Registry,
     pub(super) ports: Arc<dyn Ports>,
     pub(super) mailbox: Mailbox,
     pub(super) work: OperationPool,
     pub(super) work_notify: Notify,
-    files: Files,
-    options: Options,
-    operations: Semaphore,
+    pub(super) files: Files,
+    pub(super) options: Options,
+    pub(super) operations: Semaphore,
     input: SharedInput,
-    state: Mutex<State>,
-    clock: Instant,
-    users: AtomicUsize,
+    pub(super) state: Mutex<State>,
+    maintenance_started: AtomicBool,
+    polling: Semaphore,
+    maintenance_wake: Arc<Notify>,
+    poll_wake: Arc<Notify>,
+    dirty: AtomicBool,
+    changed: tokio::sync::watch::Sender<u64>,
+    pub(super) users: AtomicUsize,
 }
 /// User handles are counted independently of worker/monitor Arcs. Last user
 /// drop revokes the registry even while a monitor still owns Shared.
 pub struct Controller {
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
 }
 impl Clone for Controller {
     fn clone(&self) -> Self {
@@ -205,6 +244,8 @@ pub struct View {
 pub struct StopReport {
     pub complete: bool,
     pub reports: Vec<process::ExitReport>,
+    /// A captured write may outlive child shutdown; wait on this separately.
+    pub write: Option<super::actions::WriteTicket>,
 }
 impl Controller {
     pub fn new(options: Options) -> Result<Self, Error> {
@@ -242,10 +283,34 @@ impl Controller {
                 operations: Semaphore::new(1),
                 input: SharedInput::new(),
                 state: Mutex::default(),
-                clock: Instant::now(),
+                maintenance_started: AtomicBool::new(false),
+                polling: Semaphore::new(1),
+                maintenance_wake: Arc::new(Notify::new()),
+                poll_wake: Arc::new(Notify::new()),
+                dirty: AtomicBool::new(false),
+                changed: tokio::sync::watch::channel(0).0,
                 users: AtomicUsize::new(1),
             }),
         })
+    }
+    pub fn watch(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.shared.changed.subscribe()
+    }
+    pub fn problems(&self) -> Vec<super::reconcile::Problem> {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .problems
+            .clone()
+    }
+    pub fn registrations(&self) -> Vec<Desired> {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .desired
+            .clone()
     }
     pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
         self.shared
@@ -255,18 +320,13 @@ impl Controller {
                 self.shared.retire_through(epoch);
                 Error::Scope
             })?;
-        let ids: Vec<_> = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .active
-            .values()
-            .map(|r| r.authority.run_id().clone())
-            .collect();
-        for id in ids {
-            self.shared.mailbox.panes(&id);
+        {
+            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            let now = self.shared.now();
+            let first = *state.panes_first.get_or_insert(now);
+            state.panes_due = Some(now.saturating_add(100).min(first.saturating_add(500)));
         }
+        self.shared.request_reconcile();
         Ok(())
     }
     pub fn log(&self, key: &str) -> Result<LogSnapshot, Error> {
@@ -336,7 +396,11 @@ impl Controller {
             .await
             .is_ok()
             && reports.iter().all(process_complete);
-        StopReport { complete, reports }
+        StopReport {
+            complete,
+            reports,
+            write: cut.write,
+        }
     }
     pub fn snapshot(&self) -> Vec<View> {
         let s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -368,7 +432,11 @@ impl Controller {
             .try_acquire()
             .map_err(|_| Error::Busy)?;
         let epoch = self.shared.registry.begin().map_err(|_| Error::Stale)?;
-        self.shared.reconcile(epoch, false).await
+        let result = self.shared.reconcile(epoch, false).await;
+        if self.shared.registry.is_live(epoch) {
+            self.shared.ensure_maintenance();
+        }
+        result
     }
     pub async fn reload(&self) -> Result<(), Error> {
         let _permit = self
@@ -380,10 +448,24 @@ impl Controller {
         if !self.shared.registry.is_live(epoch) {
             return Ok(());
         }
+        if self.shared.files.write_pending() {
+            return Err(Error::Busy);
+        }
         {
             let mut s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-            s.status
-                .retain(|_, s| !matches!(s.state, RunState::Failed | RunState::Exited));
+            let cleared: Vec<_> = s
+                .status
+                .iter()
+                .filter(|(_, st)| matches!(st.state, RunState::Failed | RunState::Exited))
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in cleared {
+                s.status.remove(&key);
+                if let Some((log, _)) = s.logs.remove(&key) {
+                    s.log_bytes = s.log_bytes.saturating_sub(log_bytes(&log));
+                }
+                s.evicted.remove(&key);
+            }
         }
         self.shared.reconcile(epoch, true).await
     }
@@ -412,7 +494,10 @@ impl Controller {
             if let Some(run) = &r
                 && let Some(st) = s.status.get_mut(key)
             {
-                st.last_exit = Some(stopped_exit(run.authority.run_id().clone()));
+                st.last_exit = Some(stopped_exit(
+                    run.authority.run_id().clone(),
+                    self.shared.options.clock.utc_ms(),
+                ));
             }
             s.status
                 .entry(key.into())
@@ -439,6 +524,8 @@ impl Shared {
     fn stop_all(&self) -> super::model::StopCapture {
         let cut = self.registry.stop_cut();
         self.retire_through(cut.epoch);
+        self.maintenance_wake.notify_one();
+        self.poll_wake.notify_one();
         cut
     }
     fn retire_through(&self, epoch: u64) {
@@ -455,7 +542,10 @@ impl Shared {
             if let Some(st) = s.status.get_mut(&key) {
                 st.state = RunState::Backoff;
                 st.next_retry_at = None;
-                st.last_exit = Some(stopped_exit(run.authority.run_id().clone()));
+                st.last_exit = Some(stopped_exit(
+                    run.authority.run_id().clone(),
+                    self.options.clock.utc_ms(),
+                ));
             }
             removed.push(run);
         }
@@ -469,11 +559,20 @@ impl Shared {
         for run in removed {
             self.cleanup(&run);
         }
+        self.changed.send_modify(|v| *v = v.saturating_add(1));
     }
-    fn now(&self) -> u64 {
-        self.clock.elapsed().as_millis().min(u64::MAX as u128) as u64
+    pub(super) fn now(&self) -> u64 {
+        self.options.clock.monotonic_ms()
     }
-    async fn reconcile(self: &Arc<Self>, epoch: u64, force: bool) -> Result<(), Error> {
+    pub(super) async fn reconcile(self: &Arc<Self>, epoch: u64, force: bool) -> Result<(), Error> {
+        let force = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.registry.is_live(epoch) {
+                return Err(Error::Stale);
+            }
+            state.roots_uncertain |= force;
+            state.roots_uncertain
+        };
         let pass = self.files.collect(epoch, force).await?;
         let (stop, keys) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -494,7 +593,16 @@ impl Shared {
                 if !matches {
                     s.active.remove(&key);
                     if let Some(st) = s.status.get_mut(&key) {
-                        st.last_exit = Some(stopped_exit(run.authority.run_id().clone()));
+                        let reason = run.requested_reason().unwrap_or(ExitReason::Stopped);
+                        if reason != ExitReason::Stopped {
+                            st.exited(reason, self.now().saturating_sub(run.started), self.now());
+                        }
+                        let mut exit = stopped_exit(
+                            run.authority.run_id().clone(),
+                            self.options.clock.utc_ms(),
+                        );
+                        exit.reason = reason;
+                        st.last_exit = Some(exit);
                     }
                     self.registry.revoke(&key, run.authority.run_id());
                     stop.push(run);
@@ -526,6 +634,9 @@ impl Shared {
                     .map(|d| d.key.clone())
                     .collect()
             };
+            s.roots_uncertain = pass.saw_timeout;
+            s.problems = pass.problems;
+            s.retries.after_pass(pass.saw_timeout, false, self.now());
             s.desired = desired;
             (stop, keys)
         };
@@ -545,6 +656,14 @@ impl Shared {
             }
             let _ = self.start_one(epoch, &key).await;
         }
+        if !pass.transient
+            && !self.files.write_pending()
+            && let Ok(candidates) = self.files.prune_candidates(epoch, &pass.approvals).await
+            && let Some((root, id)) = candidates.into_iter().next()
+        {
+            let _ = self.start_prune(root, id);
+        }
+        self.changed.send_modify(|v| *v = v.saturating_add(1));
         if self.registry.is_live(epoch) {
             Ok(())
         } else {
@@ -665,7 +784,7 @@ impl Shared {
                         && let Some(st) = state.status.get_mut(key)
                     {
                         st.exited(ExitReason::SpawnFailed, 0, self.now());
-                        let mut exit = stopped_exit(id.clone());
+                        let mut exit = stopped_exit(id.clone(), self.options.clock.utc_ms());
                         exit.reason = ExitReason::SpawnFailed;
                         st.last_exit = Some(exit);
                     }
@@ -705,7 +824,7 @@ impl Shared {
                     match e {
                         Error::Spawn(_) => {
                             st.exited(ExitReason::SpawnFailed, 0, self.now());
-                            let mut exit = stopped_exit(id.clone());
+                            let mut exit = stopped_exit(id.clone(), self.options.clock.utc_ms());
                             exit.reason = ExitReason::SpawnFailed;
                             st.last_exit = Some(exit);
                         }
@@ -726,7 +845,7 @@ impl Shared {
                 notify: Arc::new(Notify::new()),
                 reason: AtomicU8::new(0),
                 cleaned: AtomicBool::new(false),
-                started: Instant::now(),
+                started: self.now(),
             });
             self.mailbox
                 .register(run.authority.run_id().clone(), run.notify.clone());
@@ -772,12 +891,13 @@ impl Shared {
             self.registry.revoke(&key, run.authority.run_id());
             let now = self.now();
             if let Some(st) = s.status.get_mut(&key) {
-                st.exited(
+                st.exited(reason, self.now().saturating_sub(run.started), now);
+                st.last_exit = Some(last_exit(
+                    run.authority.run_id().clone(),
                     reason,
-                    run.started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                    now,
-                );
-                st.last_exit = Some(last_exit(run.authority.run_id().clone(), reason, &report));
+                    &report,
+                    self.options.clock.utc_ms(),
+                ));
             }
         } else if let Some(exit) = s
             .status
@@ -790,6 +910,8 @@ impl Shared {
         }
         drop(s);
         self.capture_log(run);
+        self.maintenance_wake.notify_one();
+        self.changed.send_modify(|v| *v = v.saturating_add(1));
     }
     fn capture_log(&self, run: &Run) {
         let log = run.log.lock().unwrap_or_else(|p| p.into_inner()).snapshot();
@@ -848,10 +970,8 @@ impl Run {
         }
     }
 }
-fn last_exit(run_id: RunId, reason: ExitReason, report: &process::ExitReport) -> LastExit {
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis().min(253_402_300_799_999) as u64);
+fn last_exit(run_id: RunId, reason: ExitReason, report: &process::ExitReport, ms: u64) -> LastExit {
+    let ms = ms.min(253_402_300_799_999);
     LastExit {
         run_id,
         code: report.code,
@@ -864,10 +984,8 @@ fn last_exit(run_id: RunId, reason: ExitReason, report: &process::ExitReport) ->
 fn process_complete(r: &process::ExitReport) -> bool {
     r.leader_reaped && !r.timed_out && !r.group_signal_error
 }
-fn stopped_exit(run_id: RunId) -> LastExit {
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis().min(253_402_300_799_999) as u64);
+fn stopped_exit(run_id: RunId, ms: u64) -> LastExit {
+    let ms = ms.min(253_402_300_799_999);
     LastExit {
         run_id,
         code: None,
@@ -1003,5 +1121,512 @@ mod retained_log_tests {
         let old = c.log("user:fixture1").unwrap();
         assert!(old.lines.is_empty());
         assert_eq!(old.dropped, 1);
+    }
+}
+
+impl Shared {
+    pub(super) fn isolate(&self, epoch: u64, predicate: impl Fn(&Desired) -> bool) {
+        let removed = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.registry.is_live(epoch) {
+                return;
+            }
+            let keys: Vec<_> = state
+                .desired
+                .iter()
+                .filter(|d| predicate(d))
+                .map(|d| d.key.clone())
+                .collect();
+            let mut removed = Vec::new();
+            for key in keys {
+                if let Some(run) = state.active.remove(&key) {
+                    self.registry.revoke(&key, run.authority.run_id());
+                    if let Some(status) = state.status.get_mut(&key) {
+                        status.reset(status.digest);
+                        status.last_exit = Some(stopped_exit(
+                            run.authority.run_id().clone(),
+                            self.options.clock.utc_ms(),
+                        ));
+                    }
+                    removed.push(run);
+                }
+            }
+            removed
+        };
+        for run in removed {
+            self.cleanup(&run);
+            run.process.request_stop();
+        }
+        self.changed.send_modify(|v| *v = v.saturating_add(1));
+    }
+    pub(super) fn request_reconcile(&self) {
+        self.dirty.store(true, Ordering::Release);
+        self.maintenance_wake.notify_one();
+    }
+    fn ensure_maintenance(self: &Arc<Self>) {
+        if self.maintenance_started.swap(true, Ordering::AcqRel) {
+            self.maintenance_wake.notify_one();
+            self.poll_wake.notify_one();
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let wake = self.maintenance_wake.clone();
+        tokio::spawn(async move {
+            loop {
+                let delay = {
+                    let Some(shared) = weak.upgrade() else {
+                        return;
+                    };
+                    if shared.users.load(Ordering::Acquire) == 0 {
+                        return;
+                    }
+                    if !shared.registry.is_live(shared.registry.epoch()) {
+                        None
+                    } else {
+                        let _ = shared.maintain().await;
+                        let state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                        let now = shared.now();
+                        let at = state
+                            .status
+                            .values()
+                            .filter_map(|s| s.next_retry_at)
+                            .chain(state.retries.next_at)
+                            .chain(state.panes_due)
+                            .chain([state.next_scope])
+                            .min()
+                            .unwrap_or(now.saturating_add(2000));
+                        Some(
+                            if shared.dirty.load(Ordering::Acquire) || shared.files.write_pending()
+                            {
+                                Duration::from_millis(50)
+                            } else {
+                                Duration::from_millis(at.saturating_sub(now).clamp(50, 2000))
+                            },
+                        )
+                    }
+                };
+                tokio::select! { _=driver_sleep(delay)=>{}, _=wake.notified()=>{} }
+            }
+        });
+        // One independent poll path; stopped controllers wait only for notification.
+        let weak = Arc::downgrade(self);
+        let wake = self.poll_wake.clone();
+        tokio::spawn(async move {
+            loop {
+                let delay = {
+                    let Some(shared) = weak.upgrade() else {
+                        return;
+                    };
+                    if shared.users.load(Ordering::Acquire) == 0 {
+                        return;
+                    }
+                    if !shared.registry.is_live(shared.registry.epoch()) {
+                        None
+                    } else {
+                        shared.poll_approvals(false).await;
+                        let state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                        Some(Duration::from_millis(
+                            state.next_poll.saturating_sub(shared.now()).clamp(50, 5000),
+                        ))
+                    }
+                };
+                tokio::select! { _=driver_sleep(delay)=>{}, _=wake.notified()=>{} }
+            }
+        });
+    }
+    async fn maintain(self: &Arc<Self>) -> Result<(), Error> {
+        let _permit = self.operations.try_acquire().map_err(|_| Error::Busy)?;
+        self.maintenance_pass().await
+    }
+    async fn maintenance_pass(self: &Arc<Self>) -> Result<(), Error> {
+        let epoch = self.registry.epoch();
+        if !self.registry.is_live(epoch) || self.files.write_pending() {
+            return Ok(());
+        }
+        let now = self.now();
+        let pane_ids: Vec<_> = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if state.panes_due.is_some_and(|at| at <= now) {
+                state.panes_due = None;
+                state.panes_first = None;
+                state
+                    .active
+                    .values()
+                    .map(|r| r.authority.run_id().clone())
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
+        for id in pane_ids {
+            self.mailbox.panes(&id);
+        }
+        let (due, runs) = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let retry = state.retries.next_at.is_some_and(|at| at <= now);
+            if retry {
+                state.retries.next_at = None;
+            }
+            let backoff = state
+                .status
+                .values()
+                .any(|s| s.next_retry_at.is_some_and(|at| at <= now));
+            let runs = if state.next_scope <= now {
+                state.next_scope = now.saturating_add(2000);
+                state.active.values().cloned().collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            (
+                self.dirty.swap(false, Ordering::AcqRel) || retry || backoff,
+                runs,
+            )
+        };
+        for run in runs {
+            if !run.authority.is_current() {
+                continue;
+            }
+            let owned = self.ports.owned_panes(&run.context);
+            if owned.len() > 16 {
+                self.fail_run(&run, ExitReason::NotReading);
+                continue;
+            }
+            for pane in owned {
+                if !is_uuid(&pane) || run.authority.with_pane(&pane, || ()).is_err() {
+                    self.ports.close_owned(&run.context, &pane);
+                }
+            }
+        }
+        if due {
+            self.reconcile(epoch, false).await?;
+        }
+        Ok(())
+    }
+    async fn poll_approvals(self: &Arc<Self>, force: bool) {
+        let Ok(_permit) = self.polling.try_acquire() else {
+            return;
+        };
+        let epoch = self.registry.epoch();
+        if !self.registry.is_live(epoch) {
+            return;
+        }
+        {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !force && state.next_poll > self.now() {
+                return;
+            }
+            state.next_poll = self.now().saturating_add(5000);
+        }
+        let signature = self
+            .files
+            .read(epoch, self.files.approvals().signature())
+            .await
+            .ok()
+            .flatten();
+        let changed = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.registry.is_live(epoch) {
+                return;
+            }
+            let changed = signature != state.signature
+                || !matches!(signature, Some(crate::store::Signature::Present(_)));
+            state.signature = signature;
+            changed
+        };
+        if !changed {
+            return;
+        }
+        let approvals = self
+            .files
+            .read(epoch, self.files.approvals().load())
+            .await
+            .ok()
+            .flatten();
+        let removed = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.registry.is_live(epoch) {
+                return;
+            }
+            let keys: Vec<_> = state
+                .desired
+                .iter()
+                .filter(|d| {
+                    d.scope == crate::config::Scope::Project
+                        && !approvals.as_ref().is_some_and(|a| {
+                            matches!(
+                                a.lookup(
+                                    d.root.as_deref().unwrap_or(""),
+                                    &d.entry.entry().id,
+                                    d.digest
+                                ),
+                                crate::approval::Lookup::Approved
+                            )
+                        })
+                })
+                .map(|d| d.key.clone())
+                .collect();
+            let mut removed = Vec::new();
+            for key in keys {
+                if let Some(run) = state.active.remove(&key) {
+                    self.registry.revoke(&key, run.authority.run_id());
+                    if let Some(status) = state.status.get_mut(&key) {
+                        status.state = RunState::Waiting;
+                        status.last_exit = Some(stopped_exit(
+                            run.authority.run_id().clone(),
+                            self.options.clock.utc_ms(),
+                        ));
+                    }
+                    removed.push(run);
+                }
+            }
+            removed
+        };
+        for run in removed {
+            self.cleanup(&run);
+            run.process.request_stop();
+        }
+        self.request_reconcile();
+    }
+}
+impl Controller {
+    /// Deterministic maintenance hook; the same finite paths are driven in background.
+    pub async fn maintain_once(&self) -> Result<(), Error> {
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        self.shared.poll_approvals(true).await;
+        self.shared.maintenance_pass().await
+    }
+}
+
+#[cfg(test)]
+mod write_tracking_tests {
+    use super::*;
+    use crate::controller::actions::WriteProgress;
+    use crate::store::{WriteOperation, WriteReport};
+    fn controller() -> Controller {
+        let root = std::env::temp_dir();
+        Controller::new(Options::new(root.clone(), root.clone(), root)).unwrap()
+    }
+    #[tokio::test]
+    async fn stop_captures_and_cancels_exact_write_but_retains_slot_until_worker_settles() {
+        let c = controller();
+        c.shared.registry.begin().unwrap();
+        let pool = c.shared.files.pool().clone();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let ticket = c
+            .shared
+            .start_write(|| {
+                let op = pool
+                    .start(Duration::from_secs(10), move |ctx| {
+                        let _ = entered.send(());
+                        let _ = gate.recv();
+                        ctx.ensure_live()?;
+                        Ok(Ok(WriteReport { changed: true }))
+                    })
+                    .unwrap();
+                Ok(WriteOperation::from_test_operation(op))
+            })
+            .unwrap();
+        ready.await.unwrap();
+        let cut = c.shared.stop_all();
+        let captured = cut.write.unwrap();
+        assert_eq!(captured.id(), ticket.id());
+        tokio::task::yield_now().await;
+        let retained = c.shared.files.write_pending();
+        c.shared.registry.begin().unwrap();
+        let second = c
+            .shared
+            .start_write(|| panic!("occupied slot must reject before starting work"));
+        let _ = release.send(());
+        let progress = timeout_ticket(&ticket).await;
+        assert!(retained);
+        assert!(matches!(
+            second,
+            Err(Error::Check(CheckError::WritePending))
+        ));
+        assert!(
+            matches!(progress, WriteProgress::Cancelled(s) if s.effect == sodashitsu_persist::TargetEffect::None)
+        );
+        assert!(!c.shared.files.write_pending());
+        assert!(c.pending_write().is_none());
+        assert_eq!(pool.in_flight(), 0);
+    }
+    #[tokio::test]
+    async fn dropping_caller_ticket_does_not_cancel_admitted_intent() {
+        let c = controller();
+        c.shared.registry.begin().unwrap();
+        let pool = c.shared.files.pool().clone();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let written = Arc::new(AtomicBool::new(false));
+        let done = written.clone();
+        let ticket = c
+            .shared
+            .start_write(|| {
+                let op = pool
+                    .start(Duration::from_secs(10), move |ctx| {
+                        let _ = entered.send(());
+                        let _ = gate.recv();
+                        ctx.ensure_live()?;
+                        done.store(true, Ordering::Release);
+                        Ok(Ok(WriteReport { changed: true }))
+                    })
+                    .unwrap();
+                Ok(WriteOperation::from_test_operation(op))
+            })
+            .unwrap();
+        ready.await.unwrap();
+        drop(ticket);
+        let tracked = c.pending_write().unwrap();
+        let _ = release.send(());
+        assert!(matches!(
+            timeout_ticket(&tracked).await,
+            WriteProgress::Finished(Ok(_))
+        ));
+        assert!(written.load(Ordering::Acquire));
+        assert!(c.pending_write().is_none());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn deadline_reports_uncertainty_and_retains_worker_until_cleanup() {
+        let c = controller();
+        c.shared.registry.begin().unwrap();
+        let pool = c.shared.files.pool().clone();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let ticket = c
+            .shared
+            .start_write(|| {
+                let op = pool
+                    .start(Duration::from_secs(2), move |ctx| {
+                        let _ = entered.send(());
+                        let _ = gate.recv();
+                        ctx.ensure_live()?;
+                        Ok(Ok(WriteReport { changed: true }))
+                    })
+                    .unwrap();
+                Ok(WriteOperation::from_test_operation(op))
+            })
+            .unwrap();
+        ready.await.unwrap();
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(2)).await;
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+            if ticket.progress() == WriteProgress::Uncertain {
+                break;
+            }
+        }
+        let uncertain = ticket.progress();
+        let retained = c.shared.files.write_pending();
+        let _ = release.send(());
+        let result = timeout_ticket(&ticket).await;
+        assert_eq!(uncertain, WriteProgress::Uncertain);
+        assert!(retained);
+        assert!(matches!(result, WriteProgress::TimedOut(_)));
+        assert!(!c.shared.files.write_pending());
+    }
+    async fn timeout_ticket(ticket: &super::super::actions::WriteTicket) -> WriteProgress {
+        tokio::time::timeout(Duration::from_secs(3), ticket.wait())
+            .await
+            .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod maintenance_race_tests {
+    use super::super::ports::{BusinessError, Features, HandlerFuture};
+    use super::*;
+    struct CleanupGate {
+        base: NoServices,
+        entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+    impl Ports for CleanupGate {
+        fn features(&self, c: &RunContext) -> Result<Features, BusinessError> {
+            self.base.features(c)
+        }
+        fn handle<'a>(
+            &'a self,
+            c: &'a RunContext,
+            r: &'a crate::request::Request<'a>,
+        ) -> HandlerFuture<'a> {
+            self.base.handle(c, r)
+        }
+        fn stopped(&self, _: &RunContext) {
+            if let Some(tx) = self.entered.lock().unwrap().take() {
+                let _ = tx.send(());
+                let _ = self.release.lock().unwrap().recv();
+            }
+        }
+    }
+    #[tokio::test]
+    async fn reconcile_during_bad_line_cleanup_preserves_failure_reason_and_backoff() {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let root = std::env::temp_dir().join(format!(
+            "soda-controller-cleanup-race-{}",
+            RunId::new().unwrap().as_str()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let config = root.join("extensions.json");
+        std::fs::write(
+            &config,
+            r#"{"extensions":[{"id":"fixture","command":"exec /bin/sleep 60"}]}"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (tx, ready) = tokio::sync::oneshot::channel();
+        let (release, rx) = std::sync::mpsc::channel();
+        struct Frozen;
+        impl Clock for Frozen {
+            fn monotonic_ms(&self) -> u64 {
+                0
+            }
+            fn utc_ms(&self) -> u64 {
+                0
+            }
+        }
+        let mut options = Options::new(root.clone(), root.clone(), root.clone());
+        options.clock = Arc::new(Frozen);
+        let c = Controller::with_ports(
+            options,
+            Arc::new(CleanupGate {
+                base: NoServices::new().unwrap(),
+                entered: Mutex::new(Some(tx)),
+                release: Mutex::new(rx),
+            }),
+        )
+        .unwrap();
+        c.start().await.unwrap();
+        let permit = c.shared.operations.acquire().await.unwrap();
+        let run = c.shared.state.lock().unwrap().active["user:fixture"].clone();
+        let shared = c.shared.clone();
+        let failure = std::thread::spawn(move || shared.fail_run(&run, ExitReason::BadLines));
+        ready.await.unwrap();
+        let result = c.shared.reconcile(c.shared.registry.epoch(), false).await;
+        let view = c.snapshot().remove(0);
+        let _ = release.send(());
+        failure.join().unwrap();
+        drop(permit);
+        assert!(c.stop().await.complete);
+        drop(c);
+        std::fs::remove_dir_all(root).unwrap();
+        result.unwrap();
+        assert_eq!(view.last_exit.unwrap().reason, ExitReason::BadLines);
+        assert_eq!(view.failures, 1);
+        assert_eq!(view.state, RunState::Backoff);
+    }
+}
+
+async fn driver_sleep(delay: Option<Duration>) {
+    match delay {
+        Some(delay) => tokio::time::sleep(delay).await,
+        None => std::future::pending().await,
     }
 }

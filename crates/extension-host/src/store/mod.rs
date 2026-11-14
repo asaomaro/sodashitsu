@@ -97,6 +97,10 @@ pub struct PendingWrite {
     inner: sodashitsu_persist::operation::PendingWrite<StoreResult<WriteReport>>,
 }
 impl WriteOperation {
+    #[cfg(test)]
+    pub(crate) fn from_test_operation(inner: Operation<StoreResult<WriteReport>>) -> Self {
+        Self { inner }
+    }
     fn new(inner: Operation<StoreResult<WriteReport>>) -> Self {
         Self { inner }
     }

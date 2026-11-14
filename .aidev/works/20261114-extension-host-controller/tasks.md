@@ -26,7 +26,7 @@ state/authority→read/reconcile→atomic spawn/stop→pump/ports→管理操作
       依存: T3
       AC: AC2, AC3, AC4
       点検: taskcheck（permit/async失効/部分応答/逆圧/handler deadline/所有資源）、local commit
-- [ ] T5: screen限定保存操作、Pending追跡とmaintenance/backoff/poll
+- [x] T5: screen限定保存操作、Pending追跡とmaintenance/backoff/poll
       対象: controller/actions.rs（新規）、runtime/model/mod/reconcile/pump結線、tests/controller_files.rs/controller_runtime.rs。research A4/F4/F7/F10、architecture単一write slot/weak maintenance/全体stop。
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5

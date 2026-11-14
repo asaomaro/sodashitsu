@@ -1,0 +1,131 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/48108f870f7257c8/out/sodashitsu_extension_host-48108f870f7257c8)
+
+running 3 tests
+test controller::runtime::write_tracking_tests::dropping_caller_ticket_does_not_cancel_admitted_intent ... ok
+test controller::runtime::write_tracking_tests::stop_captures_and_cancels_exact_write_but_retains_slot_until_worker_settles ... ok
+test controller::runtime::write_tracking_tests::deadline_reports_uncertainty_and_retains_worker_until_cleanup ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.00s
+
+     Running unittests src/bin/fixture.rs (target/debug/build/sodashitsu-extension-host/b2a3c285be5a6b4d/out/soda_extension_fixture-b2a3c285be5a6b4d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/approval.rs (target/debug/build/sodashitsu-extension-host/141b4b9e9157412e/out/approval-141b4b9e9157412e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/approval_store.rs (target/debug/build/sodashitsu-extension-host/e9845f323091a9b0/out/approval_store-e9845f323091a9b0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/config.rs (target/debug/build/sodashitsu-extension-host/2dbdf7cc30dc157f/out/config-2dbdf7cc30dc157f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/config_files.rs (target/debug/build/sodashitsu-extension-host/34171381dd71394a/out/config_files-34171381dd71394a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/controller_files.rs (target/debug/build/sodashitsu-extension-host/bdddd0c44f73305b/out/controller_files-bdddd0c44f73305b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/8faff9ca1cb40a08/out/controller_model-8faff9ca1cb40a08)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/f2189e17b5be90b7/out/controller_runtime-f2189e17b5be90b7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/flow_outbox.rs (target/debug/build/sodashitsu-extension-host/c946edacfc2d5d3e/out/flow_outbox-c946edacfc2d5d3e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/flow_rate.rs (target/debug/build/sodashitsu-extension-host/c7281afd7e1d4276/out/flow_rate-c7281afd7e1d4276)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/launch_environment.rs (target/debug/build/sodashitsu-extension-host/a8dec727862e411b/out/launch_environment-a8dec727862e411b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/launch_node.rs (target/debug/build/sodashitsu-extension-host/06d24e51a019f8ec/out/launch_node-06d24e51a019f8ec)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/logs.rs (target/debug/build/sodashitsu-extension-host/b77f0e121fcd334b/out/logs-b77f0e121fcd334b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/oracle.rs (target/debug/build/sodashitsu-extension-host/7738de769899c933/out/oracle-7738de769899c933)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/process.rs (target/debug/build/sodashitsu-extension-host/2857993f4c350539/out/process-2857993f4c350539)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/project_root.rs (target/debug/build/sodashitsu-extension-host/333b343cdf82c1f0/out/project_root-333b343cdf82c1f0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/reply.rs (target/debug/build/sodashitsu-extension-host/68c7a48a66677860/out/reply-68c7a48a66677860)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/requests.rs (target/debug/build/sodashitsu-extension-host/701251e635883e42/out/requests-701251e635883e42)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/state.rs (target/debug/build/sodashitsu-extension-host/bb8e5f4d32da11de/out/state-bb8e5f4d32da11de)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/state_store.rs (target/debug/build/sodashitsu-extension-host/ccea867d6fc97261/out/state_store-ccea867d6fc97261)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+

@@ -361,6 +361,7 @@ pub fn in_scope(
 pub(super) struct StopCapture {
     pub epoch: u64,
     pub completions: Vec<crate::process::Completion>,
+    pub write: Option<super::actions::WriteTicket>,
 }
 struct Registered {
     id: RunId,
@@ -388,6 +389,10 @@ struct Fence {
     roots: BTreeMap<String, RootBinding>,
     runs: BTreeMap<String, Registered>,
     children: BTreeMap<RunId, crate::process::StopHandle>,
+    write: Option<(
+        super::actions::WriteTicket,
+        sodashitsu_persist::operation::Cancellation,
+    )>,
 }
 impl Fence {
     fn invalidate_snapshot(&mut self) {
@@ -398,6 +403,9 @@ impl Fence {
         self.pane_index.clear();
         self.roots.clear();
         self.runs.clear();
+        if let Some((_, cancel)) = &self.write {
+            cancel.cancel();
+        }
         self.epoch = self.epoch.saturating_add(1);
         for child in self.children.values() {
             child.request_stop();
@@ -450,9 +458,48 @@ impl Registry {
                 roots: BTreeMap::new(),
                 runs: BTreeMap::new(),
                 children: BTreeMap::new(),
+                write: None,
             }),
             tokio::sync::watch::channel(0).0,
         )))
+    }
+    pub(super) fn admit_write(
+        &self,
+        epoch: u64,
+        ticket: super::actions::WriteTicket,
+        prune_root: Option<&str>,
+        start: impl FnOnce() -> crate::store::StoreResult<crate::store::WriteOperation>,
+    ) -> Result<crate::store::WriteOperation, super::runtime::Error> {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.stopped || !f.snapshot_valid || f.epoch != epoch {
+            return Err(super::runtime::Error::Stale);
+        }
+        if f.write.is_some() {
+            return Err(super::runtime::Error::Busy);
+        }
+        if let Some(root) = prune_root {
+            let prefix = format!("{}/", root.trim_end_matches('/'));
+            if f.snapshot.workspaces.iter().any(|w| {
+                w.cwd == root
+                    || w.cwd.starts_with(&prefix)
+                    || !f.roots.get(&w.id).is_some_and(|b| {
+                        b.folder.path == w.project_dir.as_deref().unwrap_or(&w.cwd)
+                            && b.folder.explicit_project == w.project_dir.is_some()
+                            && b.root.as_deref() != Some(root)
+                    })
+            }) {
+                return Err(super::runtime::Error::Scope);
+            }
+        }
+        let op = start().map_err(super::runtime::Error::Store)?;
+        f.write = Some((ticket, op.cancellation()));
+        Ok(op)
+    }
+    pub(super) fn finish_write(&self, id: &RunId) {
+        let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.write.as_ref().is_some_and(|(t, _)| t.id() == id) {
+            f.write = None;
+        }
     }
     pub fn begin(&self) -> Result<u64, ModelError> {
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -476,6 +523,10 @@ impl Registry {
         f.stopped = true;
         f.epoch = f.epoch.saturating_add(1);
         f.runs.clear();
+        if let Some((_, cancel)) = &f.write {
+            cancel.cancel();
+        }
+        let write = f.write.as_ref().map(|(ticket, _)| ticket.clone());
         for child in f.children.values() {
             child.request_stop();
         }
@@ -484,6 +535,7 @@ impl Registry {
         StopCapture {
             epoch: f.epoch,
             completions,
+            write,
         }
     }
     pub fn publish(&self, snapshot: SessionSnapshot) -> Result<(), ModelError> {

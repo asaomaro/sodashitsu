@@ -310,6 +310,9 @@ impl EchoPorts {
     }
 }
 impl sodashitsu_extension_host::controller::ports::Ports for EchoPorts {
+    fn is_screen(&self, client: &str) -> bool {
+        client == "screen"
+    }
     fn features(
         &self,
         c: &sodashitsu_extension_host::controller::ports::RunContext,
@@ -847,4 +850,409 @@ async fn bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_re
     );
     assert_eq!(c.snapshot()[0].failures, 1);
     assert!(c.stop().await.complete);
+}
+
+struct LogicalClock(std::sync::atomic::AtomicU64);
+impl sodashitsu_extension_host::controller::runtime::Clock for LogicalClock {
+    fn monotonic_ms(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+    fn utc_ms(&self) -> u64 {
+        1_700_000_000_000 + self.monotonic_ms()
+    }
+}
+fn action_harness() -> (Temp, Controller, Arc<LogicalClock>) {
+    let temp = Temp::new();
+    let state = temp.0.join("state");
+    let session = temp.0.join("session");
+    directory(&state);
+    directory(&session);
+    let clock = Arc::new(LogicalClock(0.into()));
+    let mut options = Options::new(state, session, temp.0.clone());
+    options.resolver = Arc::new(Native);
+    options.clock = clock.clone();
+    let controller = Controller::with_ports(options, Arc::new(EchoPorts::new())).unwrap();
+    (temp, controller, clock)
+}
+fn write_action_config(path: &std::path::Path) {
+    fs::write(
+        path,
+        r#"{"extensions":[{"id":"fixture","command":"native"}]}"#,
+    )
+    .unwrap();
+    mode(path, 0o600);
+}
+#[tokio::test]
+async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() {
+    use sodashitsu_extension_host::controller::{
+        actions::WriteProgress,
+        model::{Decision, SessionSnapshot, Workspace},
+    };
+    let (temp, c, _) = action_harness();
+    write_action_config(&temp.0.join("state/extensions.json"));
+    let project = temp.0.join("project");
+    directory(project.join(".soda"));
+    write_action_config(&project.join(".soda/extensions.json"));
+    c.publish_snapshot(SessionSnapshot {
+        workspaces: vec![Workspace {
+            id: "00000000-0000-4000-8000-000000000001".into(),
+            cwd: project.to_str().unwrap().into(),
+            project_dir: Some(project.to_str().unwrap().into()),
+        }],
+        panes: vec![],
+    })
+    .unwrap();
+    c.start().await.unwrap();
+    assert!(matches!(
+        c.set_enabled("agent", "user:fixture", false),
+        Err(Error::ScreenRequired)
+    ));
+    let ticket = c.set_enabled("screen", "user:fixture", false).unwrap();
+    assert!(matches!(
+        ticket.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    settle_actions(&c).await;
+    assert_eq!(
+        c.snapshot()
+            .iter()
+            .find(|d| d.key == "user:fixture")
+            .unwrap()
+            .decision,
+        Decision::Disabled
+    );
+    idle(&c).await;
+    let p = c
+        .snapshot()
+        .into_iter()
+        .find(|d| d.key != "user:fixture")
+        .unwrap();
+    assert_eq!(p.decision, Decision::Pending);
+    let wrong = sodashitsu_extension_host::approval::Digest::from_hex(&"0".repeat(64)).unwrap();
+    assert!(matches!(
+        c.decide("screen", &p.key, wrong, true),
+        Err(Error::StaleRegistration)
+    ));
+    let approve = c.decide("screen", &p.key, p.digest, true).unwrap();
+    assert!(matches!(
+        approve.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    settle_actions(&c).await;
+    assert_eq!(
+        c.snapshot().iter().find(|d| d.key == p.key).unwrap().state,
+        RunState::Running
+    );
+    assert!(matches!(
+        c.decide("screen", &p.key, p.digest, false),
+        Err(Error::StaleRegistration)
+    ));
+    let revoke = c
+        .revoke("screen", project.to_str().unwrap(), "fixture")
+        .unwrap();
+    assert!(matches!(
+        revoke.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    settle_actions(&c).await;
+    assert_eq!(
+        c.snapshot()
+            .iter()
+            .find(|d| d.key == p.key)
+            .unwrap()
+            .decision,
+        Decision::Pending
+    );
+    let deny = c.decide("screen", &p.key, p.digest, false).unwrap();
+    assert!(matches!(deny.wait().await, WriteProgress::Finished(Ok(_))));
+    settle_actions(&c).await;
+    assert_eq!(
+        c.snapshot()
+            .iter()
+            .find(|d| d.key == p.key)
+            .unwrap()
+            .decision,
+        Decision::Denied
+    );
+    let enable = c.set_enabled("screen", "user:fixture", true).unwrap();
+    assert!(matches!(
+        enable.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    settle_actions(&c).await;
+    assert_eq!(
+        c.snapshot()
+            .iter()
+            .find(|d| d.key == "user:fixture")
+            .unwrap()
+            .state,
+        RunState::Running
+    );
+    assert!(c.stop().await.complete);
+}
+#[tokio::test]
+async fn stopped_write_is_rejected_and_external_approval_loss_revokes_real_child() {
+    use sodashitsu_extension_host::controller::{
+        actions::WriteProgress,
+        model::{SessionSnapshot, Workspace},
+    };
+    let (temp, c, clock) = action_harness();
+    let project = temp.0.join("project");
+    directory(project.join(".soda"));
+    write_action_config(&project.join(".soda/extensions.json"));
+    c.publish_snapshot(SessionSnapshot {
+        workspaces: vec![Workspace {
+            id: "00000000-0000-4000-8000-000000000001".into(),
+            cwd: project.to_str().unwrap().into(),
+            project_dir: Some(project.to_str().unwrap().into()),
+        }],
+        panes: vec![],
+    })
+    .unwrap();
+    c.start().await.unwrap();
+    let p = c.snapshot()[0].clone();
+    let ticket = c.decide("screen", &p.key, p.digest, true).unwrap();
+    assert!(matches!(
+        ticket.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    settle_actions(&c).await;
+    let child = c.completion(&p.key).unwrap();
+    fs::remove_file(temp.0.join("session/extension-approvals.json")).unwrap();
+    clock.0.store(5001, Ordering::Release);
+    settle_actions(&c).await;
+    assert!(
+        timeout(Duration::from_secs(3), child.wait())
+            .await
+            .unwrap()
+            .leader_reaped
+    );
+    assert!(c.snapshot()[0].run_id.is_none());
+    c.stop_now();
+    assert!(matches!(
+        c.revoke("screen", project.to_str().unwrap(), "fixture"),
+        Err(Error::Stale)
+    ));
+    assert!(c.pending_write().is_none());
+    assert!(!temp.0.join("session/extension-approvals.json").exists());
+}
+#[tokio::test]
+async fn logical_backoff_restarts_and_exhausts_after_five_crashes() {
+    let temp = Temp::new();
+    directory(temp.0.join("state"));
+    directory(temp.0.join("session"));
+    let config = temp.0.join("state/extensions.json");
+    fs::write(
+        &config,
+        r#"{"extensions":[{"id":"fixture","command":"exit 7"}]}"#,
+    )
+    .unwrap();
+    mode(config, 0o600);
+    let clock = Arc::new(LogicalClock(0.into()));
+    let mut opts = Options::new(temp.0.join("state"), temp.0.join("session"), temp.0.clone());
+    opts.clock = clock.clone();
+    let c = Controller::new(opts).unwrap();
+    c.start().await.unwrap();
+    let mut ids = Vec::new();
+    for failure in 1..=5 {
+        timeout(Duration::from_secs(5), async {
+            loop {
+                let view = c.snapshot();
+                if view[0].failures == failure && view[0].run_id.is_none() {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let view = c.snapshot().remove(0);
+        ids.push(view.last_exit.unwrap().run_id);
+        if failure < 5 {
+            assert_eq!(view.state, RunState::Backoff);
+            clock.0.fetch_add(1000 << (failure - 1), Ordering::AcqRel);
+            maintain_available(&c).await;
+        } else {
+            assert_eq!(view.state, RunState::Failed);
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 5);
+    clock.0.fetch_add(100_000, Ordering::AcqRel);
+    maintain_available(&c).await;
+    assert_eq!(c.snapshot()[0].state, RunState::Failed);
+    assert!(c.stop().await.complete);
+}
+
+async fn settle_actions(c: &Controller) {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            match c.reload().await {
+                Ok(()) => break,
+                Err(Error::Busy) => tokio::task::yield_now().await,
+                other => panic!("unexpected management result: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn maintenance_prunes_only_approved_missing_roots_and_preserves_denials() {
+    use sodashitsu_extension_host::{
+        approval::{Denied, Digest, Record, records_json},
+        config::{PathFlavor, Scope, parse_extensions_json},
+        store::approval::ApprovalStore,
+    };
+    use sodashitsu_protocol::raw_json::Utf16String;
+    let (temp, c, _) = action_harness();
+    let gone = temp.0.join("gone").to_str().unwrap().to_owned();
+    let entry = parse_extensions_json(
+        r#"{"extensions":[{"id":"fixture","command":"native"}]}"#,
+        PathFlavor::Posix,
+        Scope::Project,
+    )
+    .entries
+    .remove(0);
+    let digest = sodashitsu_extension_host::approval::entry_digest(&gone, entry.entry());
+    let store = ApprovalStore::new(
+        temp.0.join("session"),
+        sodashitsu_persist::operation::OperationPool::new(),
+    );
+    store_common::written(store.decide_approved(
+        gone.clone(),
+        entry,
+        digest,
+        Utf16String::from("2026-11-14T00:00:00.000Z"),
+    ))
+    .await
+    .unwrap();
+    let path = temp.0.join("session/extension-approvals.json");
+    let mut records = match sodashitsu_extension_host::approval::parse_approval_json(
+        &fs::read_to_string(&path).unwrap(),
+        PathFlavor::Posix,
+    ) {
+        sodashitsu_extension_host::approval::Read::Loaded(r) => r,
+        _ => panic!(),
+    };
+    records.push(Record {
+        root: gone,
+        id: "other".into(),
+        approved: None,
+        denied: Some(Denied {
+            digest: Digest::from_hex(&"0".repeat(64)).unwrap(),
+            at: "2026-11-14T00:00:00.000Z".into(),
+        }),
+    });
+    fs::write(&path, records_json(&records)).unwrap();
+    mode(&path, 0o600);
+    c.start().await.unwrap();
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(ticket) = c.pending_write() {
+                let _ = ticket.wait().await;
+            }
+            let read: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            if read["records"].as_array().unwrap().len() == 1 {
+                assert!(read["records"][0]["denied"].is_object());
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(c.stop().await.complete);
+}
+
+async fn maintain_available(c: &Controller) {
+    timeout(Duration::from_secs(10), async {
+        loop {
+            match c.maintain_once().await {
+                Ok(()) => break,
+                Err(Error::Busy) => tokio::task::yield_now().await,
+                other => panic!("unexpected maintenance result: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn failed_forced_root_resolution_stays_required_across_normal_maintenance() {
+    use sodashitsu_extension_host::controller::model::{SessionSnapshot, Workspace};
+    use std::os::unix::fs::symlink;
+    let (temp, c, _) = action_harness();
+    let project = temp.0.join("project");
+    directory(project.join(".soda"));
+    let alias = temp.0.join("alias");
+    symlink(&project, &alias).unwrap();
+    let snapshot = || SessionSnapshot {
+        workspaces: vec![Workspace {
+            id: "00000000-0000-4000-8000-000000000001".into(),
+            cwd: project.to_str().unwrap().into(),
+            project_dir: Some(alias.to_str().unwrap().into()),
+        }],
+        panes: vec![],
+    };
+    c.publish_snapshot(snapshot()).unwrap();
+    c.start().await.unwrap();
+    assert!(c.snapshot().is_empty());
+    write_action_config(&temp.0.join("state/extensions.json"));
+    fs::remove_file(&alias).unwrap();
+    symlink("alias", &alias).unwrap();
+    settle_actions(&c).await; // explicit reload forces root revalidation and fails
+    assert!(c.snapshot().is_empty());
+    c.publish_snapshot(snapshot()).unwrap();
+    maintain_available(&c).await; // normal retry must not turn the old binding into fresh proof
+    let before_recovery = c.snapshot();
+    fs::remove_file(&alias).unwrap();
+    symlink(&project, &alias).unwrap();
+    settle_actions(&c).await;
+    let recovered = c.snapshot();
+    assert!(c.stop().await.complete);
+    assert!(before_recovery.is_empty());
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].state, RunState::Running);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stopped_maintenance_has_no_periodic_clock_or_poll_activity() {
+    struct CountClock(std::sync::atomic::AtomicUsize);
+    impl sodashitsu_extension_host::controller::runtime::Clock for CountClock {
+        fn monotonic_ms(&self) -> u64 {
+            self.0.fetch_add(1, Ordering::AcqRel);
+            0
+        }
+        fn utc_ms(&self) -> u64 {
+            0
+        }
+    }
+    let temp = Temp::new();
+    directory(temp.0.join("state"));
+    directory(temp.0.join("session"));
+    let clock = Arc::new(CountClock(0.into()));
+    let mut options = Options::new(temp.0.join("state"), temp.0.join("session"), temp.0.clone());
+    options.clock = clock.clone();
+    let c = Controller::new(options).unwrap();
+    c.start().await.unwrap();
+    c.stop_now();
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    clock.0.store(0, Ordering::Release);
+    tokio::time::advance(Duration::from_secs(60)).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    let calls = clock.0.load(Ordering::Acquire);
+    drop(c);
+    assert_eq!(
+        calls, 0,
+        "stopped drivers must wait for start/last-drop notification"
+    );
 }

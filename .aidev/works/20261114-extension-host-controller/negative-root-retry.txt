@@ -1,0 +1,19 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.29s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/f2189e17b5be90b7/out/controller_runtime-f2189e17b5be90b7)
+
+running 1 test
+
+thread 'failed_forced_root_resolution_stays_required_across_normal_maintenance' (2129908) panicked at crates/extension-host/tests/controller_runtime.rs:1218:5:
+assertion failed: before_recovery.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test failed_forced_root_resolution_stays_required_across_normal_maintenance ... FAILED
+
+failures:
+
+failures:
+    failed_forced_root_resolution_stays_required_across_normal_maintenance
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 2.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

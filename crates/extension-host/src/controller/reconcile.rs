@@ -91,7 +91,7 @@ impl Desired {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Problem {
     pub scope: Option<Scope>,
     pub path: PathBuf,
@@ -224,7 +224,7 @@ impl Files {
             Err(CheckError::Stale)
         }
     }
-    async fn read<T>(
+    pub(super) async fn read<T>(
         &self,
         epoch: u64,
         operation: sodashitsu_persist::Result<Operation<T>>,
@@ -395,7 +395,7 @@ impl Files {
             saw = true;
             problems.push(Problem {
                 scope: None,
-                path: PathBuf::from("extension-state.json"),
+                path: self.user_path.with_file_name("extension-state.json"),
                 message: "extension disabled state read incomplete".into(),
             });
         }
@@ -424,7 +424,7 @@ impl Files {
         if let StateLoad::Fail(message) = &state {
             problems.push(Problem {
                 scope: None,
-                path: PathBuf::from("extension-state.json"),
+                path: self.user_path.with_file_name("extension-state.json"),
                 message: message.clone(),
             });
         }

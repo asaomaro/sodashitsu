@@ -1,0 +1,21 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.17s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/f2189e17b5be90b7/out/controller_runtime-f2189e17b5be90b7)
+
+running 1 test
+
+thread 'stopped_maintenance_has_no_periodic_clock_or_poll_activity' (2130612) panicked at crates/extension-host/tests/controller_runtime.rs:1254:5:
+assertion `left == right` failed: stopped drivers must wait for start/last-drop notification
+  left: 2
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test stopped_maintenance_has_no_periodic_clock_or_poll_activity ... FAILED
+
+failures:
+
+failures:
+    stopped_maintenance_has_no_periodic_clock_or_poll_activity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

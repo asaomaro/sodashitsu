@@ -89,3 +89,27 @@
 - 決定: 内部TaggedOutbox<M>へmetaをentryと共に保持し、coalesce/evictで正確に破棄する。従来公開Outboxはunit metaのaliasでwire/byte/queue契約を維持。panesにはscope revision、owned/actionにはpaneを保持し、fence内の最終try_send_lineで検査する。旧panes通知は破棄/再生成、scope外actionは破棄、closedは公開5項目だけでout_of_scopeへ（pane_closedを維持）。queued pane依存の成功応答も安全なnot_found応答へ置換し、parser証明を維持したClone RequestIdで相関を保つ。
 - 理由 / 代替案: transportへのownership移譲を転送承認の線形化点とする。既に承認したpipe書込みを途中で切って不完全NDJSONを作る保証にはしない。revisionはscope membership/folder/root対応の変更だけに増やし、単なるlabel/agent state変更で要求を失敗させない。counter枯渇はscopeを閉じ、wrapしない。
 - 影響: ScopeMetaはmax512entry、pane36/理由64UTF16/id64UTF16の補助領域でwire8MiBと別枠。final guardだけrevertでpanes/action/UTF16 id付replyの3回帰が失敗（negative-final-scope.txt）、cmp復旧後成功。ext.featuresは現在Portsへ問い合わせdisplay設定を読み直す。新しいNative SDK helper、RequestId Clone、default std-only/元queue oracleもT4 round2対象に含める。
+
+## D16: T5のwrite追跡とmaintenanceを有限の独立経路へ結ぶ
+- 背景: 保存のcaller futureが返る/消えることと、実際のcommit/cleanup完了は同じではない。stopと同時に新規保存を後からadmitする窓、旧trackerが新write slotを解放する窓も避ける必要がある。
+- 決定: screen/key/digest検証→write slot1予約→Registry fence内でepochを検査してstore.startとCancellation/UUID ticketを登録→独立tracker1taskをspawnする。stop fenceは登録済みCancellationを同期でcancelし、stop captureにはその時点のticketをcloneする。trackerはOperation/CommitInProgress/settlementを最後まで所有し、State→Registry順で同じticketだけをclearし、最後にslotを解放する。callerがawaitをやめても既にadmitした意思は追跡を続ける。Outcome未確定を成功扱いしない。
+- 理由 / 代替案: 操作permitを待機queueにせずBusyを返し、API future lifetimeへ保存結果を依存させない。ticketは小さいwatch状態だけを持ち、body/commandを保持しない。commit側が勝った後のstopは不確定結果をticketで示す。
+- 影響: modelのRegistryにwrite admission/controlを追加する。StopReport.completeはD13のcontrolled children回収の意味、未確定writeは別ticket/worker状況で報告し、state移行前にはそちらも待つ。mainternanceはWeakの単一task、50ms tick/try管理permit、2秒scope/5秒approval signature/timeout retry/backoffをまとめ、busy中のapproval確認は独立の一つのpoll枠で続ける。std monotonic/UTCのClock portをOptionsへ入れ、テストは実IOを壊さず論理時刻で進める。長時間service dispatcherはD13のT8 follow-upを維持。
+
+## D17: native管理APIのticketと期限駆動maintenanceを具体化
+- 背景: Rust側には既存Web APIをまだ接続していないため、保存のadmissionと確定結果の二段階を型で表す必要がある。50ms固定の2loopはidle時も不要に起き続ける。
+- 決定: native管理入口は同期admissionでWriteTicketを返し、waitでFinished/Cancelled/TimedOut、途中progressでUncertainを得る。将来のserver adapterはticketの確定成功を待って既存wireへ変換する。単一write trackerはepoch/UUID照合しstop captureにも同じticketを残す。無効化/revokeはadmission直後に対象を保守的に隔離し、失敗しても確定再readまで戻さない。通常driverはNotifyと次のscope/backoff/retry/panes期限、独立pollは5秒で待つ。50msは管理Busy/未確定保存時の有限fallback。poll自身にもtry permit1を加え手動hookと重複しない。
+- 理由 / 代替案: caller lifetimeに保存を依存させず、APIのOk(ticket)を保存成功と取り違えない。待機queueを作らず、実子完了とwrite settlementの異なる境界を外へ公開する。source/server/service全体の完成は主張しない。
+- 影響: Clock portはmonotonicとUTCを分離しexit/decision両方に適用。panesは100ms debounce/max500ms。pruneは1件ずつ同じwrite slot、admission fenceで現在のroot/folder/cwdを再検査、deniedを保持する。store/modへcfg(test)専用Operation変換だけ追加し、実blocking gateの取消/timeout/孤立防止を検証する。管理permit競合時maintain_onceはBusyを返し、試験は成功完了まで有限に待つ。
+
+## D18: maintenanceと異常終了cleanupの競合でも終了理由を維持
+- 背景: T5初回suiteでbad-line停止のreasonがStoppedへ上書きされた。revoke後cleanup中にreconcileがactiveを片付けると、既にrunが記録したBadLinesが失われる。
+- 決定: reconcileでactiveを除くときrequested reasonを優先し、異常reasonのbackoff/failureを適用してlastExitにも保持する。実cleanup callbackをgateし、その間にreconcileを置く決定的試験を追加。論理clockを固定し、実子停止の2秒中に1秒backoffが経過するという別の現象と分離する。
+- 理由 / 代替案: monitorだけに終了記録を依存させると、先に除去されたrunはlate exit更新しかできない。固定sleepではなく実phaseをgateする。
+- 影響: fix-only revertでnegative-maintenance-exit.txtがBadLines対Stoppedで失敗、元bytes/hash一致を確認して復旧。初回実子flood失敗はt5-initial-tests.txtへ保存。deadline/保存の不確定性は既存persistのcommit/settlement契約を継承し新しい疑似成功を作らない。
+
+## D19: root再検証必要状態をretry以外の再読込みにも保持
+- 背景: T5 taskcheck round1 must1/should1。D8の旧bindingはscope維持用なのに、次のnormal passがcacheへ戻すと強制解決失敗が消える。停止時も過去の期限を50msへclampして両driverが起き続ける。
+- 決定: Stateにroots_uncertainを保持し、明示forceはread前に立て、次回以降の全reconcileへforceを伝える。saw_timeoutを含む未完了passでは維持し、完了passだけ解除する。config timeoutでもrootを追加で再確認する保守的仕様。stop中はtimerを置かずNotifyだけ、start/stop/lastDropでwakeする。手動maintain_onceはpoll前に管理try permitを確保し、同じpassまで保持してbackgroundへの待機中の取り負けを防ぐ。
+- 理由 / 代替案: retry時だけforceにすると、approval変更/publish/write完了の別入口が先に古いbindingを有効扱いする。stop中に2秒/5秒へ間隔だけ延ばすより通知待機にする。
+- 影響: rootflagの書換えはState取得後epoch検査し、古い世代は新世代を解除しない。real alias self-loopの継続と復旧、paused 60秒のclock活動0を負対照込みで検証する。初回pool競合も、最初のreconcile終了後にdriverを起動して避ける。これらの規則全体をT5 round2で再点検する。

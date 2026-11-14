@@ -1,0 +1,263 @@
+//! Screen-authorized writes with one independently owned settlement tracker.
+use super::{
+    model::{Decision, RunId, Timestamp},
+    runtime::{Controller, Error, Shared},
+};
+use crate::{
+    approval::Digest,
+    config::Scope,
+    store::{StoreResult, WriteOperation, WriteOutcome, WriteReport},
+};
+use sodashitsu_persist::operation::Settlement;
+use sodashitsu_protocol::raw_json::Utf16String;
+use std::sync::Arc;
+use tokio::sync::watch;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteProgress {
+    Running,
+    /// Deadline/cancellation raced with a syscall or a commit. Never success.
+    Uncertain,
+    Finished(StoreResult<WriteReport>),
+    Cancelled(Settlement),
+    TimedOut(Settlement),
+}
+impl WriteProgress {
+    pub fn is_final(self) -> bool {
+        !matches!(self, Self::Running | Self::Uncertain)
+    }
+}
+#[derive(Clone, Debug)]
+pub struct WriteTicket {
+    id: RunId,
+    changed: watch::Receiver<WriteProgress>,
+    pub(super) epoch: u64,
+}
+impl WriteTicket {
+    pub fn id(&self) -> &RunId {
+        &self.id
+    }
+    pub fn progress(&self) -> WriteProgress {
+        *self.changed.borrow()
+    }
+    /// This does not cancel the write if the caller drops the future.
+    pub async fn wait(&self) -> WriteProgress {
+        let mut rx = self.changed.clone();
+        loop {
+            let value = *rx.borrow_and_update();
+            if value.is_final() {
+                return value;
+            }
+            if rx.changed().await.is_err() {
+                return WriteProgress::Uncertain;
+            }
+        }
+    }
+}
+impl Controller {
+    pub fn pending_write(&self) -> Option<WriteTicket> {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .pending
+            .clone()
+    }
+    pub fn set_enabled(
+        &self,
+        client: &str,
+        key: &str,
+        enabled: bool,
+    ) -> Result<WriteTicket, Error> {
+        self.screen(client)?;
+        if key.len() > 640 {
+            return Err(Error::NotFound);
+        }
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        let state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.desired.iter().any(|d| d.key == key) {
+            return Err(Error::NotFound);
+        }
+        let known = state
+            .desired
+            .iter()
+            .map(|d| Utf16String::from(d.key.as_str()))
+            .collect();
+        drop(state);
+        let ticket = self.shared.start_write(|| {
+            self.shared
+                .files
+                .state()
+                .set_disabled(key.into(), !enabled, known)
+        })?;
+        if !enabled {
+            self.shared.isolate(ticket.epoch, |d| d.key == key);
+        }
+        Ok(ticket)
+    }
+    pub fn decide(
+        &self,
+        client: &str,
+        key: &str,
+        digest: Digest,
+        approved: bool,
+    ) -> Result<WriteTicket, Error> {
+        self.screen(client)?;
+        if key.len() > 640 {
+            return Err(Error::NotFound);
+        }
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        let state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        let d = state
+            .desired
+            .iter()
+            .find(|d| d.key == key)
+            .cloned()
+            .ok_or(Error::NotFound)?;
+        if d.scope != Scope::Project
+            || !matches!(d.decision, Decision::Pending | Decision::Denied)
+            || d.digest != digest
+        {
+            return Err(Error::StaleRegistration);
+        }
+        drop(state);
+        let root = d.root.ok_or(Error::Scope)?;
+        let ms = self.shared.options.clock.utc_ms().min(253_402_300_799_999);
+        let at: Utf16String = Timestamp::from_epoch_millis(ms)
+            .map_err(|_| Error::Internal)?
+            .to_iso()
+            .as_str()
+            .into();
+        self.shared.start_write(|| {
+            if approved {
+                self.shared
+                    .files
+                    .approvals()
+                    .decide_approved(root, d.entry, digest, at)
+            } else {
+                self.shared.files.approvals().decide_denied(
+                    root,
+                    d.entry.entry().id.clone(),
+                    digest,
+                    at,
+                )
+            }
+        })
+    }
+    pub fn revoke(&self, client: &str, root: &str, id: &str) -> Result<WriteTicket, Error> {
+        self.screen(client)?;
+        if root.len() > 4096 || id.len() > 64 {
+            return Err(Error::Scope);
+        }
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        let ticket = self
+            .shared
+            .start_write(|| self.shared.files.approvals().revoke(root.into(), id.into()))?;
+        self.shared.isolate(ticket.epoch, |d| {
+            d.root.as_deref() == Some(root) && d.entry.entry().id == id
+        });
+        Ok(ticket)
+    }
+    fn screen(&self, client: &str) -> Result<(), Error> {
+        if client.len() > 1024 || !self.shared.ports.is_screen(client) {
+            return Err(Error::ScreenRequired);
+        }
+        Ok(())
+    }
+}
+impl Shared {
+    pub(super) fn start_write(
+        self: &Arc<Self>,
+        start: impl FnOnce() -> StoreResult<WriteOperation>,
+    ) -> Result<WriteTicket, Error> {
+        self.start_write_checked(None, start)
+    }
+    pub(super) fn start_prune(
+        self: &Arc<Self>,
+        root: String,
+        id: String,
+    ) -> Result<WriteTicket, Error> {
+        self.start_write_checked(Some(&root), || {
+            self.files
+                .approvals()
+                .revoke_approved_only(root.clone(), id)
+        })
+    }
+    fn start_write_checked(
+        self: &Arc<Self>,
+        prune_root: Option<&str>,
+        start: impl FnOnce() -> StoreResult<WriteOperation>,
+    ) -> Result<WriteTicket, Error> {
+        let id = RunId::new().map_err(|_| Error::Internal)?;
+        let (tx, rx) = watch::channel(WriteProgress::Running);
+        let epoch = self.registry.epoch();
+        let ticket = WriteTicket {
+            id,
+            changed: rx,
+            epoch,
+        };
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        self.files.reserve_write()?;
+        let op = match self
+            .registry
+            .admit_write(epoch, ticket.clone(), prune_root, start)
+        {
+            Ok(op) => op,
+            Err(error) => {
+                self.files.release_write();
+                return Err(error);
+            }
+        };
+        state.pending = Some(ticket.clone());
+        drop(state);
+        let shared = self.clone();
+        let tracked = ticket.clone();
+        // Spawn before returning: a dropped API future cannot orphan the operation.
+        tokio::spawn(async move {
+            let outcome = op.wait().await;
+            let result = match outcome {
+                WriteOutcome::Finished(result) => WriteProgress::Finished(result),
+                WriteOutcome::CommitInProgress(pending) => {
+                    tx.send_replace(WriteProgress::Uncertain);
+                    WriteProgress::Finished(pending.wait().await)
+                }
+                WriteOutcome::Cancelled(cancel) => {
+                    tx.send_replace(WriteProgress::Uncertain);
+                    WriteProgress::Cancelled(cancel.settled().await)
+                }
+                WriteOutcome::TimedOut(cancel) => {
+                    tx.send_replace(WriteProgress::Uncertain);
+                    WriteProgress::TimedOut(cancel.settled().await)
+                }
+            };
+            {
+                let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                if state
+                    .pending
+                    .as_ref()
+                    .is_some_and(|t| t.id() == tracked.id())
+                {
+                    shared.registry.finish_write(tracked.id());
+                    state.pending = None;
+                    shared.files.release_write();
+                }
+            }
+            tx.send_replace(result);
+            // Maintenance reloads committed truth rather than guessing from the intent.
+            shared.request_reconcile();
+        });
+        Ok(ticket)
+    }
+}

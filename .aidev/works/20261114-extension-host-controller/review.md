@@ -19,3 +19,8 @@ T3 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。stop_cut/epoch別c
 - T4内検証: handler期限/悪い行floodでio_drainedと実子回収を混同したslot保持を修正（D13）、通常stopでは受信側を捨てず失効後drain（D14）。負対照2件を保存。初回drop counter testはfront/ackの契約を飛ばしたharnessを既存drain helperへ訂正（製品fixではない、t4-initial-drop-counter-tests.txt）。
 
 T4 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。final scope fenceとentry metadata所有/coalesce/evict、safe相関error、closed exception、revisionの変更条件/枯渇を再点検。全extension-host131tests/0failed/0ignored、workspace clippy/default check成功。scope送信3件・reader drain・EOF未到達slot解放のfix-only負対照を保存。
+
+- [must][conv:-] controller/runtime.rs:1272 強制root再解決失敗後の通常maintenanceが旧bindingを再利用し非transientへ戻す / 対応: T5 round1で再検証必要flagを台帳に保持し、次の全reconcile入口でforceへ昇格、成功したpassまで解放しない。real symlink loop→通常maintenance→復旧を試験。
+- [should][conv:-] controller/runtime.rs:1182 stopped driverの期限が過去になり50ms永久起床 / 対応: T5 round1でstoppedはtimer無しNotify待機、start/stop/最後のDropで両driverを起こす。paused 60秒でclock呼出し0を試験。
+
+T5 round2: /root/request_raw_taskcheck CHECK ok / FINDINGS0。rootの再検証保持/stop中Notify待機/手動maintenance permitを規則全体として再点検。extension-host全141tests、failed0/ignored0、workspace clippy/default check成功。negative-root-retry.txt、negative-stopped-idle.txtで各fix-only revert失敗、runtimeをsha256=429d4964e2a8c5b35be48a3b1f33c80a92b5ab7807390d80ab7062169fe16c57へ厳密復旧。初回poll開始順序もfix-only revertで試行1成功/試行2失敗（negative-initial-poll.txt）、復旧・再build後上限32実子試験成功。
