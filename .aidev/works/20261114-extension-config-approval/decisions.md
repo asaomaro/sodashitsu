@@ -35,3 +35,15 @@
 - 決定: secure-file-transactionsを独立full/autonomous workとして進め、完了後に本workへ戻る。
 - 理由 / 代替案: persistは単独で検証/再利用でき、全体を数十ファイルの単一reviewへまとめない。schema側へIOを重複させない。
 - 影響: common側は既着地input-runtimeに依存し、本workの未deliverに循環依存させない。本workのT4前提/親T4未完了を維持し、返ってきたpublic契約と証跡をrootが確認する。
+
+## D8: 共通persist受入を確認してstore実装へ復帰
+- 背景: secure-file-transactionsが84c621eでlocal deliver（numstat記録補正は後続commit）、121 tests/外部9smoke/最終独立review0。未完了の本work T4へ戻る。
+- 決定: 公開contract docs/compat.md「共通persistと保存結果」と同work test-result.mdを主担当が確認した。storeは単一OperationPoolを共有し、承認変更はLockLease下で再読込/PreparedWrite/対応lease付きcommitとWriterGateを利用する。
+- 理由 / 代替案: IO/lock/取消を重複実装しない。cancel先行なら後続target rename不可、commit先行InProgress/Unknown/Replacedは最新fileと最終resultを追い、起動許可へ倒さない。
+- 影響: T4前提を充足。Linux/local/協調Rustの範囲とfsync無し/other OS Unsupported/oldNode混在未保証を継承する。既存smokeは9本なのでT6後は10本へ増やす。未承認の親全体T4/T6は継続。
+
+## D9: root補助fileを64KiBで制限し、原典file/root oracleを追加
+- 背景: findGitRootの旧default readFileは.git/configを無制限に読む。designの有限read契約を実IOへ結線するには上限が必要。非UTF8 OS pathも起動許可の鍵へ曖昧に変換しない。
+- 決定: root補助fileの各readは65536bytes、超過は読めない補助fileとしてroot探索を続行/非rootにする。canonical OS pathがUTF8でない場合はrootとして採用しない。root path長は原典手書き.lengthのUTF16<=1024を維持する。これはZodのcode point長と区別する。
+- 理由 / 代替案: unbounded allocationやreplacement文字の別pathを承認鍵へ使うより、安全側に拒否する。巨大だが有効な.git file（gitdir後の65537空白）は旧root検出/Rust不採用の差を明示試験し、同値達成扱いにしない。
+- 影響: capture-configへ原典3modules(projectRoot/workspaceLabel/withTimeout)を型消去で追加し、実tempのfile load32/root13とgitConfigValue10を採取。body変更なし・原本hash記録・元repo/live/stateは不変更。T4対象へcapture/fixtureとstore_commonを追加（同work既存fixtureの拡張）。正常root12ケース/file32/config10は一致。将来hostのエラー表示/再読込設計へ差分を引き継ぐ。

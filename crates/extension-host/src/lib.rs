@@ -18,3 +18,6 @@ pub mod config;
 pub mod approval;
 #[cfg(feature = "config")]
 pub mod state;
+
+#[cfg(feature = "store")]
+pub mod store;

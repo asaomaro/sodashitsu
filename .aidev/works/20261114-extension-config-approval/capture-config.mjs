@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,symlink,mkdtemp,rm} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,symlink,mkdtemp,rm,chmod} from 'node:fs/promises';
 import {checkOutputBoundary} from '../../../tools/compat/output.mjs';
 import {createHash} from 'node:crypto';import {createRequire} from 'node:module';import {tmpdir} from 'node:os';import {resolve,join,dirname} from 'node:path';import {pathToFileURL} from 'node:url';import {execFileSync} from 'node:child_process';import assert from 'node:assert/strict';
 const [reference,outputArg]=process.argv.slice(2);assert(reference&&outputArg,'capture-config REFERENCE OUTPUT');
@@ -11,7 +11,7 @@ const source=new Map();const temp=await mkdtemp(join(tmpdir(),'soda-config-oracl
 try {
  await writeFile(join(temp,'package.json'),'{"type":"module"}\n');await symlink(join(root,'packages/protocol/node_modules'),join(temp,'node_modules'));
  const protocol=pathToFileURL(join(temp,'protocol/index.js')).href;
- const server=['extensions/extensionConfig.ts','extensions/approval.ts','extensions/ApprovalStore.ts','extensions/ExtensionStateStore.ts','persist/atomicFile.ts'];
+ const server=['extensions/extensionConfig.ts','extensions/approval.ts','extensions/ApprovalStore.ts','extensions/ExtensionStateStore.ts','persist/atomicFile.ts','extensions/projectRoot.ts','session/workspaceLabel.ts','session/withTimeout.ts'];
  for(const path of [...files,...server.map(p=>'packages/server/src/'+p)]) {
   const text=await readFile(join(root,path),'utf8');source.set(path,text);
   const target=join(temp,path.startsWith('packages/protocol')?'protocol/'+path.slice('packages/protocol/src/'.length):'server/'+path.slice('packages/server/src/'.length)).replace(/\.ts$/,'.js');
@@ -19,6 +19,8 @@ try {
   await mkdir(dirname(target),{recursive:true});await writeFile(target,compiled.outputText.replace(/(["'])@sodashitsu\/protocol\1/g,JSON.stringify(protocol)));
  }
  const config=await import(pathToFileURL(join(temp,'server/extensions/extensionConfig.js')).href);
+ const {resolveProjectRoot}=await import(pathToFileURL(join(temp,'server/extensions/projectRoot.js')).href);
+ const {gitConfigValue}=await import(pathToFileURL(join(temp,'server/session/workspaceLabel.js')).href);
  const approval=await import(pathToFileURL(join(temp,'server/extensions/approval.js')).href);
  const {ApprovalStore,ApprovalSet}=await import(pathToFileURL(join(temp,'server/extensions/ApprovalStore.js')).href);
  const {ExtensionStateStore}=await import(pathToFileURL(join(temp,'server/extensions/ExtensionStateStore.js')).href);
@@ -121,5 +123,57 @@ try {
  {name:'refuse-known-over-limit',before:{version:1,disabled:knownMany},key:'user:new',disabled:true,known:[...knownMany,'user:new']},
  ];
  for(const [i,op] of stateOps.entries()){const dir=join(temp,'state-mutation-'+i);await mkdir(dir);const path=join(dir,'extension-state.json');await writeFile(path,typeof op.before==='string'?op.before:JSON.stringify(op.before),{mode:0o600});const store=new ExtensionStateStore(dir);let result;try{await store.setDisabled(op.key,op.disabled,new Set(op.known));result={ok:true};}catch(e){result={ok:false,code:e.code,message:e.message};}stateMutations.push({...op,result,after:JSON.parse(await readFile(path,'utf8'))});}
- await writeFile(output,JSON.stringify({schemaVersion:1,sourceCommit:head,runtime:{node:process.version,typescript:ts.version,zod:createRequire(join(root,'packages/protocol/package.json'))('zod/package.json').version,unicode:process.versions.unicode,icu:process.versions.icu},sources:[...source].map(([path,text])=>({path,sha256:sha(text)})),transformation:'TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. Windows pathCases redirect only node:path to a win32 export shim. Pure retention export, approval/state mutations and timeout probes use only temporary owned directories. No extension execution.',stringNormalization:'Ill-formed UTF16 strings in oracle metadata/expected values use {$utf16:[code units]}; JSON source text strings are unchanged.',retentionCases,trimSourceSha256:sha(trimSource),approvalMutations,stateMutations,libraries,atomicTimeoutProbe,stringifyCases,cases,edgeCases,pathCases,pathShimSourceSha256:sha(shimSource),forbiddenRanges:ranges,digestCases,instanceKeys:keys,approvalLookups:lookups,approvalReads:storeReads,stateReads},(_key,value)=>typeof value==='string'&&!value.isWellFormed()?{$utf16:units(value)}:value,2)+'\n');console.log(`config oracle: ${cases.length} parser cases, ${ranges.length} Unicode ranges, ${digestCases.length} digests, ${keys.length} keys, ${lookups.length} lookups, ${storeReads.length}+${stateReads.length} reads`);
+
+ const fileInputs=[];
+ for(const scope of ['user','project']) {
+  for(const kind of ['valid','missing','symlink','directory','fifo','bad-utf8','bom','too-large','readable','group-write','other-write'])fileInputs.push({name:`${scope}-${kind}`,scope,kind});
+ }
+ for(const kind of ['soda-missing','soda-symlink','soda-file','soda-group-write','soda-other-write','root-group-write','root-other-write','ancestor-group-write','ancestor-other-write','ancestor-sticky'])fileInputs.push({name:kind,scope:'project',kind});
+ const fileLoads=[];
+ for(const input of fileInputs) {
+  const parent=join(temp,'file-cases',input.name),dir=join(parent,'root');await mkdir(dir,{recursive:true,mode:0o700});await chmod(parent,0o700);await chmod(dir,0o700);
+  const soda=join(dir,'.soda'),path=join(input.scope==='user'?dir:soda,'extensions.json');
+  if(input.scope==='project'&&input.kind!=='soda-missing') {
+   if(input.kind==='soda-file')await writeFile(soda,'file');
+   else if(input.kind==='soda-symlink'){await mkdir(join(dir,'actual'),{mode:0o700});await symlink('actual',soda);}
+   else await mkdir(soda,{mode:0o700});
+  }
+  const body=Buffer.from(JSON.stringify({extensions:[{id:'hello',command:'echo hello'}]}));
+  if(!['missing','soda-file','soda-missing'].includes(input.kind)) {
+   if(input.kind==='symlink'){await writeFile(join(dir,'actual-file'),body,{mode:0o600});await symlink(join(dir,'actual-file'),path);}
+   else if(input.kind==='directory')await mkdir(path,{mode:0o700});
+   else if(input.kind==='fifo')execFileSync('mkfifo',['-m','600',path]);
+   else await writeFile(path,input.kind==='bad-utf8'?Buffer.from([0xff]):input.kind==='bom'?Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),body]):input.kind==='too-large'?Buffer.alloc(65537,32):body,{mode:0o600});
+  }
+  if(input.kind==='readable')await chmod(path,0o644);
+  if(input.kind==='group-write')await chmod(path,0o620);
+  if(input.kind==='other-write')await chmod(path,0o602);
+  if(input.kind==='soda-group-write')await chmod(soda,0o720);
+  if(input.kind==='soda-other-write')await chmod(soda,0o702);
+  if(input.kind==='root-group-write')await chmod(dir,0o720);
+  if(input.kind==='root-other-write')await chmod(dir,0o702);
+  if(input.kind==='ancestor-group-write')await chmod(parent,0o720);
+  if(input.kind==='ancestor-other-write')await chmod(parent,0o702);
+  if(input.kind==='ancestor-sticky')await chmod(parent,0o1777);
+  const result=input.scope==='user'?await config.loadUserExtensionsFile(path):await config.loadProjectExtensionsFile(dir);
+  fileLoads.push({input,expected:{ids:result.entries.map(e=>e.id),problem:result.problem,warning:result.warning??null,...(input.scope==='project'?{groupWritable:result.groupWritable}:{})}});
+ }
+ const rootInputs=['git-dir','nested','cwd-file','gitdir-relative','gitdir-absolute','gitdir-bom','gitdir-oversized','git-missing-head','malformed-git','bare-true','bare-false','explicit','cwd-symlink'];
+ const projectRoots=[];
+ for(const name of rootInputs) {
+  const base=join(temp,'root-cases',name),dir=join(base,'root'),shared=join(base,'shared');await mkdir(dir,{recursive:true,mode:0o700});
+  let cwd=dir;const explicit=name==='explicit';
+  if(['git-dir','nested','cwd-file','cwd-symlink','git-missing-head'].includes(name)){await mkdir(join(dir,'.git'));if(name!=='git-missing-head')await writeFile(join(dir,'.git/HEAD'),'ref: refs/heads/main\n');}
+  if(name.startsWith('gitdir-')){await mkdir(shared);await writeFile(join(shared,'HEAD'),'ref: refs/heads/main\n');await writeFile(join(dir,'.git'),(name==='gitdir-bom'?'\ufeff':'')+'gitdir: '+(name==='gitdir-absolute'?shared:'../shared')+(name==='gitdir-oversized'?' '.repeat(65537):'')+'\n');}
+  if(name==='malformed-git')await writeFile(join(dir,'.git'),'wrong');
+  if(name.startsWith('bare-')){await mkdir(join(dir,'objects'));await mkdir(join(dir,'refs'));await writeFile(join(dir,'HEAD'),'ref: refs/heads/main\n');await writeFile(join(dir,'config'),'[core]\n bare = '+(name==='bare-true'?'TRUE # yes':'false')+'\n');}
+  if(name==='nested'){cwd=join(dir,'deep/sub');await mkdir(cwd,{recursive:true});}
+  if(name==='cwd-file'){cwd=join(dir,'file');await writeFile(cwd,'file');}
+  if(name==='cwd-symlink'){cwd=join(base,'link');await symlink(dir,cwd);}
+  const result=await resolveProjectRoot(cwd,{},explicit);
+  projectRoots.push({name,expected:result===null?null:result.replaceAll(base,'<CASE>'),explicit});
+ }
+ const gitConfigInputs=['[core]\nbare=true','[CORE]\nBARE = TRUE ; hi','[core]\nbare=false\nbare=true','[core]\n[remote "x"]\nbare=true','[core]\n[broken\nbare=true','[core]junk\nbare=true','[core]\nbare=true ; comment # later','[core]\nbare=true#comment','\ufeff[core]\nbare=\u00a0true\u00a0','[core]\nbare=\u0085true'];
+ const gitConfigCases=gitConfigInputs.map(text=>({text,expected:gitConfigValue(text,'core','bare')}));
+ await writeFile(output,JSON.stringify({schemaVersion:1,sourceCommit:head,runtime:{node:process.version,typescript:ts.version,zod:createRequire(join(root,'packages/protocol/package.json'))('zod/package.json').version,unicode:process.versions.unicode,icu:process.versions.icu},sources:[...source].map(([path,text])=>({path,sha256:sha(text)})),transformation:'TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. Windows pathCases redirect only node:path to a win32 export shim. Pure retention export, approval/state mutations and timeout probes use only temporary owned directories. Actual file/root cases write only owned temporary directories; root discovery and git config helpers are imported without entrypoints. No extension execution.',stringNormalization:'Ill-formed UTF16 strings in oracle metadata/expected values use {$utf16:[code units]}; JSON source text strings are unchanged.',fileLoads,projectRoots,gitConfigCases,retentionCases,trimSourceSha256:sha(trimSource),approvalMutations,stateMutations,libraries,atomicTimeoutProbe,stringifyCases,cases,edgeCases,pathCases,pathShimSourceSha256:sha(shimSource),forbiddenRanges:ranges,digestCases,instanceKeys:keys,approvalLookups:lookups,approvalReads:storeReads,stateReads},(_key,value)=>typeof value==='string'&&!value.isWellFormed()?{$utf16:units(value)}:value,2)+'\n');console.log(`config oracle: ${cases.length} parser cases, ${ranges.length} Unicode ranges, ${digestCases.length} digests, ${keys.length} keys, ${lookups.length} lookups, ${storeReads.length}+${stateReads.length} reads`);
 }finally{await rm(temp,{recursive:true,force:true});}

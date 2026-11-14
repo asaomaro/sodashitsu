@@ -1,0 +1,23 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running tests/config_files.rs (target/debug/build/sodashitsu-extension-host/661a8c0c045ae1a5/out/config_files-661a8c0c045ae1a5)
+
+running 4 tests
+test cancellation_after_started_read_is_not_cached_as_empty ... ok
+test config_store_admission_obeys_the_host_shared_pool ... ok
+test async_store_uses_shared_pool_and_redacts_project_path ... ok
+test original_file_load_cases_match_in_owned_directories ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/project_root.rs (target/debug/build/sodashitsu-extension-host/ba20933a188c319d/out/project_root-ba20933a188c319d)
+
+running 5 tests
+test cancelled_discovery_propagates_instead_of_non_repository ... ok
+test forbidden_non_utf8_and_missing_explicit_paths_are_rejected ... ok
+test path_length_is_utf16_units_for_root_discovery ... ok
+test original_git_config_corner_cases_match ... ok
+test original_project_roots_and_explicit_bounded_metadata_difference ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

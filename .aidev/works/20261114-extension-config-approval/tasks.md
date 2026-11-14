@@ -21,8 +21,8 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       依存: T2
       AC: AC3, AC4
       点検: 独立taskcheck（承認鍵/保存schema）、local commit
-- [ ] T4: bounded設定file読込とcanonical project root解決
-      対象: crates/extension-host/src/store/{mod,config,root}.rs、Cargo.toml（store/persist）、tests/config_files.rs/project_root.rs。research A2/A4/F4–F6。
+- [x] T4: bounded設定file読込とcanonical project root解決
+      対象: crates/extension-host/src/store/{mod,config,root}.rs、Cargo.toml（store/persist）、tests/config_files.rs/project_root.rs/store_common、capture-config.mjs/fixtures/extensions/config-approval.jsonのfile/root oracle追加。research A2/A4/F4–F6。
       依存: T3
       AC: AC2
       前提: 別workで共通persistを実装/検証/deliverし、公開contractとtestsをこのworkへ参照記録する。
@@ -38,7 +38,7 @@ protocol/Unicode→config schema→純粋approval/state→共通persist別work�
       AC: AC5
       点検: cross/finalへ集約、targeted smoke後local commit
 - [ ] T7: 全体検証/独立最終review/着地（test/review工程で消化）
-      対象: 現work test-result/review/evidence、fmt/clippy/allfeatures tests/default+release/外部worktree9smokes、source hash/HEADclean/oracle再採取。
+      対象: 現work test-result/review/evidence、fmt/clippy/allfeatures tests/default+release/外部worktreeの全configured smokes、source hash/HEADclean/oracle再採取。
       依存: T6
       AC: AC1, AC2, AC3, AC4, AC5
       点検: 自前製品差分なし。全体完了と混同せず記録commit後継続

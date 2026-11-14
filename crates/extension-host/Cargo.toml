@@ -10,9 +10,11 @@ default = []
 process = ["dep:tokio", "dep:nix"]
 json = ["dep:sodashitsu-protocol"]
 config = ["json", "dep:sha2"]
+store = ["config", "dep:sodashitsu-persist", "dep:nix"]
 test-support = ["process", "json", "dep:serde_json"]
 
 [dependencies]
+sodashitsu-persist = { workspace = true, optional = true, features = ["io"] }
 sha2 = { version = "=0.11.1", optional = true, default-features = false }
 sodashitsu-protocol = { workspace = true, optional = true, features = ["json"] }
 tokio = { version = "=1.54.1", optional = true, features = ["rt", "macros", "process", "signal", "io-util", "sync", "time"] }

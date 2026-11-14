@@ -328,10 +328,560 @@
     {
       "path": "packages/server/src/persist/atomicFile.ts",
       "sha256": "75a5f9b5aabd2ca2c6ec5f347e23ff9844183629bdae017ab4eea7713871ec0d"
+    },
+    {
+      "path": "packages/server/src/extensions/projectRoot.ts",
+      "sha256": "ead0e1f82bae0f66ecb95df8b6d777b17629ef984af56b7c7c493cac1ea0c73d"
+    },
+    {
+      "path": "packages/server/src/session/workspaceLabel.ts",
+      "sha256": "4c1372e29a733301e6f1834171d9318fd64f963f73c6c0bb5f45b1021d25d747"
+    },
+    {
+      "path": "packages/server/src/session/withTimeout.ts",
+      "sha256": "ee71c65ce8293634abc793cdff0b1025bacaf8d47212939b0ca007f220dd8c88"
     }
   ],
-  "transformation": "TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. Windows pathCases redirect only node:path to a win32 export shim. Pure retention export, approval/state mutations and timeout probes use only temporary owned directories. No extension execution.",
+  "transformation": "TypeScript erasure only; bare protocol import replaced with compiled original index in an isolated temporary directory. No server entrypoints. Store load uses bounded synthetic fd stubs; atomic timeout probe writes only inside the temporary probe-state directory. Windows pathCases redirect only node:path to a win32 export shim. Pure retention export, approval/state mutations and timeout probes use only temporary owned directories. Actual file/root cases write only owned temporary directories; root discovery and git config helpers are imported without entrypoints. No extension execution.",
   "stringNormalization": "Ill-formed UTF16 strings in oracle metadata/expected values use {$utf16:[code units]}; JSON source text strings are unchanged.",
+  "fileLoads": [
+    {
+      "input": {
+        "name": "user-valid",
+        "scope": "user",
+        "kind": "valid"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-missing",
+        "scope": "user",
+        "kind": "missing"
+      },
+      "expected": {
+        "ids": [],
+        "problem": null,
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-symlink",
+        "scope": "user",
+        "kind": "symlink"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: シンボリックリンクは使えません（ファイルそのものを置いてください）",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-directory",
+        "scope": "user",
+        "kind": "directory"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 通常のファイルではありません",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-fifo",
+        "scope": "user",
+        "kind": "fifo"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 通常のファイルではありません",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-bad-utf8",
+        "scope": "user",
+        "kind": "bad-utf8"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: UTF-8 として読めません",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-bom",
+        "scope": "user",
+        "kind": "bom"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-too-large",
+        "scope": "user",
+        "kind": "too-large"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 大きすぎます（65536 バイトまで）",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-readable",
+        "scope": "user",
+        "kind": "readable"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": "extensions.json はグループかその他のユーザーが読めます（chmod 600 を勧めます）"
+      }
+    },
+    {
+      "input": {
+        "name": "user-group-write",
+        "scope": "user",
+        "kind": "group-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: グループかその他のユーザーが書き込めます（chmod 600 にしてください）",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "user-other-write",
+        "scope": "user",
+        "kind": "other-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: グループかその他のユーザーが書き込めます（chmod 600 にしてください）",
+        "warning": null
+      }
+    },
+    {
+      "input": {
+        "name": "project-valid",
+        "scope": "project",
+        "kind": "valid"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-missing",
+        "scope": "project",
+        "kind": "missing"
+      },
+      "expected": {
+        "ids": [],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-symlink",
+        "scope": "project",
+        "kind": "symlink"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: シンボリックリンクは使えません（ファイルそのものを置いてください）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-directory",
+        "scope": "project",
+        "kind": "directory"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 通常のファイルではありません",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-fifo",
+        "scope": "project",
+        "kind": "fifo"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 通常のファイルではありません",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-bad-utf8",
+        "scope": "project",
+        "kind": "bad-utf8"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: UTF-8 として読めません",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-bom",
+        "scope": "project",
+        "kind": "bom"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-too-large",
+        "scope": "project",
+        "kind": "too-large"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: 大きすぎます（65536 バイトまで）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-readable",
+        "scope": "project",
+        "kind": "readable"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "project-group-write",
+        "scope": "project",
+        "kind": "group-write"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": true
+      }
+    },
+    {
+      "input": {
+        "name": "project-other-write",
+        "scope": "project",
+        "kind": "other-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: ほかの利用者が書ける場所の設定は、読みません（だれでも書き込めます）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "soda-missing",
+        "scope": "project",
+        "kind": "soda-missing"
+      },
+      "expected": {
+        "ids": [],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "soda-symlink",
+        "scope": "project",
+        "kind": "soda-symlink"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: .soda がリンクです（リンクの先は読みません）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "soda-file",
+        "scope": "project",
+        "kind": "soda-file"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: .soda がディレクトリではありません",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "soda-group-write",
+        "scope": "project",
+        "kind": "soda-group-write"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": true
+      }
+    },
+    {
+      "input": {
+        "name": "soda-other-write",
+        "scope": "project",
+        "kind": "soda-other-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: ほかの利用者が書ける場所の設定は、読みません（だれでも書き込めます）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "root-group-write",
+        "scope": "project",
+        "kind": "root-group-write"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": true
+      }
+    },
+    {
+      "input": {
+        "name": "root-other-write",
+        "scope": "project",
+        "kind": "root-other-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: ほかの利用者が書ける場所の設定は、読みません（だれでも書き込めます）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "ancestor-group-write",
+        "scope": "project",
+        "kind": "ancestor-group-write"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": true
+      }
+    },
+    {
+      "input": {
+        "name": "ancestor-other-write",
+        "scope": "project",
+        "kind": "ancestor-other-write"
+      },
+      "expected": {
+        "ids": [],
+        "problem": "extensions.json: ほかの利用者が差し替えられる場所のリポジトリの設定は、読みません（根より上にだれでも書けるディレクトリがあります）",
+        "warning": null,
+        "groupWritable": false
+      }
+    },
+    {
+      "input": {
+        "name": "ancestor-sticky",
+        "scope": "project",
+        "kind": "ancestor-sticky"
+      },
+      "expected": {
+        "ids": [
+          "hello"
+        ],
+        "problem": null,
+        "warning": null,
+        "groupWritable": false
+      }
+    }
+  ],
+  "projectRoots": [
+    {
+      "name": "git-dir",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "nested",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "cwd-file",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "gitdir-relative",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "gitdir-absolute",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "gitdir-bom",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "gitdir-oversized",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "git-missing-head",
+      "expected": null,
+      "explicit": false
+    },
+    {
+      "name": "malformed-git",
+      "expected": null,
+      "explicit": false
+    },
+    {
+      "name": "bare-true",
+      "expected": "<CASE>/root",
+      "explicit": false
+    },
+    {
+      "name": "bare-false",
+      "expected": null,
+      "explicit": false
+    },
+    {
+      "name": "explicit",
+      "expected": "<CASE>/root",
+      "explicit": true
+    },
+    {
+      "name": "cwd-symlink",
+      "expected": "<CASE>/root",
+      "explicit": false
+    }
+  ],
+  "gitConfigCases": [
+    {
+      "text": "[core]\nbare=true",
+      "expected": "true"
+    },
+    {
+      "text": "[CORE]\nBARE = TRUE ; hi",
+      "expected": "TRUE"
+    },
+    {
+      "text": "[core]\nbare=false\nbare=true",
+      "expected": "false"
+    },
+    {
+      "text": "[core]\n[remote \"x\"]\nbare=true",
+      "expected": "true"
+    },
+    {
+      "text": "[core]\n[broken\nbare=true",
+      "expected": "true"
+    },
+    {
+      "text": "[core]junk\nbare=true",
+      "expected": "true"
+    },
+    {
+      "text": "[core]\nbare=true ; comment # later",
+      "expected": "true ; comment"
+    },
+    {
+      "text": "[core]\nbare=true#comment",
+      "expected": "true#comment"
+    },
+    {
+      "text": "﻿[core]\nbare= true ",
+      "expected": "true"
+    },
+    {
+      "text": "[core]\nbare=true",
+      "expected": "true"
+    }
+  ],
   "retentionCases": [
     {
       "name": "iso",
