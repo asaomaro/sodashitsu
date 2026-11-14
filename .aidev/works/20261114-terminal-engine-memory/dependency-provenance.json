@@ -1,0 +1,23 @@
+{
+  "root_verified": true,
+  "existing_measured_child_exact_bytes_unchanged": true,
+  "child_sha256": "f3e18a092c39de3c1fa0e7e1302c1093d8976709cc7ae77cc84ac94d4e570589",
+  "packageArtifacts": {
+    "@xterm/headless": {
+      "version": "6.0.0",
+      "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+      "sha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed"
+    },
+    "@xterm/addon-serialize": {
+      "version": "0.14.0",
+      "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+addon-serialize@0.14.0/node_modules/@xterm/addon-serialize/lib/addon-serialize.js",
+      "sha256": "65d8dd7c2b3b37a77f583ea5e0d14a23bbcc846e4ae0d6bb534ae12a380aea0d"
+    },
+    "@xterm/addon-unicode11": {
+      "version": "0.9.0",
+      "resolvedEntry": "/workspaces/sodashitsu-main-live-assistant-agents/node_modules/.pnpm/@xterm+addon-unicode11@0.9.0/node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js",
+      "sha256": "72353b5178e1a7382716df1cfedf8ab070eea655d38995bb9f4f284fe56e2f2b"
+    }
+  },
+  "scope": "Additional dependency provenance for the already measured exact child and unchanged frozen node_modules. Runtime behavior unchanged; no measurement repeated."
+}

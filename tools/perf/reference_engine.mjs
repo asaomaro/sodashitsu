@@ -90,6 +90,15 @@ const record = {
   packages: { headless: require('@xterm/headless/package.json').version, serialize: require('@xterm/addon-serialize/package.json').version },
   profile11: 'Mirror plus Unicode11Addon; width proxy, not a product TUI process',
 };
+const tuiRequire = createRequire(join(ref, 'packages/tui/package.json'));
+record.packageArtifacts = {};
+for (const [name, loader] of [['@xterm/headless', require], ['@xterm/addon-serialize', require], ['@xterm/addon-unicode11', tuiRequire]]) {
+  const entry = loader.resolve(name);
+  record.packageArtifacts[name] = {
+    version: loader(name + '/package.json').version,
+    resolvedEntry: entry, sha256: sha(await readFile(entry)),
+  };
+}
 await writeFile(out, source, { flag: 'wx' });
 await writeFile(manifest, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log('reference engine prepared; compiler process must exit before measurement');

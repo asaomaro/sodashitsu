@@ -48,3 +48,5 @@ python3 tools/perf/terminal_engine_memory.py --reference-child /tmp/reference-en
 ```
 
 生成先・結果fileが既存の場合は上書きしない。短い起動確認は最後のコマンドへ`--smoke`を付ける。新しい実行先を指定し、失敗した結果も残す。元repo/稼働pane/stateへの書込み・切替はしない。
+
+追加の[依存物監査](../../.aidev/works/20261114-terminal-engine-memory/dependency-provenance.json)でheadless6.0.0/serialize0.14.0/Unicode11Addon0.9.0の解決先・entry SHAを補完した。これは本測定後の監査で、生成childは測定時と全byte同一。新しい測定では3packageのhashも起動前に検証する。全測定rawは変更せず補足証跡を分離した。

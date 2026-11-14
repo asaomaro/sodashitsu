@@ -1,0 +1,6 @@
+test_changed_width_addon_is_rejected_before_launch_or_result_creation (test_terminal_engine_memory.RunnerTests.test_changed_width_addon_is_rejected_before_launch_or_result_creation) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.035s
+
+OK

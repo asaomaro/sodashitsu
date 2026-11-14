@@ -4,7 +4,7 @@
 予備研究F4の32端末増加を反復して確かめる。製品コードの内部表現は変えず、終了するrelease exampleと測定toolを追加する。source/compiler抽出親processを終了した後、エンジンだけを持つ子を1つずつ測定する。
 
 ## 比較対象 / データ構造
-- reference: frozen HEAD176b20258b2082fa92b70abebc07e08e3023caefのXtermMirror宣言と依存helper/theme/pixel宣言を元本文のままAST抽出。既存query fixture採取と同じ宣言集合。tools/perf/reference_engine.mjsが生成し、 source/bundle/map/宣言/生成artifactのSHA256をmanifestへ書く。出力は参照repo外、固定tools/compat/terminal/query-metadata-sources.jsonとhead/clean/hashを検証してから読み取る。
+- reference: frozen HEAD176b20258b2082fa92b70abebc07e08e3023caefのXtermMirror宣言と依存helper/theme/pixel宣言を元本文のままAST抽出。既存query fixture採取と同じ宣言集合。tools/perf/reference_engine.mjsが生成し、 source/bundle/map/全3package entry/宣言/生成artifactのSHA256をmanifestへ書く。出力は参照repo外、固定tools/compat/terminal/query-metadata-sources.jsonとhead/clean/hashを検証してから読み取る。
 - childはplainJSとheadless/serializeだけ（width11時はunicode11 addon追加）を読み込む。TypeScript/AST/元server入口を測定processへ読み込まない。profile Mirror6とReplica11を用意するが、11はMirrorへaddonを適用した文字幅proxyでありTUI製品比較ではない。
 - candidate: crates/terminal/examples/engine_memory.rsをcargo build --release -p sodashitsu-terminal --example engine_memoryで作る。現在Session::new/configとread-only viewだけ。finite journal/response/context等も実PSSへ含め、引算した値を実測とは呼ばない。
 - 全子processの引数はpanes=1/9/32、profile=6/11、state=empty/historyのみ。132×43/scrollback5000固定。historyは120ASCII x+CRLFを6000行=732000byte、emptyは入力空。正常/代替screenの状態と履歴数、normal first/last rowの内容等をREADY JSONで返し、全Sessionの一致を検証する。history行数5000/empty0を必須とする。

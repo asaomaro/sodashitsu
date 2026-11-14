@@ -181,6 +181,12 @@ def main():
     manifest = json.loads(args.reference_manifest.read_text())
     if manifest['artifactSha256'] != digest(args.reference_child):
         parser.error('prepared reference artifact differs from manifest')
+    packages = manifest.get('packageArtifacts', {})
+    if set(packages) != {'@xterm/headless', '@xterm/addon-serialize', '@xterm/addon-unicode11'}:
+        parser.error('reference dependency provenance is incomplete')
+    for package in packages.values():
+        if digest(package['resolvedEntry']) != package['sha256']:
+            parser.error('reference dependency artifact differs from manifest')
     candidate = args.candidate.resolve()
     settings = {'columns': 132, 'rows': 43, 'scrollback': 5000, 'panes': [1] if args.smoke else [1, 9, 32],
                 'profiles': [6, 11], 'states': ['empty', 'history'],

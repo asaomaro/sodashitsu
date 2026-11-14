@@ -28,6 +28,12 @@ def child(value=None, after=''):
             ',flush=True)\n' + after + '\nsys.stdin.readline()\n']
 
 
+def manifest_for(artifact):
+    return {'artifactSha256': p.digest(artifact), 'packageArtifacts': {
+        name: {'version': 'test', 'resolvedEntry': str(artifact), 'sha256': p.digest(artifact)}
+        for name in ['@xterm/headless', '@xterm/addon-serialize', '@xterm/addon-unicode11']}}
+
+
 class RunnerTests(unittest.TestCase):
     def test_observation_types_and_real_history_cannot_be_faked(self):
         value = ready()
@@ -109,13 +115,27 @@ class RunnerTests(unittest.TestCase):
     def test_previous_output_is_never_replaced(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); artifact = root / 'child.mjs'; artifact.write_text('// artifact')
-            manifest = root / 'manifest.json'; manifest.write_text(json.dumps({'artifactSha256': p.digest(artifact)}))
+            manifest = root / 'manifest.json'; manifest.write_text(json.dumps(manifest_for(artifact)))
             output = root / 'previous.json'; output.write_text('retained failure evidence')
             result = subprocess.run([sys.executable, str(Path(p.__file__)), '--reference-child', str(artifact),
                                      '--reference-manifest', str(manifest), '--candidate', sys.executable,
                                      '--out', str(output), '--smoke'], capture_output=True, text=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(output.read_text(), 'retained failure evidence')
+
+    def test_changed_width_addon_is_rejected_before_launch_or_result_creation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); artifact = root / 'child.mjs'; artifact.write_text('// artifact')
+            value = manifest_for(artifact)
+            value['packageArtifacts']['@xterm/addon-unicode11']['sha256'] = '0' * 64
+            manifest = root / 'manifest.json'; manifest.write_text(json.dumps(value))
+            output = root / 'run.json'
+            result = subprocess.run([sys.executable, str(Path(p.__file__)), '--reference-child', str(artifact),
+                                     '--reference-manifest', str(manifest), '--candidate', sys.executable,
+                                     '--out', str(output), '--smoke'], capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('dependency artifact differs', result.stderr)
+            self.assertFalse(output.exists(), 'changed addon must be rejected before starting a run')
 
 
 if __name__ == '__main__':

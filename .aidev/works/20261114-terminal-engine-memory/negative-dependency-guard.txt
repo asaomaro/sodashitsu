@@ -1,0 +1,14 @@
+test_changed_width_addon_is_rejected_before_launch_or_result_creation (test_terminal_engine_memory.RunnerTests.test_changed_width_addon_is_rejected_before_launch_or_result_creation) ... FAIL
+
+======================================================================
+FAIL: test_changed_width_addon_is_rejected_before_launch_or_result_creation (test_terminal_engine_memory.RunnerTests.test_changed_width_addon_is_rejected_before_launch_or_result_creation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/tools/perf/test_terminal_engine_memory.py", line 137, in test_changed_width_addon_is_rejected_before_launch_or_result_creation
+    self.assertIn('dependency artifact differs', result.stderr)
+AssertionError: 'dependency artifact differs' not found in ''
+
+----------------------------------------------------------------------
+Ran 1 test in 0.077s
+
+FAILED (failures=1)
