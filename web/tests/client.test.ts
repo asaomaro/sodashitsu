@@ -3,6 +3,7 @@ import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { commit, domain, C, header, P, R, rows, W } from './fixtures';
 import { TerminalModel, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
+import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -397,5 +398,55 @@ describe('extension HTTP observations and accepted intents',()=>{
     const request=f.fetches.find(r=>r.path.endsWith('/restart'))!;expect(JSON.parse(String(request.init!.body))).toEqual({key:'user:sample'});
     f.setHttp(()=>new Response('',{status:503}));await expect(f.c.reloadExtensions()).rejects.toEqual(new OperationError('outcome_unknown'));
     expect(f.fetches.filter(r=>r.path.endsWith('/reload'))).toHaveLength(2);
+  });
+});
+
+describe('current registration reads and accepted edits',()=>{
+  const target={scope:'user'} as const,version='a'.repeat(64);
+  const edit=()=>({kind:'replace' as const,id:'sample',raw:' {"id":"sample", "enabled":false, "enabled":true} '});
+  it('uses the captured real connection, exact raw entry and one caller-known operation ID',async()=>{
+    const f=fixture();await f.ready();let release!:(value:Response)=>void;
+    f.setHttp(()=>new Promise<Response>(resolve=>{release=resolve;}));
+    const intent=edit(),raw=intent.raw,saving=f.c.editRegistration(P,target,version,intent);intent.id='changed';intent.raw='{}';
+    const sent=f.fetches.at(-1)!;expect(sent.path).toBe('/api/v1/extension-registrations/edit');
+    expect(sent.init!.headers).toMatchObject({'Soda-Connection-Id':C});expect(String(sent.init!.body)).toContain('"entry":'+raw+'}}');
+    release(Response.json(registrationRecordFixture()));expect((await saving).operation_id).toBe(P);
+    expect(f.fetches.filter(r=>r.path.endsWith('/edit'))).toHaveLength(1);
+  });
+  it('reads a current source envelope above 64KiB without loosening ordinary or result limits',async()=>{
+    const f=fixture();await f.ready();const source=registrationSourceFixture(),entry=source.document.extensions[0]!;
+    const value={...source,path:'/tmp/'+'x'.repeat(3500),document:{schema_version:1,extensions:[
+      {...entry,execution:{kind:'native',program:'/tmp/peer',args:Array(4).fill('x'.repeat(8192))}},
+      {...entry,id:'second',execution:{kind:'native',program:'/tmp/peer',args:[...Array(3).fill('x'.repeat(8192)),'x'.repeat(6400)]}},
+    ]}};expect(new TextEncoder().encode(JSON.stringify(value)).length).toBeGreaterThan(65536);
+    f.setHttp(()=>Response.json(value));expect((await f.c.registrationSource(target)).document!.extensions).toHaveLength(2);
+    for(const [limit,read] of [[128*1024,()=>f.c.registrationSource(target)],[16*1024,()=>f.c.registrationOperation(P)]] as const){
+      let cancelled=false;f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){c.enqueue(new Uint8Array(limit+1).fill(32));},cancel(){cancelled=true;}})));
+      await expect(read()).rejects.toThrow('protocol');expect(cancelled).toBe(true);
+    }
+  });
+  it('rejects another target, wrong operation ID or intent and never reads a control record as registration',async()=>{
+    const f=fixture();await f.ready();const source=registrationSourceFixture(),r=registrationRecordFixture();
+    f.setHttp(()=>Response.json({...source,target:{scope:'project',workspace_id:W},root:'/tmp'}));await expect(f.c.registrationSource(target)).rejects.toThrow('protocol');
+    f.setHttp(()=>Response.json({...r,operation_id:R}));await expect(f.c.registrationOperation(P)).rejects.toThrow('protocol');
+    for(const value of [extensionRecord(),{...r,digest:'b'.repeat(64)},{...r,change:{...r.change,kind:'registration_remove'}}]){
+      f.setHttp(()=>Response.json(value));await expect(f.c.editRegistration(P,target,version,edit())).rejects.toThrow('protocol');
+    }
+    expect(f.fetches.filter(r=>r.path.endsWith('/edit'))).toHaveLength(3);
+  });
+  it('aborts read-only POSTs but an accepted edit stays unknown on loss without replay',async()=>{
+    const f=fixture();await f.ready();let cancel!:()=>void;const cancelled=new Promise<void>(resolve=>{cancel=resolve;});let signal!:AbortSignal;
+    f.setHttp((_path,init)=>{signal=init!.signal as AbortSignal;return new Promise<Response>((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))));});
+    const reading=f.c.registrationSource(target,cancelled),rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));cancel();await rejected;expect(signal.aborted).toBe(true);
+    f.setHttp(()=>Promise.reject(Error('lost')));await expect(f.c.editRegistration(P,target,version,edit())).rejects.toEqual(new OperationError('outcome_unknown'));
+    expect(f.fetches.filter(r=>r.path.endsWith('/edit'))).toHaveLength(1);
+  });
+  it('discards an old-epoch reply and can read its known ID with the renewed connection',async()=>{
+    const f=fixture();await f.ready();let release!:(value:Response)=>void;
+    f.setHttp(path=>path.endsWith('/edit')?new Promise<Response>(resolve=>{release=resolve;}):Response.json({authenticated:true}));
+    const saving=f.c.editRegistration(P,target,version,edit()),unknown=expect(saving).rejects.toEqual(new OperationError('outcome_unknown'));
+    await f.c.start();f.sockets.at(-1)!.frame({event:'welcome',connection_id:R});await tick();release(Response.json(registrationRecordFixture()));await unknown;
+    f.setHttp(()=>Response.json(registrationRecordFixture()));expect((await f.c.registrationOperation(P)).status).toBe('succeeded');
+    expect(f.fetches.filter(r=>r.path.endsWith('/edit'))).toHaveLength(1);expect(f.fetches.filter(r=>r.path.endsWith('/operation'))).toHaveLength(1);
   });
 });

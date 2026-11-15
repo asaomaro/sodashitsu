@@ -1,0 +1,10 @@
+{
+  "original_sha256": "6ae292f165ed0c7f79ddac4161e6fc0e121e702c2e9243dc5557b00386fd4ce0",
+  "protection": "preserve raw entry tokens for native validation",
+  "negative_build": 0,
+  "negative_test": 1,
+  "restored_sha256": "6ae292f165ed0c7f79ddac4161e6fc0e121e702c2e9243dc5557b00386fd4ce0",
+  "exact_bytes_restored": true,
+  "positive_build": 0,
+  "positive_test": 0
+}

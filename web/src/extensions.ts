@@ -54,7 +54,7 @@ export function catalog(v:unknown):Catalog {
   const problems=list(o.problems,1024,v=>{const p=object(v,['scope','path','message']);return {scope:nullable(p.scope,scope),path:text(p.path,16384),message:text(p.message,4096)};});
   return {ready:bool(o.ready),problem:nullable(o.problem,v=>text(v,4096)),extensions,problems};
 }
-function registration(v:unknown):Record<string,unknown> {
+export function registrationEntry(v:unknown):Record<string,unknown> {
   const e=object(v,['id','execution','description','enabled','allow','main_view','views','on_unresponsive','cwd']);
   text(JSON.stringify(e),65536);
   if(!/^[a-z0-9][a-z0-9_-]*$/.test(text(e.id,64)))fail();
@@ -89,7 +89,7 @@ export function candidate(v:unknown):Candidate {
   const o=object(v,['key','digest','scope','root','entry','decision','disabled_by_user','group_writable']);
   const s=scope(o.scope),root=nullable(o.root,v=>text(v,4096));if((s==='user')!==(root===null))fail();
   // Preserve the complete bounded current registration for explicit human confirmation.
-  const entry=registration(o.entry);if(s==='project'&&entry.cwd!==null)fail();
+  const entry=registrationEntry(o.entry);if(s==='project'&&entry.cwd!==null)fail();
   return {key:extensionKey(o.key),digest:digest(o.digest),scope:s,root,entry,decision:decision(o.decision),disabled_by_user:bool(o.disabled_by_user),group_writable:bool(o.group_writable)};
 }
 export function operationRecord(v:unknown):OperationRecord {

@@ -1,0 +1,30 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/registrations.test.ts (6 tests | 1 failed | 5 skipped) 9ms
+   ❯ current registration wire and raw entry ownership (6)
+     × preserves exact duplicate keys, numeric overflow and escapes for native server rejection 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/registrations.test.ts > current registration wire and raw entry ownership > preserves exact duplicate keys, numeric overflow and escapes for native server rejection
+AssertionError: expected '{"operation_id":"11111111-1111-4111-8…' to contain '"entry": { "id":"sample", "enabled":f…'
+
+- Expected
++ Received
+
+- "entry": { "id":"sample", "enabled":false, "enabled":true }
+- }}
++ {"operation_id":"11111111-1111-4111-8111-111111111111","target":{"scope":"user"},"version":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","edit":{"kind":"replace","id":"sample","entry":{"id":"sample","enabled":true}}}
+
+ ❯ tests/registrations.test.ts:40:20
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  08:24:17
+   Duration  207ms (transform 75%, import 14%, tests 8%, worker 2%)
+

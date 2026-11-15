@@ -10,7 +10,7 @@ raw Entryをparse/stringifyで黙って変えない。source versionと承認dig
 T1とT2はprotocol/非同期所有/入力安全の重要taskで独立taskcheck。T3の追加test/docs/configだけはcrossへ（product修正を行う場合はT3の重要点検も追加）。全task後cross、正式testでcommitted外部worktree/独立Cargo targetのweb build→全18smoke（新規+既存browser全数）、fresh finalと修正差分再review。frontend単体/typecheckは変更後に実施、同じコードの理由ない再実行を避ける。元からのE2E失敗切分けは各枝2回まで。修正負対照は実build・指定failure・厳密復元・再build正対照、排他中は他edit/build/reviewerを重ねない。
 
 ## チェックリスト
-- [ ] T1: current登録型・raw送信・strict clientを実装する
+- [x] T1: current登録型・raw送信・strict clientを実装する
   対象: research A1/A2/A3/A7、design「型 / validator / API」、architecture Model/Client、web/src/registrations.ts（新規）、extensions.ts registration export、client.ts API、web/tests/registrations.test.ts（新規）/client.test.ts
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC6

@@ -1,0 +1,5 @@
+$ vue-tsc --noEmit
+src/registrations.ts(46,17): error TS18046: 'doc.extensions' is of type 'unknown'.
+src/registrations.ts(47,26): error TS7006: Parameter 'e' implicitly has an 'any' type.
+src/registrations.ts(47,98): error TS7006: Parameter 'e' implicitly has an 'any' type.
+[ELIFECYCLE] Command failed with exit code 2.

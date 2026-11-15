@@ -3,6 +3,8 @@ import { catalog, candidate, change, digest, extensionKey, extensionLog, operati
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, integer, object, packet, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
+import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
+  type RegistrationTarget, type RegistrationEdit, type RegistrationSource, type RegistrationRecord } from './registrations';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
 export class OperationError extends Error {
@@ -403,6 +405,28 @@ export class Client {
   }
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
+  private async registrationRead(action:string,body:unknown,maximum:number,cancelled?:Promise<void>):Promise<unknown> {
+    this.requireReady();const epoch=this.epoch;
+    const result=await this.http(`/api/v1/extension-registrations/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},cancelled,{maximum,readOnly:true});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('unavailable');
+    return result;
+  }
+  async registrationSource(input:RegistrationTarget,cancelled?:Promise<void>):Promise<RegistrationSource> {
+    const target=registrationTarget(input),result=registrationSource(await this.registrationRead('read',{target},128*1024,cancelled));
+    if(!sameRegistrationTarget(result.target,target))throw new ProtocolError();return result;
+  }
+  async registrationOperation(input:UUID,cancelled?:Promise<void>):Promise<RegistrationRecord> {
+    const id=uuid(input),result=registrationRecord(await this.registrationRead('operation',{operation_id:id},16*1024,cancelled));
+    if(result.operation_id!==id)throw new ProtocolError();return result;
+  }
+  async editRegistration(inputId:UUID,inputTarget:RegistrationTarget,version:string,inputEdit:RegistrationEdit):Promise<RegistrationRecord> {
+    this.requireReady();const epoch=this.epoch,connection=this.connection!,id=uuid(inputId),target=registrationTarget(inputTarget),edit=registrationEdit(inputEdit);
+    const body=registrationBody(id,target,version,edit);
+    const value=await this.http('/api/v1/extension-registrations/edit',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body},undefined,{maximum:16*1024});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    const result=registrationRecord(value);
+    if(result.operation_id!==id||!matchesRegistration(result,target,version,edit))throw new ProtocolError();return result;
+  }
   private async extensionRead(action:string, body:unknown, maximum:number, cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady(); const epoch=this.epoch;
     const init:RequestInit=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
