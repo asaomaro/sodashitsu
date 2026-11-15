@@ -294,3 +294,49 @@ fn cache_is_bounded_by_current_rows_and_does_not_retain_scrolled_output() {
         16
     );
 }
+
+#[test]
+fn current_host_palette_and_admission_limits_follow_the_same_query_context_and_config() {
+    use sodashitsu_terminal::Rgb;
+    let mut terminal = live();
+    let mut cache = RenderCache::default();
+    let before = cache.capture(&terminal).unwrap();
+    assert_eq!(before.host_palette.ansi.len(), 256);
+    assert_eq!(before.limits.min_columns, 2);
+    assert_eq!(before.limits.max_columns, 4096);
+    assert_eq!(before.limits.max_rows, 4096);
+    assert_eq!(before.limits.visible_cells, 1_000_000);
+    assert_eq!(before.limits.allocated_cells, 2_000_000);
+    assert_eq!(before.limits.scrollback, 8);
+    let mut context = QueryContext::default();
+    context.palette.foreground = Rgb { r: 1, g: 2, b: 3 };
+    context.palette.ansi[42] = Rgb {
+        r: 17,
+        g: 34,
+        b: 51,
+    };
+    terminal.update_context(context).unwrap();
+    let after = cache.capture(&terminal).unwrap();
+    assert_eq!(after.host_palette.foreground, [1, 2, 3]);
+    assert_eq!(after.host_palette.ansi[42], [17, 34, 51]);
+    assert!(!before.same_display(&after));
+    assert!(Arc::ptr_eq(&before.normal.lines[0], &after.normal.lines[0]));
+    terminal.feed(b"\x1b]10;?\x07\x1b]4;42;?\x07").unwrap();
+    assert_eq!(
+        terminal.take_responses(),
+        vec![
+            "\x1b]10;rgb:0101/0202/0303\x07",
+            "\x1b]4;42;rgb:1111/2222/3333\x07"
+        ]
+    );
+    let limits = &after.limits;
+    for (cols, rows) in [(12, 3), (100, 10), (399, 10), (400, 100), (4096, 4096)] {
+        let expected = (cols >= limits.min_columns
+            && cols <= limits.max_columns
+            && rows >= 1
+            && rows <= limits.max_rows)
+            && cols * rows <= limits.visible_cells
+            && cols * (2 * rows + limits.scrollback) <= limits.allocated_cells;
+        assert_eq!(terminal.validate_resize(cols, rows).is_ok(), expected);
+    }
+}

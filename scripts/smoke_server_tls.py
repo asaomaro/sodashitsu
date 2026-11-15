@@ -93,7 +93,7 @@ try:
   assert current['snapshot']['workspaces'][0]['id']==workspace
   operation('POST','/api/v1/panes/'+pane+'/resize',{'cols':40,'rows':5,'pixel_width':360,'pixel_height':85})
   command=b"printf '%s%s\\n' TLS_ EXECUTED\n"
-  accepted=operation('POST','/api/v1/panes/'+pane+'/input',raw=command,expected=202)
+  accepted=live.input(pane,run,command)
   assert accepted['accepted_bytes']==len(command)
   deadline=time.monotonic()+4
   while True:

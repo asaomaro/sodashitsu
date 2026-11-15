@@ -439,8 +439,8 @@ async fn websocket(
         .protocols(["soda.v1"])
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_message_size(1024)
-        .max_frame_size(1024)
+        .max_message_size(16 * 1024)
+        .max_frame_size(16 * 1024)
         .max_write_buffer_size(4 * 1024 * 1024 + 8192);
     if upgrade.selected_protocol().map(|v| v.as_bytes()) != Some(b"soda.v1") {
         return failure(StatusCode::BAD_REQUEST);

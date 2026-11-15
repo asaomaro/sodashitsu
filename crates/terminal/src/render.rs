@@ -260,10 +260,39 @@ pub struct RenderMetadata {
     pub cwd_uri: Option<String>,
     pub progress: Option<(ProgressKind, Option<u8>)>,
 }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HostPalette {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+    pub cursor: [u8; 3],
+    pub ansi: Vec<[u8; 3]>,
+}
+impl From<crate::Palette> for HostPalette {
+    fn from(palette: crate::Palette) -> Self {
+        let rgb = |c: crate::Rgb| [c.r, c.g, c.b];
+        Self {
+            foreground: rgb(palette.foreground),
+            background: rgb(palette.background),
+            cursor: rgb(palette.cursor),
+            ansi: palette.ansi.into_iter().map(rgb).collect(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RenderLimits {
+    pub min_columns: usize,
+    pub max_columns: usize,
+    pub max_rows: usize,
+    pub visible_cells: usize,
+    pub allocated_cells: usize,
+    pub scrollback: usize,
+}
 #[derive(Debug, Serialize)]
 pub struct RenderSnapshot {
     pub cols: usize,
     pub rows: usize,
+    pub host_palette: HostPalette,
+    pub limits: RenderLimits,
     pub normal: RenderBuffer,
     pub alternate: RenderBuffer,
     pub alternate_active: bool,
@@ -286,6 +315,8 @@ impl RenderSnapshot {
             && self.alternate_active == other.alternate_active
             && self.cursor == other.cursor
             && self.input == other.input
+            && self.host_palette == other.host_palette
+            && self.limits == other.limits
             && self.palette == other.palette
             && self.metadata == other.metadata
             && same_buffer(&self.normal, &other.normal)
@@ -325,6 +356,24 @@ impl RenderCache {
     pub fn capture(&mut self, terminal: &LiveSession) -> Result<RenderSnapshot, Error> {
         let view = terminal.view();
         let term = &view.session.term;
+        let host_palette = view
+            .session
+            .events
+            .0
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .context
+            .palette
+            .into();
+        let config = &view.session.config;
+        let limits = RenderLimits {
+            min_columns: 2,
+            max_columns: crate::MAX_DIMENSION,
+            max_rows: crate::MAX_DIMENSION,
+            visible_cells: crate::MAX_VISIBLE_CELLS,
+            allocated_cells: config.limits.allocated_cells,
+            scrollback: config.scrollback,
+        };
         let mut old = std::mem::take(&mut self.rows);
         let mut next = HashMap::new();
         let mut used = 0;
@@ -378,6 +427,8 @@ impl RenderCache {
         Ok(RenderSnapshot {
             cols,
             rows,
+            host_palette,
+            limits,
             normal,
             alternate,
             alternate_active: view.alternate_active(),

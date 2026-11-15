@@ -1,0 +1,1 @@
+pinned xterm 6 public Unicode provider + generated display SGR: native column widths/combining/wide/attributes confirmed

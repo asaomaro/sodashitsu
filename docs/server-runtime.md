@@ -82,7 +82,7 @@ login bodyは`{"token":"現在のtoken"}`だけ、logout bodyは空です。Cook
 
 接続直後に`{"event":"welcome","connection_id":"UUID"}`が届きます。WSのJSON text要求は`{"id":1,"method":"state_read"}`、応答は`{"id":1,"result":SessionDocument}`です。未知field/method、不正message、binary入力には操作を割り当てません。logout/失効/停止でpending/active接続を閉じ、後続操作を認めません。すでにOSへ渡した送信bytesの撤回はできません。
 
-TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、body8KiB、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame各1KiB/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
+TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、body8KiB、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame最大16KiB（pane_input以外のJSON textは1KiB）/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒、pane_inputは別枠240件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
 
 ## ワークスペースとPTYの操作
 
@@ -143,9 +143,9 @@ state-dirはowner private、`auth.json`/`session.json`/`server.lock`はgroup/oth
 
 ## 端末の継続配信と再接続
 
-WSで`{"id":2,"method":"pane_subscribe","params":{"pane_id":"UUID","run_id":"UUID"}}`を送り購読します。接続あたり8paneまでです。最初のsnapshot送信後にrequestのresultが届きます。解除は`pane_unsubscribe`と`params:{pane_id}`、keepaliveはparamsなしの`ping`です。通常の要求は20件/秒、入力message/frameは各1KiBです。
+WSで`{"id":2,"method":"pane_subscribe","params":{"pane_id":"UUID","run_id":"UUID"}}`を送り購読します。接続あたり8paneまでです。最初のsnapshot送信後にrequestのresultが届きます。解除は`pane_unsubscribe`と`params:{pane_id}`、keepaliveはparamsなしの`ping`です。通常の要求は20件/秒、pane_inputは別枠240件/秒です。入力message/frameは最大16KiBで、pane_input以外はJSON text1KiBまでです。
 
-端末更新は`terminal_begin`→0個以上の`terminal_rows`→`terminal_commit`のtransactionです。すべてにpane_id/run_id/sequenceを含み、beginのbase_sequenceがnullなら新しい全snapshot、そうでなければ直前commitとの一致を検証します。sequenceはrun内u64の10進文字列です。beginは寸法・両bufferのhistory/cursor/行key順・active buffer・cursor形/表示/blink・input modes・palette overrides・title/cwd/progressを含みます。rowsは新しい行keyだけを渡し、commitで画面全体を一度に切り替え、参照外の行を捨てます。途中transactionを表示したり次のbaseとして使ったりしません。
+端末更新は`terminal_begin`→0個以上の`terminal_rows`→`terminal_commit`のtransactionです。すべてにpane_id/run_id/sequenceを含み、beginのbase_sequenceがnullなら新しい全snapshot、そうでなければ直前commitとの一致を検証します。sequenceはrun内u64の10進文字列です。beginは寸法・両bufferのhistory/cursor/行key順・active buffer・cursor形/表示/blink・input modes・host_palette（基準RGB/256色）・palette overrides・limits（現在の寸法/cell/履歴上限）・title/cwd/progressを含みます。rowsは新しい行keyだけを渡し、commitで画面全体を一度に切り替え、参照外の行を捨てます。途中transactionを表示したり次のbaseとして使ったりしません。
 
 行はtext（UTF8文字列1本）、cells（columnごとの`byte_length << 2 | width`、widthは0/1/2）、styles（開始column/style/hyperlink）、wrappedです。default/256色/RGB/意味付き色、下線5種、通常SGR属性をnative flag数値から独立に表します。keyはopaqueな描画cache参照であり、workspace/pane等のUUIDではありません。native parserはserverの1個だけで、clientはapp VTを再解析しません。途中UTF8/VT/REP/syncは同じserver parserで続行し、確定描画状態だけを送ります。
 
@@ -156,3 +156,5 @@ commit適用後、`{"id":0,"method":"pane_ack","params":{"pane_id":"UUID","run_i
 切断はPTYの停止・削除を意味しません。再接続は新しいconnection UUIDと現在のrunを照会して購読し直します。旧接続の入力を自動再送しません。text観測が413でも`/status`でrunを取得できます。通常server再起動では保存UUID/configを維持し、明示startで新しいrunを作ります。旧Nodeのprocess/stateを引き継ぐ経路はありません。clientからのCloseはlibraryが用意した応答を期限付きでflushします。
 
 Vue/TUIのcurrent描画adapter、画像/IME/clipboardの全機能、正式OS/製品性能は後続の受入です。診断用binary frameとは別の通常JSON購読契約で、旧wireの別名ではありません。
+
+端末入力は同じWSで`{"id":3,"method":"pane_input","params":{"pane_id":"UUID","run_id":"UUID","data_base64":"base64url no-padding"}}`を送れます。raw1〜8192bytesだけを受理し、canonicalでないbase64url/空/上限超過/未知fieldを拒否します。同じsocketのcurrent session/connectionと指定runをHub/ownerでも検証し、成功は`result:{accepted_bytes:N}`です。HTTP入力と同じくqueue受理で、子が読んだ保証ではありません。入力だけ240件/秒、通常queryは20件/秒です。受理した操作の返答を3秒で確認できなければ`error:{code:"outcome_unknown"}`を返し、accepted job自体はownerが完了まで保持します。結果不明を未受理や成功に読み替えず、入力を自動再送しません。

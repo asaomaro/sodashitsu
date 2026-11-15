@@ -45,6 +45,7 @@ while True:
  elif c==b'A':os.write(1,b'\x1b[?1049h\x1b[38;2;1;2;3mALT\x1b[?2004h')
  elif c==b'N':os.write(1,b'\x1b[?1049l\r\nNORMAL_AGAIN')
  elif c==b'R':os.write(1,b'\x1b[6n')
+ elif c==b'\xff':os.write(1,b'\r\nRAW_FF')
  elif c==b'E':os.write(1,b'\x1b[?2026h\r\nFINAL_STREAM_EOF');break
  else:os.write(1,b'\r\nINPUT_'+c)
 "#,
@@ -742,4 +743,109 @@ async fn subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_no
     let survivor = Stream::connect(&f).await;
     f.input(&survivor, &panes[8].2, &panes[8].0, b"C").await;
     assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_ws_input_uses_the_live_connection_and_native_run_and_rejects_bad_payloads() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let f = Fixture::new().await;
+    let (pane, _workspace, run) = f.create().await;
+    let mut client = Stream::connect(&f).await;
+    client.subscribe(&pane, &run).await;
+    let reply = client
+        .request(
+            4,
+            "pane_input",
+            Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(b"C")})),
+        )
+        .await;
+    assert_eq!(reply["result"]["accepted_bytes"], 1);
+    client.until("normal", "COMPLETE").await;
+    assert_eq!(
+        client.state.as_ref().unwrap()["host_palette"]["foreground"],
+        json!([248, 248, 242])
+    );
+    assert_eq!(
+        client.state.as_ref().unwrap()["limits"]["allocated_cells"],
+        2_000_000
+    );
+    assert_eq!(client.state.as_ref().unwrap()["limits"]["scrollback"], 5000);
+    for (index, bad) in ["", "A", "Qw==", "Qw\n"].iter().enumerate() {
+        let reply = client
+            .request(
+                10 + index as u32,
+                "pane_input",
+                Some(json!({"pane_id":pane,"run_id":run,"data_base64":bad})),
+            )
+            .await;
+        assert_eq!(reply["error"]["code"], "invalid_request");
+    }
+    let wrong = sodashitsu_domain::new_id().unwrap();
+    let reply = client
+        .request(
+            20,
+            "pane_input",
+            Some(json!({"pane_id":pane,"run_id":wrong,"data_base64":"UQ"})),
+        )
+        .await;
+    assert_eq!(reply["error"]["code"], "run_changed");
+    let reply = client
+        .request(
+            21,
+            "pane_input",
+            Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(b"Q")})),
+        )
+        .await;
+    assert_eq!(reply["result"]["accepted_bytes"], 1);
+    client.until("normal", "INPUT_Q").await;
+    let binary = client
+        .request(
+            22,
+            "pane_input",
+            Some(json!({"pane_id":pane,"run_id":run,"data_base64":"_w"})),
+        )
+        .await;
+    assert_eq!(binary["result"]["accepted_bytes"], 1);
+    client.until("normal", "RAW_FF").await;
+    client
+        .request(23, "pane_unsubscribe", Some(json!({"pane_id":pane})))
+        .await;
+    let maximum=client.request(24,"pane_input",Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(vec![b'x';8192])}))).await;
+    assert_eq!(maximum["result"]["accepted_bytes"], 8192);
+    let over=client.request(25,"pane_input",Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(vec![b'x';8193])}))).await;
+    assert_eq!(over["error"]["code"], "invalid_request");
+    // Repeated key events use the separate bounded input window, not the 20/s query window.
+    for id in 100..132 {
+        let key = client
+            .request(
+                id,
+                "pane_input",
+                Some(json!({"pane_id":pane,"run_id":run,"data_base64":"eA"})),
+            )
+            .await;
+        assert_eq!(key["result"]["accepted_bytes"], 1);
+    }
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_ws_controls_keep_their_small_limit_when_raw_input_has_a_larger_frame_budget() {
+    let f = Fixture::new().await;
+    let mut client = Stream::connect(&f).await;
+    client
+        .socket
+        .send(Message::Text(
+            json!({"id":1,"method":"ping","params":"x".repeat(2048)})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(2), client.socket.next())
+        .await
+        .unwrap();
+    let expected =
+        matches!(closed,Some(Ok(Message::Close(Some(ref close)))) if u16::from(close.code)==1008);
+    let complete = f.server.shutdown().await.unwrap().complete;
+    assert!(expected && complete);
 }

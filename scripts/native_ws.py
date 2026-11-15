@@ -23,7 +23,7 @@ class WebSocket:
    part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
   return result
  def send(self,opcode,payload):
-  assert len(payload)<=1024;mask=secrets.token_bytes(4)
+  assert len(payload)<=16*1024;mask=secrets.token_bytes(4)
   head=bytes([0x80|opcode,0x80|len(payload)]) if len(payload)<126 else bytes([0x80|opcode,0x80|126])+struct.pack('!H',len(payload))
   self.socket.sendall(head+mask+bytes(b^mask[i%4] for i,b in enumerate(payload)))
  def frame(self):
@@ -57,6 +57,9 @@ class WebSocket:
    event=self.event()
    if event.get('id')==id:return event
  def state(self):return self.request(1,'state_read')['result']
+ def input(self,pane,run,data):
+  encoded=base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+  return self.request(3,'pane_input',{'pane_id':pane,'run_id':run,'data_base64':encoded})['result']
  def subscribe(self,pane,run):
   assert self.request(2,'pane_subscribe',{'pane_id':pane,'run_id':run})['result']['subscribed']
  def text(self):

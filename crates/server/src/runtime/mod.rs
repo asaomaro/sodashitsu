@@ -23,6 +23,7 @@ pub enum Error {
     Conflict,
     SpawnFailed,
     ObservationLimit,
+    OutcomeUnknown,
     Unsupported,
     StateInUse,
     InvalidState,
@@ -43,6 +44,7 @@ impl std::fmt::Display for Error {
             Self::Conflict => "operation conflicts with current state",
             Self::SpawnFailed => "cannot start process",
             Self::ObservationLimit => "observation exceeds budget",
+            Self::OutcomeUnknown => "accepted operation outcome is unknown",
             Self::Unsupported => "native server runtime is not supported on this OS yet",
             Self::StateInUse => "state directory is already owned by another server",
             Self::InvalidState => "invalid or unsafe current state; files were not repaired",
@@ -415,5 +417,136 @@ mod tests {
         assert!(restarted.take_initial_token().is_none());
         restarted.shutdown().await.unwrap();
         std::fs::remove_dir_all(directory).unwrap();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ws_input_wait_timeout_is_unknown_and_accepted_job_still_settles_once() {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::{Value, json};
+        use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+        let directory = std::env::temp_dir().join(format!(
+            "soda-input-unknown-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let mut server = Server::start(Config {
+            state_dir: directory.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        })
+        .await
+        .unwrap();
+        let token = server.take_initial_token().unwrap();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let response = client
+            .post(format!("{}/api/v1/login", server.url()))
+            .json(&json!({"token":token.expose()}))
+            .send()
+            .await
+            .unwrap();
+        let cookie = response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let secret = server.shared.auth.cookies().parse(Some(&cookie)).unwrap();
+        let ids = server
+            .shared
+            .panes
+            .call(
+                secret.clone(),
+                panes::Operation::Create {
+                    cwd: directory.to_str().unwrap().into(),
+                    shell: "/bin/sh".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let pane = uuid::Uuid::parse_str(ids["pane_id"].as_str().unwrap()).unwrap();
+        let info = server
+            .shared
+            .panes
+            .call(secret.clone(), panes::Operation::Status(pane))
+            .await
+            .unwrap();
+        let mut request = format!("ws://{}/api/v1/ws", server.address())
+            .into_client_request()
+            .unwrap();
+        for (key, value) in [
+            ("cookie", cookie),
+            ("origin", server.url()),
+            ("sec-websocket-protocol", "soda.v1".into()),
+        ] {
+            request.headers_mut().insert(key, value.parse().unwrap());
+        }
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let _welcome = socket.next().await.unwrap().unwrap();
+        let (entered, release) = server.shared.files.pause_next_domain_save();
+        let owned = server.shared.clone();
+        let create_secret = secret.clone();
+        let cwd = directory.to_str().unwrap().to_owned();
+        let creating = tokio::spawn(async move {
+            owned
+                .panes
+                .call(
+                    create_secret,
+                    panes::Operation::Create {
+                        cwd,
+                        shell: "/bin/sh".into(),
+                    },
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        socket.send(Message::Text(json!({"id":51,"method":"pane_input","params":{"pane_id":pane,"run_id":info["run_id"],"data_base64":URL_SAFE_NO_PAD.encode(b"printf '%s%s\\n' UNKNOWN_ SETTLED\n")}}).to_string().into())).await.unwrap();
+        let observed = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let text = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                let value: Value = serde_json::from_str(&text).unwrap();
+                if value["id"] == 51 {
+                    break value;
+                }
+            }
+        })
+        .await;
+        drop(release);
+        let created = creating.await.unwrap().is_ok();
+        let executed = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let current = server
+                    .shared
+                    .panes
+                    .call(secret.clone(), panes::Operation::Info(pane))
+                    .await
+                    .unwrap();
+                if current["terminal"]["screen"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|row| row.as_str().unwrap().trim() == "UNKNOWN_SETTLED")
+                    .count()
+                    == 1
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .is_ok();
+        let complete = server.shutdown().await.unwrap().complete;
+        std::fs::remove_dir_all(directory).unwrap();
+        let observed = observed.unwrap();
+        assert_eq!(observed["error"]["code"], "outcome_unknown");
+        assert!(created && executed && complete);
     }
 }

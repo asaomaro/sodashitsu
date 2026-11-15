@@ -4,6 +4,7 @@ use super::{
     panes::render::{Observation, Receiver},
 };
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, future::select_all};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -33,6 +34,7 @@ enum Method {
     PaneUnsubscribe,
     Ping,
     PaneAck,
+    PaneInput,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +53,28 @@ struct Ack {
 #[serde(deny_unknown_fields)]
 struct Unsubscribe {
     pane_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InputRequest {
+    pane_id: Uuid,
+    run_id: Uuid,
+    data_base64: String,
+}
+fn decode_input(params: Option<serde_json::Value>) -> Result<(Uuid, Uuid, Vec<u8>), Error> {
+    let input: InputRequest = serde_json::from_value(params.ok_or(Error::InvalidInput)?)
+        .map_err(|_| Error::InvalidInput)?;
+    if input.pane_id.is_nil() || input.run_id.is_nil() || input.data_base64.len() > 10923 {
+        return Err(Error::InvalidInput);
+    }
+    let bytes = URL_SAFE_NO_PAD
+        .decode(&input.data_base64)
+        .map_err(|_| Error::InvalidInput)?;
+    if bytes.is_empty() || bytes.len() > 8192 || URL_SAFE_NO_PAD.encode(&bytes) != input.data_base64
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok((input.pane_id, input.run_id, bytes))
 }
 struct Subscription {
     pane: Uuid,
@@ -154,6 +178,8 @@ async fn display(
         input: &'a sodashitsu_terminal::render::InputModes,
         palette: &'a [(sodashitsu_terminal::render::RenderColor, [u8; 3])],
         metadata: &'a sodashitsu_terminal::render::RenderMetadata,
+        host_palette: &'a sodashitsu_terminal::render::HostPalette,
+        limits: &'a sodashitsu_terminal::render::RenderLimits,
     }
     let begin = Begin {
         event: "terminal_begin",
@@ -170,6 +196,8 @@ async fn display(
         input: &view.input,
         palette: &view.palette,
         metadata: &view.metadata,
+        host_palette: &view.host_palette,
+        limits: &view.limits,
     };
     let begin = encode(&begin, FRAME_BYTES)?;
     let mut sent = begin.len();
@@ -282,6 +310,7 @@ async fn changed(subscriptions: &mut [Subscription]) -> (usize, bool) {
 
 fn category(error: Error) -> &'static str {
     match error {
+        Error::OutcomeUnknown => "outcome_unknown",
         Error::InvalidInput => "invalid_request",
         Error::Unauthorized => "authentication_required",
         Error::NotFound => "not_found",
@@ -293,6 +322,7 @@ fn category(error: Error) -> &'static str {
 }
 pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: ClientLease) {
     let mut rate = Window::new();
+    let mut input_rate = Window::new();
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut domain = shared.panes.changed();
     domain.borrow_and_update();
@@ -377,7 +407,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             }
             Event::Incoming(Some(Ok(message))) => {
                 idle = Instant::now() + Duration::from_secs(60);
-                let request = match message {
+                let (request, incoming_bytes) = match message {
                     Message::Ping(data) => {
                         if send(&mut socket, &shared, &mut lease, Message::Pong(data))
                             .await
@@ -394,7 +424,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         return;
                     }
                     Message::Text(text) => match serde_json::from_str::<Request>(&text) {
-                        Ok(request) => request,
+                        Ok(request) => (request, text.len()),
                         Err(_) => {
                             code = 1008;
                             break;
@@ -402,6 +432,10 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     },
                     _ => break,
                 };
+                if !matches!(request.method, Method::PaneInput) && incoming_bytes > 1024 {
+                    code = 1008;
+                    break;
+                }
                 if matches!(request.method, Method::PaneAck) {
                     if request.id != 0 {
                         code = 1008;
@@ -429,11 +463,31 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         break;
                     }
                 }
-                if !rate.take(20) {
+                if if matches!(request.method, Method::PaneInput) {
+                    !input_rate.take(240)
+                } else {
+                    !rate.take(20)
+                } {
                     code = 1008;
                     break;
                 }
                 let result: Result<serde_json::Value, Error> = match request.method {
+                    Method::PaneInput => {
+                        match decode_input(request.params).and_then(|(pane, run, bytes)| {
+                            lease
+                                .grant(&shared.auth)
+                                .map(|grant| (pane, run, bytes, grant))
+                        }) {
+                            Err(error) => Err(error),
+                            Ok((pane, run, bytes, grant)) => {
+                                let secret = lease.secret();
+                                tokio::select! {biased;
+                                    _=lease.cancelled()=>Err(Error::Unauthorized),
+                                    result=tokio::time::timeout(Duration::from_secs(3),shared.panes.call(secret,super::panes::Operation::Input(pane,run,grant,bytes)))=>result.unwrap_or(Err(Error::OutcomeUnknown)),
+                                }
+                            }
+                        }
+                    }
                     Method::StateRead if request.params.is_none() => {
                         shared.panes.current().map(|value| json!(value.as_ref()))
                     }
@@ -555,5 +609,44 @@ mod tests {
         assert!(writer.bytes.len() <= 32);
         assert!(encode(&"too long", 3).is_err());
         assert_eq!(encode(&json!({"ok":true}), 32).unwrap(), "{\"ok\":true}");
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+    #[test]
+    fn native_input_is_bounded_canonical_base64url_and_opaque_bytes() {
+        let pane = Uuid::from_u128(1);
+        let run = Uuid::from_u128(2);
+        let request = |data: &str| Some(json!({"pane_id":pane,"run_id":run,"data_base64":data}));
+        assert_eq!(
+            decode_input(request("_wAB")).unwrap(),
+            (pane, run, vec![255, 0, 1])
+        );
+        for bad in ["", "A", "_x", "/wAB", "_wAB=", "_wAB\n"] {
+            assert!(matches!(
+                decode_input(request(bad)),
+                Err(Error::InvalidInput)
+            ));
+        }
+        let maximum = URL_SAFE_NO_PAD.encode(vec![b'x'; 8192]);
+        assert_eq!(decode_input(request(&maximum)).unwrap().2.len(), 8192);
+        assert!(matches!(
+            decode_input(request(&URL_SAFE_NO_PAD.encode(vec![b'x'; 8193]))),
+            Err(Error::InvalidInput)
+        ));
+        assert!(
+            decode_input(Some(
+                json!({"pane_id":pane,"run_id":Uuid::nil(),"data_base64":"QQ"})
+            ))
+            .is_err()
+        );
+        assert!(
+            decode_input(Some(
+                json!({"pane_id":pane,"run_id":run,"data_base64":"QQ","old_field":true})
+            ))
+            .is_err()
+        );
     }
 }

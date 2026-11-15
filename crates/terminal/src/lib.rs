@@ -21,6 +21,9 @@ use alacritty_terminal::{
 };
 use std::sync::{Arc, Mutex};
 
+pub(crate) const MAX_DIMENSION: usize = 4096;
+pub(crate) const MAX_VISIBLE_CELLS: usize = 1_000_000;
+
 const RESPONSE_BYTES: usize = 64 * 1024;
 const RESPONSE_COUNT: usize = 1024;
 
@@ -123,11 +126,11 @@ impl Config {
         self.size(self.cols, self.rows)
     }
     fn size(&self, cols: usize, rows: usize) -> Result<Size, Error> {
-        if !(1..=4096).contains(&cols) || !(1..=4096).contains(&rows) {
+        if !(1..=MAX_DIMENSION).contains(&cols) || !(1..=MAX_DIMENSION).contains(&rows) {
             return Err(Error::Dimensions);
         }
         let cols = cols.max(2);
-        if cols.checked_mul(rows).is_none_or(|n| n > 1_000_000) {
+        if cols.checked_mul(rows).is_none_or(|n| n > MAX_VISIBLE_CELLS) {
             return Err(Error::Dimensions);
         }
         let cells = rows
