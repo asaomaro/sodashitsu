@@ -1,0 +1,11 @@
+$ playwright test --grep 'closing the selected pane|keyboard alone manages'
+
+Running 2 tests using 1 worker
+
+(node:2905164) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[2/2] tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+  2 passed (14.9s)

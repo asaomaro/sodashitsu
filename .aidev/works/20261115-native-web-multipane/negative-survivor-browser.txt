@@ -1,0 +1,44 @@
+$ playwright test --grep 'closing the selected pane'
+
+Running 1 test using 1 worker
+
+(node:2903715) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+  1) tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+        17 × locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+           - unexpected value "inactive"
+
+
+      457 |  await page.getByRole('button',{name:'下に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();const closing=(await activePane(page).getAttribute('data-pane-id'))!;
+      458 |  await page.setViewportSize({width:390,height:728});await input(page).press('Control+Shift+M');await tabTo(page,page.getByRole('button',{name:'ペインを閉じる',exact:true}));await page.keyboard.press('Enter');await page.keyboard.press('Escape');await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+    > 459 |  const before=wire.sent.length;await page.keyboard.press('Enter');await expect(page.getByRole('dialog')).not.toBeVisible();await expect(activePane(page)).toHaveAttribute('data-pane-id',survivor);await expect(input(page)).toBeFocused();
+          |                                                                                                                                                                                                                              ^
+      460 |  await command(page,"printf 'SURVIVOR_''STILL_OWNED\\n'",'SURVIVOR_STILL_OWNED');
+      461 |  expect(await widget!.evaluate(element=>element.isConnected)).toBe(true);
+      462 |  const unsubscribed=wire.sent.slice(before).filter(frame=>frame.method==='pane_unsubscribe').map(frame=>(frame.params as {pane_id:string}).pane_id);
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:459:222
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-closing-the-select-df428-get-and-its-input-ownership/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-closing-the-select-df428-get-and-its-input-ownership/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership 
+[ELIFECYCLE] Command failed with exit code 1.

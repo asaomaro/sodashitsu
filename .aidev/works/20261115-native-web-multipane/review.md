@@ -13,3 +13,7 @@ T1 R1: CHECK: ok / FINDINGS: 0（multipane_ws_check）。
 T3 R2: CHECK: ok / FINDINGS: 0（multipane_ui_check）。
 
 T4 R1/R2: CHECK: ok / FINDINGS: 0（multipane_evidence_check）。R2はD10 program readiness fixtureとD11 observation reason修正を含む。
+
+cross R1: CHECK: ok / FINDINGS: 0（multipane_cross fresh context）。T2 R2 status cancellationを含む横断所有・ACK・focusを点検。
+
+cross R2: CHECK: ok / FINDINGS: 0（multipane_cross）。test R1で判明した選択修復前の空view/生存pane再生成を修正し、新差分を横断再点検。

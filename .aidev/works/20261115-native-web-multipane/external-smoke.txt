@@ -1,0 +1,108 @@
+smoke: 20261115-native-web-multipane
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+native live PTY smoke passed: Unicode/raw bytes, unique query owner, resize, backpressure/resume, idle synchronized deadline, exit/paused stop and all FD cleanup
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --web
+
+Running 25 tests using 1 worker
+
+(node:2886080) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/25] tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/25] tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/25] tests/browser.spec.ts:78:1 › network reconnect gets a new connection and never replays an old input batch
+[4/25] tests/browser.spec.ts:87:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/25] tests/browser.spec.ts:96:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/25] tests/browser.spec.ts:103:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/25] tests/browser.spec.ts:142:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/25] tests/browser.spec.ts:149:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/25] tests/browser.spec.ts:159:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/25] tests/browser.spec.ts:168:1 › malformed native wide-cell layout closes without rendering or ACK
+[11/25] tests/browser.spec.ts:177:1 › workspace tabs add, split, name, reorder and close real panes
+[12/25] tests/browser.spec.ts:199:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[13/25] tests/browser.spec.ts:212:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[14/25] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+  1) tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+        20 × locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+           - unexpected value "inactive"
+
+
+      231 |  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await page.screenshot({path:info.outputPath('workspace-controls-mobile.png')});expect(wire.bytes().length).toBe(before);
+      232 |  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await expect(page.getByRole('button',{name:'タブを後へ',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByRole('tab',{selected:true})).toBeFocused();
+    > 233 |  await tabTo(page,page.getByRole('button',{name:'ペインを閉じる',exact:true}));await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeFocused();await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(output(page)).toContainText('KEYBOARD_ORIGINAL');await expect(input(page)).toBeFocused();
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+      234 |  await input(page).press('Control+Shift+M');await tabTo(page,page.getByRole('button',{name:'タブを閉じる',exact:true}));await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(output(page)).toContainText('KEYBOARD_SECOND');await expect(input(page)).toBeFocused();expect(wire.bytes().length).toBe(before);
+      235 | });
+      236 |
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/browser.spec.ts:233:494
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/error-context.md
+
+
+(node:2888394) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[15/25] tests/browser.spec.ts:237:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[16/25] tests/browser.spec.ts:250:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[17/25] tests/browser.spec.ts:259:1 › closing a tab rechecks a changed confirmation set before sending any close
+[18/25] tests/browser.spec.ts:270:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[19/25] tests/browser.spec.ts:284:1 › a delayed native close event cannot clear a newly reopened confirmation
+[20/25] tests/browser.spec.ts:292:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[21/25] tests/browser.spec.ts:334:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[22/25] tests/browser.spec.ts:383:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[23/25] tests/browser.spec.ts:396:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[24/25] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[25/25] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+  1 failed
+    tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+  24 passed (2.1m)
+smoke: fail (exit 1, 17 本)

@@ -1,0 +1,15 @@
+{
+  "negative_exit": 1,
+  "fixed_sha256": "4ac104805499077158f7febe6ff326b83c223eedd0580b667aa9c64c09c8e1cd",
+  "restored_sha256": "4ac104805499077158f7febe6ff326b83c223eedd0580b667aa9c64c09c8e1cd",
+  "assets_before": {
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.js": "daaf2bf716b7225f7602e50edc9201208aaf831e0bcda0991d36a29153a7484a",
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.css": "dadf23426ded257347054d07b7aba16d01d82f2a54016e65831bb229354728ba",
+    "/workspaces/sodashiitsu-rust/web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+  },
+  "assets_restored": {
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.js": "daaf2bf716b7225f7602e50edc9201208aaf831e0bcda0991d36a29153a7484a",
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.css": "dadf23426ded257347054d07b7aba16d01d82f2a54016e65831bb229354728ba",
+    "/workspaces/sodashiitsu-rust/web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+  }
+}

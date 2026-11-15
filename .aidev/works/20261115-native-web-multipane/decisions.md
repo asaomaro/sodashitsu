@@ -35,3 +35,9 @@
 
 ## D12: T4 local検証と点検の完了
 背景: T4 R1/R2は指摘0件。決定: 追加lookupはD6/D8/D10の累計3とし、4task local commit後にcross→test外部smoke→fresh finalへ進む。理由: 製品の受入はtask単体の成功で完了しない。影響: 現server62/frontend91/browser25の178uniqueを確認。browser全25はD11前、D11後は関連3browserを再buildして確認し、current全25はcommitted外部web smokeでも検証する。clippy全workspace/all-targets/all-featuresとfmt成功。外部17smoke/fresh final/親T6全体・性能はまだ受入済みとしない。
+
+## D13: test R1外部smokeで生存paneの不要な再購読を修正
+背景: 外部b76cc7aの--webは24/25でnarrow close後focus失敗。testをsent_back、coding承認を外して再開。独立target/config exact復元/external cleanは確認済み。rootのfocus/close呼出traceで、端末へのfocus自体は成功し、83ms後にfocus呼出なしでtextareaが失われることを再現した。原因: selectedがdomainから消えた直後、visible watcherが一瞬の空集合をClient.viewへ送り、生存paneまでdraining→unsubscribe/status null→widget再生成していた。決定: itemsが残りselectedだけが未修復の場合はvisible配信を待ち、items watcherの後継選択へ集約する。理由: DOM/モデル/入力所有を生存paneのまま保つ。影響: close後の新しい入出力markerとtextarea node identity、不要なunsubscribe不在の回帰を追加する。診断コードはsource exact復元で撤去、raw traceのみ保持。T4のtaskcheck上限は増やさずcross R2とfresh finalで再点検する。
+
+## D14: survivor guardの負対照と再点検
+背景: D13のguardだけを外してVue/Rustを再buildすると、新caseで同じclose後focus失敗が再現した。決定: source/assets SHA exact復元→再build→既存narrowとsurvivorの2case成功を確認し、cross R2へ提示。理由: 単にfocusを再設定するのではなく、生存widget/input所有と購読を維持する。影響: cross R2指摘0、T4を再完了し追加local fix commit後、coding再承認→test R2のcommitted外部17smokeへ進む。追加caseでbrowserは26、重複を除く最終対象は179。T4/cross上限を増やしていない。

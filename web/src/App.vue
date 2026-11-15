@@ -77,6 +77,9 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
 function activate(pane:UUID,focus:boolean){if(pane!==selected.value||focus)void choose(pane,focus);}
 function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.zoomed_pane_id??tab.focused_pane_id,false);}
 watch(visibleKey,()=>{
+ // A removed local selection temporarily has no tab. Let items repair it
+ // before publishing a view; otherwise surviving panes are needlessly drained.
+ if(selected.value&&!current.value&&items.value.length)return;
  if(selected.value&&current.value&&!visible.value.includes(selected.value)){
   show('view_changed');void choose(visible.value[0]??null,false,false);return;
  }

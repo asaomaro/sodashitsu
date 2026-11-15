@@ -1,0 +1,46 @@
+$ playwright test --grep 'keyboard alone manages'
+
+Running 1 test using 1 worker
+
+(node:2894598) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+  1) tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+        - locator resolved to <textarea readonly tabindex="-1" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+        17 × unexpected value "inactive"
+           - locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+        - unexpected value "inactive"
+
+
+      239 |  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await page.screenshot({path:info.outputPath('workspace-controls-mobile.png')});expect(wire.bytes().length).toBe(before);
+      240 |  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await expect(page.getByRole('button',{name:'タブを後へ',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByRole('tab',{selected:true})).toBeFocused();
+    > 241 |  await tabTo(page,page.getByRole('button',{name:'ペインを閉じる',exact:true}));await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeFocused();await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(output(page)).toContainText('KEYBOARD_ORIGINAL');await expect(input(page)).toBeFocused();
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+      242 |  await input(page).press('Control+Shift+M');await tabTo(page,page.getByRole('button',{name:'タブを閉じる',exact:true}));await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(output(page)).toContainText('KEYBOARD_SECOND');await expect(input(page)).toBeFocused();expect(wire.bytes().length).toBe(before);
+      243 | });
+      244 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:241:494
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+[ELIFECYCLE] Command failed with exit code 1.

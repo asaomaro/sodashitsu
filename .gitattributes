@@ -142,3 +142,5 @@ web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
 .aidev/works/20261115-native-web-multipane/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 
 .aidev/works/20261115-native-web-multipane/pointer-owner-fix.diff -text whitespace=-blank-at-eof,-blank-at-eol
+
+.aidev/works/20261115-native-web-multipane/test-result.md whitespace=-blank-at-eof,-blank-at-eol

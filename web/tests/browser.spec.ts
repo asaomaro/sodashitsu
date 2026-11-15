@@ -450,3 +450,15 @@ test('a delayed zoom reply keeps a later keyboard focus on an inactive tab',asyn
  const selectedTab=page.locator(`#tab-${selected.id}`),originalTab=page.locator(`#tab-${original.id}`);
  await tabTo(page,selectedTab);await page.keyboard.press('Home');await expect(originalTab).toBeFocused();release();await expect(page.getByRole('button',{name:'分割表示に戻す',exact:true})).toBeEnabled();await expect(originalTab).toBeFocused();await expect(selectedTab).toHaveAttribute('aria-selected','true');
 });
+
+test('closing the selected pane retains the surviving terminal widget and its input ownership',async({page,soda})=>{
+ const wire=frames(page);await login(page,soda);await create(page,soda);await command(page,"printf 'SURVIVING_PANE\\n'",'SURVIVING_PANE');
+ const survivor=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id,widget=await input(page).elementHandle();
+ await page.getByRole('button',{name:'下に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();const closing=(await activePane(page).getAttribute('data-pane-id'))!;
+ await page.setViewportSize({width:390,height:728});await input(page).press('Control+Shift+M');await tabTo(page,page.getByRole('button',{name:'ペインを閉じる',exact:true}));await page.keyboard.press('Enter');await page.keyboard.press('Escape');await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+ const before=wire.sent.length;await page.keyboard.press('Enter');await expect(page.getByRole('dialog')).not.toBeVisible();await expect(activePane(page)).toHaveAttribute('data-pane-id',survivor);await expect(input(page)).toBeFocused();
+ await command(page,"printf 'SURVIVOR_''STILL_OWNED\\n'",'SURVIVOR_STILL_OWNED');
+ expect(await widget!.evaluate(element=>element.isConnected)).toBe(true);
+ const unsubscribed=wire.sent.slice(before).filter(frame=>frame.method==='pane_unsubscribe').map(frame=>(frame.params as {pane_id:string}).pane_id);
+ expect(unsubscribed).toContain(closing);expect(unsubscribed).not.toContain(survivor);await expect(page.getByRole('alert')).toHaveCount(0);
+});
