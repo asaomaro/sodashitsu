@@ -23,11 +23,11 @@ native端末への有界byte chunk継続入力、有限grid/history/parser/event
 - F6: root実装/一次照合、full autonomous aidev、重要taskcheck/cross/fresh final、各task localcommit、全体完了までpush無し。leaf着地で止まらず次の実server PTY/domain mutationへ。
 
 ## 完了条件
-- [ ] AC1: 継続端末が累計64MiB超と100万operation超を正常処理し、retainした入力journalがなく、grid/history/queue等の有限条件を確認。
-- [ ] AC2: 手製native bytesで全UTF8/VT分割、invalid回復、normal/alternate/history/metadata/resize/context/queryと通常finite facade回帰が成功。
-- [ ] AC3: 所有fixtureの実PTYでUnicode/raw/query/resize/終了とFD解放、停止中の逆圧/応答所有の正負を確認。不明/未回収を成功扱いしない。
-- [ ] AC4: 未使用adoption/handoff能力宣言を削除し、全producer/consumer/staticとunsupportedOS非成功を確認。旧format reader/Node引継ぎ/互換bridgeなし。
-- [ ] AC5: scoped試験と必要な負対照、release/committed外部smoke、独立review/local task着地/docs・親T5進捗記録を揃え、HTTP mutation結線へ継続。他OS/正式性能を未完了で残す。
+- [x] AC1: 継続端末が累計64MiB超と100万operation超を正常処理し、retainした入力journalがなく、grid/history/queue等の有限条件を確認。
+- [x] AC2: 手製native bytesで全UTF8/VT分割、invalid回復、normal/alternate/history/metadata/resize/context/queryと通常finite facade回帰が成功。
+- [x] AC3: 所有fixtureの実PTYでUnicode/raw/query/resize/終了とFD解放、停止中の逆圧/応答所有の正負を確認。不明/未回収を成功扱いしない。
+- [x] AC4: 未使用adoption/handoff能力宣言を削除し、全producer/consumer/staticとunsupportedOS非成功を確認。旧format reader/Node引継ぎ/互換bridgeなし。
+- [x] AC5: scoped試験と必要な負対照、release/committed外部smoke、独立review/local task着地/docs・親T5進捗記録を揃え、HTTP mutation結線へ継続。他OS/正式性能を未完了で残す。
 
 ## 調査へ送る事項
 finite Session/kernel/View/EventSinkの共有境界、byte parser/UTF8分割と上限、PTY所有APIとfixture/FD試験の実装アンカー。新core facade/所有境界を触るためresearchとarchitectureを実施。
