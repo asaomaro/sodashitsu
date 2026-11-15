@@ -15,7 +15,7 @@ native新規/empty/UUID/複数workspace/group/split/zoom/focus/Unicode/整数時
       依存: なし
       AC: AC1, AC2, AC3
       点検: schema/Option/UUID/参照/上限のtaskcheck、native正負試験、local commit。旧consumer exampleも同時に直接更新
-- [ ] T2: native release入口・資料・依存と親進捗を同期する
+- [x] T2: native release入口・資料・依存と親進捗を同期する
       対象: scripts/smoke --session、.aidev/config.yml、docs/session-domain.md、docs/migration/progress.md、native親tasks、Cargo.lock、現work証跡 / research A2/A3/A5
       依存: T1
       AC: AC1, AC2, AC3, AC4

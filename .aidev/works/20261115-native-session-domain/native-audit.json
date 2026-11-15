@@ -1,0 +1,38 @@
+[
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "rg",
+      "-n",
+      "compat/session|normalize_numbers|MAX_JSON_NODES|as_value\\(|into_value\\(|scalars|mod schema",
+      "crates/domain",
+      "docs/session-domain.md",
+      "scripts/smoke"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "tree",
+      "-p",
+      "sodashitsu-domain",
+      "--edges",
+      "normal"
+    ],
+    "exit": 0,
+    "stdout": "sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)\n\u251c\u2500\u2500 getrandom v0.4.3\n\u2502   \u251c\u2500\u2500 cfg-if v1.0.5\n\u2502   \u2514\u2500\u2500 libc v0.2.191\n\u251c\u2500\u2500 serde v1.0.229\n\u2502   \u251c\u2500\u2500 serde_core v1.0.229\n\u2502   \u2514\u2500\u2500 serde_derive v1.0.229 (proc-macro)\n\u2502       \u251c\u2500\u2500 proc-macro2 v1.0.107\n\u2502       \u2502   \u2514\u2500\u2500 unicode-ident v1.0.27\n\u2502       \u251c\u2500\u2500 quote v1.0.47\n\u2502       \u2502   \u2514\u2500\u2500 proc-macro2 v1.0.107 (*)\n\u2502       \u2514\u2500\u2500 syn v3.0.10\n\u2502           \u251c\u2500\u2500 proc-macro2 v1.0.107 (*)\n\u2502           \u251c\u2500\u2500 quote v1.0.47 (*)\n\u2502           \u2514\u2500\u2500 unicode-ident v1.0.27\n\u251c\u2500\u2500 serde_json v1.0.154\n\u2502   \u251c\u2500\u2500 itoa v1.0.19\n\u2502   \u251c\u2500\u2500 memchr v2.8.3\n\u2502   \u251c\u2500\u2500 serde_core v1.0.229\n\u2502   \u2514\u2500\u2500 zmij v1.0.23\n\u2514\u2500\u2500 uuid v1.29.2\n    \u2514\u2500\u2500 serde_core v1.0.229\n",
+    "stderr": ""
+  }
+]

@@ -1,6 +1,7 @@
 # Native acceptance; add native surfaces as cleanup and integration finish.
 smokeCommands:
   - ./scripts/smoke --auth
+  - ./scripts/smoke --session
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

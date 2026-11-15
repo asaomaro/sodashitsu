@@ -10,9 +10,14 @@ else
   exit 1
 fi
 # Current native acceptance has no frozen-source oracle.
-if [ "${1:-}" = "--auth" ]; then
-  exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-server --features auth --example auth_smoke
-fi
+case "${1:-}" in
+  --auth)
+    exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-server --features auth --example auth_smoke
+    ;;
+  --session)
+    exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-domain --example session_smoke
+    ;;
+esac
 "$soda_cargo" build --release --locked --quiet
 soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
@@ -63,10 +68,6 @@ case "${1:-frames}" in
   --pty)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
-    ;;
-  --session)
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-domain --example session_smoke
-    "$soda_target/release/examples/session_smoke"
     ;;
   --contracts)
     python3 tools/compat/check.py
