@@ -1,0 +1,46 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 33 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   14.37 kB │ gzip:   3.84 kB
+dist/assets/app.js   486.86 kB │ gzip: 138.41 kB
+
+✓ built in 504ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.89s
+
+Running 1 test using 1 worker
+
+(node:3386676) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+  1) tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      45 |  await page.setViewportSize({width:390,height:780});await open(page);await select(page,'rust');
+      46 |  const before=wire.bytes().length;await page.keyboard.type('NO_PTY_INPUT');await page.keyboard.press('ArrowUp');await page.keyboard.press('PageDown');
+    > 47 |  for(let i=0;i<20;i++){await page.keyboard.press('Tab');expect(await manager(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);}
+         |                                                                                                                                     ^
+      48 |  for(let i=0;i<20;i++){await page.keyboard.press('Shift+Tab');expect(await manager(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);}
+      49 |  expect(wire.bytes().length).toBe(before);
+      50 |  expect(await manager(page).evaluate(d=>d.getBoundingClientRect().left>=0&&d.getBoundingClientRect().right<=innerWidth)).toBe(true);
+        at /workspaces/sodashiitsu-rust/web/tests/extensions-browser.spec.ts:47:133
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/extensions-browser-modal-t-d27dd-ays-within-a-390px-viewport/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/extensions-browser-modal-t-d27dd-ays-within-a-390px-viewport/error-context.md
+
+
+  1 failed
+    tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport 

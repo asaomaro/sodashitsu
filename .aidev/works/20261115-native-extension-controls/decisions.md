@@ -77,3 +77,15 @@
 - 決定: description/titleのscalar数とbyte数を両方検査し、args合計・NUL、allow/view集合の重複/空を検査する。表示に必要な全登録JSONは変更せず保持する。
 - 理由・代替案: 正常な日本語や非BMP文字を拒否しない。独自緩和や互換aliasは不要。
 - 影響: 追加3試験とfix-only負対照（実Vue build→3失敗→厳密bytes/SHA復元→build/成功）を保存。現在108 frontend tests成功。
+
+## D14: native dialogのTab境界を明示する
+- 背景: 実390px browser試験で、native showModalだけではTabの端からbrowser chromeへfocusが出てdocument.activeElementがdialog外となった。基本操作3件は成功していた。
+- 決定: 表示中・有効なtab stopを取得し、Tab/Shift+Tabの端だけを循環させる。dialog自体にtabindexは置かず、見出しは初期focus用-1。他のキーは変更しない。
+- 理由・代替案: APGのdialog内循環と背面PTY非漏洩を満たす。テストをbody許容へ弱めない。
+- 影響: handlerの結線だけ除去する負対照でVue/Rust双方を再buildして実browser失敗、source bytes/SHA厳密復元・再build正対照成功を保存。未知結果を明示破棄するまで次の変更を無効にし、open/phaseの非同期継続はgenerationで旧read loopを起動させない。
+
+## D15: 閉じる際の未送信intentとaccepted結果を分け、通常監視をmetadataだけにする
+- 背景: T4 taskcheck R1 must1/should2。未送信確認のclose破棄・一覧focus・full JSON取得頻度がdesignと不一致だった。
+- 決定: close時に確認と選択stageを破棄し、accepted operation ID/promiseは保持。backは元登録button、消滅時headingへ。catalogのdigest変更で確認/古い候補を無効にし、登録本文は選択/明示更新時だけ取得する。通常監視はdecision/disabled等metadataを更新する。
+- 理由・代替案: 不要な定期JSON clone/転送を減らし、古い確認の復活や誤った対象へのfocusを防ぐ。body更新は利用者が明示確認する。
+- 影響: 実browser3回帰と修正だけを戻した負対照/実build/厳密復元/正対照を保存。既存27+初期4browserは2.5分で31件成功済み、修正後は影響7browserのみを再検証し最終外部smokeで全体を再検証する。

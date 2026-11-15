@@ -1,0 +1,6 @@
+$ vue-tsc --noEmit && vite build
+src/components/ExtensionManager.vue(49,6): error TS2322: Type '{ decision: Decision; disabled_by_user: boolean; group_writable: boolean; key?: string | undefined; digest?: string | undefined; scope?: Scope | undefined; root?: string | null | undefined; entry?: Record<...> | undefined; }' is not assignable to type 'Candidate'.
+  Types of property 'key' are incompatible.
+    Type 'string | undefined' is not assignable to type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+[ELIFECYCLE] Command failed with exit code 2.

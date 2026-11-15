@@ -30,8 +30,8 @@ core契約→server所有/認証→typed client→Vue導線→統合/文書。5t
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9
   検証: strict current型/metadata/candidate/result、2MiB/128KiB/16KiBと既定64KiB維持、read取消、known UUIDとcaptured epoch/connection、Unknown時readのみ・変更非再送。重要taskcheck後local commit。
-- [ ] T4: 最小Vue管理画面・明示確認・focus/input境界を実装
-  対象: research A6 `web/src/App.vue::{template,phase,blocked,dialogClosed}`、新規`components/ExtensionManager.vue`、`style.css`、`web/tests/browser.spec.ts`の共通Harnessを新規`web/tests/harness.ts`へ抽出、`scripts/smoke --web`の試験native peer build/env、基本の新規`web/tests/extensions-browser.spec.ts`
+- [x] T4: 最小Vue管理画面・明示確認・focus/input境界を実装
+  対象: research A6 `web/src/App.vue::{template,phase,blocked,dialogClosed}`、新規`components/ExtensionManager.vue`、`style.css`、`web/tests/browser.spec.ts`の共通Harnessを新規`web/tests/harness.ts`へ抽出、`scripts/smoke --web`の試験native peer build/env、基本の新規`web/tests/extensions-browser.spec.ts`、`web/playwright.config.ts`の対象追加とVue埋込dist更新
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 既存Rust/Node peerによる一覧/候補/operation表示、全JSON/root/許可、確認/取消/close、認証切替、keyboard/focus、read loop close停止、390pxと背面PTY非漏洩、既存27browser維持。重要taskcheck後local commit。

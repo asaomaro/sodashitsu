@@ -1,0 +1,41 @@
+
+Running 4 tests using 1 worker
+
+(node:3381484) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[2/4] tests/extensions-browser.spec.ts:31:1 › project decisions confirm the actual root and complete JSON, and enabling does not approve it
+[3/4] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+  1) tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      45 |  await page.setViewportSize({width:390,height:780});await open(page);await select(page,'rust');
+      46 |  const before=wire.bytes().length;await page.keyboard.type('NO_PTY_INPUT');await page.keyboard.press('ArrowUp');await page.keyboard.press('PageDown');
+    > 47 |  for(let i=0;i<20;i++){await page.keyboard.press('Tab');expect(await manager(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);}
+         |                                                                                                                                     ^
+      48 |  expect(wire.bytes().length).toBe(before);
+      49 |  expect(await manager(page).evaluate(d=>d.getBoundingClientRect().left>=0&&d.getBoundingClientRect().right<=innerWidth)).toBe(true);
+      50 |  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+        at /workspaces/sodashiitsu-rust/web/tests/extensions-browser.spec.ts:47:133
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/extensions-browser-modal-t-d27dd-ays-within-a-390px-viewport/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/extensions-browser-modal-t-d27dd-ays-within-a-390px-viewport/error-context.md
+
+
+(node:3382006) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[4/4] tests/extensions-browser.spec.ts:58:1 › an accepted change survives close and reopen without replay or a late focus steal
+  1 failed
+    tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport 
+  3 passed (16.6s)

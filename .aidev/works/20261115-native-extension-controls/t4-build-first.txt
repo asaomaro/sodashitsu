@@ -1,0 +1,3 @@
+$ vue-tsc --noEmit && vite build
+src/components/ExtensionManager.vue(80,64): error TS2322: Type '(string | boolean)[]' is not assignable to type 'MaybeUndefined<T, Immediate>'.
+[ELIFECYCLE] Command failed with exit code 2.

@@ -1,0 +1,24 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 33 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   14.37 kB │ gzip:   3.84 kB
+dist/assets/app.js   488.05 kB │ gzip: 138.74 kB
+
+✓ built in 650ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.56s
+
+Running 3 tests using 1 worker
+
+(node:3399697) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/extensions-browser.spec.ts:69:1 › closing an unsubmitted confirmation discards it while retaining no change request
+[2/3] tests/extensions-browser.spec.ts:77:1 › returning from details restores the same registration button
+[3/3] tests/extensions-browser.spec.ts:82:1 › periodic observation does not repeatedly fetch full registration JSON
+  3 passed (13.6s)

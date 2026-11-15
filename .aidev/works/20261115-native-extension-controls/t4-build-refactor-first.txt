@@ -1,0 +1,6 @@
+$ vue-tsc --noEmit && vite build
+tests/browser.spec.ts(104,45): error TS2304: Cannot find name 'readFile'.
+tests/browser.spec.ts(104,90): error TS7006: Parameter 'line' implicitly has an 'any' type.
+tests/browser.spec.ts(104,168): error TS7006: Parameter 'a' implicitly has an 'any' type.
+tests/browser.spec.ts(104,170): error TS7006: Parameter 'b' implicitly has an 'any' type.
+[ELIFECYCLE] Command failed with exit code 2.

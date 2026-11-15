@@ -11,3 +11,6 @@ T2 R2: 指摘0件。WritePending分類と実HTTP追加拒否試験の修正差�
 
 T3 R1: must1（正常Unicode description/titleのbyte/文字数不一致）・should1（args合計・重複/空の集合の検査不足）。current Unicode scalar数+最大4倍bytesへ合わせ、args総32768bytes・重複/空・view id重複を確認。fix-only負対照で対応3試験が失敗、厳密復元後build/正対照成功。
 T3 R2: 指摘0件。Unicode/登録値検査の修正差分と108件・build/負対照証跡を確認。
+
+T4 R1: must1（close時に未送信confirmation保持）、should2（一覧の元buttonへのfocus、full JSONの周期再取得）。close時に未送信stage/candidateだけ破棄しaccepted observedは保持、backは同key button/消滅時heading、通常監視はcatalog metadataだけ・full JSONは選択/明示更新。3回帰のfix-only負対照でVue/Rust双方の実build後3件失敗、厳密復元/再build正対照3件成功。初回負対照のif(true)がTypeScript narrowingを失わせcompile失敗したため原ログを保存し、同じ実行条件を変数式で復元した負対照へ修正。
+T4 R2: 指摘0件。修正後の拡張browser7件成功、既存27件は直前の31件全体で成功。通常幅/390px screenshotをrootが目視。

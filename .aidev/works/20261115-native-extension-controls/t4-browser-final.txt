@@ -1,0 +1,15 @@
+
+Running 7 tests using 1 worker
+
+(node:3401220) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/7] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[2/7] tests/extensions-browser.spec.ts:31:1 › project decisions confirm the actual root and complete JSON, and enabling does not approve it
+[3/7] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+[4/7] tests/extensions-browser.spec.ts:59:1 › an accepted change survives close and reopen without replay or a late focus steal
+[5/7] tests/extensions-browser.spec.ts:69:1 › closing an unsubmitted confirmation discards it while retaining no change request
+[6/7] tests/extensions-browser.spec.ts:77:1 › returning from details restores the same registration button
+[7/7] tests/extensions-browser.spec.ts:82:1 › periodic observation does not repeatedly fetch full registration JSON
+  7 passed (31.2s)

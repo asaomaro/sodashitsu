@@ -17,8 +17,9 @@ case "${1:-}" in
     exec "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --test topology
     ;;
   --web)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
     "$soda_cargo" build --release --locked --quiet --bin soda -p sodashitsu-server
-    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
+    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
     exit 0
     ;;
   --extensions)
