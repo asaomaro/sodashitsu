@@ -89,3 +89,88 @@ SHA256 c395787e208d4a862c3927b97211478042ccc87e0f15c0dd4607fdcd57e9d234
 - release terminal_smoke成功。完全string/ST途中checkpoint、typed progress、実pixel/scheme/status、erase境界も実行。
 - release engine_memoryのempty/history/richを隔離子processで起動し、各exit0/schema2/native幅/firstLine/history0または5000を確認（t2-native-probes.json）。正式性能測定ではない。
 - workspace fmt/diff check成功。cross R1should1（OSC BEL説明）を修正、R2ゼロ。
+
+## T3 起動確認（committed外部worktree）
+HEAD7bcc783、/tmp/soda-native-engine-external-ch_e97cp/worktree、shared target。14入口すべてexit0。root configの一時prefixはfinally exact bytes復元、前後SHA256 9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575。
+
+```text
+smoke: 20261115-native-terminal-engine
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-engine-external-ch_e97cp/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+smoke: pass (exit 0, 14 本)
+```
+
+## AC判定
+- AC1 pass: old opt-in/Params/Mirror/alias/JS quirk source経路撤去、全consumer compile。未使用artifactは次leaf、親T3未完了。
+- AC2 pass: current native34試験/Cell所有9試験、正負/部分/取消/overflow/checkpoint/role、2つの修正負対照とexact復元。
+- AC3 pass: typed current context/metadata、static、release smoke/3probe、committed外部14smoke。fresh final実施中。
+
+## 未検証の穴
+live PTY/server/Vue/TUI/desktop/画像/clipboard/IME/永続製品復元、他OS実機、正式性能は親後続。finite engineをそのままliveへ接続しない。旧artifact包括削除は次leaf。本workでconverterや旧readerを作らない。
+
+## fresh final R1差戻し: 通常LNM
+LF/VT/FFをnewlineへ接続。mode20有効/無効とESC Dの区別をnative回帰試験に追加。指摘はreview.mdへ記録後、review sent_back→test/coding unapprove→coding start。
+
+fix-only再build負対照101、finally exact bytes/SHA復元、再build正対照0。他build/testと負対照は並行しない。
+
+```text
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running tests/native_engine.rs (target/debug/build/sodashitsu-terminal/5e99967115491597/out/native_engine-5e99967115491597)
+
+running 1 test
+test c0_newlines_follow_lnm_while_index_keeps_the_column ... FAILED
+
+failures:
+
+---- c0_newlines_follow_lnm_while_index_keeps_the_column stdout ----
+
+thread 'c0_newlines_follow_lnm_while_index_keeps_the_column' (835469) panicked at crates/terminal/tests/native_engine.rs:15:9:
+assertion `left == right` failed
+  left: (2, 1)
+ right: (1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    c0_newlines_follow_lnm_while_index_keeps_the_column
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test native_engine`
+```
+
+```text
+exact bytes restored
+SHA256 8cca592875ac04733497042ccde474c7c260304932ba101abdffe0555af49735
+```

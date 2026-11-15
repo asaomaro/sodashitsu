@@ -33,3 +33,9 @@
 - 背景: T1独立点検R1で、pinned nativeへ戻したclear_screen Aboveが0始まりline=1の前行を消さない不具合を確認。
 - 決定: 直前行を含む条件をline>0へ修正し、native手製回帰試験とfix-only負対照/再build正対照を追加する。
 - 影響: T1の通常VT正確性として修正。旧Node一致のための分岐は加えない。
+
+## D7: 通常LNMをnative newlineへ直接結線
+- 背景: fresh final R1で、旧C0 hook削除後のLF/VT/FFがmode20を読むTerm::newlineではなくlinefeedへ入ると確認。
+- 決定: ANSI executeの通常C0をnewlineへ接続。ESC Dはlinefeedのまま。設定/解除・3種類のC0/ESC Dを手製nativeで検証し、fix-only負対照/復元/再build正対照を追加する。
+- 根拠: rootがpinned Term::newline/linefeedとXTerm一次ctlseqsのLNM set/reset/LF/FF本文を直読。web timeout後curl --compressedでHTMLを取得。互換opt-in hookは復活させない。
+- 影響: current native35試験へ。修正commitを外部worktreeでterminal再smoke、fresh finalは修正差分再review。

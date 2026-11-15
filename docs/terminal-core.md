@@ -19,7 +19,7 @@ ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、�
 
 累計入力は既定4MiB/最大64MiB、操作数65536/最大1M、history最大10000。requested各辺1..4096、内部幅2以上、visible面積1M以下、cell admissionはcols*(2*rows+history)、既定2M/最大48M。拒否はstateを変えません。応答64KiB/1024件のoverflowはsticky Poisonedでresetが必要です。owned projection論理payloadは8MiB以内。実RSS上限ではありません。
 
-通常Cellは16bytes、追加属性は必要時だけArcで共有します。private storageのprovenance/COW/clone/drop/unwindとRowのsafe Vec swapを保持し、所有9試験を通しました。sizeofは正式製品性能の代用ではありません。結合文字/全角/現行emoji、native parser/state/metadata/query、予算/role/replayを手製34試験で確認しました。CSI 1 Jの境界とpixel積の回帰はfix-only負対照/復元/再buildで検証済みです。
+通常Cellは16bytes、追加属性は必要時だけArcで共有します。private storageのprovenance/COW/clone/drop/unwindとRowのsafe Vec swapを保持し、所有9試験を通しました。sizeofは正式製品性能の代用ではありません。結合文字/全角/現行emoji、native parser/state/metadata/query、予算/role/replayを手製35試験で確認しました。通常LNMのC0/ESC D分離、CSI 1 Jの境界とpixel積の回帰はfix-only負対照/復元/再buildで検証済みです。
 
 所有kernelはalacritty_terminal0.26.0/VTE0.15.0、license/manifestsはthird_partyに保持します。使わない旧oracle/tools/fixture/hashpatch台帳は次cleanup leafで包括削除します。古い台帳を現在source監査に使いません。通常VTの対応は全ANSI/画像/clipboard/IME対応の保証ではありません。
 

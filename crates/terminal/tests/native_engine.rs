@@ -8,6 +8,21 @@ fn config() -> Config {
     }
 }
 #[test]
+fn c0_newlines_follow_lnm_while_index_keeps_the_column() {
+    for control in ['\n', '\u{000b}', '\u{000c}'] {
+        let mut s = Session::new(config()).unwrap();
+        s.write(&format!("\x1b[20hA{control}B")).unwrap();
+        assert_eq!(s.view().active().cursor(), (1, 1));
+        assert_eq!(s.view().active().cell(1, 0).unwrap().character(), 'B');
+        s.write(&format!("\x1b[20l{control}C")).unwrap();
+        assert_eq!(s.view().active().cursor(), (2, 2));
+        assert_eq!(s.view().active().cell(2, 1).unwrap().character(), 'C');
+        s.write("\x1b[20h\x1bDD").unwrap();
+        assert_eq!(s.view().active().cursor(), (3, 3));
+        assert_eq!(s.view().active().cell(3, 2).unwrap().character(), 'D');
+    }
+}
+#[test]
 fn erase_above_includes_first_row_when_cursor_is_on_second_row() {
     let mut s = Session::new(config()).unwrap();
     s.write("A\r\nB\x1b[1J").unwrap();

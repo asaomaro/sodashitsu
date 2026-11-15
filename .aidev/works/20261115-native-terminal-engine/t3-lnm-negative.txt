@@ -1,0 +1,26 @@
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running tests/native_engine.rs (target/debug/build/sodashitsu-terminal/5e99967115491597/out/native_engine-5e99967115491597)
+
+running 1 test
+test c0_newlines_follow_lnm_while_index_keeps_the_column ... FAILED
+
+failures:
+
+---- c0_newlines_follow_lnm_while_index_keeps_the_column stdout ----
+
+thread 'c0_newlines_follow_lnm_while_index_keeps_the_column' (835469) panicked at crates/terminal/tests/native_engine.rs:15:9:
+assertion `left == right` failed
+  left: (2, 1)
+ right: (1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    c0_newlines_follow_lnm_while_index_keeps_the_column
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test native_engine`

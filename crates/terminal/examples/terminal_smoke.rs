@@ -55,6 +55,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     native.write("A\r\nB\x1b[1J")?;
     assert_eq!(native.view().active().cell(0, 0).unwrap().character(), ' ');
+    native.reset();
+    native.write("\x1b[20hA\nB\x1b[20l\nC")?;
+    assert_eq!(native.view().active().cell(1, 0).unwrap().character(), 'B');
+    assert_eq!(native.view().active().cell(2, 1).unwrap().character(), 'C');
     println!(
         "native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only"
     );
