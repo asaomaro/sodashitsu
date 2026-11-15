@@ -213,7 +213,7 @@ impl fmt::Debug for View {
             .finish_non_exhaustive()
     }
 }
-fn identifier(text: &str) -> bool {
+pub(crate) fn identifier(text: &str) -> bool {
     (1..=64).contains(&text.len())
         && text
             .bytes()

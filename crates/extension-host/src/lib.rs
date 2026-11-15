@@ -30,3 +30,6 @@ pub mod controller;
 
 #[cfg(feature = "registration")]
 pub mod registration;
+
+#[cfg(feature = "trust")]
+pub mod trust;

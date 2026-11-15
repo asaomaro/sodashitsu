@@ -1,0 +1,19 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running tests/trust.rs (target/debug/build/sodashitsu-extension-host/e5ba64a30b43ae64/out/trust-e5ba64a30b43ae64)
+
+running 11 tests
+test canonical_defaults_and_permission_order_do_not_change_fingerprint ... ok
+test digest_and_instance_key_are_strict_native_values ... ok
+test lookup_is_observation_and_previous_never_becomes_a_grant_after_replacement ... ok
+test fingerprint_has_a_fixed_independently_computed_sha256_vector ... ok
+test explicit_deny_overrides_the_same_grant_without_using_time_order ... ok
+test revoke_variants_preserve_denials_and_identity_order ... ok
+test malformed_decisions_snapshots_versions_and_numeric_timestamps_are_rejected ... ok
+test every_registration_field_and_scope_root_are_bound_by_fingerprint ... ok
+test parser_byte_depth_and_node_budgets_and_debug_are_explicit ... ok
+test canonical_snapshot_expansion_is_checked_after_native_entry_validation ... ok
+test invalid_changes_and_capacity_failure_leave_all_existing_records_unchanged ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
