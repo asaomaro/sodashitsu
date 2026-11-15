@@ -19,3 +19,9 @@
 - 背景: root primary確認でGit公式read_gitfile_rawは固定prefixとCR/LF除去だけで、JS trimのようにpathのspaceを落とさないと確認（research A9）。
 - 決定: strict UTF8と同じ形でpointerを扱い、spacesを含む正規pathのnative試験を置く。
 - 影響: designのASCII余白という曖昧な記述を具体化。旧挙動再現や追加FS解決は行わない。
+
+## D5: crossでJSON/RPC概要のconsumer説明を同期
+- 背景: T2の資料対象からnative-json/extensions-rpcの旧consumer説明が漏れていた。
+- 決定: 該当2文書もT2へ含め、実行依存解除とdead file物理削除を区別する。
+- 理由 / 代替案: sourceや現行acceptanceを変えず、資料の不整合だけを直す。
+- 影響: coding unplanned_lookups=1、cross再点検。

@@ -1,10 +1,10 @@
 # native拡張承認model
 
-`trust` featureは[native登録model](extensions-registration.md)の全内容とroot/scopeに対する判断を表します。旧approval/Store/controllerはまだ切り替えておらず、続くconsumer結線で旧UTF16/hash/日付reader/Legacy起動を削除します。このcoreだけで実際の起動許可を与えるものではありません。
+`trust` featureは[native登録model](extensions-registration.md)の全内容とroot/scopeに対する判断を表します。Store/controllerもこの型を直接利用します。parse成功だけで実際の起動許可を与えるものではありません。
 
 fingerprintはSHA256です。正確なdomainのASCII bytes `sodashitsu/native-registration/v1`＋NUL、scope tag(user0/project1)の1byte、rootのUTF8 byte長u64 little-endian、root UTF8 bytes、Entry::to_jsonのcanonical bytesを順に入力します。userはrootなし、projectは絶対root必須。実行先/引数/許可/表示/cwd/説明/有効化等の全登録fieldを含みます。登録済みpathが指すファイルの内容のhashではありません。
 
-Digestは32bytes、小文字hex64桁だけを読み書きします。instance keyはuser:<id>またはproject:<SHA256(root UTF8)>:<id>で[native無効化状態](extensions-state.md)と同じ文法です。rootは現在OSの標準Pathで絶対、最大4096bytes、制御文字を拒否します。実rootのcanonical化とファイルの信頼は後続IO側が担います。
+Digestは32bytes、小文字hex64桁だけを読み書きします。instance keyはuser:<id>またはproject:<SHA256(root UTF8)>:<id>で[native無効化状態](extensions-state.md)と同じ文法です。rootは現在OSの標準Pathで絶対、最大4096bytes、制御文字を拒否します。実rootのcanonical化とファイルの信頼はStore IO側が担います。
 
 ```json
 {
@@ -33,4 +33,10 @@ recordsは最大256、input/output512KiB、depth12/node65536です。入力生�
 ./scripts/smoke --trust
 ```
 
-production featureだけのメモリ内検証です。parse成功はscreen権限・ファイル信頼・実際の起動許可ではなく、IO/取消/所有/失効はStore/controllerの直接切替時に結合して検証します。現時点の旧consumer残存と、製品統合/他OS/正式性能の未完了を変更しません。
+この入口はproduction trust featureだけのメモリ内検証です。`ApprovalStore`はmissingだけを空として初期化し、不正/未知版/BOM/旧shapeはApprovalInvalid、読込不能はApprovalUnreadableで既存bytesを保持します。readは空の権限と固定problemを返し、project起動を拒否します。上限時に古い承認を間引きません。
+
+書込前にEntry/root/id/digestを検証し、共通poolとwriter/leaseの下で最新diskを再読込してpure plan→有界encode→atomic commitを行います。取消/timeout/不明なcommitとworkerのsettlementを区別し、callerが待機をやめても受付済み意図をtrackerが所有します。
+
+Controllerはscreen権限・現在digest・Pending/Deniedを確認してdecideを受け付け、承認済みの解除はrevokeを使います。外部Storeが同digestをDenyへ更新した場合もpoll/reloadが実子の権限を失効して停止します。起動直前とblocking準備後に現在設定・承認・disabledを再読込します。
+
+`./scripts/smoke --config`と`--controller`でLinuxの実IO/実子を確認します。未使用の旧source/fixture/toolの物理削除、製品統合/他OS/正式性能は未完了です。

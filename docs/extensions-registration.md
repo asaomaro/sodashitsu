@@ -1,6 +1,6 @@
 # native拡張登録model
 
-`registration` featureは、Node製JS拡張とnative Rust拡張の登録内容を表す恒久的coreです。旧config/approval/launchへの変換・alias・委譲は含みません。現時点では旧Store/controllerの利用先をまだ切り替えておらず、[native承認core](extensions-trust.md)も追加済みで、consumer結線を続く作業で実施します。この文書は新coreの仕様で、現controllerがこの設定ファイルから起動できるという意味ではありません。
+`registration` featureは、Node製JS拡張とnative Rust拡張の登録内容を表す恒久的coreです。旧config/approval/launchへの変換・alias・委譲は含みません。`store`/`controller`はこのnative型を直接利用し、default resolverがexecutionからNative/JavaScriptを選びます。Linuxの隔離試験で実際のRust製・Node製拡張を起動確認しています。
 
 ```json
 {
@@ -35,4 +35,6 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 ./scripts/smoke --registration
 ```
 
-production featureだけのメモリ内検証です。設定成功は承認や実行許可ではありません。現在の旧config/approval/launch・UTF16/raw_jsonの残存を解消したとは扱わず、native登録/承認を全consumerへ直接切替して削除します。実server/Vue/package/services・他OS/正式性能も後続です。
+この入口はproduction registration featureだけのメモリ内検証です。実ファイルの読込と承認は`./scripts/smoke --config`、実子の起動・要求/応答・停止は`./scripts/smoke --controller`、実行環境とargvは`./scripts/smoke --launch`で確認します。
+
+設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/featureとimplicit command起動は解除済みですが、未使用source/fixture/toolの物理削除は次cleanupです。実server/Vue/package/services・他OS/正式性能は後続です。

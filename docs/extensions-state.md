@@ -24,4 +24,4 @@ keyは`user:<id>`または`project:<rootのSHA256小文字64桁>:<id>`。idはAS
 
 production json featureだけで、メモリ内の保存形式・roundtrip・解除・retention・拒否を確認します。実Storeの隔離fileとcontroller保存・取消・権限は関連テストとRust/Node peerで確認します。
 
-config/approval/launchとraw_json全体の整理、実server/Vue/TUI/desktop、正式性能は後続です。shared旧config-approval fixtureは他consumerが残るため未削除ですが、stateの受入には使いません。
+config/approval/launchはnative registration/trustへ直接接続済みです。旧raw_json等のexport/featureは解除済み、未使用sourceとshared旧config-approval fixtureの物理削除は次cleanupです。旧fixtureを現在の受入に使いません。実server/Vue/TUI/desktop、正式性能は後続です。

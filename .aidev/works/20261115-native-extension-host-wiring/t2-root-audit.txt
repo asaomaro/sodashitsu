@@ -1,0 +1,12 @@
+crates/extension-host/src/lib.rs: native exports/features only
+crates/extension-host/Cargo.toml: native exports/features only
+crates/protocol/src/lib.rs: native exports/features only
+crates/extension-host/src/controller/reconcile.rs: native core types
+crates/extension-host/src/controller/runtime.rs: native core types
+crates/extension-host/src/controller/model.rs: native core types
+crates/extension-host/src/controller/mod.rs: native core types
+crates/extension-host/src/controller/pump.rs: native core types
+crates/extension-host/src/controller/ports.rs: native core types
+crates/extension-host/src/controller/actions.rs: native core types
+lock: 52 new packages; no existing package versions replaced
+Dead config/approval/raw_json source remains unexported; physical removal follows in dedicated cleanup. Terminal compatibility removal also pending.

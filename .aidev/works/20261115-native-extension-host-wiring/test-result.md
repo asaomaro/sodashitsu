@@ -38,3 +38,6 @@ error: test failed, to rerun pass `-p sodashitsu-extension-host --test approval_
 未使用旧source/fixture/toolの物理削除は次leaf。製品server/Vue/TUI/desktop/services、他OS、正式Node比較性能は未完了。旧oracle一致を現在の受入に用いない。
 
 production release --config/--controller/--launch（override検証含む）、clippy -D warnings、doc3件、fmt成功。gix lock新規52package/既存version削除0をroot確認。
+
+## T2
+production3入口はT1で実行済み、現T2ではsource変更なく二重実行せず。compiler/fmtとroot export/consumer/feature/lock監査成功。smokeCommandsは10から13入口へ追加。cross R1資料不整合1件修正/R2ゼロ。

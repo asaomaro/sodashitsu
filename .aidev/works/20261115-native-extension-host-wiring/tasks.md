@@ -11,7 +11,7 @@ root直列、native登録/承認coreは独立leafで完了済み。残るproduce
       依存: なし
       AC: AC1, AC2, AC3
       点検: 公開型/IO/権限/保存/失効/所有の重要taskcheck、native core/IO/controller/実子/producer-consumer compileと必要な局所負対照、local commit
-- [ ] T2: production導線とcurrent資料/親進捗を同期
+- [x] T2: production導線とcurrent資料/親進捗を同期
       対象: research A8、scripts/smokeと関連Python helperのnative文言（必要時）/.aidev/config.yml、docs/extensions-registration.md/extensions-trust.md/extensions-state.md/compat.md/migration/progress.md、native親tasksと現work証跡
       依存: T1
       AC: AC1, AC2, AC3, AC4

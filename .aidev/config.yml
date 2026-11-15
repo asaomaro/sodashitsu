@@ -10,6 +10,9 @@ smokeCommands:
   - ./scripts/smoke --state
   - ./scripts/smoke --registration
   - ./scripts/smoke --trust
+  - ./scripts/smoke --config
+  - ./scripts/smoke --controller
+  - ./scripts/smoke --launch
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]
