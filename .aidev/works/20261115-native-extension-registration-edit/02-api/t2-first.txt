@@ -1,0 +1,9 @@
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error[E0425]: cannot find value `prune_root` in this scope
+   --> crates/extension-host/src/controller/actions.rs:238:13
+    |
+238 |             prune_root.map_or(WriteCondition::Control, WriteCondition::PruneRoot),
+    |             ^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `sodashitsu-extension-host` (lib) due to 1 previous error

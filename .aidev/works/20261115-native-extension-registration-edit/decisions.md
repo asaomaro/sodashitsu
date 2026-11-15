@@ -42,3 +42,8 @@
 - 背景: T4のConfigEditStoreと現在journal consumerを具体化。O_DIRECTORY|O_NOFOLLOWはリンクにENOTDIRを返す場合があり、単なる読込不能と分類していた試験が失敗した。
 - 決定: ENOTDIRもunsafeに分類する。commit前のsource相違はdomain ConfigurationChanged、所有commit内の最終条件不一致はPersistence(ConditionChanged)で保持し、journalはconfiguration_changedを返しながらeffect/cleanupを保つ。inspectで新規dir/lockを作らない。
 - 影響: 実file11形態とfix-only負対照で分類修正を確認。private final-check gateでprepare後manual変更とcommit-in-progressを実IO検証。ancestorは既存readと同じowner/world-write/sticky条件で、実際に編集するroot/child/fileはmode022を拒否。parentのlen/mtime/ctimeはown lock/tempで変わるためversionから除く。
+
+## D9: current読取は認証Host、変更は実screen能力を入口で確認する
+- 背景: 02-api T1/T2のproducer→consumerを具体化。readは親HTTP契約で通常Cookie認証の明示読取、editだけ実connection headerが必須。
+- 決定: Controllerのtrusted readは捕捉bindingをIO後にも再確認し、publish/reloadしない。editはscreenとoperation permit、same-fence target再検査から既存write trackerへ渡す。Replace/Removeは受理後の現在desiredを対象predicateでisolateし、同値のdesiredは止めない。Addはisolateしない。
+- 影響: 実file/実processで別rootと無関係runの保持、new digest未承認、失敗したfile保存でも対象runが再起動し得ること、受理後workspace移動でも元rootへ保存することを確認。Coreの登録screen adapter fixtureはHTTP認証の証明とせず、実WS/同sessionは後段で結合検証する。初回compileの引数置換漏れと不要multi-thread test指定を修正し、生出力を残した。

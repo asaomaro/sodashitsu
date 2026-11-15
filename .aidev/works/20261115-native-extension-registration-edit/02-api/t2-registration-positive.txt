@@ -1,0 +1,13 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.80s
+     Running tests/controller_registration.rs (target/debug/build/sodashitsu-extension-host/c9db27fa573e5334/out/controller_registration-c9db27fa573e5334)
+
+running 5 tests
+test unregistered_and_closed_core_adapter_clients_cannot_begin_an_edit ... ok
+test accepted_project_io_keeps_its_captured_root_after_workspace_retargeting ... ok
+test rejected_file_version_can_stop_only_the_target_and_reconciles_actual_saved_truth ... ok
+test changed_project_requires_a_new_approval_and_does_not_touch_another_root ... ok
+test user_edits_reconcile_only_the_affected_run_and_identical_replace_is_a_noop ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+

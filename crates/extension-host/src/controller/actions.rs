@@ -184,7 +184,7 @@ impl Controller {
         });
         Ok(ticket)
     }
-    fn screen(&self, client: &str) -> Result<(), Error> {
+    pub(super) fn screen(&self, client: &str) -> Result<(), Error> {
         if client.len() > 1024 || !self.shared.ports.is_screen(client) {
             return Err(Error::ScreenRequired);
         }
@@ -196,22 +196,29 @@ impl Shared {
         self: &Arc<Self>,
         start: impl FnOnce() -> StoreResult<WriteOperation>,
     ) -> Result<WriteTicket, Error> {
-        self.start_write_checked(None, start)
+        self.start_write_checked(WriteCondition::Control, start)
     }
     pub(super) fn start_prune(
         self: &Arc<Self>,
         root: String,
         id: String,
     ) -> Result<WriteTicket, Error> {
-        self.start_write_checked(Some(&root), || {
+        self.start_write_checked(WriteCondition::PruneRoot(&root), || {
             self.files
                 .approvals()
                 .revoke_approved_only(root.clone(), id)
         })
     }
+    pub(super) fn start_registration_write(
+        self: &Arc<Self>,
+        binding: &super::registration::BoundRegistration,
+        start: impl FnOnce() -> StoreResult<WriteOperation>,
+    ) -> Result<WriteTicket, Error> {
+        self.start_write_checked(WriteCondition::Registration(binding), start)
+    }
     fn start_write_checked(
         self: &Arc<Self>,
-        prune_root: Option<&str>,
+        condition: WriteCondition<'_>,
         start: impl FnOnce() -> StoreResult<WriteOperation>,
     ) -> Result<WriteTicket, Error> {
         let id = RunId::new().map_err(|_| Error::Internal)?;
@@ -225,12 +232,10 @@ impl Shared {
         };
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         self.files.reserve_write()?;
-        let op = match self.registry.admit_write(
-            epoch,
-            ticket.clone(),
-            prune_root.map_or(WriteCondition::Control, WriteCondition::PruneRoot),
-            start,
-        ) {
+        let op = match self
+            .registry
+            .admit_write(epoch, ticket.clone(), condition, start)
+        {
             Ok(op) => op,
             Err(error) => {
                 self.files.release_write();

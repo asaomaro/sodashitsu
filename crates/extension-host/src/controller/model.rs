@@ -450,7 +450,6 @@ impl Default for Registry {
 pub(super) enum WriteCondition<'a> {
     Control,
     PruneRoot(&'a str),
-    #[allow(dead_code)] // Consumer is connected in the following controller action task.
     Registration(&'a super::registration::BoundRegistration),
 }
 impl Fence {

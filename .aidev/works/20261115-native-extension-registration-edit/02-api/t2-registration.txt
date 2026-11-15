@@ -1,0 +1,35 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error: The runtime flavor `multi_thread` requires the `rt-multi-thread` feature.
+   --> crates/extension-host/tests/controller_registration.rs:204:1
+    |
+204 | #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this error originates in the attribute macro `tokio::test` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: The runtime flavor `multi_thread` requires the `rt-multi-thread` feature.
+   --> crates/extension-host/tests/controller_registration.rs:266:1
+    |
+266 | #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this error originates in the attribute macro `tokio::test` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: The runtime flavor `multi_thread` requires the `rt-multi-thread` feature.
+   --> crates/extension-host/tests/controller_registration.rs:302:1
+    |
+302 | #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this error originates in the attribute macro `tokio::test` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: The runtime flavor `multi_thread` requires the `rt-multi-thread` feature.
+   --> crates/extension-host/tests/controller_registration.rs:383:1
+    |
+383 | #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this error originates in the attribute macro `tokio::test` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: could not compile `sodashitsu-extension-host` (test "controller_registration") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...

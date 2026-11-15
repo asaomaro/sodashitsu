@@ -17,7 +17,7 @@
   依存: なし
   AC: AC1, AC3, AC4, AC6, AC7, AC8
   検証: user/既知project/未解決/消失/不正UUID、snapshotとrootsを同fenceで結ぶこと、folder/root差替え後のadmission拒否、通常control/prune条件の保持、同epochでもbinding変更を検出。重要taskcheck後commit。
-- [ ] T2: current読取・画面認可付き編集を既存write trackerへ接続する
+- [x] T2: current読取・画面認可付き編集を既存write trackerへ接続する
   対象: 親research A4 新`controller/registration.rs`、`actions.rs::{screen,start_write_checked}`、`runtime.rs::{Shared,Controller}`、`reconcile.rs::Files`、`tests/controller_files.rs`/`tests/controller_runtime.rs`と新`tests/controller_registration.rs`
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
