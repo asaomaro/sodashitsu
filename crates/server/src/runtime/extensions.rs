@@ -561,4 +561,116 @@ mod tests {
         drop(files);
         std::fs::remove_dir_all(path).unwrap();
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn management_queue_is_bounded_and_rechecks_revoked_credentials_at_dequeue() {
+        let path = directory();
+        let file = path.join("extensions.json");
+        std::fs::write(&file,json!({"schema_version":1,"extensions":[{"id":"blocked","execution":{"kind":"native","program":"/bin/sleep","args":["60"]}}]}).to_string()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let clients = Clients::new();
+        let (files, _) = StateFiles::open(path.clone(), clients.clone())
+            .await
+            .unwrap();
+        let auth =
+            AuthService::start(files.clone(), auth::Options::default(), clients.clone()).unwrap();
+        auth_command(&auth, auth::Command::Initialize)
+            .await
+            .unwrap();
+        let token = match auth_command(&auth, auth::Command::EnsureToken)
+            .await
+            .unwrap()
+        {
+            auth::Reply::TokenIssue {
+                token: Some(token), ..
+            } => token,
+            other => panic!("{other:?}"),
+        };
+        let secret = match auth_command(
+            &auth,
+            auth::Command::Login {
+                token: token.clone(),
+            },
+        )
+        .await
+        .unwrap()
+        {
+            auth::Reply::Login {
+                session_id: Some(secret),
+            } => secret,
+            other => panic!("{other:?}"),
+        };
+        let revoked = match auth_command(&auth, auth::Command::Login { token })
+            .await
+            .unwrap()
+        {
+            auth::Reply::Login {
+                session_id: Some(secret),
+            } => secret,
+            other => panic!("{other:?}"),
+        };
+        let (entered, entry) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let mut options = Options::new(path.clone(), path.clone(), path.clone());
+        options.resolver = Arc::new(BlockedResolver {
+            entered: Mutex::new(Some(entered)),
+            release: Mutex::new(blocked),
+        });
+        let controller = Controller::new(options).unwrap();
+        let (_documents, receiver) = watch::channel(Arc::new(SessionDocument::empty(0)));
+        let host = Arc::new(
+            Host::own(
+                controller,
+                files.clone(),
+                clients.clone(),
+                auth.clone(),
+                receiver,
+            )
+            .unwrap(),
+        );
+        tokio::time::timeout(Duration::from_secs(3), entry)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut requests = Vec::new();
+        for index in 0..8 {
+            let host = host.clone();
+            let secret = if index == 0 {
+                revoked.clone()
+            } else {
+                secret.clone()
+            };
+            requests.push(tokio::spawn(async move {
+                host.call(secret, Operation::Log("user:blocked".into()))
+                    .await
+            }));
+        }
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while host.send.capacity() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(host.call(secret, Operation::Reload).await, Err(Error::Busy));
+        auth_command(
+            &auth,
+            auth::Command::Logout {
+                session_id: revoked,
+            },
+        )
+        .await
+        .unwrap();
+        release.send(()).unwrap();
+        assert_eq!(requests.remove(0).await.unwrap(), Err(Error::Unauthorized));
+        for request in requests {
+            assert_eq!(request.await.unwrap().unwrap()["key"], "user:blocked");
+        }
+        clients.stop();
+        host.wait_stopped().await.unwrap();
+        finish_auth(&auth, &files).await.unwrap();
+        drop(host);
+        drop(auth);
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 }

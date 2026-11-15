@@ -200,6 +200,69 @@ async fn state(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Respons
     }
 }
 
+async fn extensions(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    Json(shared.extensions.view()).into_response()
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtensionKey {
+    key: String,
+}
+async fn extension_operation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path(action): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    let operation = match action.as_str() {
+        "reload" if body.is_empty() => super::extensions::Operation::Reload,
+        "reload" => return failure(StatusCode::BAD_REQUEST),
+        "log" | "restart" => {
+            if single(&headers, "content-type").and_then(|value| value.split(';').next())
+                != Some("application/json")
+            {
+                return failure(StatusCode::BAD_REQUEST);
+            }
+            let Ok(input) = serde_json::from_slice::<ExtensionKey>(&body) else {
+                return failure(StatusCode::BAD_REQUEST);
+            };
+            if input.key.is_empty()
+                || input.key.len() > 640
+                || !input.key.is_ascii()
+                || input.key.bytes().any(|b| b.is_ascii_control())
+            {
+                return failure(StatusCode::BAD_REQUEST);
+            }
+            if action == "log" {
+                super::extensions::Operation::Log(input.key)
+            } else {
+                super::extensions::Operation::Restart(input.key)
+            }
+        }
+        _ => return failure(StatusCode::NOT_FOUND),
+    };
+    let Some(secret) = session(&headers, &shared) else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    match shared.extensions.call(secret, operation).await {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => operation_error(error),
+    }
+}
+
 fn operation_error(error: super::Error) -> Response {
     use super::Error;
     failure(match error {
@@ -486,6 +549,8 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/logout", post(logout))
         .route("/api/v1/session", get(get_session))
         .route("/api/v1/state", get(state))
+        .route("/api/v1/extensions", get(extensions))
+        .route("/api/v1/extensions/{action}", post(extension_operation))
         .route("/api/v1/ws", get(websocket))
         .route("/api/v1/workspaces", post(create_workspace))
         .route("/api/v1/workspace-operations", post(workspace_operation))

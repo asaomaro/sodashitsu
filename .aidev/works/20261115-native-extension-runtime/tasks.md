@@ -15,7 +15,7 @@ scoped Rust server/host tests、fmt/clippy。T1は空登録の起動停止・sna
   依存: なし
   AC: AC1, AC2, AC3, AC6, AC7
   検証: 空登録起動/停止・snapshot UUID/所属、実行中管理の停止/取消所有、owner abort後cleanup/lease。重要taskcheck後local commit。
-- [ ] T2: 認証HTTPの観測・ログ・再読込・再起動を接続
+- [x] T2: 認証HTTPの観測・ログ・再読込・再起動を接続
   対象: research A5/A6 `runtime/http.rs::{router,authenticated,operation_error}` と新規入力/handler、`runtime/extensions.rs::{call,Operation,view}`、`crates/server/tests/extension_runtime.rs` HTTP fixture
   依存: T1
   AC: AC2, AC4, AC5, AC6, AC7

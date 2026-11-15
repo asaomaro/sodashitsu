@@ -1,0 +1,14 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: format argument must be a string literal
+   --> crates/server/tests/extension_runtime.rs:139:44
+    |
+139 |         assert_eq!(response.status(), 401, path);
+    |                                            ^^^^
+    |
+help: you might be missing a string literal to format with
+    |
+139 |         assert_eq!(response.status(), 401, "{}", path);
+    |                                            +++++
+
+error: could not compile `sodashitsu-server` (test "extension_runtime") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
