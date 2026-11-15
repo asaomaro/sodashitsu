@@ -1,0 +1,1 @@
+native terminal smoke: Unicode width/combining/wide, buffers/history, resize/checkpoint/reset, owner/replica replies; finite session only

@@ -287,7 +287,6 @@ pub struct Term<T> {
     /// Opposite of the active grid. While the alternate screen buffer is active, this will be the
     /// primary grid. Otherwise it is the alternate screen buffer.
     inactive_grid: Grid<Cell>,
-    compatibility_width: Option<fn(char) -> Option<usize>>,
     compatibility_extensions: bool,
     mirror_queries: Option<query::QueryState>,
 
@@ -428,7 +427,6 @@ impl<T> Term<T> {
         let damage = TermDamageState::new(num_cols, num_lines);
 
         Term {
-            compatibility_width: None,
             compatibility_extensions: false,
             mirror_queries: None,
             inactive_grid,
@@ -665,7 +663,6 @@ impl<T> Term<T> {
         self.compatibility_extensions = true;
     }
 
-    pub fn set_compatibility_width(&mut self, width: fn(char) -> Option<usize>) { self.compatibility_width = Some(width); }
     pub fn inactive_grid(&self) -> &Grid<Cell> { &self.inactive_grid }
     /// Resize terminal to new dimensions.
     pub fn resize<S: Dimensions>(&mut self, size: S) { self.resize_with_reflow(size, true); }
@@ -1089,7 +1086,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline(never)]
     fn input(&mut self, c: char) {
         // Number of cells the char will occupy.
-        let width = match self.compatibility_width.map_or_else(|| c.width(), |width| width(c)) {
+        let width = match c.width() {
             Some(width) => width,
             None => return,
         };

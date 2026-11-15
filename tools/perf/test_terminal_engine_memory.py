@@ -12,10 +12,15 @@ from compare_cells import summarize_pairs
 
 
 def ready(implementation='candidate'):
-    return {'schemaVersion': 1, 'implementation': implementation, 'panes': 1, 'profile': 6,
+    value = {'schemaVersion': 2, 'implementation': implementation, 'panes': 1,
             'state': 'empty', 'columns': 132, 'rows': 43, 'scrollback': 5000,
             'histories': [0], 'inputBytes': 0, 'firstLine': '', 'cursor': [0, 0],
             'alternateActive': False}
+    if implementation == 'reference':
+        value['profile'] = 6
+    else:
+        value['widthSource'] = 'unicode-width'
+    return value
 
 
 def sample(pids, count, **kwargs):
@@ -36,6 +41,18 @@ def manifest_for(artifact):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_native_ready_rejects_old_handshake_and_width_selection(self):
+        value = ready()
+        for key, bad in [('schemaVersion', 1), ('widthSource', 'Mirror6'), ('profile', 6)]:
+            wrong = dict(value, **{key: bad})
+            with self.assertRaises(p.ProtocolError):
+                p.validate_ready(wrong, 'candidate', 1, 6, 'empty')
+        reference = dict(value, implementation='reference', profile=11)
+        reference.pop('widthSource')
+        p.validate_ready(reference, 'reference', 1, 11, 'empty')
+        with self.assertRaises(p.ProtocolError):
+            p.validate_ready(reference, 'reference', 1, 6, 'empty')
+
     def test_rich_ready_requires_actual_combining_text_and_encoded_input_bytes(self):
         value = dict(ready(), state='rich', histories=[5000], inputBytes=len(p.RICH_INPUT),
                      firstLine='e\u0301漢字 LINK', cursor=[0, 42])

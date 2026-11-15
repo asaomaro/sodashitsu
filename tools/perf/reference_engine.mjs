@@ -82,7 +82,7 @@ for(let i=0;i<panes;i++){
 const histories=sessions.map(m=>m.term.buffer.normal.baseY);
 const firstLine=sessions[0].term.buffer.normal.getLine(0).translateToString(true);
 const normal=sessions[0].term.buffer.normal;
-console.log(JSON.stringify({schemaVersion:1,implementation:'reference',panes,profile:Number(profile),state,columns:132,rows:43,scrollback:5000,histories,inputBytes:Buffer.byteLength(input),firstLine,cursor:[normal.cursorX,normal.cursorY],alternateActive:sessions[0].term.buffer.active.type==='alternate'}));
+console.log(JSON.stringify({schemaVersion:2,implementation:'reference',panes,profile:Number(profile),state,columns:132,rows:43,scrollback:5000,histories,inputBytes:Buffer.byteLength(input),firstLine,cursor:[normal.cursorX,normal.cursorY],alternateActive:sessions[0].term.buffer.active.type==='alternate'}));
 const control=createInterface({input:process.stdin});
 control.on('line',line=>{
  if(line==='gc'){global.gc();global.gc();console.log(JSON.stringify({phase:'postGC'}));}

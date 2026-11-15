@@ -53,7 +53,7 @@ def main():
         parser.error('Linux proc required')
     artifacts = {role: {'path': str(path.resolve()), 'sha256': digest(path)}
                  for role, path in [('baseline', args.baseline), ('candidate', args.candidate)]}
-    settings = {'panes': [1] if args.smoke else [9, 32], 'profiles': [6, 11], 'states': ['history', 'rich'],
+    settings = {'panes': [1] if args.smoke else [9, 32], 'profiles': ['native'], 'states': ['history', 'rich'],
                 'repetitions': 1 if args.smoke else 3, 'columns': 132, 'rows': 43, 'scrollback': 5000,
                 'smoke': args.smoke, 'historyInputSha256': hashlib.sha256(INPUT).hexdigest(),
                 'richInputSha256': hashlib.sha256(RICH_INPUT).hexdigest(),
@@ -72,7 +72,7 @@ def main():
                     for repetition in range(settings['repetitions']):
                         order = ['baseline', 'candidate'] if repetition % 2 == 0 else ['candidate', 'baseline']
                         for role in order:
-                            command = [artifacts[role]['path'], str(panes), str(profile), state]
+                            command = [artifacts[role]['path'], str(panes), state]
                             trial = run_trial(command, 'candidate', panes, profile, state, repetition, args.smoke)
                             trial['comparisonRole'] = role
                             record['trials'].append(trial)

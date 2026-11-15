@@ -1,0 +1,23 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.15s
+     Running tests/native_width.rs (target/debug/build/sodashitsu-terminal/6ea9f8320638ce39/out/native_width-6ea9f8320638ce39)
+
+running 3 tests
+test standard_unicode_combining_wide_and_current_emoji ... ok
+test admission_rejections_leave_state_and_accounting_unchanged ... ok
+test split_input_and_resize_checkpoint_preserve_both_buffers ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/f2b448c87f7beda7/out/response_role-f2b448c87f7beda7)
+
+running 5 tests
+test constructors_keep_owner_default ... ok
+test replica_still_enforces_finite_admission_budgets ... ok
+test role_survives_partial_parser_checkpoint_context_notify_resize_and_reset ... ok
+test native_input_state_matches_across_owner_replica_and_split_checkpoint ... ok
+test replicas_suppress_all_query_families_without_response_poison ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

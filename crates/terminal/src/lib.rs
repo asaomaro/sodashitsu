@@ -7,7 +7,6 @@ mod query;
 mod view;
 pub use metadata::Metadata;
 pub use query::{Appearance, CwdPlatform, HexColor, Palette, QueryContext};
-mod widths;
 pub use view::{Attributes, BufferView, CellData, CellRef, Color, Projection, View};
 
 use alacritty_terminal::{
@@ -28,13 +27,6 @@ pub enum ResponseRole {
     #[default]
     Owner,
     Replica,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WidthProfile {
-    #[default]
-    Mirror6,
-    Replica11,
 }
 
 /// Limits for a finite input session, not configuration for a live pane.
@@ -59,7 +51,6 @@ pub struct Config {
     pub cols: usize,
     pub rows: usize,
     pub scrollback: usize,
-    pub width: WidthProfile,
     pub limits: Limits,
 }
 impl Default for Config {
@@ -68,7 +59,6 @@ impl Default for Config {
             cols: 132,
             rows: 43,
             scrollback: 5000,
-            width: WidthProfile::Mirror6,
             limits: Limits::default(),
         }
     }
@@ -262,10 +252,6 @@ impl Session {
             events.clone(),
         );
         term.enable_mirror_queries();
-        term.set_compatibility_width(match config.width {
-            WidthProfile::Mirror6 => widths::mirror,
-            WidthProfile::Replica11 => widths::replica,
-        });
         Ok(Self {
             config,
             initial_context: context,
@@ -491,7 +477,6 @@ mod tests {
                 operations: 2,
                 allocated_cells: 200,
             },
-            ..Config::default()
         };
         let mut s = Session::new(config).unwrap();
         s.write("ab").unwrap();

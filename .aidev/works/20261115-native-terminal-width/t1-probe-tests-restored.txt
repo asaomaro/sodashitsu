@@ -1,0 +1,18 @@
+test_changed_width_addon_is_rejected_before_launch_or_result_creation (test_terminal_engine_memory.RunnerTests.test_changed_width_addon_is_rejected_before_launch_or_result_creation) ... ok
+test_closed_child_stdin_cannot_erase_ready_and_collector_evidence (test_terminal_engine_memory.RunnerTests.test_closed_child_stdin_cannot_erase_ready_and_collector_evidence) ... ok
+test_failed_collector_fragment_is_retained_and_never_summarized (test_terminal_engine_memory.RunnerTests.test_failed_collector_fragment_is_retained_and_never_summarized) ... ok
+test_gc_phases_and_repetition_medians_are_kept_separate (test_terminal_engine_memory.RunnerTests.test_gc_phases_and_repetition_medians_are_kept_separate) ... ok
+test_native_ready_rejects_old_handshake_and_width_selection (test_terminal_engine_memory.RunnerTests.test_native_ready_rejects_old_handshake_and_width_selection) ... ok
+test_observation_types_and_real_history_cannot_be_faked (test_terminal_engine_memory.RunnerTests.test_observation_types_and_real_history_cannot_be_faked) ... ok
+test_paired_stats_keep_artifact_roles_and_repetitions_distinct (test_terminal_engine_memory.RunnerTests.test_paired_stats_keep_artifact_roles_and_repetitions_distinct) ... ok
+test_partial_stdout_timeout_and_eof_are_collected_and_reaped (test_terminal_engine_memory.RunnerTests.test_partial_stdout_timeout_and_eof_are_collected_and_reaped) ... ok
+test_pinned_imports_keep_measured_artifacts_when_package_links_change (test_terminal_engine_memory.RunnerTests.test_pinned_imports_keep_measured_artifacts_when_package_links_change) ... ok
+test_previous_output_is_never_replaced (test_terminal_engine_memory.RunnerTests.test_previous_output_is_never_replaced) ... ok
+test_ready_cost_records_are_process_counters_not_idle_sample_cpu (test_terminal_engine_memory.RunnerTests.test_ready_cost_records_are_process_counters_not_idle_sample_cpu) ... ok
+test_rich_ready_requires_actual_combining_text_and_encoded_input_bytes (test_terminal_engine_memory.RunnerTests.test_rich_ready_requires_actual_combining_text_and_encoded_input_bytes) ... ok
+test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures (test_terminal_engine_memory.RunnerTests.test_unsuccessful_exit_and_bad_gc_acknowledgment_are_failures) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.463s
+
+OK

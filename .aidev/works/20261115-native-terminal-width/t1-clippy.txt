@@ -1,0 +1,14 @@
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+error: struct update has no effect, all the fields in the struct have already been specified
+   --> crates/terminal/src/lib.rs:480:15
+    |
+480 |             ..Config::default()
+    |               ^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_update
+    = note: `-D clippy::needless-update` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_update)]`
+
+error: could not compile `sodashitsu-terminal` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

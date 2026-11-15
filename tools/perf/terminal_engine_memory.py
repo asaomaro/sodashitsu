@@ -60,13 +60,21 @@ def validate_ready(ready, implementation, panes, profile, state):
         raise ProtocolError('unknown scenario')
     populated = state != 'empty'
     expected = {
-        'schemaVersion': 1, 'implementation': implementation, 'panes': panes,
-        'profile': profile, 'state': state, 'columns': 132, 'rows': 43, 'scrollback': 5000,
+        'schemaVersion': 2, 'implementation': implementation, 'panes': panes,
+        'state': state, 'columns': 132, 'rows': 43, 'scrollback': 5000,
         'histories': [5000 if populated else 0] * panes,
         'inputBytes': {'empty': 0, 'history': len(INPUT), 'rich': len(RICH_INPUT)}[state],
         'firstLine': {'empty': '', 'history': 'x' * 120, 'rich': 'e\u0301漢字 LINK'}[state],
         'cursor': [0, 42 if populated else 0], 'alternateActive': False,
     }
+    if implementation == 'candidate':
+        expected['widthSource'] = 'unicode-width'
+        if 'profile' in ready:
+            raise ProtocolError('native candidate must not select a width profile')
+    elif implementation == 'reference':
+        expected['profile'] = profile
+    else:
+        raise ProtocolError('unknown implementation')
     # JSON true compares equal to Python 1; compare canonical JSON to retain exact types.
     for key, value in expected.items():
         if json.dumps(ready.get(key), sort_keys=True) != json.dumps(value, sort_keys=True):
@@ -200,7 +208,7 @@ def main():
             parser.error('reference dependency artifact differs from manifest')
     candidate = args.candidate.resolve()
     settings = {'columns': 132, 'rows': 43, 'scrollback': 5000, 'panes': [1] if args.smoke else [1, 9, 32],
-                'profiles': [6, 11], 'states': ['empty', 'history'] + (['rich'] if args.rich else []),
+                'profiles': [6, 11], 'candidateWidthSource': 'unicode-width', 'states': ['empty', 'history'] + (['rich'] if args.rich else []),
                 'repetitions': 1 if args.smoke else 3, 'smoke': args.smoke,
                 'sampleCount': 2 if args.smoke else 5, 'intervalSeconds': .05 if args.smoke else .1,
                 'warmupSeconds': .05 if args.smoke else .2, 'inputSha256': hashlib.sha256(INPUT).hexdigest(),
@@ -231,7 +239,8 @@ def main():
                         for implementation in order:
                             command = (['node', '--expose-gc', str(args.reference_child.resolve())]
                                        if implementation == 'reference' else [str(candidate)])
-                            command += [str(panes), str(profile), state]
+                            command += ([str(panes), str(profile), state] if implementation == 'reference'
+                                        else [str(panes), state])
                             trial = run_trial(command, implementation, panes, profile, state, repetition, args.smoke)
                             record['trials'].append(trial)
                             args.out.write_text(json.dumps(record, indent=2) + '\n')
