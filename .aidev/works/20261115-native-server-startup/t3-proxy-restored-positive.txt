@@ -1,0 +1,3 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.62s
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass

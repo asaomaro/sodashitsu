@@ -125,3 +125,29 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 exact bytes restored
 SHA256 7dc41d3411cd0776aaac698d43c9526883e5df561f51d1b4d90c36bdfaa47bc9
 ```
+
+## T3 production入口と資料
+release soda/sodactlをbuildし、scripts/smoke_server.pyで実CLI+HTTP+WS/失効とnormal restart/offline rotation/duplicate owner/SIGTERM/crash restart/不正非上書き/LAN拒否/no-proxyを確認、exit0。artifact hash/sourceHead60f6ff7はt3-production-artifacts.json。旧source/state/credentialは使用しない。current configを15入口へ直接更新、server-runtime.md/認証/README/親進捗を同期。Python構文/shell構文/diff check成功。
+
+正式製品性能・他OS・TLS/LAN・PTY/Vue未完了。外部committed smoke/fresh finalはT4。
+
+## T3 no-proxy試験の強化
+cross R1should1を修正前にreport。NO_PROXY/no_proxyを空にし、HTTP/HTTPS/ALL proxyの大小文字をすべて試験所有の未listen portへ固定。release positive成功。CLIの.no_proxy()だけを一時削除し再build→smoke1（login NetworkError、期待0）を確認。exact bytes復元/再build→smoke0。負対照中は他build/test/編集/reviewer作業を並行しない。product sourceは60f6ff7へexact復元済み。
+
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.67s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_server.py", line 75, in <module>
+    session=cli('login',url,token=token);assert len(session)==43
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_server.py", line 27, in cli
+    assert p.returncode==expected,(action,p.returncode,p.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('login', 1, '{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}\n')
+```
+
+```text
+exact bytes restored
+SHA256 0610ffd5da97dbae408124a1e411ccaa53f1fd56d6c9e3611c09dd772f5ad6fd
+```

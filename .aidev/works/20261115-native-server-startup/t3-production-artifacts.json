@@ -1,0 +1,16 @@
+{
+  "sourceHead": "60f6ff7ec9535f4c40c320ac698ba6d79d52a333",
+  "productSourceMatchesHead": true,
+  "profile": "release",
+  "formalPerformanceMeasured": false,
+  "artifacts": {
+    "target/release/soda": {
+      "bytes": 3739336,
+      "sha256": "9924a2a89711f1e1484dd8e2e42068f0546bd4dd1e8037959c644af892536424"
+    },
+    "target/release/sodactl": {
+      "bytes": 3077344,
+      "sha256": "d1257ab53ca3c2a68b48baa6aa1a42ea2aa21cce681e5b28c8dd0d1951fdd82d"
+    }
+  }
+}

@@ -16,7 +16,7 @@ accepted actor/IOとserver lease、pending upgrade/失効/closing、Host-Origin/
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
       点検: exact flag/secret env/URL/期限/response cap、ready/first token/normal restart/offline reset/duplicate owner/signalsとdebug既存機能、重要taskcheck/local commit
-- [ ] T3: production smokeと利用手順/親進捗を同期
+- [x] T3: production smokeと利用手順/親進捗を同期
       対象: scripts/smoke/new smoke_server.py（または同等の実process current fixture）、.aidev/config.yml new --server入口、docs new server-runtime.md/現server-auth.md/README/migration progress/親tasks、現work検証証跡
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5

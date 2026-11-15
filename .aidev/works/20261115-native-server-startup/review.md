@@ -9,3 +9,8 @@
 - T2 root: manager JoinErrorを消費して二度目waitをClosedへ。専用unitとfix-only負対照（旧版panic）/復元/正対照を追加。[conv:regression-negative-control]
 
 - T2 R2 native_rpc_taskcheck: CHECK: ok / FINDINGS: 0。canonical env/Set-Cookieとmanager error待機の修正差分を再点検。
+
+## cross
+- R1 should: production no-proxy試験がNO_PROXY/no_proxyを継承していたので空へ固定。proxy大小文字6変数を、試験がbindして保持する未listen loopback portへ固定。実proxyへ接触せず例外による偽成功を防ぐ。[conv:-]
+
+- cross R2 native_rpc_taskcheck: CHECK: ok / FINDINGS: 0。隔離proxy条件と検出力/復元の修正差分を確認。

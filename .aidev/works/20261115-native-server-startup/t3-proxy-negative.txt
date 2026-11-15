@@ -1,0 +1,10 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.67s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_server.py", line 75, in <module>
+    session=cli('login',url,token=token);assert len(session)==43
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_server.py", line 27, in cli
+    assert p.returncode==expected,(action,p.returncode,p.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('login', 1, '{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}\n')
