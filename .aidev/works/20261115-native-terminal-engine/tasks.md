@@ -16,7 +16,7 @@ Compact Cell/rare ownershipとRow safe swapを必ず保持。string途中/overfl
       依存: T1
       AC: AC1, AC2, AC3
       点検: root旧API/quirk/残存artifact/Cell所有監査、static/fmt/release端末/現行probe3scenario、cross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現worktest-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3

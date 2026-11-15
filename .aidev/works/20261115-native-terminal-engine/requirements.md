@@ -24,9 +24,9 @@ owned VTE/kernelのxterm opt-in/Params/hook/Mirror events/状態quirk、facade q
 - F6: full/autonomous aidev、root実装/一次資料照合、重要taskcheck/cross/fresh final/committed外部smoke、task別local commit、途中pushなし、元repo/稼働環境/実state不変更。
 
 ## 完了条件
-- [ ] AC1: 製品sourceに旧xterm opt-in/Params/Mirror adapter/legacy alias/JS quirkへの実行依存がなく、全consumerがcurrent native経路を使う。残るdead artifact cleanup範囲を明記。
-- [ ] AC2: native正負入力・Unicode/属性/リンク/モード/両buffer/history/resize/部分入力/取消/overflow回復/checkpoint/Cell16byteが通る。旧oracle一致を現在の受入に使わない。
-- [ ] AC3: 現在の色/実pixel/明暗/query/typed metadataとOwnerReplica/有限予算が通り、全consumer static/production端末とprobe/外部smoke/独立review/local着地に成功。親T3と全製品は未完了として継続する。
+- [x] AC1: 製品sourceに旧xterm opt-in/Params/Mirror adapter/legacy alias/JS quirkへの実行依存がなく、全consumerがcurrent native経路を使う。残るdead artifact cleanup範囲を明記。
+- [x] AC2: native正負入力・Unicode/属性/リンク/モード/両buffer/history/resize/部分入力/取消/overflow回復/checkpoint/Cell16byteが通る。旧oracle一致を現在の受入に使わない。
+- [x] AC3: 現在の色/実pixel/明暗/query/typed metadataとOwnerReplica/有限予算が通り、全consumer static/production端末とprobe/外部smoke/独立review/local着地に成功。親T3と全製品は未完了として継続する。
 
 ## 未確定事項 / 調査
 rootがupstream pinned native sourceとowned差分、全query/metadata/shape/probe consumer、VT/OSC/progress/appearanceの一次仕様を直読して境界と現行typed model/予算/エラー/resetをdesign/architectureで確定する。責務を跨ぐためarchitectureを実施する。

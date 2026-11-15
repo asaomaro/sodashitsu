@@ -13,3 +13,6 @@
 - [must] C0 LF/VT/FFがLNMを反映する通常newlineに接続されていない。mode20設定/解除とESC Dの区別を手製回帰試験にし、通常newlineへ直接結線する。根拠 third_party/vte/src/ansi.rs execute [conv:regression-negative-control]
 
 独立context native_engine_final。指摘1件のためcodingへ差戻し。
+
+## ラウンド2（fresh final修正再review）
+独立native_engine_final: CHECK: ok / FINDINGS: 0。R1 LNM接続とnative正負/production smoke/現在docsの修正差分を確認、未解決指摘なし。rootはAC1–3のnative直接経路/通常機能/有限所有と証跡を照合、coverage3/3 gap0。

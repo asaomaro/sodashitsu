@@ -174,3 +174,18 @@ error: test failed, to rerun pass `-p sodashitsu-terminal --test native_engine`
 exact bytes restored
 SHA256 8cca592875ac04733497042ccde474c7c260304932ba101abdffe0555af49735
 ```
+
+## LNM修正後の検証
+- terminal current35件/失敗0、全consumer compile/clippy/fmt成功。既存Cell所有9件はstorage不変更のため再実行なし。
+- 修正commit b200af0を/tmp/soda-native-lnm-external-9jkldny6/worktreeでterminal release再build+起動。root config exact復元/SHA一致。影響ない13入口は7bcc783の14入口成功を採用し、全体を理由なく繰り返さない。
+
+```text
+smoke: 20261115-native-terminal-engine
+$ cd /tmp/soda-native-lnm-external-9jkldny6/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+smoke: pass (exit 0)
+```
+
+fresh final R2修正差分再review待ち。未検証穴と旧artifact次leaf範囲は不変。
+
+最終判定: fresh final R2ゼロ、AC1–3 pass。現leafをlocal着地し、親T3の旧artifact cleanupを継続する。

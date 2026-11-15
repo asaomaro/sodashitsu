@@ -27,7 +27,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T2
       AC: AC2, AC5, AC14, AC16, AC17
       点検: compact Cell保持、xterm profile/quirk除去、native byte/応答/状態、残存compat処理inventoryを独立点検
-      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。幅leaf外部14smoke/fresh final通過。d8fbec4でstate/query/parser/metadataの旧経路・aliasを削除しnative型へ直接接続。current34試験/Cell所有9/全consumer compile/clippyとpixel積/画面消去の負対照・復元、T1再点検成功。現leaf外部smoke/fresh finalと未使用旧tools/fixture/hashpatch包括削除は進行中
+      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。幅leaf外部14smoke/fresh final通過。d8fbec4でstate/query/parser/metadataの旧経路・aliasを削除しnative型へ直接接続。current34試験/Cell所有9/全consumer compile/clippyとpixel積/画面消去の負対照・復元、T1再点検成功。native engine leafも35試験/外部14入口+LNM修正端末再smoke/fresh final R2ゼロで完了。未使用旧tools/fixture/hashpatch包括削除が残る
 - [ ] T4: 新規起動できるnative serverを実装する（N1）
       対象: server binary、domain/persist/auth、HTTP/WS、ready/CLI/bootstrap/current config
       依存: T1, T2, T3

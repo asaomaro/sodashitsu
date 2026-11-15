@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-lnm-external-9jkldny6/worktree",
+  "product_head": "b200af0f31cee2d5ca581c8a51843c7dcc672bba",
+  "config_original_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 1,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575"
+}

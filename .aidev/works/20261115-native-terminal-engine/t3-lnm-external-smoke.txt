@@ -1,0 +1,4 @@
+smoke: 20261115-native-terminal-engine
+$ cd /tmp/soda-native-lnm-external-9jkldny6/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+smoke: pass (exit 0)
