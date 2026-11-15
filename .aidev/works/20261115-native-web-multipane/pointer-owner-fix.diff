@@ -1,0 +1,16 @@
+--- baseline/PaneLayout.vue
++++ fixed/PaneLayout.vue
+@@ -42,8 +42,11 @@
+  if(length>0)preview.value={id:drag.node.id,ratio:clamp(position/length)};event.preventDefault();event.stopPropagation();
+ }
+ function down(event:PointerEvent,divider:Divider){
+- if(props.disabled||event.button!==0)return;cancel();pointer=event.pointerId;drag=divider;captured=event.currentTarget as HTMLElement;
+- captured.focus();captured.setPointerCapture(pointer);event.preventDefault();event.stopPropagation();
++ if(props.disabled||event.button!==0)return;cancel();const target=event.currentTarget as HTMLElement;
++ // focus() synchronously blurs the previous separator, whose cancel handler
++ // must run before this gesture takes ownership of pointer capture.
++ target.focus();pointer=event.pointerId;drag=divider;captured=target;
++ target.setPointerCapture(pointer);event.preventDefault();event.stopPropagation();
+ }
+ function up(event:PointerEvent){if(pointer!==event.pointerId)return;event.preventDefault();event.stopPropagation();commit();}
+ function key(event:KeyboardEvent,divider:Divider){

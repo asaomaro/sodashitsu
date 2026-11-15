@@ -1,26 +1,43 @@
 <script setup lang="ts">
-import { computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch } from 'vue';
+import { computed,nextTick,onBeforeUnmount,onMounted,ref,shallowReactive,shallowRef,watch } from 'vue';
 import { Client,type Phase,OperationError } from './client';
-import type { Document,PaneStatus,UUID } from './protocol';
+import type { Document,PaneStatus,UUID,Layout } from './protocol';
 import type { WorkspaceEdit } from './workspace';
 import LoginView from './components/LoginView.vue';
-import TerminalPane from './components/TerminalPane.vue';
+import PaneView from './components/PaneView.vue';
+import PaneLayout from './components/PaneLayout.vue';
+import { ResizeScheduler } from './resize';
 import WorkspaceTabs from './components/WorkspaceTabs.vue';
 type Modal='create'|'delete'|'stop'|'add_tab'|'split_right'|'split_down'|'rename_tab'|'rename_pane'|'close_tab'|'close_pane';
 interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean}
-const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),status=shallowRef<PaneStatus|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false),title=ref(''),autoFocus=ref(true);
-const terminal=ref<InstanceType<typeof TerminalPane>>(),createButton=ref<HTMLButtonElement>(),dialog=ref<HTMLDialogElement>(),cwdInput=ref<HTMLInputElement>(),nameInput=ref<HTMLInputElement>(),cancelButton=ref<HTMLButtonElement>();
+const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false);
+const views=shallowReactive(new Map<UUID,InstanceType<typeof PaneView>>()),titles=shallowReactive(new Map<UUID,string>());
+const terminal=computed(()=>selected.value?views.get(selected.value):undefined),status=computed(()=>selected.value?statuses.get(selected.value)??null:null),title=computed(()=>selected.value?titles.get(selected.value)??'':'');
+const statuses=shallowReactive(new Map<UUID,PaneStatus>());
+const createButton=ref<HTMLButtonElement>(),dialog=ref<HTMLDialogElement>(),cwdInput=ref<HTMLInputElement>(),nameInput=ref<HTMLInputElement>(),cancelButton=ref<HTMLButtonElement>();
 const modal=ref<Modal|null>(null),target=ref<Target|null>(null),cwd=ref(''),shell=ref('/bin/sh'),label=ref('');
 let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRevision=0,closedFocusRevision=0;
-const messages:Record<string,string>={target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
+const messages:Record<string,string>={view_changed:'表示するペインが変わりました。入力先を確認し、端末を選んでから入力してください。',target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
-const client=new Client({phase:value=>{phase.value=value;},state:value=>{state.value=value;},status:(pane,value)=>{if(pane===selected.value)status.value=value;},notice:show,render:async snapshot=>{
- title.value=snapshot.header.metadata.title;await nextTick();const view=terminal.value;if(!view)return false;await view.apply(snapshot);return view===terminal.value;
+let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
+const client=new Client({phase:value=>{phase.value=value;},state:value=>{state.value=value;},status:(pane,value)=>{if(value)statuses.set(pane,value);else{statuses.delete(pane);titles.delete(pane);}},notice:show,render:async snapshot=>{
+ const pane=snapshot.header.pane_id;await nextTick();const view=views.get(pane);if(!view)return false;
+ titles.set(pane,snapshot.header.metadata.title);return view.apply(snapshot);
 }});
+const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),error=>client.report(error));
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));
 const ready=computed(()=>phase.value==='ready');
+const visible=computed(()=>current.value?(current.value.tab.zoomed_pane_id?[current.value.tab.zoomed_pane_id]:layoutPanes(current.value.tab.layout)):[]);
+const visibleKey=computed(()=>visible.value.join(','));
+function layoutPanes(node:Layout):UUID[]{return node.kind==='pane'?[node.pane_id]:[...layoutPanes(node.first),...layoutPanes(node.second)];}
+const displayLayout=computed<Layout|null>(()=>current.value?(current.value.tab.zoomed_pane_id?{kind:'pane',pane_id:current.value.tab.zoomed_pane_id}:current.value.tab.layout):null);
+function paneOf(id:UUID){return current.value?.tab.panes.find(pane=>pane.id===id);}
+function registerView(id:UUID,view:unknown){if(view)views.set(id,view as InstanceType<typeof PaneView>);else views.delete(id);}
+watch(()=>[visibleKey.value,phase.value,...[...statuses].map(([pane,status])=>pane+'/'+status.run_id+'/'+status.status)].join('|'),()=>{
+ const owners=new Map<UUID,UUID>();if(ready.value)for(const pane of visible.value){const status=statuses.get(pane);if(status?.run_id&&status.status==='running')owners.set(pane,status.run_id);}resizeQueue.view(owners);
+});
 const running=computed(()=>ready.value&&status.value?.status==='running');
 const tabIndex=computed(()=>current.value?.workspace.tabs.findIndex(t=>t.id===current.value?.tab.id)??-1);
 const phaseLabel=computed(()=>({auth_required:'ログインが必要です',connecting:'接続中',ready:'接続済み',reconnecting:'再接続中',protocol_error:'更新エラー',offline:'未接続'})[phase.value]);
@@ -35,8 +52,21 @@ function focusUI(){
 }
 function restoreOpener(){if(usable(opener))opener.focus();else focusUI();}
 async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
- const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest;autoFocus.value=focusTerminal;selected.value=pane;title.value='';
- try{await client.view(pane?[pane]:[],pane);status.value=pane?client.statuses.get(pane)??null:null;await nextTick();if(focusTerminal&&request===selectionRequest)terminal.value?.focus();}catch(error){
+ const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
+ try{
+  if(pane&&!items.value.some(item=>item.pane.id===pane))await client.refreshState();
+  if(request!==selectionRequest)return;
+  let item=items.value.find(item=>item.pane.id===pane);
+  if(pane&&!item)throw new OperationError('not_found');
+  if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane){
+   if(!user){pane=item.tab.zoomed_pane_id;item=items.value.find(item=>item.pane.id===pane);}
+   else{await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});await client.refreshState();if(request!==selectionRequest)return;}
+  }
+  selected.value=pane;
+  requestedView=visibleKey.value+'/'+(pane??'');
+  await client.view(visible.value,pane&&visible.value.includes(pane)?pane:null);await nextTick();
+  if(focusTerminal&&request===selectionRequest&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();
+ }catch(error){
   if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){
    const candidates=items.value.filter(item=>item.pane.id!==pane),next=recover?(candidates.find(item=>item.pane.id===previous)??candidates[0])?.pane.id??null:null;
    await choose(next,focusTerminal,false,false);
@@ -44,13 +74,26 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
   client.report(error);
  }
 }
-function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.focused_pane_id,false);}
+function activate(pane:UUID,focus:boolean){if(pane!==selected.value||focus)void choose(pane,focus);}
+function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.zoomed_pane_id??tab.focused_pane_id,false);}
+watch(visibleKey,()=>{
+ if(selected.value&&current.value&&!visible.value.includes(selected.value)){
+  show('view_changed');void choose(visible.value[0]??null,false,false);return;
+ }
+ const key=visibleKey.value+'/'+(selected.value??'');if(key===requestedView)return;requestedView=key;
+ void client.view(visible.value,selected.value&&visible.value.includes(selected.value)?selected.value:null).catch(error=>client.report(error));
+});
 watch(items,values=>{
  if(selected.value&&values.some(i=>i.pane.id===selected.value))return;
  const focus=state.value?.snapshot.focus?.pane_id;const next=values.find(i=>i.pane.id===focus)?.pane.id??values[0]?.pane.id??null;
  void choose(next,true,false).then(()=>{if(!next)focusUI();});
 });
-watch(phase,value=>{if(value==='auth_required'&&modal.value)closeModal(false);});
+watch(phase,value=>{
+ if(value==='auth_required'){reconnectFocus=null;if(modal.value)closeModal(false);}
+ if(value==='reconnecting'&&selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
+ if(value==='ready'&&reconnectFocus){const intent=reconnectFocus;reconnectFocus=null;if(selected.value===intent.pane&&focusRevision===intent.revision)void choose(intent.pane,true,false);}
+});
+function reconnect(){if(selected.value)reconnectFocus={pane:selected.value,revision:focusRevision};void client.start();}
 async function login(token:string){loginBusy.value=true;notice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
 async function logout(){try{await client.logout();}catch(error){client.report(error);}}
 function openModal(kind:Modal){
@@ -102,7 +145,7 @@ async function confirm(){
   }
   completed=true;const wasOpen=modal.value===kind;
   if(wasOpen)closeModal(false);
-  if(pane&&revision===selectionRevision&&ready.value&&(wasOpen||focusRevision===closedFocusRevision)){autoFocus.value=true;focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
+  if(pane&&revision===selectionRevision&&ready.value&&(wasOpen||focusRevision===closedFocusRevision)){focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
   else if(!wasOpen)notice.value='操作が完了しました。一覧を更新しました。';
  }catch(error){
   if(kind==='close_tab'&&t&&error instanceof OperationError&&error.code==='conflict'){
@@ -130,16 +173,17 @@ async function moveTab(delta:number){
  const anchor=delta<0?c.workspace.tabs[index-1]!.id:c.workspace.tabs[index+2]?.id??null;
  let moved=false;pending.value=true;notice.value='';try{await client.edit({op:'move_tab',tab_id:c.tab.id,before_id:anchor});moved=true;}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(revision===selectionRevision&&focusBefore===focusRevision){if(moved)document.getElementById(`tab-${c.tab.id}`)?.focus();else if(usable(focused))focused.focus();}}
 }
-async function start(){if(!selected.value||pending.value)return;const pane=selected.value,revision=selectionRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&ready.value)terminal.value?.focus();}}
-function input(bytes:Uint8Array){try{client.input(selected.value!,bytes);}catch(error){client.report(error);}}
-function resize(cols:number,rows:number,w:number,h:number){void client.resize(selected.value!,status.value!.run_id!,cols,rows,w,h).catch(error=>client.report(error));}
-const focusChanged=(event:FocusEvent)=>{focusRevision++;if(pending.value&&modal.value===null&&!(event.target as HTMLElement)?.closest('.terminal-host'))autoFocus.value=false;};
-onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('focusin',focusChanged);client.dispose();});
+async function start(){if(!selected.value||pending.value)return;const pane=selected.value,revision=selectionRevision,focusBefore=focusRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();}}
+function input(pane:UUID,bytes:Uint8Array){try{client.input(pane,bytes);}catch(error){client.report(error);}}
+async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
+async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;}}
+const focusChanged=()=>{focusRevision++;};
+onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('focusin',focusChanged);resizeQueue.dispose();client.dispose();views.clear();});
 </script>
 <template>
   <LoginView v-if="phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="client.start()" :disabled="phase==='connecting'">再接続</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <div class="workspace-body">
       <aside class="sidebar"><div class="section-label">ワークスペース</div><button ref="createButton" class="create-workspace" :disabled="!ready||pending" @click="openModal('create')">＋ 新規作成</button>
@@ -154,10 +198,10 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
           <button class="quiet" :disabled="!ready||pending" @click="openModal('rename_tab')">タブ名を変更</button><button class="quiet" :disabled="!ready||pending" @click="openModal('rename_pane')">ペイン名を変更</button>
           <button class="quiet" :disabled="!ready||pending||tabIndex<1" @click="moveTab(-1)">タブを前へ</button><button class="quiet" :disabled="!ready||pending||tabIndex===current.workspace.tabs.length-1" @click="moveTab(1)">タブを後へ</button>
           <button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_pane')">ペインを閉じる</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_tab')">タブを閉じる</button>
-          <div class="pane-picker"><label for="tab-pane-select">このタブのペイン（選択して表示）</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
+          <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||current.pane.label||current.pane.shell}}</strong><small>{{current.pane.cwd}} · {{statusLabel}}</small></div><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
-        <TerminalPane v-if="status?.run_id&&selected" ref="terminal" :key="selected+status.run_id" :enabled="running" :blocked="modal!==null||pending" :auto-focus="autoFocus" @input="input" @resize="resize" @notice="show" @escape-u-i="focusUI" />
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||current.pane.label||current.pane.shell}}</strong><small>{{current.pane.cwd}} · {{statusLabel}}</small></div><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
+        <div v-if="displayLayout" class="pane-layout-scroll"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :status="statuses.get(id)??null" :active="selected===id" :blocked="!ready||modal!==null||pending" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>
         </section>

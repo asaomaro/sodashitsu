@@ -13,7 +13,7 @@
 - F3: `web/src/client.ts::open/receive/select` は1model/1selected/1status、ordered consumerがpaint待ち後ACK。受信128frame/20MiB、pending32、control80ms間隔、paint2.5秒、query5秒。64controlを一斉enqueueするとbusyになる。
 - F4: `web/src/protocol.ts::TerminalModel` はpane/run照合、transaction16MiB、snapshot保持と差分参照を所有。`TerminalPane.vue::apply` はmount後write完了を待つ。現在Appはoptional component参照でapplyを呼ぶため、複数化では参照の存在と破棄世代を明示する必要がある。
 - F5: `TerminalPane.vue::allowed/fit/onMounted` はenable/paint/modal/activeElementを照合、IME/clipboard/mouse/端末modeを扱う。fitは単一Client.resizeへ通知し、初回paintでautoFocusする。`App.vue::choose` は1選択の購読を切替える。
-- F6: domain `Layout` はpaneまたはright/down split（UUID、ratio、first/second）。Tabのzoomed_pane_idはnullable。`domain/src/operations.rs` のresize_split/zoom_pane、`web/src/workspace.ts` の同操作がcurrent契約。ratioは0と1の間、zoomは全client共通の通常保存。focusは別clientから更新されうる。
+- F6: domain `Layout` はpaneまたはright/down split（UUID、ratio、first/second）。Tabのzoomed_pane_idはnullable。`crates/domain/src/operations.rs::Edit::{ResizeSplit,ZoomPane}` がcurrent契約（zoomの入力fieldはenabled）。`web/src/workspace.ts` はまだ両variantを定義しておらず、このleafでtyped variantを追加する。ratioは0と1の間、zoomは全client共通の通常保存。focusは別clientから更新されうる。
 
 ## UI規範の比較（root一次資料直読）
 | 規範 | 開く/確定/取消 | キー・focus | 採用判断 |

@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
 import type { Snapshot } from '../protocol';
-const props=defineProps<{enabled:boolean;blocked:boolean;autoFocus?:boolean}>();
+const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean}>();
 const emit=defineEmits<{input:[Uint8Array];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
@@ -16,7 +16,7 @@ const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&docum
 function send(value:string){if(allowed())emit('input',new TextEncoder().encode(value));}
 function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
 function fit(){
-  if(!term||!host.value||!snapshot||!props.enabled||props.blocked)return;
+  if(!term||!host.value||!snapshot||!props.resizable||props.blocked)return;
   const screen=host.value.querySelector('.xterm-screen')?.getBoundingClientRect(),box=host.value.getBoundingClientRect();
   if(!screen?.width||!screen.height||box.width<10||box.height<10)return;
   const cellWidth=screen.width/term.cols,cellHeight=screen.height/term.rows,limits=snapshot.header.limits;
@@ -34,7 +34,7 @@ function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
 async function apply(value:Snapshot){
   if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
   const first=snapshot===null;snapshot=value;await display.apply(value);
-  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=0;}scheduleFit();if(props.enabled&&props.autoFocus!==false)focus();}
+  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=props.enabled?0:-1;}scheduleFit();}
 }
 function focus(){if(painted.value&&!props.blocked)term?.focus();}
 function selectAll(){if(!painted.value)return;term?.selectAll();focus();}
@@ -93,7 +93,9 @@ onMounted(async()=>{
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
 });
-watch(()=>props.enabled,enabled=>{if(term)term.options.disableStdin=!enabled||!painted.value;if(enabled)scheduleFit();});
+watch(()=>props.enabled,enabled=>{if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
+watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
+watch(()=>props.blocked,blocked=>{if(!blocked)scheduleFit();});
 onBeforeUnmount(()=>{disposed=true;markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
 </script>
 <template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>

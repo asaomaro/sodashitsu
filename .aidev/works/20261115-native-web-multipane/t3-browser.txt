@@ -1,0 +1,91 @@
+$ playwright test
+
+Running 19 tests using 1 worker
+
+(node:2786883) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/19] tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+  1) tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for getByLabel('端末への入力', { exact: true })
+        2 × locator resolved to <textarea readonly tabindex="-1" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+          - unexpected value "inactive"
+        18 × locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+           - unexpected value "inactive"
+
+
+      26 |  await page.getByRole('button',{name:'ワークスペースを作成',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();
+      27 |  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);await page.getByLabel('起動するプログラム').fill(shell);await page.getByRole('button',{name:'作成して起動'}).click();
+    > 28 |  await expect(page.getByRole('dialog')).not.toBeVisible();await expect(page.getByLabel('端末への入力',{exact:true})).toBeFocused();
+         |                                                                                                                ^
+      29 | }
+      30 | const activePane=(page:Page)=>page.locator('.pane-surface[data-active=true]');
+      31 | const input=(page:Page)=>activePane(page).getByLabel('端末への入力',{exact:true});
+        at create (/workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:28:112)
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:44:2
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-login-cancel-shell-ca86b-d-focus-and-narrow-geometry/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-login-cancel-shell-ca86b-d-focus-and-narrow-geometry/error-context.md
+
+
+(node:2787224) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/19] tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+  2) tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process 
+
+    Test was interrupted.
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+
+    Call log:
+      - Expect "toBeFocused" getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for getByLabel('端末への入力', { exact: true })
+        2 × locator resolved to <textarea readonly tabindex="-1" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+          - unexpected value "inactive"
+        7 × locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+          - unexpected value "inactive"
+      - Test ended.
+
+
+      26 |  await page.getByRole('button',{name:'ワークスペースを作成',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();
+      27 |  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);await page.getByLabel('起動するプログラム').fill(shell);await page.getByRole('button',{name:'作成して起動'}).click();
+    > 28 |  await expect(page.getByRole('dialog')).not.toBeVisible();await expect(page.getByLabel('端末への入力',{exact:true})).toBeFocused();
+         |                                                                                                                ^
+      29 | }
+      30 | const activePane=(page:Page)=>page.locator('.pane-surface[data-active=true]');
+      31 | const input=(page:Page)=>activePane(page).getByLabel('端末への入力',{exact:true});
+        at create (/workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:28:112)
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:67:25
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-stop-cancel-new-ru-89f54--without-adopting-a-process/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-stop-cancel-new-ru-89f54--without-adopting-a-process/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry 
+  1 interrupted
+    tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process 
+  17 did not run

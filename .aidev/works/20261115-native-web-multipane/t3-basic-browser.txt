@@ -1,0 +1,11 @@
+$ playwright test --grep 'login, cancel|workspace tabs add'
+
+Running 2 tests using 1 worker
+
+(node:2788657) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/2] tests/browser.spec.ts:177:1 › workspace tabs add, split, name, reorder and close real panes
+  2 passed (13.4s)

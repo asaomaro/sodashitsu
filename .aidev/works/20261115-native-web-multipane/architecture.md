@@ -4,7 +4,7 @@
 ```mermaid
 flowchart LR
   Domain[Current domain layout / zoom] --> App
-  App --> Layout[Recursive PaneLayout]
+  App --> Layout[Recursive geometry / keyed PaneLayout]
   Layout --> PaneView
   PaneView --> TerminalPane
   App --> Client[Visible set / active input Client]
@@ -20,12 +20,12 @@ flowchart LR
 - Client: epoch、view revision、perPane entry、ordered receive、single control queueを所有。active切替はsynchronousに未送信inputを破棄。view変更を1reconcilerへ集約し、不要unsubscribe→entry解放→不足status/subscribeを逐次行う（status最大2許容だが初期実装は逐次でもよい）。64controlを一括queueしない。
 - TerminalModel: perPane sequence/rowsとretained論理payload量。pending fresh/headerも計上。Client全entry合計64MiBをapplyごとに確認。clearでpayloadゼロ。NativeDisplay/xtermの複製量や実heapとは区別し、hidden PaneViewをunmountする。
 - PaneView: status/run keyed TerminalPane。title・painted・ref所有。applyはrefがmount済みになってからawaitし、処理後も同じpane/run/componentならtrue。destroy時false。terminal初回自動focusを持たない。focus/activateをAppへemitし、Resize schedulerへpane付き最新寸法を渡す。
-- PaneLayout: Layout treeとpane slotを描画、splitごとのpointer/keyboard previewだけを所有。commit emits split UUID/ratio、cancelはAPI呼出なし。remote ratio/disabled/構造変更でpreview取消。ratio変更返信でfocusしない。
+- PaneLayout: Layout treeを再帰的に座標へ射影し、同じ親のpane UUID keyed leaf slotとsplit UUID keyed separatorを描画する。親splitのcollapse/zoomで生存paneがremountされない。pointer/keyboard previewを1操作だけ所有。commit emits split UUID/ratio、cancelはAPI呼出なし。remote ratio/disabled/構造変更でpreview取消。ratio変更返信でfocusしない。
 - App: document/current tab/visible/active・modal/accepted mutations・user selection/focus intentのみ。PaneView refs mapでrender routing。state_changedでvisible変化を先にmountしclient.viewをnextTick後に実行。remote focus-onlyは選択に無関係。remote zoomでhidden activeを可視paneへ非focus選択し通知。
 - resize scheduler: jobs Map<pane,{run,generation,size}>最大64、稼働2。latest上書き、view/remove/run更新は未送信job破棄。accepted requestの実結果は通知し自動再送しない。開始前Clientのvisible/run照合も必須。
 
 ## インターフェース / データモデル
-designのClient.view/status/render/explicit pane operationsを正典とする。PaneView exposes apply/focus/fit/selectAll/ready、PaneLayout emits resizeSplit。pane DOM wrapperはdata-pane-id/data-active、leaf見出しにUUID先頭・label。TerminalPane.enabledはrunningかつactive、resize用runningは別propとしinactive paneもfit可能。input eventを固定paneへrouteしClient active/run再照合する。
+designのClient.view/status/render/explicit pane operationsを正典とする。PaneView exposes apply/focus/fit/selectAll/ready、PaneLayout emits resizeSplit。pane DOM wrapperはdata-pane-id/data-active、leaf見出しにUUID先頭・label。TerminalPane.enabledはrunningかつactive、resize用runningは別propとしinactive paneもfit可能。最小leaf180x120を満たす座標を計算し、root ResizeObserverで寸法を追随する。input eventを固定paneへrouteしClient active/run再照合する。
 
 ## 処理フロー
 ```mermaid

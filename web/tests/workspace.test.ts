@@ -7,7 +7,7 @@ it('accepts current typed identities and exact true outcomes',()=>{
  expect(workspaceOutcome(add,{tab_id:T,pane_id:P})).toEqual({tab_id:T,pane_id:P});
  expect(workspaceOutcome(split,{pane_id:R,split_id:C})).toEqual({pane_id:R,split_id:C});
  for(const edit of [{op:'close_pane',pane_id:P},{op:'close_tab',tab_id:T,expected_pane_ids:null}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{closed:true})).toEqual({closed:true});
- for(const edit of [{op:'rename_pane',pane_id:P,label:null},{op:'rename_tab',tab_id:T,label:''},{op:'move_tab',tab_id:T,before_id:null}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{updated:true})).toEqual({updated:true});
+ for(const edit of [{op:'rename_pane',pane_id:P,label:null},{op:'rename_tab',tab_id:T,label:''},{op:'move_tab',tab_id:T,before_id:null},{op:'resize_split',split_id:C,ratio:0.48},{op:'zoom_pane',pane_id:P,enabled:true}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{updated:true})).toEqual({updated:true});
 });
 it('rejects missing, unknown, old identities, collisions and coerced success',()=>{
  for(const value of [{tab_id:T},{tab_id:T,pane_id:P,extra:1},{tab_id:'t-1',pane_id:P},{tab_id:P,pane_id:P},{tab_id:W,pane_id:P},{tab_id:T,pane_id:W},null])expect(()=>workspaceOutcome(add,value)).toThrow();

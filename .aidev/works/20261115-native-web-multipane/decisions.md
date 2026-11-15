@@ -14,3 +14,9 @@
 
 ## D5: T2 R2のstatus read待ちも中断する
 背景: R2 must1を修正前にreport。追加paneのstatus HTTPが止まると、既存draining paneの解除にも到達できなかった。決定: entry cancellationでstatus fetchのAbortControllerを中断しread待ちとのraceを解放する。理由: 不要な読み取りでACK期限を塞がない。影響: 実HTTPを無視するdeferred mockでも解除が進み、元のreadが遅く返っても購読/描画しないunitを追加。修正だけを外して失敗→SHA exact復元→91unit成功。catchでmalformed protocolのrejectを飲み込まないことも既存試験で維持。点検上限2回を増やさず、R2修正はcross/fresh finalで再点検する。R1版全19browser成功、R2版は再buildしてreconnect/firstpaint/late delete/attentionの4browser成功。実64view切替はT4必須。
+
+## D6: 生存paneのDOM所有をUUIDで固定する
+背景: nested flex slotの親splitがcollapseすると同じpaneでもcomponent pathが変わり、購読modelは生存しているのに新widgetが初回snapshotを受けず空になる構造上の危険がある。決定: native Layoutを再帰的に座標へ射影し、同じDOM親のUUID keyed leaf/componentを維持する。最小leaf180x120とResizeObserverで寸法を決め、ratio/zoom/keyboard/pointer previewはPaneLayoutが所有する。理由: layout変化だけでPTY/購読/widgetの所有を作り直さない。影響: design/architectureの内部配置を更新。current Rust ZoomPaneのfieldはenabled、resize_split/zoom_paneのTS variantは未定義だったため追加し、researchの既存実装の断定を訂正した（アンカーfileは正しかったがvariant確認の追加lookup1件）。Terminal初回自動focusを削除し、Appのuser selection/focus revisionだけで完了後focusを扱う。
+
+## D7: T3点検のpointer所有順序を修正
+背景: R1 must1を修正前にreport。別splitterのblurが新drag所有を消し、setPointerCaptureがTypeErrorになった。決定: 旧gesture cancel→新target.focus（旧blur完了）→新drag所有設定→captureの順にする。理由: blurによる取消を旧所有に閉じる。影響: 他splitterからdragして比率を保存、再dragをEscapeで戻す、UIキーがPTYへ出ないことを実browserへ追加。fix-only baselineへ戻しVue/Rustを再buildすると同試験が失敗、sourceとcompiled asset SHA exact復元→再build→positive成功。script/生ログ/SHAを保持。全20browserは19成功/1旧Tab順失敗後、拡大button追加に試験を追随しtargeted成功。最初のpartial20runはrequestedView重複抑止を調整したためexit130で中断し、合格数へ計上しない。

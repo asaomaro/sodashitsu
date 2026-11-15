@@ -7,7 +7,9 @@ export type WorkspaceEdit =
   | { op:'close_tab'; tab_id:UUID; expected_pane_ids:readonly UUID[]|null }
   | { op:'rename_pane'; pane_id:UUID; label:string|null }
   | { op:'rename_tab'; tab_id:UUID; label:string }
-  | { op:'move_tab'; tab_id:UUID; before_id:UUID|null };
+  | { op:'move_tab'; tab_id:UUID; before_id:UUID|null }
+  | { op:'resize_split'; split_id:UUID; ratio:number }
+  | { op:'zoom_pane'; pane_id:UUID; enabled:boolean };
 export type WorkspaceOutcome =
   | { tab_id:UUID; pane_id:UUID }
   | { pane_id:UUID; split_id:UUID }

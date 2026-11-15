@@ -1,0 +1,5 @@
+$ vue-tsc --noEmit && vite build
+src/App.vue(63,28): error TS2322: Type '"zoom_pane"' is not assignable to type '"add_tab" | "split_pane" | "close_pane" | "close_tab" | "rename_pane" | "rename_tab" | "move_tab"'.
+src/App.vue(176,133): error TS2322: Type '"resize_split"' is not assignable to type '"add_tab" | "split_pane" | "close_pane" | "close_tab" | "rename_pane" | "rename_tab" | "move_tab"'.
+src/App.vue(177,150): error TS2322: Type '"zoom_pane"' is not assignable to type '"add_tab" | "split_pane" | "close_pane" | "close_tab" | "rename_pane" | "rename_tab" | "move_tab"'.
+[ELIFECYCLE] Command failed with exit code 2.

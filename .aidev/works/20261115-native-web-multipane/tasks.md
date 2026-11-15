@@ -14,8 +14,8 @@
   依存: T1
   AC: AC2, AC3, AC5, AC6, AC-I4
   検証: perPane model/ACK/run、view競合/reconnect/latepaint、64/65上限・aggregate/queue、input旧jobs破棄、resize bounded/latest。旧single select adapterを残さない。重要taskcheck後local commit。
-- [ ] T3: recursive layout・pane単位描画・比率/zoom・focusを結線
-  対象: `web/src/App.vue` hooks/choose/watch/template、`web/src/components/TerminalPane.vue`、新規`PaneView.vue`/`PaneLayout.vue`、`web/src/style.css`、既存`web/tests/browser.spec.ts` active locator/API追随
+- [x] T3: recursive layout・pane単位描画・比率/zoom・focusを結線
+  対象: `web/src/App.vue` hooks/choose/watch/template、`web/src/components/TerminalPane.vue`、新規`PaneView.vue`/`PaneLayout.vue`、`web/src/style.css`、`web/src/workspace.ts`のresize_split/zoom_pane current variant追加、既存`web/tests/browser.spec.ts` active locator/API追随
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: type/unit/build/既存19browser、DOM枠/active/key、status/paint待ちfocus、preview取消/保存、close確認race維持。重要taskcheck後local commit。
