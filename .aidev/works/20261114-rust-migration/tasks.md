@@ -64,6 +64,7 @@ T1〜T12 の受入根拠を docs/migration の台帳へ戻す。形式検査だ�
       依存: T1, T2
       AC: AC2, AC3, AC8
       点検: 状態/保存/認証は担当 work の taskcheck。
+      部分証跡: 20261114-session-domainで純粋schema1文書境界、329case/関連schema/正規化と予算を実装。2JSON境界差は明示拒否。保存IO/復元/domain mutation/auth/HTTP/WSは未結線でT6未完了。
 - [ ] T7: PTY/terminal の mutation、再接続/所有権/更新機能を統合する（W3b）。
       対象: `crates/server`, `crates/terminal`, `crates/pty` / research A3〜A10
       依存: T3, T6

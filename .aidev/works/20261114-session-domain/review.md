@@ -9,3 +9,6 @@ CHECK: findings / FINDINGS: 1
 
 ### T2 R2
 CHECK: ok / FINDINGS: 0。UUID説明/既存実装/uppercase-max拒否329caseの整合を再点検、5test成功。
+
+## cross R1
+CHECK: ok / FINDINGS: 0。corpus329/2明示差→pureAPI→release/15smoke/docs/親未完了の横断整合を確認。一次照合/全体testの重複無し。

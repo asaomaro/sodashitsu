@@ -74,5 +74,12 @@
   "accepted": 97,
   "explicitJsonBoundaryDifferences": 2,
   "zodChecksSha256": "bc42543274218aa7ef72192b3218d2a4a399e53df8de240a04d9ff275096f563",
-  "zodSchemasSha256": "e632b655441418f0593153abc6809fd81cf3e0782d810622d0a4fa50ef6e182e"
+  "zodSchemasSha256": "e632b655441418f0593153abc6809fd81cf3e0782d810622d0a4fa50ef6e182e",
+  "registryPackagesUnchanged": true,
+  "lockAddedLocalPackageOnly": "sodashitsu-domain",
+  "ownedSourceSha256": {
+    "crates/domain/src/lib.rs": "51a9865511c644c36956918766c45b54d573b45bdc63bce6150c5ce8341e7919",
+    "crates/domain/src/scalars.rs": "38e94c27fea9c713c0adcd239cde9d389d134ceafece1afa9cb2be34346527a8",
+    "crates/domain/src/schema.rs": "ad33c3b4b297301ea50bb22e8c2bf4bf22586e7a0555da7411eade8a9241c070"
+  }
 }

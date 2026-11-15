@@ -23,7 +23,7 @@ T1→T2→T3→T4。実state/serverは触らず純粋境界のみ。schema型/�
       依存: T1
       AC: AC1, AC2, AC3
       点検: taskcheck（全schema分岐/予算/正規化/参照/秘密）、scoped tests/clippy、local commit
-- [ ] T3: release smokeと文書/親台帳・全体検証を同期する
+- [x] T3: release smokeと文書/親台帳・全体検証を同期する
       対象: crates/domain/examples/session_smoke.rs、scripts/smoke、.aidev/config.yml、docs/session-domain.md、AGENTS.md、docs/migration/progress.md、親tasks T6、現work evidence
       依存: T2
       AC: AC1, AC2, AC3
