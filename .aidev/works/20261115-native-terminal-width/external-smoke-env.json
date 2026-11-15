@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-width-external-hbw5enxk/worktree",
+  "product_head": "d9a3b225d85dcd043792efc8a7fdc4bd878869cf",
+  "config_original_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 14,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575"
+}

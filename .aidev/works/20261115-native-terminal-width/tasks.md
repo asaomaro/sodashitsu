@@ -16,7 +16,7 @@ compactCell/正常Unicode/OwnerReplica/予算を維持。旧幅enumを別名へ�
       依存: T1
       AC: AC1, AC2, AC3
       点検: root幅/残存範囲/性能未受入の整合とcross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現work test-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3

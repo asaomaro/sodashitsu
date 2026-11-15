@@ -69,3 +69,46 @@ warning: build failed, waiting for other jobs to finish...
 
 ## T2
 root current幅API/table/hook不存在とprobe/Cell/役割/残存範囲を監査（t2-root-audit.txt）。既存正常lib3件をexact指定で実行し、応答count/byte/Replica native Event抑制/admission不変を確認、旧metadata oracle等は実行しない。current資料と14smoke入口を同期、cross R1ゼロ。
+
+## 起動確認（smoke）
+committedd9a3b22の外部detached worktreeでnative14入口成功。config完全bytes/SHA復元（external-smoke-env.json）。
+
+```text
+smoke: 20261115-native-terminal-width
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-width-external-hbw5enxk/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode width/combining/wide, buffers/history, resize/checkpoint/reset, owner/replica replies; finite session only
+smoke: pass (exit 0, 14 本)
+```
+
+## 受け入れ基準ごとの判定
+- AC1: pass — 幅profile/table/hook物理削除と全consumer更新、root audit/compiler。
+- AC2: pass — native8+正常lib3/Python13、Cell16bytes/OwnerReplica/finite予算、static。残るquirk範囲明記。
+- AC3: pass — release端末/実probe3scenario・旧argv拒否、外部14smoke/taskcheck/cross。fresh finalへ進む。

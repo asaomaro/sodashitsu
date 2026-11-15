@@ -22,9 +22,9 @@ terminal WidthProfile/Config.width/table、owned kernelのcompatibility_width ho
 - F4: full/autonomous aidev、root実装、重要taskcheck/cross/fresh final/外部smoke、task別local commit、途中pushなし、元repo/実state/稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: 旧幅profile/table/hookと専用artifactが存在せず、全consumerが単一native幅へ直接更新される。
-- [ ] AC2: native文字/状態/役割/予算/Cell16byteの必要検証と全consumer staticが成功し、他の端末quirk撤去の残存範囲が明記される。
-- [ ] AC3: native端末smoke/測定probeが起動し、外部committed smokeと独立review/local着地を通過する。正式製品/OS性能や親T3全体は未完了。
+- [x] AC1: 旧幅profile/table/hookと専用artifactが存在せず、全consumerが単一native幅へ直接更新される。
+- [x] AC2: native文字/状態/役割/予算/Cell16byteの必要検証と全consumer staticが成功し、他の端末quirk撤去の残存範囲が明記される。
+- [x] AC3: native端末smoke/測定probeが起動し、外部committed smokeと独立review/local着地を通過する。正式製品/OS性能や親T3全体は未完了。
 
 ## 調査事項
 rootがkernel既定のUnicode幅処理、全WidthProfile/Config/幅table consumer、oracleのnormal機能、probeの入力/handshake/出力期待値を直読し、次leafと分割可能な境界を確定する。

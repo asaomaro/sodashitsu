@@ -27,7 +27,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T2
       AC: AC2, AC5, AC14, AC16, AC17
       点検: compact Cell保持、xterm profile/quirk除去、native byte/応答/状態、残存compat処理inventoryを独立点検
-      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。残るstate/query/parser/metadata quirks/alias/旧toolsは次leaf、外部14smoke/fresh final継続中
+      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。残るstate/query/parser/metadata quirks/alias/旧toolsは次leaf、外部14smoke/fresh final通過
 - [ ] T4: 新規起動できるnative serverを実装する（N1）
       対象: server binary、domain/persist/auth、HTTP/WS、ready/CLI/bootstrap/current config
       依存: T1, T2, T3
