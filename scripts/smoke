@@ -66,7 +66,7 @@ case "${1:-frames}" in
     ;;
   --session)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-domain --example session_smoke
-    "$soda_target/release/examples/session_smoke" "$PWD/tools/compat/session/oracle.json"
+    "$soda_target/release/examples/session_smoke"
     ;;
   --contracts)
     python3 tools/compat/check.py
