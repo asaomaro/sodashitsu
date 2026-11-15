@@ -1,30 +1,31 @@
 # テスト結果: Webタブ・ペイン操作
 
-## 実行したもの
-- `pnpm --dir web test`: 72 passed / 0 failed / 0 skipped（research/final-unit.txt）。
-- `SODA_SERVER_BIN=.../target/release/soda pnpm --dir web exec playwright test`: 全16 passed / 0 failed / 0 skipped、1.3分（research/final-browser.txt）。単体と合わせ88unique。
-- Vue build/typecheckとRust releaseのembedded assets再build成功。全fixtureは実HTTP配信app.jsとcurrent web/distのbytes一致を検査する。
-- `cargo check --locked --workspace --all-targets`、`cargo fmt -- --check` 成功（research/final-workspace-check.txt）。Rustの処理本体は変更しておらず、既存backend全testを理由なく重複実行しない。
-- `aidev coverage --strict` design/tasks各11/11、gap0。
-- T1 taskcheck R1ゼロ、T2 R1 must1→修正R2ゼロ、cross R1ゼロ。T3のform error追加修正もcrossで独立再点検した。
+## 最終review R1修正後の検証
+- domain: 17 passed（research/r1-final-domain.txt）、同数でUUIDが異なる集合も拒否する追加入力確認成功（r1-same-count-different-id.txt）。
+- server runtime: 61 passed（r1-final-server.txt）。キュー内の先行split後の集合でcloseを拒否するunitと実HTTPの無副作用409を含む。
+- frontend unit: 74 passed（r1-final-unit.txt）。条件付きcloseの単発要求とWS state_read、後続通知を巻き戻さない順序も検証。
+- actual browser: 全19 passed（r1-final-browser-fixed.txt）。合計171unique、failed0/skipped0。外部smokeのtopology4はこのserver61に含まれるため重複計上しない。
+- Vue build/typecheck / Rust release embedding、domain/server all-target clippy `-D warnings` / workspace all-target check / fmt成功。全browser fixtureは実配信JSとcurrent web/distのbyte一致を検査。
+- T1 R2/cross R2とも指摘0。Root UIの追加修正もcrossで独立再点検した。
 
 ## 受け入れ基準ごとの判定
-- AC1: pass。DOM tablist/selected、各実端末のmarker、手動tab確定/背景通知とローカル選択維持を検証。
-- AC2: pass。tab追加/右下分割と新端末への実入力、取消で構造不変、存在しないprogramで増加なし。
-- AC3: pass。名前/順序DOM、消えたdialog対象への要求0件、malformed success拒否と元ラベル維持。
-- AC4: pass。確認内の対象/件数、取消、pane/tab close後の残存PTY出力・focus、最後のworkspaceから空画面へ。
-- AC5: pass。単発HTTP、epoch/shape/budget、pending close後のsuccess/503で別focus維持、newpaneが他clientから削除済みの遅いsuccessから残存paneへ修復。各browser要求の回数/DOM/frameを確認。
-- AC6: frontend88uniqueと静的検査/crossまで完了。外部committed17smoke、fresh final/local deliverを下記へ追記する。
-- AC-I1: pass。button/dialog/Escape/取消、入力破棄/構造不変。
-- AC-I2: pass。form確定/取消、reply保留中の「閉じる」とpending継続/結果通知。
-- AC-I3: pass。全tab/pane操作をkeyboardだけで通す。Tab/Shift+Tab、左右/Home/End/Enterの手動tab、dialog確定/取消、端末のCtrl+Shift+Mを検証。
-- AC-I4: pass。dialog初期/取消opener、初回paint前のfocus禁止、後継focus、reorderとkeyed DOM移動後同一tab focus、async error後のmodal内部focus。
-- AC-I5: pass。390pxで横overflowなし、実keyboard UI操作のbytesがPTYへ増えない、既存IME/clipboard/historyの全browser維持。research/mobile-controls.pngをrootが目視確認。
+- AC1: pass。DOMのtab/pane位置、各実PTYの出力、手動tab確定とローカル選択維持。
+- AC2: pass。追加/右下分割/実入力、取消で変更なし、存在しないprogramで増加なし。
+- AC3: pass。名前/順序の実DOM、消えたdialog対象を別paneへすり替えず拒否、malformed結果も成功扱いしない。
+- AC4: pass。確認したUUID集合をRust actor実行時に照合。通知済みなら送信前、通知未着でも409で副作用前に拒否し、現在の件数へ更新して利用者の再確定を待つ。両pane running/保存不変と、再確定後の閉鎖を実経路で確認。個別close/最後のworkspaceも確認。
+- AC5: pass。単発要求/shape/epoch/予算、pendingを閉じた後の遅いsuccess/503が別focusを奪わない、消えた成功paneの選択修復。mutationの自動再送なし。
+- AC6: 171unique/外部17smoke成功、fresh final R2指摘0。task commits 0bca361/3c064b7/5d37a29、修正7352932、local deliver記録を最後のcommitへ含める。
+- AC-I1/I2: pass。開閉/取消/確定/pending closeの所有、古いnative closeイベントが再openしたdialogを消さない。
+- AC-I3: pass。keyboardだけでtab/追加/分割/名前/順序/pane/tab close、UIキーをPTYへ漏らさない。端末Tab境界はCtrl+Shift+M/Shift+Tabで扱う。
+- AC-I4: pass。初回paint前の入力禁止、opener/後継focus、keyed DOM移動のfocus保持、開いたformのasync errorから内部focusへ復帰。
+- AC-I5: pass。390px横overflowなし、実DOM/ブラウザframeの観測、既存IME/clipboard/history維持。mobile-controls.pngをrootが目視した。
 
-## 失敗の証跡
-現test工程ラウンドは失敗なし。coding中の実不具合と試験のレイアウト前提の差異はD5〜D10に記録した。hardcoded履歴40行目とUIからのTab一周は、新しい行高/端末Tab境界に合わせ試験を修正した（t2-browser.txt/t3-browser-initial.txt）。
+## 失敗と修正の証跡
+R1前の91unique/test承認は最終review must1で取り消した。以前の結果はtest-result-r1-before.md / external-*-r1-before.*に保存。review→codingのstart/unapproveをCLIで記録した。
 
-以下はfix-only revert後にVue/Rustを再buildして実行した生出力。各回は他のbuild/edit/reviewを重ねず、sourceとcompiled assetsを完全復元して再buildした正対照も成功。実際の復元SHAと修正差分patchはresearchの各restoration.json/*-fix.patchを参照。
+coding QAの全18browserでは17成功/keyboard1失敗（r1-final-browser.txt）。r1-stale-close-failure.pngは以前のnative closeイベントが再openしたmodal stateを消す実態を示す。決定的な保留closeイベント試験を追加し、修正後に全19成功。型試験のtoSortedはES2022方針に合わせcopy+sortへ直した（r1-build.txt）。旧keyboard固定行高やTab経路の試験修正はD8/D9に記録。
+
+以下は9種のfix-only負対照の生出力。各回で他のbuild/edit/reviewを重ねず、source/compiled assetsのexact SHA復元後にVue/Rustを再buildして正対照を通した。初期6種はR1前のcurrent契約時点の証拠で、R1後の集合条件/確認更新/native closeの3種は修正candidateの証拠。各restoration.jsonと*-fix.patchが対象差分/復元SHAを持つ。
 
 ### close-focus
 
@@ -299,8 +300,174 @@ Running 1 test using 1 worker
     tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane 
 ```
 
+### close-set-server
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2562902) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+  1) tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog').getByRole('alert')
+    Expected substring: "対象の端末が変わりました"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog').getByRole('alert') with timeout 8000ms
+      - waiting for getByRole('dialog').getByRole('alert')
+
+
+      275 |  const split=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'split_pane',pane_id:p1,direction:'down',ratio:0.5,cwd:soda.project,shell:'/bin/sh'}});expect(split.status()).toBe(200);const p2=(await split.json() as {pane_id:string}).pane_id;const before=await state(page,soda);
+      276 |  await expect.poll(()=>delayed!==null).toBe(true);await expect(page.locator('[role=tab]')).toContainText('1端末');
+    > 277 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('対象の端末が変わりました');await expect(page.getByRole('dialog')).toContainText('このタブの2端末');await expect(page.getByRole('button',{name:'終了して閉じる',exact:true})).toBeEnabled();expect(closes).toHaveLength(1);expect(closes[0]!.expected_pane_ids).toEqual([p1]);
+          |                                                                                                                               ^
+      278 |  expect(await state(page,soda)).toEqual(before);for(const pane of [p1,p2])expect((await status(page,soda,pane)).status).toBe('running');
+      279 |  hold=false;const pending=delayed as {route:WebSocketRoute;data:string|Buffer}|null;if(pending)pending.route.send(pending.data);
+      280 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();expect(closes).toHaveLength(2);expect((closes[1]!.expected_pane_ids as string[]).slice().sort()).toEqual([p1,p2].slice().sort());
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:277:127
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 
+```
+
+### close-set-refresh
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2565182) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+  1) tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog').getByRole('alert')
+    Expected substring: "対象の端末が変わりました"
+    Received string:    "実行状態が変わりました。対象を選び直してください。"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog').getByRole('alert') with timeout 8000ms
+      - waiting for getByRole('dialog').getByRole('alert')
+        20 × locator resolved to <p role="alert" class="error">実行状態が変わりました。対象を選び直してください。</p>
+           - unexpected value "実行状態が変わりました。対象を選び直してください。"
+
+
+      275 |  const split=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'split_pane',pane_id:p1,direction:'down',ratio:0.5,cwd:soda.project,shell:'/bin/sh'}});expect(split.status()).toBe(200);const p2=(await split.json() as {pane_id:string}).pane_id;const before=await state(page,soda);
+      276 |  await expect.poll(()=>delayed!==null).toBe(true);await expect(page.locator('[role=tab]')).toContainText('1端末');
+    > 277 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('対象の端末が変わりました');await expect(page.getByRole('dialog')).toContainText('このタブの2端末');await expect(page.getByRole('button',{name:'終了して閉じる',exact:true})).toBeEnabled();expect(closes).toHaveLength(1);expect(closes[0]!.expected_pane_ids).toEqual([p1]);
+          |                                                                                                                               ^
+      278 |  expect(await state(page,soda)).toEqual(before);for(const pane of [p1,p2])expect((await status(page,soda,pane)).status).toBe('running');
+      279 |  hold=false;const pending=delayed as {route:WebSocketRoute;data:string|Buffer}|null;if(pending)pending.route.send(pending.data);
+      280 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();expect(closes).toHaveLength(2);expect((closes[1]!.expected_pane_ids as string[]).slice().sort()).toEqual([p1,p2].slice().sort());
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:277:127
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 
+```
+
+### close-event
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2613525) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation
+  1) tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('heading', { name: 'ペインを閉じますか？', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('heading', { name: 'ペインを閉じますか？', exact: true }) with timeout 8000ms
+      - waiting for getByRole('heading', { name: 'ペインを閉じますか？', exact: true })
+
+
+      285 |  await page.getByRole('dialog').evaluate(element=>{Reflect.set(window,'__isolatedCloseHeld',false);element.addEventListener('close',event=>{if(!Reflect.get(window,'__isolatedCloseHeld')){Reflect.set(window,'__isolatedCloseHeld',true);event.stopImmediatePropagation();}},true);});
+      286 |  await page.keyboard.press('Escape');await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__isolatedCloseHeld'))).toBe(true);await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();
+    > 287 |  await page.getByRole('dialog').evaluate(element=>element.dispatchEvent(new Event('close')));await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveJSProperty('open',true);await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();
+          |                                                                                                                                                                     ^
+      288 |  await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).not.toBeVisible();
+      289 | });
+      290 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:287:165
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-a-delayed-native-c-38352-newly-reopened-confirmation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-a-delayed-native-c-38352-newly-reopened-confirmation/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation 
+```
+
+### close-set-server domain
+
+```text
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running tests/operations.rs (target/debug/build/sodashitsu-domain/b069c841292db2bd/out/operations-b069c841292db2bd)
+
+running 1 test
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... FAILED
+
+failures:
+
+---- conditional_close_requires_the_exact_confirmed_set_before_deletion stdout ----
+
+thread 'conditional_close_requires_the_exact_confirmed_set_before_deletion' (2561840) panicked at crates/domain/tests/operations.rs:364:9:
+assertion failed: matches!(changed.document.plan(Edit::CloseTab
+    { tab_id, expected_pane_ids: Some(expected) }, 4),
+    Err(EditError::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    conditional_close_requires_the_exact_confirmed_set_before_deletion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test operations`
+```
+
 ## 起動確認（smoke）
-committed 5d37a29の隔離外部worktree/専用targetで17入口すべてpass。--webの全16case、--topologyのrelease実Rust3caseも成功。frontend88とRust topology3で91unique。config SHA eb7779f5…のexact bytes復元/external clean/非共有targetはresearch/external-env.json。新UIは既存--webが起動するため入口を重複追加しない。
+修正candidate7352932の隔離外部worktree/専用targetで17入口すべて成功。--web全19/--topology全4も成功。config eb7779f5… exact bytes復元、external clean、rootとCargo target非共有はresearch/external-env.json。
 
 ```text
 smoke: 20261115-native-web-workspace-controls
@@ -340,39 +507,43 @@ native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout
 native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
 $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --web
 
-Running 16 tests using 1 worker
+Running 19 tests using 1 worker
 
-(node:2494112) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:2650941) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
 
 
-[1/16] tests/browser.spec.ts:39:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
-[2/16] tests/browser.spec.ts:65:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
-[3/16] tests/browser.spec.ts:77:1 › network reconnect gets a new connection and never replays an old input batch
-[4/16] tests/browser.spec.ts:86:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
-[5/16] tests/browser.spec.ts:95:1 › failed start and oversized paste are visible failures without an implicit fallback
-[6/16] tests/browser.spec.ts:102:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
-[7/16] tests/browser.spec.ts:141:1 › repeated subscription failures stop automatic reconnect after six attempts
-[8/16] tests/browser.spec.ts:148:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
-[9/16] tests/browser.spec.ts:158:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
-[10/16] tests/browser.spec.ts:167:1 › malformed native wide-cell layout closes without rendering or ACK
-[11/16] tests/browser.spec.ts:176:1 › workspace tabs add, split, name, reorder and close real panes
-[12/16] tests/browser.spec.ts:198:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
-[13/16] tests/browser.spec.ts:211:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
-[14/16] tests/browser.spec.ts:222:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
-[15/16] tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
-[16/16] tests/browser.spec.ts:249:1 › a failed late reply keeps a different tab focus and never resends an accepted add
-  16 passed (1.2m)
+[1/19] tests/browser.spec.ts:39:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/19] tests/browser.spec.ts:65:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/19] tests/browser.spec.ts:77:1 › network reconnect gets a new connection and never replays an old input batch
+[4/19] tests/browser.spec.ts:86:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/19] tests/browser.spec.ts:95:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/19] tests/browser.spec.ts:102:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/19] tests/browser.spec.ts:141:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/19] tests/browser.spec.ts:148:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/19] tests/browser.spec.ts:158:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/19] tests/browser.spec.ts:167:1 › malformed native wide-cell layout closes without rendering or ACK
+[11/19] tests/browser.spec.ts:176:1 › workspace tabs add, split, name, reorder and close real panes
+[12/19] tests/browser.spec.ts:198:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[13/19] tests/browser.spec.ts:211:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[14/19] tests/browser.spec.ts:222:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[15/19] tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[16/19] tests/browser.spec.ts:249:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[17/19] tests/browser.spec.ts:258:1 › closing a tab rechecks a changed confirmation set before sending any close
+[18/19] tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[19/19] tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation
+  19 passed (1.3m)
 $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --topology
 
-running 3 tests
-...
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
 
 smoke: pass (exit 0, 17 本)
 ```
+新UIは既存--webが全19caseを実起動するため入口を重複追加しない。
 
-## 未検証の穴（skip / 環境不足）
-- 親T6は継続中。現在の単一selected表示を整理するUIで、空間同時表示/ratio/zoom・画像/ファイル/ask/display/全設定等は後続。
-- Linux/Chromiumの隔離fixture。3OS実機/支援技術の組合せ/実OS IME/desktopとformal性能比較・配布は親の後続受入。APGパターン採用を実機全数のa11y検証と同一視しない。
-- Node互換/初回引継ぎを含まない。人間レビュー未実施。全親task完了までpush/PRなし。
+## 未検証の穴
+- 親T6は継続。単一selected表示の操作UIで、同時空間配置/ratio/zoom・画像/ファイル/ask/display/全設定等は後続。
+- Linux/Chromium fixture。3OS実機/支援技術の組合せ/実OS IME/desktop/formal性能比較・配布は後続。Rust処理の変更に合わせdomain/server runtimeを再実行し、変更していないauth-only feature matrixは再実行していない。
+- Node互換/初回引継ぎは含まない。人間レビュー未実施。全親task完了までpush/PRなし。

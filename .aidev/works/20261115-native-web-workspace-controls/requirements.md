@@ -38,7 +38,7 @@
 - [x] AC3: tab/pane名称とtab前後順を変更でき、失効した対象/anchorを拒否し失敗を表示する。
 - [x] AC4: pane/tabの対象確認からcloseし、非対象PTYを継続、最後のcloseでは空sessionへ戻る。取り消しで元の状態を維持する。
 - [x] AC5: clientは結果shapeを厳密に検証し、切断・遅延・対象消失・起動失敗を誤成功/自動再送にせず、受理済み操作をダイアログ閉鎖で放棄しない。
-- [ ] AC6: 関連unit/typecheck/build/実browser/外部committed smoke/fresh final/local commitsを完了し、親T6の未完了範囲を記録する。
+- [x] AC6: 関連unit/typecheck/build/実browser/外部committed smoke/fresh final/local commitsを完了し、親T6の未完了範囲を記録する。
 
 ## 相互作用の受け入れ基準
 - [x] AC-I1 開く / 閉じる: タブバーと選択paneの明示ボタンから操作を開き、取消/Escapeで閉じる。未確定入力を保存しない。

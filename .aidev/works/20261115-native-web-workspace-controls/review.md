@@ -13,3 +13,9 @@ FINDINGS: 1
 - [must] close_tabの確認を開いてから他clientが同tabを分割すると、capture済みの「1端末」のまま新しい2端末を終了する。実browserでtab2端末表示後も確認1端末のままworkspace全体が消えることを再現。確認した対象集合を照合し、変化時は終了せず確認更新/再確定を要求する。— 根拠: web/src/App.vue close target capture/confirm/確認文 [conv:-]
 - T1 R2: 指摘0件。必須nullable close集合、domain比較/Conflict、Hub IO前照合/queue、型/WS refresh/予算と追加試験を独立点検。Root UIはcross R2/final R2へ。
 - cross R2: 指摘0件。R1修正のtyped集合→Root capture/既知拒否・409 refresh→domain→actor IO前照合、およびnative closeイベントの再open所有を再点検。
+
+## 最終独立レビュー R2
+CHECK: ok
+FINDINGS: 0
+
+R1の確認集合保護をRust/Rootまで再点検し、今回追加したnative closeイベント所有と試験を確認。work合計must1/should0/nit0（taskcheck指摘は別）。人間レビュー未実施。

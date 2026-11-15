@@ -79,4 +79,4 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 
 T6補足: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。実HTTP/WS/再起動、91domain/server+browser10の101unique、外部17smoke/fresh finalゼロでbackend slice完了。親T6は未完了、Vue操作へ継続。
 
-T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。現在1pane選択表示、同時配置等は未実装。遅延reply/消えた成功対象/別focus/390px/keyboardを実browserで受入中。
+T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。現在1pane選択表示、同時配置等は未実装。7352932の確認集合照合も加え、171unique/外部17smoke/fresh final R2ゼロで操作UI slice完了。

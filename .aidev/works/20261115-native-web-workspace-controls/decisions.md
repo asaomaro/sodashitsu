@@ -50,3 +50,9 @@ R1修正後の全18browserでは17成功、keyboard経路で1失敗。失敗scre
 
 ## D16: R1修正cycleの検証完了
 domain17/server61/frontend74/browser19=171unique（skip0）。追加の同数・異なるUUIDの集合も拒否するdomain case成功。Rust all-target clippy/workspace check/fmt成功。T1 R2/cross R2はいずれもゼロ。native closeイベント修正は決定的負対照/完全復元に加え全19browserで確認。今回のunplanned lookupはclose契約をdependencyのdomain/serverへ広げた1件。修正commit後にcommitted外部17smokeとfresh final R2へ進む。
+
+## D17: R1修正testを承認し最終再reviewへ
+171uniqueとcommitted7352932の外部17smoke全pass。config exact eb7779f5/external clean/target非共有を確認。T2/max2・cross/max2を拡張せず、修正はT1 R2/cross R2ゼロを通した。次は最終R1指摘の解消と今回追加差分に限定して別contextの最終R2。
+
+## D18: final R2通過とlocal deliver
+最終R2指摘ゼロ。review合計must1/should0/nit0はR1分を維持し、taskcheckとは合算しない。product規模はbasefbcc166からstage済み最終treeの累計（.aidev除外）、task commit済み分を0扱いしない。途中push/PRなし、履歴維持。親T6の同時pane表示などへleaf後停止せず進む。
