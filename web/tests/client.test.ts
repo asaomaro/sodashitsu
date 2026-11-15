@@ -20,7 +20,7 @@ function fixture(){
   const sockets:FakeSocket[]=[], notices:string[]=[], phases:string[]=[], rendered:unknown[]=[];
   let inputReply=true, status:PaneStatus={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
   const fetches:{path:string;init:RequestInit|undefined}[]=[];
-  let http:(path:string,init?:RequestInit)=>Response=path=>Response.json(path.endsWith('/status')?status:{authenticated:true});
+  let http:(path:string,init?:RequestInit)=>Response|Promise<Response>=path=>Response.json(path.endsWith('/status')?status:{authenticated:true});
   const hooks:Hooks={phase:v=>phases.push(v),state:()=>{},status:()=>{},notice:v=>notices.push(v),render:async s=>{rendered.push(s);}};
   const c=new Client(hooks,{
     fetch:(async(path,init)=>{fetches.push({path:String(path),init});return http(String(path),init);}) as typeof fetch,
@@ -177,4 +177,28 @@ it('bounds reconnect attempts when every selected subscription closes before its
   socket.frame({event:'welcome',connection_id:C});await tick();await tick();
  }
  expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(7);
+});
+
+it('sends one current topology intent and validates its result without changing selection',async()=>{
+ const f=fixture();await f.selected();f.setHttp(()=>Response.json({tab_id:C,pane_id:R}));
+ const edit={op:'add_tab' as const,workspace_id:W,cwd:'/tmp',shell:'/bin/sh'};
+ await expect(f.c.edit(edit)).resolves.toEqual({tab_id:C,pane_id:R});
+ const calls=f.fetches.filter(v=>v.path==='/api/v1/workspace-operations');expect(calls).toHaveLength(1);
+ expect(calls[0]!.init).toMatchObject({method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(edit)});
+ expect(f.c.status?.pane_id).toBe(P);
+ f.setHttp(()=>Response.json({tab_id:C,pane_id:'p-1'}));await expect(f.c.edit(edit)).rejects.toThrow('invalid current protocol');
+});
+it('does not apply a delayed topology reply to a renewed connection or replay it',async()=>{
+ const f=fixture();await f.ready();let release!:(response:Response)=>void;
+ f.setHttp(()=>new Promise<Response>(resolve=>{release=resolve;}));
+ const operation=f.c.edit({op:'close_pane',pane_id:P});f.c.dispose();
+ release(Response.json({closed:true}));await expect(operation).rejects.toEqual(new OperationError('outcome_unknown'));
+ expect(f.fetches.filter(v=>v.path==='/api/v1/workspace-operations')).toHaveLength(1);expect(f.c.phase).toBe('offline');
+});
+it('rejects oversized topology input before HTTP and reports explicit validation errors',async()=>{
+ const f=fixture();await f.ready();const before=f.fetches.length;
+ await expect(f.c.edit({op:'rename_pane',pane_id:P,label:'あ'.repeat(8192)})).rejects.toEqual(new OperationError('invalid_input'));
+ expect(f.fetches).toHaveLength(before);
+ f.setHttp(()=>new Response('',{status:400}));await expect(f.c.edit({op:'close_pane',pane_id:P})).rejects.toEqual(new OperationError('invalid_input'));
+ expect(f.fetches.filter(v=>v.path==='/api/v1/workspace-operations')).toHaveLength(1);
 });

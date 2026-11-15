@@ -1,3 +1,4 @@
+import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
 import { document, integer, object, packet, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 
@@ -100,7 +101,7 @@ export class Client {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new OperationError(({401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (init.method ? 'outcome_unknown' : 'unavailable'));
+      if (!response.ok) throw new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (init.method ? 'outcome_unknown' : 'unavailable'));
       const reader = response.body?.getReader(); if (!reader) throw new ProtocolError();
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       try {
@@ -305,6 +306,17 @@ export class Client {
   }
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
+  async edit(edit: WorkspaceEdit): Promise<WorkspaceOutcome> {
+    this.requireReady();
+    const epoch = this.epoch, body = JSON.stringify(edit);
+    if (new TextEncoder().encode(body).length > 8192) throw new OperationError('invalid_input');
+    const result = await this.http('/api/v1/workspace-operations', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    // The accepted server job may have completed, but this UI context was renewed.
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+    return workspaceOutcome(edit, result);
+  }
   async create(cwd: string, shell: string): Promise<{ workspace_id: UUID; tab_id: UUID; pane_id: UUID }> {
     this.requireReady();
     const result = object(await this.http('/api/v1/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, shell }) }), ['workspace_id','tab_id','pane_id']);
