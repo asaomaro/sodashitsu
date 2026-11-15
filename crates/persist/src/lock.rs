@@ -1,4 +1,4 @@
-//! Cooperative local-filesystem leases. Legacy Node peers do not hold flock.
+//! Cooperative native local-filesystem leases with ownership verification.
 use crate::{Result, file::ParentDir, operation::Context};
 use std::{path::Path, time::Duration};
 #[derive(Clone, Copy, Debug)]

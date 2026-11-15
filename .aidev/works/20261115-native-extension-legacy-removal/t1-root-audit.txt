@@ -1,0 +1,4 @@
+crates/protocol/src/raw_json.rs: removed
+crates/extension-host/src/approval.rs: removed
+current crates/scripts: no old host fixture/raw_json/implicit launch refs
+tools/compat and terminal-specific compatibility remain for parent T3; disabled old tools are not current acceptance.

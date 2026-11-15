@@ -15,41 +15,17 @@ fn drain(q: &mut Outbox) -> Vec<String> {
     out
 }
 #[test]
-fn original_queue_traces() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/flow-control.json"
-    ))
-    .unwrap();
-    let cases = fixture["queues"].as_array().unwrap();
-    assert_eq!(cases.len(), 4);
-    for (i, case) in cases.iter().enumerate() {
-        let mut q = Outbox::default();
-        let mut output = Vec::new();
-        for op in case["ops"].as_array().unwrap() {
-            if op["drain"] == true {
-                output.extend(drain(&mut q));
-            } else {
-                let delivery = match op["policy"].as_str().unwrap() {
-                    "required" => Delivery::Required,
-                    "droppable" => Delivery::Droppable,
-                    "panes" => Delivery::Panes,
-                    _ => panic!("unknown policy"),
-                };
-                q.enqueue(op["text"].as_str().unwrap().into(), delivery)
-                    .unwrap();
-            }
-            bounded(&q);
-        }
-        output.extend(drain(&mut q));
-        let expected: Vec<_> = case["output"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap())
-            .collect();
-        assert_eq!(output, expected, "case {i}");
-        assert_eq!(q.stats().stop_required, case["stopped"].as_bool().unwrap());
+fn native_fifo_peek_and_ack_follow_successful_delivery() {
+    let mut q = Outbox::default();
+    for text in ["first", "操舵室", "third"] {
+        q.enqueue(text.into(), Delivery::Required).unwrap();
     }
+    let before = q.stats();
+    assert_eq!(q.front(), Some("first"));
+    assert_eq!(q.stats(), before);
+    assert_eq!(q.ack_front().as_deref(), Some("first"));
+    assert_eq!(drain(&mut q), ["操舵室", "third"]);
+    assert_eq!(q.stats().bytes, 0);
 }
 #[test]
 fn utf8_and_lf_are_counted_and_invalid_lf_preserves_state() {

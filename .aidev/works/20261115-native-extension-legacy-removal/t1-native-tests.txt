@@ -1,0 +1,107 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.03s
+     Running tests/approval_store.rs (target/debug/build/sodashitsu-extension-host/fd1d3c87e30abaee/out/approval_store-fd1d3c87e30abaee)
+
+running 7 tests
+test invalid_decision_fields_never_create_records ... ok
+test busy_clone_cancelled_lock_wait_cannot_later_write ... ok
+test signature_tracks_access_and_replace_and_errors_keep_effect ... ok
+test invalid_approval_is_never_overwritten ... ok
+test native_decisions_reload_and_noop_preserves_inode ... ok
+test independent_instances_read_latest_under_one_lease ... ok
+test native_capacity_refuses_new_records_without_eviction ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests/config_files.rs (target/debug/build/sodashitsu-extension-host/95208e4f8f2c11e0/out/config_files-95208e4f8f2c11e0)
+
+running 4 tests
+test config_store_admission_obeys_the_host_shared_pool ... ok
+test cancellation_after_started_read_is_not_cached_as_empty ... ok
+test async_store_uses_shared_pool_and_redacts_project_path ... ok
+test native_shapes_and_owned_file_permissions ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/controller_files.rs (target/debug/build/sodashitsu-extension-host/f051b862efbe2b29/out/controller_files-f051b862efbe2b29)
+
+running 9 tests
+test busy_io_is_transient_but_approval_is_empty_and_no_none_root_is_cached ... ok
+test stopped_while_read_is_queued_returns_stale_and_does_not_publish_roots ... ok
+test disabled_and_corrupt_state_fail_closed_and_write_reservation_blocks_start ... ok
+test conservative_fail_closed_corrupt_state_overrides_transient ... ok
+test conservative_fail_closed_forced_root_failure_prevents_new_starts ... ok
+test folder_change_discards_stale_roots_and_force_refreshes_known_null ... ok
+test rejected_config_is_empty_and_unreadable_approval_is_pending ... ok
+test real_user_and_project_config_approval_rechecks ... ok
+test transient_pass_preserves_user_but_revokes_project_and_prunes_only_missing_roots ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/flow_outbox.rs (target/debug/build/sodashitsu-extension-host/cda5dda8caad3eec/out/flow_outbox-cda5dda8caad3eec)
+
+running 9 tests
+test coalesce_replaces_in_place_without_counting_drop ... ok
+test native_fifo_peek_and_ack_follow_successful_delivery ... ok
+test queue_does_not_retain_unused_string_capacity ... ok
+test transport_and_outbox_capacity_constants_match ... ok
+test upstream_drops_merge_with_saturated_queue_without_losing_counts ... ok
+test utf8_and_lf_are_counted_and_invalid_lf_preserves_state ... ok
+test drop_marker_count_is_recovered_when_the_marker_is_evicted ... ok
+test oversized_coalesce_preserves_old_snapshot_and_bounds ... ok
+test exact_byte_capacity_and_required_overflow_are_explicit_and_sticky ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/flow_rate.rs (target/debug/build/sodashitsu-extension-host/38070d795e8c5294/out/flow_rate-38070d795e8c5294)
+
+running 3 tests
+test invalid_rates_rejected_and_standard_rates_preserved ... ok
+test native_burst_refill_refund_and_received_debt ... ok
+test rollback_and_fractional_debt_wait ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/launch_environment.rs (target/debug/build/sodashitsu-extension-host/271861ebcae6d004/out/launch_environment-271861ebcae6d004)
+
+running 3 tests
+test native_context_replaces_capabilities_and_preserves_user_variables ... ok
+test raw_os_values_and_path_are_preserved ... ok
+test project_path_selects_absolute_entries_and_user_path_is_literal ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/registration.rs (target/debug/build/sodashitsu-extension-host/f8ee8510447926d0/out/registration-f8ee8510447926d0)
+
+running 10 tests
+test all_shapes_reject_unknown_fields_old_aliases_and_duplicate_json_keys ... ok
+test defaults_option_nulls_and_canonical_permission_order_are_explicit ... ok
+test native_and_node_are_distinct_and_do_not_interpret_argv ... ok
+test main_screen_and_additional_views_keep_separate_normal_functions ... ok
+test paths_scope_and_text_follow_native_rules ... ok
+test arg_count_individual_and_total_byte_limits_have_exact_boundaries ... ok
+test view_and_permission_collections_are_finite_unique_and_typed ... ok
+test parser_limits_standard_json_and_debug_do_not_leak_input ... ok
+test document_roundtrip_entry_count_duplicates_and_borrowed_getters_are_consistent ... ok
+test canonical_default_expansion_is_bounded_even_for_valid_input_shape ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/trust.rs (target/debug/build/sodashitsu-extension-host/ab0da35453b630ab/out/trust-ab0da35453b630ab)
+
+running 11 tests
+test canonical_defaults_and_permission_order_do_not_change_fingerprint ... ok
+test digest_and_instance_key_are_strict_native_values ... ok
+test fingerprint_has_a_fixed_independently_computed_sha256_vector ... ok
+test lookup_is_observation_and_previous_never_becomes_a_grant_after_replacement ... ok
+test explicit_deny_overrides_the_same_grant_without_using_time_order ... ok
+test revoke_variants_preserve_denials_and_identity_order ... ok
+test malformed_decisions_snapshots_versions_and_numeric_timestamps_are_rejected ... ok
+test every_registration_field_and_scope_root_are_bound_by_fingerprint ... ok
+test parser_byte_depth_and_node_budgets_and_debug_are_explicit ... ok
+test canonical_snapshot_expansion_is_checked_after_native_entry_validation ... ok
+test invalid_changes_and_capacity_failure_leave_all_existing_records_unchanged ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+

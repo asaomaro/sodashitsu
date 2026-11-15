@@ -3,43 +3,29 @@ use sodashitsu_extension_host::flow::{
     TokenBucket,
 };
 #[test]
-fn original_bucket_oracles() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/flow-control.json"
-    ))
-    .unwrap();
-    let cases = fixture["rates"].as_array().unwrap();
-    assert_eq!(cases.len(), 8);
-    for case in cases {
-        let rate = Rate::new(
-            case["rate"]["perSec"].as_u64().unwrap().try_into().unwrap(),
-            case["rate"]["burst"].as_u64().unwrap().try_into().unwrap(),
-        )
-        .unwrap();
-        let mut token = TokenBucket::new(rate);
-        let mut debt = DebtBucket::new(rate);
-        let ops = case["ops"].as_array().unwrap();
-        assert_eq!(ops.len(), 220);
-        for (i, op) in ops.iter().enumerate() {
-            let n = op["n"].as_u64().unwrap().try_into().unwrap();
-            match op["action"].as_str().unwrap() {
-                "refund" => token.refund(n),
-                "take" => assert_eq!(
-                    token.take(op["now"].as_u64().unwrap(), n),
-                    op["result"].as_bool().unwrap(),
-                    "trace {} op {i}",
-                    case["kind"]
-                ),
-                "consume" => assert_eq!(
-                    debt.consume(op["now"].as_u64().unwrap(), n),
-                    op["result"].as_u64().unwrap(),
-                    "trace {} op {i}",
-                    case["kind"]
-                ),
-                _ => panic!("unknown fixture operation"),
-            }
-        }
-    }
+fn native_burst_refill_refund_and_received_debt() {
+    let rate = Rate::new(10, 20).unwrap();
+    let mut token = TokenBucket::new(rate);
+    assert!(token.take(100, 20));
+    assert!(!token.take(100, 1));
+    assert!(!token.take(150, 1));
+    assert!(token.take(200, 1));
+    // A refused larger request does not consume the remaining balance.
+    token.refund(2);
+    assert!(!token.take(200, 3));
+    assert!(token.take(200, 2));
+    token.refund(u32::MAX);
+    assert!(!token.take(200, 21));
+    assert!(token.take(200, 20));
+    assert!(token.take(300, 1));
+    assert!(!token.take(299, 1));
+    let mut debt = DebtBucket::new(rate);
+    assert_eq!(debt.consume(0, 20), 0);
+    assert_eq!(debt.consume(0, 15), 1500);
+    assert_eq!(debt.consume(1000, 0), 500);
+    assert_eq!(debt.consume(1500, 0), 0);
+    // Long idle refills to burst only; received bytes are charged in full.
+    assert_eq!(debt.consume(10000, 21), 100);
 }
 #[test]
 fn invalid_rates_rejected_and_standard_rates_preserved() {

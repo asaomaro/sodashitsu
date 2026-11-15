@@ -15,41 +15,95 @@ fn context() -> Context {
     }
 }
 #[test]
-fn old_posix_environment_oracle() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/launch-environment.json"
-    ))
-    .unwrap();
-    let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 72);
-    for (i, case) in cases.iter().enumerate() {
-        let convert = |v: &serde_json::Value| -> Environment {
-            v.as_object()
-                .unwrap()
-                .iter()
-                .map(|(k, v)| (k.into(), v.as_str().unwrap().into()))
-                .collect()
-        };
-        let base = convert(&case["base"]);
-        let before = base.clone();
-        let c = &case["context"];
-        let ctx = Context {
-            id: c["id"].as_str().unwrap().into(),
-            scope: if c["scope"] == "project" {
-                Scope::Project
-            } else {
-                Scope::User
-            },
-            root: c["root"].as_str().map(Into::into),
-            run_id: c["runId"].as_str().unwrap().into(),
-            server_url: case["serverUrl"].as_str().map(Into::into),
-        };
-        assert_eq!(
-            build_environment(&base, &ctx).unwrap(),
-            convert(&case["expected"]),
-            "case {i}"
+fn native_context_replaces_capabilities_and_preserves_user_variables() {
+    use std::ffi::OsStr;
+    let stale = [
+        "SODACTL_URL",
+        "SODACTL_TOKEN",
+        "SODA_PANE_ID",
+        "SODA_SERVER_URL",
+        "SODA_AGENT_REPORT_SOCKET",
+        "SODA_PANE_SOCKET",
+        "SODA_SESSION",
+        "SODA_HANDOFF_NONCE",
+        "SODA_ACTIVE_WORKSPACE_ID",
+        "SODA_ACTIVE_TAB_ID",
+        "SODA_ACTIVE_PANE_ID",
+        "SODA_ACTIVE_PANE_CWD",
+        "SODA_COMMAND_ID",
+        "SODA_EXTENSION_ID",
+        "SODA_EXTENSION_SCOPE",
+        "SODA_PROJECT_ROOT",
+        "SODA_EXTENSION_RUN_ID",
+    ];
+    let mut base: Environment = stale
+        .iter()
+        .map(|k| ((*k).into(), "stale".into()))
+        .collect();
+    for (k, v) in [
+        ("HOME", "/home/fixture"),
+        ("LANG", "ja_JP.UTF-8"),
+        ("API_KEY", "synthetic-user-value"),
+        ("sodactl_token", "case-sensitive-custom"),
+    ] {
+        base.insert(k.into(), v.into());
+    }
+    let before = base.clone();
+    let ctx = context();
+    let env = build_environment(&base, &ctx).unwrap();
+    for key in stale {
+        assert_ne!(
+            env.get(OsStr::new(key)).map(|v| v.as_os_str()),
+            Some(OsStr::new("stale")),
+            "{key}"
         );
-        assert_eq!(base, before);
+    }
+    for key in ["HOME", "LANG", "API_KEY", "sodactl_token"] {
+        assert_eq!(env[OsStr::new(key)], base[OsStr::new(key)]);
+    }
+    assert_eq!(env[OsStr::new("SODA_EXTENSION_ID")], "test.extension");
+    assert_eq!(env[OsStr::new("SODA_EXTENSION_SCOPE")], "project");
+    assert_eq!(
+        env[OsStr::new("SODA_EXTENSION_RUN_ID")],
+        ctx.run_id.as_str()
+    );
+    assert_eq!(env[OsStr::new("SODA_PROJECT_ROOT")], "/project");
+    assert!(!env.contains_key(OsStr::new("SODA_SERVER_URL")));
+    assert!(!env.contains_key(OsStr::new("PATH")));
+    assert_eq!(base, before);
+    let mut ctx = ctx;
+    ctx.scope = Scope::User;
+    ctx.server_url = Some("http://127.0.0.1:4567".into());
+    let env = build_environment(&base, &ctx).unwrap();
+    assert!(!env.contains_key(OsStr::new("SODA_PROJECT_ROOT")));
+    assert_eq!(env[OsStr::new("SODA_EXTENSION_SCOPE")], "user");
+    assert_eq!(env[OsStr::new("SODA_SERVER_URL")], "http://127.0.0.1:4567");
+    ctx.server_url = Some("".into());
+    assert!(
+        !build_environment(&base, &ctx)
+            .unwrap()
+            .contains_key(OsStr::new("SODA_SERVER_URL"))
+    );
+}
+#[test]
+fn project_path_selects_absolute_entries_and_user_path_is_literal() {
+    use std::ffi::OsStr;
+    for (input, expected) in [
+        ("", "/usr/local/bin:/usr/bin:/bin"),
+        (".:relative::", "/usr/local/bin:/usr/bin:/bin"),
+        (":/a:relative:/b::/a/../b:/日本語", "/a:/b:/a/../b:/日本語"),
+    ] {
+        let base = Environment::from([("PATH".into(), input.into())]);
+        let mut ctx = context();
+        assert_eq!(
+            build_environment(&base, &ctx).unwrap()[OsStr::new("PATH")],
+            expected
+        );
+        ctx.scope = Scope::User;
+        assert_eq!(
+            build_environment(&base, &ctx).unwrap()[OsStr::new("PATH")],
+            input
+        );
     }
 }
 #[test]
