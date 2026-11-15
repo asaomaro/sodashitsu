@@ -74,3 +74,9 @@
 - 決定: transport cleanupはTCP/TLS全permit返却をacquire_manyで待つ。pane/extension/authのcleanup結果を収集した後、そのerror伝播前にも資源待ちを行い、Shared/state leaseを実解放まで保持する。既存10秒manager deadlineと独立cleanupの所有は維持する。
 - 影響: 実TCP SocketIoとhandshake permitを保持する回帰を追加。旧瞬間counterチェックだけへ戻す実build負対照は指定assert失敗、source bytes/SHA厳密復元、再build正対照成功。共通transport変更でserver全120件/clippy/fmtを確認。T5/crossの修正R2指摘0。根本原因と修正は同じowner/終了scopeに含め、回数上限はresetしない。
 - 探索: transport/WS/client guardの実Drop順と終了経路の一次codeを追加確認したためunplanned lookupを1件加算し、02-api合計4件とする。
+
+## D15: 親の統合検証で実EACCESと全入口を閉じる
+- 背景: 01-store/02-apiの単独reviewは完了したが、子のread不可実OS条件と既存Vue/全入口の結合確認が残る。現在の実行ユーザーはuid1000。
+- 決定: product変更を加えず、隔離stateのcurrent文書をmode000にして認証HTTP readのunreadable診断・mode/bytes非修復・mode復元後readyを検証する。committed外部独立targetの全18smokeで既存Vue40を一度確認し、親のfresh reviewは子境界/申し送り/8ACと結線を点検する。
+- 理由・代替案: root権限の見かけ上のpermission試験やmockでEACCESを代弁しない。子で通った全suiteを意味なく再実行せず、追加の結合確認へ絞る。
+- 影響: unreadable-probe.pyは工程専用の実OS受入scriptで、一般CIのroot環境には流用しない。正式性能/他OS/未実装Vue editorなどはnative親に残す。途中push/PRなし、local deliver後は次leafへ進む。

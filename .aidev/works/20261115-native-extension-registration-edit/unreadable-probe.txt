@@ -1,0 +1,1 @@
+{"uid": 1000, "actual_eacces": true, "status": "unreadable", "problem": "configuration_unreadable", "bytes_preserved": true, "mode_preserved_during_denial": true, "restored_ready": true, "shutdown": 0}

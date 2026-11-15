@@ -28,7 +28,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   検証: 子のactor/protocol/実HTTP・WS/実peer、重要taskcheck/cross/子独立review。01契約を変更するなら親へ差し戻す。
-- [ ] T3: 親の結合test/fresh finalと受入・着地を完了する
+- [x] T3: 親の結合test/fresh finalと受入・着地を完了する
   対象: 子test-resultの未検証結合、requirementsのAC1–AC8、scripts/smoke/外部committed driver、親test-result/review/利用者文書とnative-sodashitsu T7進捗
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8

@@ -39,14 +39,14 @@ full/autonomous aidev、各重要taskの独立taskcheck・全体cross・fresh fi
 前leafが約33filesへ増えた反省から、今回のbackendは約20product files以内を目安にresearch/tasksで具体的に見積もる。責務や所有の境界が増える場合は実装前に保存coreとHTTPを別leafへ分け、Vueフォームを同時に足さない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 隔離したuser/projectの現在文書とmissing初期状態を明示読取でき、取得した範囲/保存先/競合情報を確認できる。読取だけで設定保存・起動/再起動を起こさない。
-- [ ] AC2: 現在形式のnative Rust/JavaScript Node登録を追加・更新・削除でき、他Entryを保持し、通常再起動後も保存内容を利用できる。
-- [ ] AC3: 古い競合情報、重複ID、消えた対象、手動変更を入力に、他変更を上書きしないことを確認できる。不正/未知version/読込不能/symlink等を修復上書きしない。
-- [ ] AC4: projectの未承認・digest変更・削除と、対象run/権限の失効・回収が整合し、他root/登録/runを変更しない。保存失敗/不明時の状態も診断できる。
-- [ ] AC5: execution/args/cwd/allow/views/Unicodeと文書合計のcurrent検証・件数/byte上限を通し、scope違反や不正JSONを保存しない。
-- [ ] AC6: 未認証/失効・別session/偽/閉じた画面・不正Host/Origin/target/bodyを拒否する。bodyが任意の保存path/rootやNDJSONの画面権限を指定できない。
-- [ ] AC7: 実保留IO/応答喪失/closed画面/停止/IO失敗で、accepted仕事とleaseを保持し、既知の操作結果を同sessionで読める。結果不明を未実行と推測せず、重複・期限・容量も有界。
-- [ ] AC8: 実Rust/Node peerと認証HTTP、既存controller/管理API/Vueの関連回帰、root静的検証、committed外部smoke、fresh finalと必要な再reviewを通す。未検証の穴は明記し、親T7全体を完了にしない。
+- [x] AC1: 隔離したuser/projectの現在文書とmissing初期状態を明示読取でき、取得した範囲/保存先/競合情報を確認できる。読取だけで設定保存・起動/再起動を起こさない。
+- [x] AC2: 現在形式のnative Rust/JavaScript Node登録を追加・更新・削除でき、他Entryを保持し、通常再起動後も保存内容を利用できる。
+- [x] AC3: 古い競合情報、重複ID、消えた対象、手動変更を入力に、他変更を上書きしないことを確認できる。不正/未知version/読込不能/symlink等を修復上書きしない。
+- [x] AC4: projectの未承認・digest変更・削除と、対象run/権限の失効・回収が整合し、他root/登録/runを変更しない。保存失敗/不明時の状態も診断できる。
+- [x] AC5: execution/args/cwd/allow/views/Unicodeと文書合計のcurrent検証・件数/byte上限を通し、scope違反や不正JSONを保存しない。
+- [x] AC6: 未認証/失効・別session/偽/閉じた画面・不正Host/Origin/target/bodyを拒否する。bodyが任意の保存path/rootやNDJSONの画面権限を指定できない。
+- [x] AC7: 実保留IO/応答喪失/closed画面/停止/IO失敗で、accepted仕事とleaseを保持し、既知の操作結果を同sessionで読める。結果不明を未実行と推測せず、重複・期限・容量も有界。
+- [x] AC8: 実Rust/Node peerと認証HTTP、既存controller/管理API/Vueの関連回帰、root静的検証、committed外部smoke、fresh finalと必要な再reviewを通す。未検証の穴は明記し、親T7全体を完了にしない。
 
 ## 未確定事項 / 確認したいこと
 researchで、現在ファイルの競合/安全な保存・controller write trackerと失効境界・project rootの確定・既存結果journalへ接続できる範囲を一次codeから確認する。保存core/APIの適切な分割、結果と失敗分類、未知状態でのrun扱い、保存可能なpermission/初期directory作成の具体条件はdesignで定める。利用者の既承認方針内で自律判断し、実際に方針確認が必要な場合だけ質問する。
