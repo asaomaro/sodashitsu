@@ -47,3 +47,6 @@
 
 ## D16: resize受理済み結果の負対照とlocal修正commit
 背景: D15を修正しhidden/new-runの2unitと、serverが200で受理したresizeのreplyを保留→tab切替→503にする実browserを追加。決定: owner世代で通知を抑止するguardだけを戻す負対照を行った。理由: 通知漏れをunitと利用者が見るalertの双方で捉える。影響: negative unit2件とVue/Rust実再buildのbrowserが失敗、source/assets SHA exact復元→positive93unit/1browser成功。元pane/runとサイズ変更の結果不明を示し、新しい入力先を変更せず再送しない。T4/crossの点検上限は増やさずfresh final R2へ。追加caseで最終対象はserver62+frontend93+browser27=182 unique。
+
+## D17: local deliverと継続
+背景: fresh final R2ゼロ、current182unique・committed b400c18専用target外部17smoke・config exact復元/external clean・strict verify成功。決定: base5efd4e7からのproduct累計22file/942insert/187deleteとしてlocal deliverする。理由: userの各task local commit/全task後に履歴維持pushという事前指示を適用する。影響: review通算should1（修正済）、taskcheckとは別集計。remoteなし・tracker none、途中push/PRなし。leaf後に停止せず親の残taskを継続する。backlog刻印はなく、親T6の完了分/残scopeと進捗表を同期した。

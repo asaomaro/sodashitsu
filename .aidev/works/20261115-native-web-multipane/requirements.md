@@ -44,7 +44,7 @@
 - [x] AC4: ratioとzoom/復帰がcurrent APIと通常保存へ反映され、キーボード/マウスで操作と取消ができる。
 - [x] AC5: tab切替/終了/対象消失/通常restart/再接続で古い購読・callback・cacheを解放し、動作中PTYを暗黙に止めず、同UUIDの明示startを維持する。
 - [x] AC6: auth失効/壊れframe/遅延描画/観測予算超過を安全に扱い、入力先や結果を誤認しない。close確認集合の変化も引き続き終了前に拒否する。
-- [ ] AC7: 関連unit/型/build/実browser、committed外部smoke、fresh final/local commitsを完了し、親T6の未完了範囲を記録する。
+- [x] AC7: 関連unit/型/build/実browser、committed外部smoke、fresh final/local commitsを完了し、親T6の未完了範囲を記録する。
 
 ## 相互作用の受け入れ基準
 - [x] AC-I1 選ぶ: paneの領域/見出しとpane selectorから入力先を選べる。選択の印が見え、背景出力で変わらない。

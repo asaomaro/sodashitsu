@@ -20,3 +20,6 @@ cross R2: CHECK: ok / FINDINGS: 0（multipane_cross）。test R1で判明した�
 
 ## ラウンド1（2026-11-15T17:02:48.889392+00:00）
 - [should][conv:-] web/src/resize.ts:39: 受理済みresizeの失敗がtab/zoomでhiddenとなった後にowner世代照合で通知されない。未送信job破棄と受理済み結果を分離し、元pane/runを付けて通知する。対応: codingへ差し戻し、captured pane/runで通知するよう修正済み。hidden/new-run unit2件と実HTTP保留browserを追加。fix-only負対照失敗→source/assets exact復元→93unit/関連1browser成功、fresh final R2へ（multipane_final fresh context）。
+
+## ラウンド2（2026-11-15T17:12:45.046465+00:00）
+CHECK: ok / FINDINGS: 0（multipane_final）。前ラウンドshouldの解消と修正差分を再点検。review通算 must0 / should1 / nit0（taskcheck指摘は別集計）。

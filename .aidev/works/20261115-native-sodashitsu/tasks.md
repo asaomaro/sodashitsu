@@ -45,7 +45,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T5
       AC: AC1, AC3, AC5, AC8, AC11, AC16, AC17
       点検: 実browser E2E、IME/画像/clipboard/フォーム/入力所有、旧backend adapter不在
-      進捗: native-web-shellでab927f8のcurrent palette/limits/WS入力、cea5c1cのtyped model/client、0581754のembedded Vue/端末widgetを接続。2721b03のwide列契約修正後、terminal52/server70/frontend67/browser10の199unique、専用targetのcommitted外部16smoke/fresh final R2ゼロで基本web sliceを受入。各task local commit。native-workspace-operations/backendとnative-web-workspace-controls（5efd4e7）の外部17smoke/fresh final通過済み。native-web-multipaneでf20c43d/61d7542/24998fdの64購読/複数描画/比率/拡大を実装しT4で実9/32/64pane等を検証中。画像・フォーム・display・全設定等の親T6残scopeは未完了。
+      進捗: native-web-shellでab927f8のcurrent palette/limits/WS入力、cea5c1cのtyped model/client、0581754のembedded Vue/端末widgetを接続。2721b03のwide列契約修正後、terminal52/server70/frontend67/browser10の199unique、専用targetのcommitted外部16smoke/fresh final R2ゼロで基本web sliceを受入。各task local commit。native-workspace-operations/backendとnative-web-workspace-controls（5efd4e7）の外部17smoke/fresh final通過済み。native-web-multipaneでf20c43d/61d7542/24998fdの64購読/複数描画/比率/拡大を実装し3b82f90/b400c18の生存pane/受理済み結果も補強。実9/32/64pane等182unique・外部17smoke・fresh final R2ゼロで同時表示slice完了。画像・フォーム・display・全設定等の親T6残scopeは未完了。
 - [ ] T7: 拡張のservice routingとcurrent packageを実装する（N4）
       対象: host/live services、Node/native SDK例、current manifest/pack/install/enable/remove
       依存: T5, T6
@@ -79,4 +79,6 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 
 T6補足: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。実HTTP/WS/再起動、91domain/server+browser10の101unique、外部17smoke/fresh finalゼロでbackend slice完了。親T6は未完了、Vue操作へ継続。
 
-T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。現在1pane選択表示、同時配置等は未実装。7352932の確認集合照合も加え、171unique/外部17smoke/fresh final R2ゼロで操作UI slice完了。
+T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。5efd4e7時点では1pane選択表示、同時配置等は未実装だった。7352932の確認集合照合も加え、171unique/外部17smoke/fresh final R2ゼロで操作UI slice完了。
+
+T6同時表示補足: native-web-multipaneでf20c43d/61d7542/24998fd/b76cc7aと3b82f90/b400c18をlocal commit。64購読・個別model/ACK/input/resize、nested layout/ratio/zoomと生存widget所有を実装。182unique、committed専用target外部17smoke（browser27）、fresh final R2ゼロ。親T6の画像・フォーム・display・全設定等は残る。
