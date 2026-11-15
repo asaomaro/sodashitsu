@@ -1,0 +1,72 @@
+# 計画: native Sodashitsu
+
+## 方針と分割
+全製品の親計画。各taskは独立aidev workへ分割し、対象とproducer→consumerをそこで具体化する。親のcoding/test/reviewは全機能の統合受入で行い、libraryやcleanupだけで完了にしない。root直列実装/一次照合、重要taskcheckとfresh finalのみ独立context。各task local commit、途中push無し。
+
+## 作業順序と依存
+T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で実PTY/Vueへ進む。T7〜T10は機能単位に分割。T11/T12は全成果物のOS/性能/配布/統合受入。大きい領域はleafの要件時点で数十file以内へ切る。
+
+## リスク / 点検
+旧runtime reader/JSON quirksを名前だけ変えて残さない。通常のUTF8/VT/JSON機能、missing state初期化、current configの既定値、セキュリティ/取消所有を誤って削らない。旧CLI/fixtureもconsumerとして直接更新し、一時互換shimを作らない。危険taskは各leafのtasksでtaskcheck対象を明記、doc/testだけはcrossへ。最後の独立review/修正再reviewは全leaf必須。旧gold一致ではなくnative正負試験と実結合/E2Eで受入。
+
+## タスク
+- [ ] T1: native domain/authへ一本化し旧保存/認証互換を削除する（N0a）
+      対象: crates/domain、crates/server/auth、旧auth/session oracle/入口/docs、workspace dependencies
+      依存: なし
+      AC: AC1, AC2, AC8, AC16, AC17
+      点検: native schema/UUID/secret/epoch/失効所有、旧format拒否。担当leafでtaskcheck/fresh final
+- [ ] T2: native JSON/protocol/拡張設定へ一本化する（N0b）
+      対象: crates/protocol、extension-host config/approval/state/request/reply/launch/controller、診断CLI/fixtures
+      依存: T1
+      AC: AC2, AC4, AC6, AC7, AC8, AC9, AC16, AC17
+      点検: UTF16/ECMA/locale/Legacy adapter除去、current envelope/entry/承認・scope/limitsを重要点検
+- [ ] T3: native terminalへ整理し旧互換検証基盤を全解除する（N0c）
+      対象: crates/terminal、owned alacritty/vte、tools/compatと全consumer、smoke/docs
+      依存: T2
+      AC: AC2, AC5, AC14, AC16, AC17
+      点検: compact Cell保持、xterm profile/quirk除去、native byte/応答/状態、残存compat処理inventoryを独立点検
+- [ ] T4: 新規起動できるnative serverを実装する（N1）
+      対象: server binary、domain/persist/auth、HTTP/WS、ready/CLI/bootstrap/current config
+      依存: T1, T2, T3
+      AC: AC1, AC2, AC3, AC8, AC15, AC16, AC17
+      点検: isolated state/portの実起動、token/session/Origin/TLS、current schema save/restore、read-only API
+- [ ] T5: live PTY/terminalとdomain mutation/再接続を結線する（N2）
+      対象: server、pty、terminal、イベント/保存/入力所有
+      依存: T4
+      AC: AC1, AC2, AC3, AC5, AC8, AC9, AC15, AC16
+      点検: 実shell/Unicode/応答/resize/逆圧/close/cancel/FD/通常再起動を重要点検
+- [ ] T6: Vueをcurrent APIへ接続し主要操作を成立させる（N3）
+      対象: Vue/assets、typed API client、terminal/forms/display/設定/モバイル
+      依存: T5
+      AC: AC1, AC3, AC5, AC8, AC11, AC16, AC17
+      点検: 実browser E2E、IME/画像/clipboard/フォーム/入力所有、旧backend adapter不在
+- [ ] T7: 拡張のservice routingとcurrent packageを実装する（N4）
+      対象: host/live services、Node/native SDK例、current manifest/pack/install/enable/remove
+      依存: T5, T6
+      AC: AC1, AC6, AC7, AC8, AC9, AC16, AC17
+      点検: 実Node/nativeプロセス、package path/permission/承認・scope/失効、単一schema
+- [ ] T8: workspace/agent/連携サービスを機能別workで実装する（N5）
+      対象: workspace tree/search/editor/Git、agent hooks/fork/subagents/usage/conversation/graph、ask/display/pluginCLI/work、schedules/machines/remote preview/desktop等
+      依存: T5, T6, T7
+      AC: AC1, AC2, AC3, AC4, AC8, AC9, AC11, AC15, AC16, AC17
+      点検: 各機能の所有/権限/保存/イベントとUI導線。API総数や旧response文字列一致ではなく通常機能を検証
+- [ ] T9: current CLI/TUIを完成する（N6）
+      対象: soda/sodactl/TUI、current protocol、terminal描画/キー/質問/通知
+      依存: T5, T7, T8
+      AC: AC1, AC3, AC4, AC5, AC8, AC9, AC16, AC17
+      点検: 非対話CLI/実PTY/TUI操作、ID解決/終了コード、source非依存の契約試験
+- [ ] T10: native desktop/media/Pythonを実装する（N7）
+      対象: native window/portrait/chat/notice/settings、必要時WebView、録音/画面取得/OS音声/合成Python
+      依存: T6, T8
+      AC: AC1, AC3, AC8, AC10, AC11, AC12, AC13, AC16, AC17
+      点検: window/media別work、実機操作/focus/取消/終了/permission/WebView解放
+- [ ] T11: 各OSの配布・性能・通常更新を検証する（N8）
+      対象: build/package、OS台帳、performance artifacts、current install/update/restore docs
+      依存: T7, T8, T9, T10
+      AC: AC1, AC2, AC13, AC14, AC15, AC16, AC17
+      点検: real OS/同条件bench/全trial/失敗記録、Node移行コード不在、未検証は未完了
+- [ ] T12: 全機能統合受入・独立review・履歴維持pushで着地する
+      対象: 親test/review/deliver、feature matrix/残課題/remote
+      依存: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11
+      AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16, AC17
+      点検: leaf証跡/未検証穴/producer-consumer全体整合、外部smoke/必要E2E、最後にlocal履歴をそのままpush

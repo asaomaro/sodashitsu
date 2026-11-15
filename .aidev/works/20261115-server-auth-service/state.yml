@@ -8,3 +8,5 @@ humanGates: []
 maxSendBacks: 3
 dependsOn: [20261114-session-domain]
 harnessRev: 197e65302d9d
+status: abandoned
+abandonedReason: 利用者の2026-11-15追加指示でNode互換受入を廃止。検証済みactor所有処理は新規利用向け実装へ再利用し、旧形式/互換処理はnative-sodashitsuで除去する。

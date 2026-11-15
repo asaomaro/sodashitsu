@@ -8,3 +8,5 @@ humanGates: []
 maxSendBacks: 3
 dependsOn: []
 harnessRev: 197e65302d9d
+status: abandoned
+abandonedReason: 利用者の2026-11-15追加指示で初回移行/後方互換の仕様を廃止。Rust製品開発の目標はnative-sodashitsuに継承し、新規利用向けとして完遂する。
