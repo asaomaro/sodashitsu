@@ -18,7 +18,7 @@
 - parent fresh finalは全差分と8AC/子test-resultの未結合を確認する。修正が出たら原因の子codingへ戻し、修正差分も独立再reviewする。
 
 ## メタチェックリスト
-- [ ] T1: 01-storeの保存producerを子reviewまで完了する
+- [x] T1: 01-storeの保存producerを子reviewまで完了する
   対象: research A1–A3/A6、design「保存core」「安定read / child初期化 / 条件付きcommit」、子01-store
   依存: なし
   AC: AC1, AC2, AC3, AC5, AC7, AC8

@@ -1,8 +1,8 @@
 schema: 11
 slug: 01-store
 parent: 20261115-native-extension-registration-edit
-current: tasks
-approved: [tasks]
+current: review
+approved: [tasks, coding, test, review]
 mode: autonomous
 profile: full
 humanGates: []

@@ -1,0 +1,5 @@
+smoke: 20261115-native-extension-registration-edit/01-store
+note: 起動確認は work 全体の性質なので、記録は親 20261115-native-extension-registration-edit に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation; versioned add/replace/remove/conflict/no-op/missing-project/empty-document passed; no extension executed
+smoke: pass (exit 0)

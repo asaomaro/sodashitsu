@@ -207,7 +207,19 @@ $ ./scripts/smoke --config
 config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation; versioned add/replace/remove/conflict/no-op/missing-project/empty-document passed; no extension executed
 ```
 
-正式test工程ではcommitted外部worktree・独立targetでscope限定のaidev smokeを実行し、実出力・commit/config SHA・厳密復元・clean状態を追記する。
+正式test工程: product commit `2e4b12cac7da638ad0df0ed172b41466921e8d77` のclean外部worktree、独立Cargo targetでscope限定のaidev smoke成功。CLIは子smokeを親workのmetricsへ記録するため、その1本は子scopeの確認であり親全体受入ではない。全18本は親統合testで改めて実行する。
+
+```text
+$ python3 external-smoke-driver.py 2e4b12cac7da638ad0df0ed172b41466921e8d77
+smoke: 20261115-native-extension-registration-edit/01-store
+note: 起動確認は work 全体の性質なので、記録は親 20261115-native-extension-registration-edit に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation; versioned add/replace/remove/conflict/no-op/missing-project/empty-document passed; no extension executed
+smoke: pass (exit 0)
+01-store configuration smoke passed in committed external worktree; config bytes/SHA restored; worktree clean
+```
+
+configの元bytes/復元SHA256は共に`92347911751e323885a7b0bab2dc8e9c46150cd0847d51108dddf620907059e2`。18本の設定を一時的に子scope1本へ差し替え、finallyでbytesを厳密復元した。外部worktreeは同commitでclean。詳細はexternal-env.json。
 
 ## 未検証の穴（skip / 環境不足）
 - 子01は保存producerのみ。screen/Registry target binding/Host queue/有界operation journal/HTTP認証・body limit/実Rust・Node peer/通常server restart/画面・server停止との結合は02-api/親統合testで閉じる。
