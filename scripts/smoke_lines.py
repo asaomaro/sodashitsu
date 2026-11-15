@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='soda-line-smoke-') as tmp:
             inputs.append(['--hex', data.hex()])
         for args in inputs:
             count += 1
-            result = subprocess.run([binary, 'compat', 'line-inspect', *args],
+            result = subprocess.run([binary, 'debug', 'line-inspect', *args],
                                     capture_output=True, timeout=10, check=False)
             actual = [json.loads(line) for line in result.stdout.splitlines()]
             if result.returncode or result.stderr or actual != expected:

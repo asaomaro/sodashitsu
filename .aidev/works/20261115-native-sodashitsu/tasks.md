@@ -21,6 +21,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T1
       AC: AC2, AC4, AC6, AC7, AC8, AC9, AC16, AC17
       点検: UTF16/ECMA/locale/Legacy adapter除去、current envelope/entry/承認・scope/limitsを重要点検
+      進捗: native-terminal-framesでbinary frameをc6ca71cへ置換し受入中。JSON/extensionは未完了
 - [ ] T3: native terminalへ整理し旧互換検証基盤を全解除する（N0c）
       対象: crates/terminal、owned alacritty/vte、tools/compatと全consumer、smoke/docs
       依存: T2

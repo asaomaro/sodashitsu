@@ -1,0 +1,28 @@
+[
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "rg",
+      "-n",
+      "binary-frames.json|from_utf8_lossy|decode_text|strip_prefix|Cow|RangeError",
+      "crates/protocol/src/lib.rs",
+      "crates/protocol/tests/frames.rs",
+      "crates/sodactl/src",
+      "crates/sodactl/tests",
+      "scripts/smoke_frames.py",
+      "scripts/smoke"
+    ],
+    "exit": 0,
+    "stdout": "crates/sodactl/tests/cli.rs:64:            assert!(o.status.success(), \"{}\", String::from_utf8_lossy(&o.stderr));\ncrates/sodactl/tests/cli.rs:123:    assert!(String::from_utf8_lossy(&o.stdout).contains(\"Development diagnostic only\"));\n",
+    "stderr": ""
+  }
+]

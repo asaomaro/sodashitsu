@@ -15,7 +15,7 @@ protocol defaultのnative frame正負/借用/UUID/capacityとCLI実行file/hex/e
       依存: なし
       AC: AC1, AC2, AC3
       点検: version/UUID/UTF8/生bytes/上限/consumerのtaskcheck、scoped tests/clippy、local commit
-- [ ] T2: native release smokeと資料・親進捗を同期する
+- [x] T2: native release smokeと資料・親進捗を同期する
       対象: scripts/smoke_frames.py/smoke_lines.py/smoke、.aidev/config.yml、docs/terminal-frames.md（新規）/compat.md先頭、docs/migration/progress.md、native親tasks、現work証跡 / research A3–A5
       依存: T1
       AC: AC1, AC2, AC3, AC4
