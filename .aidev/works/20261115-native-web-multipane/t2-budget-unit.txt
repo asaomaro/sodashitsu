@@ -1,0 +1,35 @@
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (34 tests | 1 failed) 36ms
+   × accounts for pending and retained row payloads and releases them on clear or a new run 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > accounts for pending and retained row payloads and releases them on clear or a new run
+AssertionError: expected 7904 to be 7906 // Object.is equality
+
+- Expected
++ Received
+
+- 7906
++ 7904
+
+ ❯ tests/protocol.test.ts:85:69
+     83|  apply(m,commit());const current=m.retainedBytes;expect(current).toBeG…
+     84|  apply(m,header('2','1'));expect(m.retainedBytes).toBeGreaterThan(curr…
+     85|  apply(m,rows([],'2'));apply(m,commit('2'));expect(m.retainedBytes).to…
+       |                                                                     ^
+     86|  m.clear();expect(m.retainedBytes).toBe(0);m.expect(P,R);complete(m);e…
+     87| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 5 passed (6)
+      Tests  1 failed | 84 passed (85)
+   Start at  00:57:42
+   Duration  388ms (transform 66%, tests 22%, import 10%, worker 2%)
+
+[ELIFECYCLE] Test failed. See above for more details.

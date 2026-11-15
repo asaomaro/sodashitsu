@@ -9,8 +9,8 @@
   依存: なし
   AC: AC2, AC5, AC6
   検証: actual64購読/65番目capacity、unsubscribe/不正ACK、1in-flightと公平性、既存stream tests。重要taskcheck後local commit。
-- [ ] T2: visible群とactive入力を分離し共有budget/resizeを実装
-  対象: `web/src/client.ts` Hooks/receive/select/input/fence、`web/src/protocol.ts` TerminalModel、新規`web/src/resize.ts`、`web/tests/client.test.ts` と新規resize/model budget unit
+- [x] T2: visible群とactive入力を分離し共有budget/resizeを実装
+  対象: `web/src/client.ts` Hooks/receive/select/input/fence、`web/src/protocol.ts` TerminalModel、新規`web/src/resize.ts`、`web/tests/client.test.ts` と新規resize/model budget unit、`App.vue`のcurrent API呼出追随と既存browser初回paintケースの再接続追随のみ（同時layoutはT3）
   依存: T1
   AC: AC2, AC3, AC5, AC6, AC-I4
   検証: perPane model/ACK/run、view競合/reconnect/latepaint、64/65上限・aggregate/queue、input旧jobs破棄、resize bounded/latest。旧single select adapterを残さない。重要taskcheck後local commit。

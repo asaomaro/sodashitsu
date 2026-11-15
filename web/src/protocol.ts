@@ -203,14 +203,23 @@ function row(value:unknown,cols:number):Row {
   }
   return result;
 }
-interface Pending {header:Begin;fresh:Map<string,Row>;needed:Set<string>;bytes:number;started:number}
+interface Pending {header:Begin;fresh:Map<string,Row>;needed:Set<string>;bytes:number;started:number;retained:number}
+/** Conservative logical payload units. Engine object overhead is not a heap measurement. */
+const rowSizes=new WeakMap<Row,number>();
+function retainedRow(row:Row):number {
+  let size=rowSizes.get(row);
+  if(size===undefined){size=256+row.key.length*2+row.text.length*2+row.cells.length*8+JSON.stringify(row.styles).length*2;rowSizes.set(row,size);}
+  return size;
+}
 export class TerminalModel {
   current:Snapshot|null=null;
   private expected:{pane:UUID;run:UUID}|null=null;
   private pending:Pending|null=null;
   private initial=true;
-  expect(pane:UUID,run:UUID):void {this.expected={pane:uuid(pane),run:uuid(run)};this.current=null;this.pending=null;this.initial=true;}
-  clear():void {this.current=null;this.pending=null;this.expected=null;this.initial=true;}
+  private retained=0;
+  get retainedBytes():number {return this.retained+(this.pending?.retained??0);}
+  expect(pane:UUID,run:UUID):void {this.expected={pane:uuid(pane),run:uuid(run)};this.current=null;this.pending=null;this.initial=true;this.retained=0;}
+  clear():void {this.current=null;this.pending=null;this.expected=null;this.initial=true;this.retained=0;}
   apply(event:Begin|Extract<Packet,{event:'terminal_rows'}>|Commit,bytes:number,now=performance.now()):Snapshot|null {
     const expected=this.expected;if(!expected||event.pane_id!==expected.pane||event.run_id!==expected.run)fail();
     if(this.pending&&now-this.pending.started>5000)fail();
@@ -218,17 +227,18 @@ export class TerminalModel {
       if(this.pending)fail();
       if(this.initial ? event.base_sequence!==null : event.base_sequence!==this.current?.header.sequence)fail();
       if(this.current&&BigInt(event.sequence)<=BigInt(this.current.header.sequence))fail();
-      this.pending={header:event,fresh:new Map(),needed:new Set([...event.normal.lines,...event.alternate.lines]),bytes,started:now};return null;
+      this.pending={header:event,fresh:new Map(),needed:new Set([...event.normal.lines,...event.alternate.lines]),bytes,started:now,retained:JSON.stringify(event).length*2};return null;
     }
     const pending=this.pending;if(!pending) return fail();if(pending.header.sequence!==event.sequence)fail();
     pending.bytes+=bytes;if(pending.bytes>TRANSACTION)fail();
     if(event.event==='terminal_rows') {
-      for(const value of event.rows){const item=row(value,pending.header.cols);if(!pending.needed.has(item.key)||pending.fresh.has(item.key)||!this.initial&&this.current?.rows.has(item.key))fail();pending.fresh.set(item.key,item);}
+      for(const value of event.rows){const item=row(value,pending.header.cols);if(!pending.needed.has(item.key)||pending.fresh.has(item.key)||!this.initial&&this.current?.rows.has(item.key))fail();pending.fresh.set(item.key,item);pending.retained+=retainedRow(item);}
       return null;
     }
     const next=new Map<string,Row>();
     for(const key of pending.needed){const item=pending.fresh.get(key)??(!this.initial?this.current?.rows.get(key):undefined);if(!item) return fail();if(item.cells.length!==pending.header.cols)fail();next.set(key,item);}
     const snapshot:Snapshot={header:pending.header,rows:next,exit:event.exit,error:event.error,reset:this.initial};
+    this.retained=JSON.stringify(pending.header).length*2;for(const item of next.values())this.retained+=retainedRow(item);
     this.current=snapshot;this.pending=null;this.initial=false;return snapshot;
   }
 }

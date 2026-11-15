@@ -1,0 +1,56 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+(node:2769446) PromiseRejectionHandledWarning: Promise rejection was handled asynchronously (rejection id: 3)
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/client.test.ts (37 tests | 1 failed | 36 skipped) 55ms
+   × cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions 54ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions
+Error: outcome_unknown
+ ❯ Client.clear src/client.ts:96:90
+     94|     const socket = this.socket; this.socket = null; this.connection = …
+     95|     if (socket) { socket.onmessage = null; socket.onclose = null; sock…
+     96|     for (const value of this.pending.values()) { clearTimeout(value.ti…
+       |                                                                                          ^
+     97|     this.pending.clear(); this.controls = Promise.resolve(); this.cont…
+     98|     for (const [pane, entry] of this.entries) this.release(pane, entry…
+ ❯ Client.protocol src/client.ts:170:31
+ ❯ src/client.ts:157:60
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: outcome_unknown
+ ❯ Client.clear src/client.ts:96:90
+     94|     const socket = this.socket; this.socket = null; this.connection = …
+     95|     if (socket) { socket.onmessage = null; socket.onclose = null; sock…
+     96|     for (const value of this.pending.values()) { clearTimeout(value.ti…
+       |                                                                                          ^
+     97|     this.pending.clear(); this.controls = Promise.resolve(); this.cont…
+     98|     for (const [pane, entry] of this.entries) this.release(pane, entry…
+ ❯ Client.protocol src/client.ts:170:31
+ ❯ src/client.ts:157:60
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: 'outcome_unknown' }
+This error originated in "tests/client.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 skipped (37)
+     Errors  1 error
+   Start at  01:03:09
+   Duration  251ms (transform 58%, tests 32%, import 9%, worker 1%)
+

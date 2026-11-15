@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (34 tests | 1 failed | 33 skipped) 10ms
+   × accounts for pending and retained row payloads and releases them on clear or a new run 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > accounts for pending and retained row payloads and releases them on clear or a new run
+AssertionError: expected 7904 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 7904
+
+ ❯ tests/protocol.test.ts:86:36
+     84|  apply(m,header('2','1'));expect(m.retainedBytes).toBeGreaterThan(curr…
+     85|  apply(m,rows([],'2'));apply(m,commit('2'));expect(m.retainedBytes).to…
+     86|  m.clear();expect(m.retainedBytes).toBe(0);m.expect(P,R);complete(m);e…
+       |                                    ^
+     87| });
+     88|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 33 skipped (34)
+   Start at  00:58:44
+   Duration  176ms (transform 70%, import 16%, tests 11%, worker 3%)
+

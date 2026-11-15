@@ -1,0 +1,20 @@
+[
+  {
+    "case": "drain-priority",
+    "negative_exit": 1,
+    "fixed_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c",
+    "restored_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c"
+  },
+  {
+    "case": "drain-paint",
+    "negative_exit": 1,
+    "fixed_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c",
+    "restored_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c"
+  },
+  {
+    "case": "retry-entry",
+    "negative_exit": 1,
+    "fixed_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c",
+    "restored_sha256": "7dd140d98a6719ba9d7b9a1a8becff43a005388e7e5e1961fc036af65099e60c"
+  }
+]

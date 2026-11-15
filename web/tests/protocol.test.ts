@@ -76,3 +76,12 @@ describe('current domain',()=>{
     const duplicate=domain();duplicate.snapshot.groups=[{id:P,label:'',collapsed:false}];expect(()=>document(duplicate)).toThrow(ProtocolError);
   });
 });
+it('accounts for pending and retained row payloads and releases them on clear or a new run',()=>{
+ const m=model();expect(m.retainedBytes).toBe(0);
+ apply(m,header());const begin=m.retainedBytes;expect(begin).toBeGreaterThan(0);
+ apply(m,rows());expect(m.retainedBytes).toBeGreaterThan(begin);
+ apply(m,commit());const current=m.retainedBytes;expect(current).toBeGreaterThan(begin);
+ apply(m,header('2','1'));expect(m.retainedBytes).toBeGreaterThan(current);
+ apply(m,rows([],'2'));apply(m,commit('2'));expect(m.retainedBytes).toBeGreaterThan(current*0.9);expect(m.retainedBytes).toBeLessThan(current*1.1);
+ m.clear();expect(m.retainedBytes).toBe(0);m.expect(P,R);complete(m);expect(m.retainedBytes).toBeGreaterThan(0);m.expect(P,P);expect(m.retainedBytes).toBe(0);
+});

@@ -22,8 +22,8 @@ export interface Environment {
 export interface Hooks {
   phase: (phase: Phase) => void;
   state: (state: Document) => void;
-  status: (status: PaneStatus | null) => void;
-  render: (snapshot: Snapshot) => Promise<void>;
+  status: (pane: UUID, status: PaneStatus | null) => void;
+  render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
 }
 interface Pending {
@@ -31,17 +31,23 @@ interface Pending {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
+interface Entry {
+  model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
+  draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
+  cancelled: Promise<void>; cancel: () => void;
+}
 interface InputJob { bytes: Uint8Array; epoch: number; pane: UUID; run: UUID }
 const defaultEnvironment = (): Environment => ({
   fetch: (...args) => fetch(...args),
   socket: () => new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`, 'soda.v1'),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
 });
-/** Owns one selected subscription. All accepted mutations have an observed outcome and are never replayed. */
+/** One connection, a bounded visible set and a separate local input owner. Never replays mutations. */
 export class Client {
   phase: Phase = 'offline';
   state: Document | null = null;
-  status: PaneStatus | null = null;
+  readonly statuses = new Map<UUID, PaneStatus>();
+  get status(): PaneStatus | null { return this.active ? this.statuses.get(this.active) ?? null : null; }
   private connection: UUID | null = null;
   private socket: Socket | null = null;
   private epoch = 0;
@@ -49,12 +55,12 @@ export class Client {
   private attempt = 0;
   private id = 0;
   private pending = new Map<number, Pending>();
-  private model = new TerminalModel();
-  private selected: UUID | null = null;
-  private subscribed: UUID | null = null;
-  private draining = false;
-  private selection = 0;
-  private switches: Promise<void> = Promise.resolve();
+  private entries = new Map<UUID, Entry>();
+  private visible = new Set<UUID>();
+  private active: UUID | null = null;
+  private viewRevision = 0;
+  private displayPane: UUID | null = null;
+  private reconciliation: Promise<void> | null = null;
   private controls: Promise<unknown> = Promise.resolve();
   private inputs: InputJob[] = [];
   private inputBytes = 0;
@@ -66,7 +72,20 @@ export class Client {
   private readonly env: Environment;
   constructor(private readonly hooks: Hooks, env?: Environment) { this.env = env ?? defaultEnvironment(); }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
-  private setStatus(value: PaneStatus | null): void { this.status = value; this.hooks.status(value); }
+  private setStatus(pane: UUID, value: PaneStatus | null): void {
+    if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
+    this.hooks.status(pane, value);
+  }
+  private release(pane: UUID, entry: Entry): void {
+    entry.draining = true; entry.cancel(); entry.model.clear(); entry.settle();
+    if (this.entries.get(pane) === entry) this.entries.delete(pane);
+    this.setStatus(pane, null);
+  }
+  private discardInput(): void {
+    if (this.inputs.length) this.hooks.notice('input_discarded');
+    this.inputs = [];
+    this.inputBytes = this.activeInput?.epoch === this.epoch ? this.activeInput.bytes.length : 0;
+  }
   private clear(code: string): void {
     this.epoch++;
     if (this.heartbeat) clearInterval(this.heartbeat);
@@ -76,10 +95,10 @@ export class Client {
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
     this.pending.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
-    this.model.clear(); this.subscribed = null; this.draining = false;
+    for (const [pane, entry] of this.entries) this.release(pane, entry);
+    this.reconciliation = null; this.displayPane = null;
     if (this.inputs.length) this.hooks.notice('input_discarded');
     this.inputs = []; this.inputBytes = 0;
-    this.setStatus(null);
   }
   dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
   async start(): Promise<void> {
@@ -97,8 +116,10 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
+    let finished = false;
+    void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (init.method ? 'outcome_unknown' : 'unavailable'));
@@ -116,7 +137,7 @@ export class Client {
     } catch (error) {
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError(init.method ? 'outcome_unknown' : 'unavailable');
-    } finally { clearTimeout(timer); }
+    } finally { finished = true; clearTimeout(timer); }
   }
   private async open(epoch: number): Promise<void> {
     try {
@@ -178,32 +199,47 @@ export class Client {
         if (epoch !== this.epoch) return;
         this.publish(document(result)); this.phaseTo('ready');
         this.heartbeat = setInterval(() => { void this.control('ping').then(() => { if(epoch === this.epoch)this.attempt=0; }).catch(() => this.lost(epoch)); }, 20000);
-        void this.select(this.selected).catch(error => this.report(error));
+        void this.view([...this.visible], this.active).catch(error => this.report(error));
       }).catch(error => { if (epoch === this.epoch) error instanceof ProtocolError ? this.protocol(error) : this.lost(epoch); });
       return;
     }
     if (!this.connection) throw new ProtocolError();
     if (value.event === 'state_changed') { this.publish(value.state); return; }
-    if (this.draining && value.pane_id === this.subscribed) return;
-    const snapshot = this.model.apply(value, new TextEncoder().encode(raw).length);
+    const entry = this.entries.get(value.pane_id);
+    if (!entry) throw new ProtocolError();
+    if (value.event === 'terminal_begin') this.displayPane = value.pane_id;
+    if (entry.draining) return;
+    const snapshot = entry.model.apply(value, new TextEncoder().encode(raw).length);
+    // A logical retained-payload budget; not a claim about the JS engine's heap.
+    let retained = 0; for (const item of this.entries.values()) retained += item.model.retainedBytes;
+    if (retained > 64 * 1024 * 1024) {
+      this.hooks.notice('observation_limit'); throw new ProtocolError();
+    }
     if (snapshot) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([this.hooks.render(snapshot), new Promise<never>((_, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean;
+      try { painted = await Promise.race([this.hooks.render(snapshot), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ProtocolError()), 2500);
       })]); } finally { if (timer) clearTimeout(timer); }
-      if (epoch !== this.epoch || this.draining) return;
+      if (epoch !== this.epoch || entry.draining || this.entries.get(value.pane_id) !== entry) return;
+      // A destroyed component is not a successful paint. Visible failures close
+      // the connection rather than leaving an unacknowledged pane accepting keys.
+      if (!painted) throw new ProtocolError();
+      entry.painted = true; entry.settle();
       this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+      if (this.displayPane === value.pane_id) this.displayPane = null;
       this.attempt = 0;
-      if (snapshot.exit || snapshot.error) {
-        const previous = this.status;
-        if (previous) this.setStatus({ ...previous, status: snapshot.error ? 'failed' : 'exited', exit: snapshot.exit, error: snapshot.error });
+      if ((snapshot.exit || snapshot.error) && entry.status) {
+        entry.status = { ...entry.status, status: snapshot.error ? 'failed' : 'exited', exit: snapshot.exit, error: snapshot.error };
+        this.setStatus(value.pane_id, entry.status);
       }
     }
   }
   private publish(value: Document): void {
     this.state = value; this.hooks.state(value);
-    if (this.selected && !value.snapshot.workspaces.some(w => w.tabs.some(t => t.panes.some(p => p.id === this.selected)))) {
-      void this.select(null).catch(error => this.report(error));
+    const existing = new Set(value.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.map(p => p.id))));
+    for (const [pane, entry] of this.entries) if (!existing.has(pane)) {
+      entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
+      if (pane === this.active) this.discardInput();
     }
   }
   private send(value: unknown): void {
@@ -242,35 +278,92 @@ export class Client {
       throw error;
     }).finally(() => { if (epoch === this.epoch) this.controlCount--; });
   }
-  select(pane: UUID | null): Promise<void> {
-    if (pane !== null) uuid(pane);
-    this.selected = pane; const selection = ++this.selection, epoch = this.epoch;
-    // Stop sending immediately, even if a previous render callback is still pending.
-    this.draining = true;
-    if (this.inputs.length) this.hooks.notice('input_discarded');
-    this.inputs = []; this.inputBytes = this.activeInput?.epoch === this.epoch ? this.activeInput.bytes.length : 0; this.setStatus(null);
-    const result = this.switches.catch(() => undefined).then(async () => {
-      if (selection !== this.selection || epoch !== this.epoch || this.phase !== 'ready') return;
-      if (this.subscribed) await this.control('pane_unsubscribe', { pane_id: this.subscribed });
-      if (selection !== this.selection || epoch !== this.epoch) return;
-      this.subscribed = null; this.model.clear();
-      if (pane === null) { this.draining = false; return; }
-      const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`));
-      if (status.pane_id !== pane) throw new ProtocolError();
-      if (selection !== this.selection || epoch !== this.epoch) return;
-      this.setStatus(status);
-      if (!status.run_id) { this.attempt = 0; this.draining = false; return; }
-      this.model.expect(pane, status.run_id); this.subscribed = pane; this.draining = false;
-      try { await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id }); }
-      catch (error) { if (epoch === this.epoch && selection === this.selection) { this.subscribed = null; this.model.clear(); this.setStatus(null); } throw error; }
-    });
-    this.switches = result;
-    return result.catch(error => { if (error instanceof ProtocolError && epoch === this.epoch) this.protocol(error); throw error; });
+  /** Mount visible components first. Completion includes the requested active pane's first paint. */
+  async view(panes: UUID[], active: UUID | null): Promise<void> {
+    if (panes.length > 64 || new Set(panes).size !== panes.length) throw new OperationError('observation_limit');
+    for (const pane of panes) uuid(pane);
+    if (active !== null && !panes.includes(uuid(active))) throw new OperationError('invalid_input');
+    const previous = this.active;
+    this.visible = new Set(panes); this.active = active;
+    const revision = ++this.viewRevision, epoch = this.epoch;
+    if (previous !== active) this.discardInput();
+    for (const [pane, entry] of this.entries) if (!this.visible.has(pane) || entry.failed) {
+      entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
+    }
+    if (this.phase !== 'ready') return;
+    try {
+      do { await this.reconcile(); }
+      while (revision === this.viewRevision && epoch === this.epoch && this.needsReconcile());
+      const entry = active ? this.entries.get(active) : undefined;
+      if (revision === this.viewRevision && epoch === this.epoch && entry?.status?.run_id) await entry.ready;
+    } catch (error) {
+      if (error instanceof ProtocolError && epoch === this.epoch) this.protocol(error);
+      throw error;
+    }
+  }
+  private needsReconcile(): boolean {
+    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane)) || [...this.visible].some(pane => !this.entries.has(pane)));
+  }
+  private reconcile(): Promise<void> {
+    if (this.reconciliation) return this.reconciliation;
+    const epoch = this.epoch;
+    const task = (async () => {
+      while (epoch === this.epoch && this.phase === 'ready') {
+        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane));
+        // Unsubscribe the actual transaction owner first: 64 paced removals
+        // take longer than its 3s ACK deadline, even though all are draining.
+        const obsolete = removals.find(([pane]) => pane === this.displayPane) ?? removals[0];
+        if (obsolete) {
+          const [pane, entry] = obsolete;
+          if (entry.subscribed) await this.control('pane_unsubscribe', { pane_id: pane });
+          if (epoch !== this.epoch) return;
+          if (this.displayPane === pane) this.displayPane = null;
+          this.release(pane, entry); continue;
+        }
+        const missing = [...this.visible].filter(pane => !this.entries.has(pane));
+        const pane = this.active && missing.includes(this.active) ? this.active : missing[0];
+        if (!pane) return;
+        let settle!: () => void, cancel!: () => void;
+        const ready = new Promise<void>(resolve => { settle = resolve; });
+        const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+        const entry: Entry = { model: new TerminalModel(), status: null, subscribed: false, draining: false, painted: false, failed: false, ready, settle, cancelled, cancel };
+        this.entries.set(pane, entry);
+        try {
+          const reading = await Promise.race([
+            this.http(`/api/v1/panes/${pane}/status`, {}, entry.cancelled).then(value => ({ value })),
+            entry.cancelled.then(() => null),
+          ]);
+          if (reading === null || epoch !== this.epoch || entry.draining) continue;
+          const status = paneStatus(reading.value);
+          if (status.pane_id !== pane) throw new ProtocolError();
+          if (epoch !== this.epoch) return;
+          if (entry.draining || !this.visible.has(pane)) continue;
+          entry.status = status; this.setStatus(pane, status);
+          if (!status.run_id) { entry.settle(); continue; }
+          entry.model.expect(pane, status.run_id); entry.subscribed = true;
+          await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id });
+        } catch (error) {
+          if (error instanceof ProtocolError) throw error;
+          if (epoch !== this.epoch || entry.draining) continue;
+          if (epoch === this.epoch && this.entries.get(pane) === entry) {
+            entry.model.clear(); entry.painted = false; entry.failed = true; entry.cancel(); entry.settle();
+            this.setStatus(pane, null);
+          }
+          throw error;
+        }
+      }
+    })().finally(() => { if (this.reconciliation === task) this.reconciliation = null; });
+    this.reconciliation = task; return task;
+  }
+  private async refreshPane(pane: UUID): Promise<void> {
+    const entry = this.entries.get(pane);
+    if (entry) { entry.draining = true; entry.painted = false; entry.cancel(); entry.settle(); }
+    if (this.visible.has(pane)) await this.view([...this.visible], this.active);
   }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
-  input(bytes: Uint8Array): void {
-    const status = this.status;
-    if (this.phase !== 'ready' || this.draining || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
+  input(pane: UUID, bytes: Uint8Array): void {
+    const entry = this.entries.get(pane), status = entry?.status;
+    if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
     const space = tail && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
@@ -288,7 +381,7 @@ export class Client {
       while (this.inputs.length) {
         const job = this.inputs.shift()!; this.activeInput = job;
         try {
-          if (job.epoch !== this.epoch || job.pane !== this.selected || job.run !== this.status?.run_id || this.draining) throw new OperationError('input_discarded');
+          if (job.epoch !== this.epoch || job.pane !== this.active || job.run !== this.entries.get(job.pane)?.status?.run_id || this.entries.get(job.pane)?.draining || !this.entries.get(job.pane)?.painted) throw new OperationError('input_discarded');
           let binary = ''; for (const byte of job.bytes) binary += String.fromCharCode(byte);
           const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
           const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }), ['accepted_bytes']);
@@ -337,21 +430,21 @@ export class Client {
     this.requireReady(); uuid(pane);
     const result = object(await this.http(`/api/v1/panes/${pane}/start`, { method: 'POST' }), ['started']);
     if (result.started !== true) throw new ProtocolError();
-    if (this.selected === pane) await this.select(pane);
+    await this.refreshPane(pane);
   }
-  private fence(): { path: string; headers: Record<string,string>; epoch: number } {
-    this.requireReady(); const status = this.status;
-    if (this.draining || !status?.run_id || status.status !== 'running' || !this.connection) throw new OperationError('not_running');
+  private fence(pane: UUID, run?: UUID): { path: string; headers: Record<string,string>; epoch: number } {
+    this.requireReady(); const entry = this.entries.get(uuid(pane)), status = entry?.status;
+    if (entry?.draining || !this.visible.has(pane) || run !== undefined && status?.run_id !== run || !status?.run_id || status.status !== 'running' || !this.connection) throw new OperationError('not_running');
     return { path: `/api/v1/panes/${status.pane_id}`, headers: { 'Soda-Connection-Id': this.connection, 'Soda-Run-Id': status.run_id }, epoch: this.epoch };
   }
-  async stopPane(): Promise<void> {
-    const fence = this.fence(), pane = this.selected;
+  async stopPane(pane: UUID): Promise<void> {
+    const fence = this.fence(pane);
     const result = object(await this.http(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }), ['stopped','exit']);
     if (result.stopped !== true) throw new ProtocolError();
-    if (fence.epoch === this.epoch && pane === this.selected) await this.select(pane);
+    if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }
-  async resize(cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<void> {
-    const fence = this.fence();
+  async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<void> {
+    const fence = this.fence(pane, run);
     for (const value of [cols,rows,pixel_width,pixel_height]) integer(value, 0, 65535);
     const result = object(await this.http(`${fence.path}/resize`, { method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ cols,rows,pixel_width,pixel_height }) }), ['resized']);
     if (result.resized !== true) throw new ProtocolError();

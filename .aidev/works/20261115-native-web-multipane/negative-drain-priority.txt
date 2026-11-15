@@ -1,0 +1,30 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (37 tests | 1 failed | 36 skipped) 60ms
+   × cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions 59ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions
+AssertionError: expected '77777777-7777-4777-8777-000000000001' to be '77777777-7777-4777-8777-000000000064' // Object.is equality
+
+Expected: "77777777-7777-4777-8777-000000000064"
+Received: "77777777-7777-4777-8777-000000000001"
+
+ ❯ tests/client.test.ts:310:83
+    308|  f.setSleep(ms=>new Promise(resolve=>setTimeout(resolve,ms)));
+    309|  const removing=f.c.view([],null);await tick();await vi.advanceTimersB…
+    310|  expect(socket.sent.filter(v=>v.method==='pane_unsubscribe')[0]!.param…
+       |                                                                                   ^
+    311|  await vi.advanceTimersByTimeAsync(6000);await removing;paint();await …
+    312|  expect(f.c.phase).toBe('ready');expect(f.c.statuses.size).toBe(0);exp…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 skipped (37)
+   Start at  01:03:09
+   Duration  267ms (transform 55%, tests 35%, import 9%, worker 1%)
+

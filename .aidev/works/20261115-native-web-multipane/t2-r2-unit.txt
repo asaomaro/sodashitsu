@@ -1,0 +1,37 @@
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (38 tests | 1 failed) 150ms
+   × rejects malformed subscription acknowledgements 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > rejects malformed subscription acknowledgements
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ tests/client.test.ts:157:32
+    155|   const f=fixture();await f.ready();const s=f.sockets[0]!, original=s.…
+    156|   s.handler=value=>value.method==='pane_subscribe'?queueMicrotask(()=>…
+    157|   await expect(f.c.view([P],P)).rejects.toThrow('invalid current proto…
+       |                                ^
+    158| });
+    159| it('does not report success for a malformed logout response',async()=>{
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 5 passed (6)
+      Tests  1 failed | 90 passed (91)
+   Start at  01:05:54
+   Duration  369ms (transform 55%, tests 25%, import 18%, worker 2%)
+
+[ELIFECYCLE] Test failed. See above for more details.
