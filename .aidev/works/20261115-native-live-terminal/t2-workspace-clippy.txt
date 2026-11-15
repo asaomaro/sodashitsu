@@ -1,0 +1,3 @@
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.49s

@@ -1888,6 +1888,8 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "serde_json",
+ "sodashitsu-pty",
+ "tokio",
  "url",
 ]
 

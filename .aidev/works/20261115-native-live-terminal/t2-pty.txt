@@ -1,0 +1,7 @@
+   Compiling tokio v1.54.1
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `release` profile [optimized] target(s) in 7.05s
+     Running `target/release/examples/live_pty_smoke /workspaces/sodashiitsu-rust/fixtures/pty/live_terminal.py`
+native live PTY smoke passed: Unicode/raw bytes, unique query owner, resize, backpressure/resume, idle synchronized deadline, exit/paused stop and all FD cleanup

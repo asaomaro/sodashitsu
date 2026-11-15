@@ -93,6 +93,8 @@ case "${1:-}" in
   --terminal)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-terminal --example terminal_smoke
     "$soda_target/release/examples/terminal_smoke"
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-terminal --example live_pty_smoke
+    "$soda_target/release/examples/live_pty_smoke" "$PWD/fixtures/pty/live_terminal.py"
     ;;
   --pty)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke

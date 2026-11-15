@@ -94,8 +94,6 @@ impl Limits {
 pub struct Capabilities {
     pub linux_pty: bool,
     pub pixel_resize: bool,
-    pub fd_adoption: bool,
-    pub live_handoff: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

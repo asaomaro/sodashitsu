@@ -11,7 +11,7 @@ T1はkernelの動的payload/応答所有/継続資源/公開APIなのでtaskchec
       依存: なし
       AC: AC1, AC2, AC3, AC5
       点検: taskcheck（同kernel非journal/byte分割/資源/Poisoned/owner/sync期限）。64MiB超/100万超、全分割/invalid/resize/context/OwnerReplica/同cell上限と負対照、finite回帰/Cell16所有確認
-- [ ] T2: 不要な引継ぎ宣言を削除し実PTY結合/production smoke/docsを提供
+- [x] T2: 不要な引継ぎ宣言を削除し実PTY結合/production smoke/docsを提供
       対象: research A3/A4 pty/src/lib.rs/model.rs/unsupported.rs Capabilities、examples/pty_smoke.rs、terminal/Cargo dev deps/new live_pty_smoke.rs、fixtures/pty/live_terminal.py、scripts/smoke --terminal、docs/pty.md/terminal-core.md/README/親T5progress
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

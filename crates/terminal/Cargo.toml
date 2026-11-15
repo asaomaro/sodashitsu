@@ -12,3 +12,7 @@ url = "=2.5.8"
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+sodashitsu-pty = { path = "../pty", features = ["process"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "time"] }

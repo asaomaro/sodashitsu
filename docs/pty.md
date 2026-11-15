@@ -1,6 +1,6 @@
-# Rust Linux PTYの独立採用
+# Rust Linux PTY
 
-`sodashitsu-pty`は`process` featureを明示したLinuxでだけ実PTYを起動します。server/TUI/terminal Sessionには接続していません。Windows/macOS/ConPTY/fd adoption/live handoff/brokerは未対応で、`capabilities()`の未対応項目はfalse、process feature無し/非LinuxのspawnはUnsupportedです。親の移行T3は未完了です。
+`sodashitsu-pty`は`process` featureを明示したLinuxでだけ実PTYを起動します。LiveSessionとの実結合は--terminalのprobeで確認済み、製品server/TUIへの接続は親native T5の次sliceです。`capabilities()`はlinux_pty/pixel_resizeだけを公開します。process feature無し/非LinuxのspawnはUnsupportedです。未使用のFD/稼働process引継ぎ宣言は削除しました。
 
 ```sh
 cargo test --locked -p sodashitsu-pty --all-features
@@ -31,7 +31,7 @@ EOFはslaveの閉鎖です。stdin/out/errを先に閉じて生き続ける子�
 
 残出力は同じdeadlineまでdrainし、満杯のoutput queueをcallerが読まない場合はdeadlineで打ち切ります。`leader_reaped`/`io_drained`/`group_signal_error`/`timed_out`を確認し、不完全を成功と扱わないでください。所有を失った場合でもIOの期限超過はtimed_outへ反映します。leader未回収が残る場合は、既存SIGCHLD購読とstd Childを合図待ちの回収taskへ移します（追加group signal無し）。master/read/write FDはreport前に解放し、handleを履歴として保持してもFDを残しません。
 
-通常の同group子孫は停止対象ですが、setsid等で逃げた子をOS sandboxとして止める保証はありません。`leader_reaped`は直接の子だけで、grandchildのzombie回収は新しい親の責務です。OS PIDは製品entity ID/UUIDではなく、public APIはraw FD/adoptionを返しません。
+通常の同group子孫は停止対象ですが、setsid等で逃げた子をOS sandboxとして止める保証はありません。`leader_reaped`は直接の子だけで、grandchildのzombie回収は新しい親の責務です。OS PIDは製品entity ID/UUIDではなく、public APIはraw FDを返しません。
 
 ## 検証と依存
 
@@ -41,4 +41,4 @@ Linux/WSL2で実TTY/controlling session/foreground group、argv/cwd/envの非UTF
 
 root lockの既存rustix-openpty0.2.0/rustix1.1.6/nix0.31.3/Tokio1.54.1を使用し、Tokio netのsocket2 0.6.5だけを追加しました。既存版/checksumは変えていません。license/MSRVとprobe graphとの差は[依存監査](../.aidev/works/20261114-pty-linux-adoption/t1-dependencies.json)、受入証跡は[work](../.aidev/works/20261114-pty-linux-adoption/test-result.md)を参照してください。
 
-これはLinux primitivesの採用で、ANSI serializer/UTF8 streaming decoder/継続terminal資源制御/PTYと保存状態の製品結線/正式性能/他OSの成立を代替しません。
+これはLinux primitivesの採用で、PTYと保存状態の製品結線/正式性能/他OSの成立を代替しません。継続byte入力/資源制御と実PTY query/resize/同期期限/停止/FDは[端末コア](terminal-core.md)のLiveSessionで確認しています。

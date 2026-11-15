@@ -1,4 +1,4 @@
-//! Independent PTY adoption boundary. Product server/terminal integration is separate.
+//! Bounded native PTY ownership. Product server integration is separate.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod model;
@@ -18,7 +18,5 @@ pub fn capabilities() -> Capabilities {
     Capabilities {
         linux_pty: available,
         pixel_resize: available,
-        fd_adoption: false,
-        live_handoff: false,
     }
 }

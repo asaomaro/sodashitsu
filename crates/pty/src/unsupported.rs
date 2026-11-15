@@ -56,8 +56,6 @@ mod tests {
             Capabilities {
                 linux_pty: false,
                 pixel_resize: false,
-                fd_adoption: false,
-                live_handoff: false
             }
         );
         let spec = SpawnSpec {

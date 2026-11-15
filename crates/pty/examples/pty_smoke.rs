@@ -135,13 +135,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(fd_count(), baseline);
     }
     println!(
-        "PTY smoke: real Linux TTY/session/group, exact argv boundary, raw ff00, inherited ignored signals/mask reset, WINCH/pixel resize, exit23/0 and all-FD cleanup; no server/live/adoption integration"
+        "PTY smoke: real Linux TTY/session/group, exact argv boundary, raw ff00, inherited ignored signals/mask reset, WINCH/pixel resize, exit23/0 and all-FD cleanup; server integration is separate"
     );
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
-    eprintln!("PTY adoption smoke requires Linux; this OS is not verified");
+    eprintln!("PTY smoke requires Linux; this OS is not verified");
     std::process::exit(2);
 }

@@ -1,0 +1,27 @@
+   Compiling tokio v1.54.1
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.41s
+     Running tests/native_metadata.rs (target/debug/build/sodashitsu-terminal/9ca2babe48209be7/out/native_metadata-9ca2babe48209be7)
+
+running 6 tests
+test file_uri_hints_preserve_authority_and_reject_invalid_or_normalized_away_values ... ok
+test native_absolute_path_keeps_spaces_without_js_trim_or_filesystem_access ... ok
+test progress_domain_is_strict_and_indeterminate_is_distinct_from_percent ... ok
+test metadata_is_immutable_and_invalid_updates_preserve_previous_valid_values ... ok
+test title_stack_is_bounded_and_extra_pops_do_not_change_the_oldest_kept_value ... ok
+test pending_strings_context_and_unread_replies_restore_without_duplicates ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native_parser.rs (target/debug/build/sodashitsu-terminal/8b3624684facaa03/out/native_parser-8b3624684facaa03)
+
+running 4 tests
+test bounded_ascii_status_keys_and_split_unicode_use_the_native_path ... ok
+test native_parameters_saturate_without_wrap_and_normal_attributes_are_available ... ok
+test strings_commit_only_at_complete_terminators_and_cancel_recovers ... ok
+test byte_and_field_overflow_discard_whole_osc_and_next_control_recovers ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
