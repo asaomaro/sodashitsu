@@ -1,4 +1,5 @@
 //! One native owner of current state, authentication and bounded native transport.
+mod assets;
 mod http;
 mod lifecycle;
 mod panes;

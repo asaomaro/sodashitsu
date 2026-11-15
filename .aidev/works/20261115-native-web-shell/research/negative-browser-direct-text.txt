@@ -1,0 +1,25 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 22 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css    9.77 kB │ gzip:   2.85 kB
+dist/assets/app.js   439.62 kB │ gzip: 124.35 kB
+
+✓ built in 279ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 8.95s
+{"evidence":"/tmp/soda-native-web-oBiXy1"}
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+page.waitForFunction: Timeout 8000ms exceeded.
+    at /workspaces/sodashiitsu-rust/.aidev/works/20261115-native-web-shell/research/browser-probe.mjs:21:13 {
+  log: [],
+  name: 'TimeoutError'
+}
+
+Node.js v26.13.1

@@ -22,11 +22,12 @@ Native palette/limitsのdrift、raw input chunk/queue/accepted結果不明、con
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck対象。strict envelope/UUID/run/base/sequence/row layout/style/UTF8/transaction bounds、pending→commit辞書、request/epoch/input queue・unknown/no replay/auth/reconnect/旧run破棄の有意なunit、Node build/testだけ
       進捗: current strict model/client、bounded/epoch/run入力所有とatomic renderer ACK、unit48/typecheck成功。T2独立点検R1 1件修正→R2 0件、fix-only正負/SHA復元を保管。
-- [ ] T3: Vue画面・端末widgetとRust固定assets配信を結線する
+- [x] T3: Vue画面・端末widgetとRust固定assets配信を結線する
       対象: web/src/main.ts/App.vue/terminal.ts/keyboard.ts/style.css/components、public logo/font/license、dist HTML/JS/CSS、server runtime/assets.rs/http.rs・配信試験（research A3,A4,A5）
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: taskcheck対象。public xterm/native幅/SGR/差分/history/alt/viewport/copy/IME/native input modes、dialog/keyboard/focus/狭幅、current real shell、static whitelist/CSP/traversal/credentialsとNode不要起動。package build/typecheck、関連unitとbrowser起動/screenshotの実観測
+      進捗: Vue画面/public widget/native入力と固定embedded assetsを結線。unit62、型/build、Rust assets unit/実HTTP/clippy/fmt/release、実browser Unicode/IME/clipboard/狭幅を確認。独立R1 2件修正→R2 0件。fix-only負対照と復元をresearch保管。
 - [ ] T4: browser全体/実process境界・手順・外部検証を整える
       対象: web/playwright.config.ts/tests/browser.spec.ts、scripts/smokeと--web browser smoke、docs、親tasks/progress（research A6,A7）
       依存: T3

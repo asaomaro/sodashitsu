@@ -449,6 +449,11 @@ async fn websocket(
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     Router::new()
+        .route("/", get(super::assets::serve))
+        .route("/assets/app.js", get(super::assets::serve))
+        .route("/assets/app.css", get(super::assets::serve))
+        .route("/fonts/nerd-symbols.ttf", get(super::assets::serve))
+        .route("/licenses/web.txt", get(super::assets::serve))
         .route(
             "/health",
             get(|| async { Json(json!({"product":"sodashitsu","api_version":1,"ready":true})) }),

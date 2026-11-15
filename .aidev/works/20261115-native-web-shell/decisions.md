@@ -17,3 +17,15 @@ host base paletteとnative cell/寸法limitsをcurrent snapshotへ直接追加�
 
 ## D6: T2入力所有と回帰検証
 T2独立点検1件を修正。選択変更でunsent queueだけ破棄し、同epochのactive入力予算はreplyまで維持する。初回回帰testは旧reply→再選択の順になり、再選択で負値も0へ戻してしまいfix-only negativeが成功したため無効と判断した。実際の競合順序（再選択完了→旧reply）へ訂正し、修正だけ外すと73728 bytesが通ってテスト失敗、exact bytes/SHA復元後には成功。生出力（無効試験も含む）とrestoration JSONはresearchに保管する。pnpm testへの余分な`--`で全48件が走った確認はscopedとは数えず、exec vitest run -tで1件の実行を確認した。
+
+## D7: 読み上げmodeのtext-only入力をcurrent adapterで補完
+実browserでASCII shell入力は成功したが、`PROBE_日本語_🦀`の直接入力が`PROBE__`になった。固定xterm6 CoreBrowserTerminal._inputEventはscreenReaderModeでinsertTextを処理しない。public DOMの確定insertTextだけを補完し、通常キーが送ったtext/IME未確定・確定中を除く。CDPの実composition表示「仮」は送信せず、確定「合成」はbrowser送信frame上1回、shell出力にも反映。補完handlerだけ除いてVue/Rust再buildすると実browserの出力待ちが8秒で失敗。source/compiled assetsのexact bytes/SHA復元→再build後はUnicode/IMEとも成功。raw/evidence/restorationはresearchに保存。401 console resourceは初回session未認証の意図した応答、pageerrorなし。
+
+## D8: scroll前のvisible行をwrap付き連続描画で保持
+rootの描画境界試験で、別CUPで旧visible各行を書いてからhistoryへ送ると新しいsoft-wrapがhistoryに残らないことを検出。scroll前の有限visible範囲を連続描画し、appendもnative前行のwrapで分岐する。visible先頭のwrapped-from-historyをELで消さない。修正だけ外すnegativeでisWrapped falseの失敗→exact SHA復元→positive成功、rawをresearchに記録する。
+
+## D9: T3独立点検2件と入力標準境界の修正
+T3 R1のhistory縮小/fit padding指摘を修正した。historyのscoped negativeと実browser390x728の再build negativeが失敗、exact復元とpositive成功。compiled assetsは当時のbytesへ復元後、最新sourceからpositive再buildする（未buildのsource SHAだけで実browser成功を代用しない）。root一次照合ではdisambiguation時のArrowキーをapplication cursorのSS3へ委ねずcanonical CSIにし、F13以上の利用可能なキーもcurrent標準番号で扱う。functional unitのfix-only負対照あり。またcomposition中のCtrlShiftMはwidgetへ通常keyとして渡さずOS/IMEへ残す。CDPの実compositionにDOM keyを挿入すると、修正前はcomposition表示が終了することを実browserで再現。guardだけ外す再build negative失敗→exact復元→positiveは未確定非送信/確定1回/サイズ境界を同時成功。根拠はresearchのrawとrestoration JSON。
+
+## D10: browser観測の範囲とfont環境
+actual browserでCtrlShiftM→新規作成、390px幅の横overflowなし、選択したnative日本語・絵文字をCtrlShiftCでclipboardへ保持、CtrlShiftVから実shellへpasteを確認。描画snapshot/幅/選択copyはemoji文字列を保持する。実行環境の`fc-match emoji`はDejaVu Sansで、screenshotのカニglyphは代替四角形。glyphの字形はbrowser OSのfont依存であり、色付きemoji fontがこの環境へ導入済みとは主張しない。font変更/実機の字形確認は親のOS検証にも残す。UIのテキスト表示と独立した制約としてtest-resultへ引継ぐ。

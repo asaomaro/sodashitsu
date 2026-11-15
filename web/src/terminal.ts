@@ -1,0 +1,164 @@
+import type { Terminal, IUnicodeVersionProvider, ITheme } from '@xterm/xterm';
+import { cells, type Snapshot, type Row, type Color, type RGB, type Style, type BufferOrder } from './protocol';
+const ESC='\x1b', CSI=ESC+'[';
+const position=(x:number,y:number)=>`${CSI}${y+1};${x+1}H`;
+const colorKey=(color:Color)=>JSON.stringify(color);
+const dim=(rgb:RGB):RGB=>rgb.map(c=>Math.floor(c*0.66)) as unknown as RGB;
+export function resolveColor(color:Color,snapshot:Snapshot):RGB {
+  const h=snapshot.header,override=h.palette.find(([key])=>colorKey(key)===colorKey(color));
+  if(override)return override[1];
+  if(typeof color==='string') {
+    if(color==='bright_foreground')return h.host_palette.foreground;
+    if(color==='dim_foreground')return dim(h.host_palette.foreground);
+    return h.host_palette[color];
+  }
+  if('rgb' in color)return color.rgb;
+  if('dim' in color)return dim(h.host_palette.ansi[color.dim]!);
+  return h.host_palette.ansi[color.indexed]!;
+}
+const hex=(rgb:RGB)=>'#'+rgb.map(n=>n.toString(16).padStart(2,'0')).join('');
+export function theme(snapshot:Snapshot):ITheme {
+  return {foreground:hex(resolveColor('foreground',snapshot)),background:hex(resolveColor('background',snapshot)),cursor:hex(resolveColor('cursor',snapshot)),selectionBackground:'#6272a480'};
+}
+function sgr(style:Style,snapshot:Snapshot):string {
+  const codes:string[]=['0'];
+  const flags:[keyof Style,string][]=[['bold','1'],['dim','2'],['italic','3'],['blink','5'],['inverse','7'],['hidden','8'],['strikethrough','9'],['overline','53']];
+  for(const [name,code] of flags)if(style[name])codes.push(code);
+  const under={none:0,single:1,double:2,curly:3,dotted:4,dashed:5}[style.underline];if(under)codes.push(`4:${under}`);
+  codes.push(`38;2;${resolveColor(style.foreground,snapshot).join(';')}`,`48;2;${resolveColor(style.background,snapshot).join(';')}`);
+  if(style.underline_color)codes.push(`58;2;${resolveColor(style.underline_color,snapshot).join(';')}`);
+  return CSI+codes.join(';')+'m';
+}
+export function safeLink(uri:string|null):string|null {
+  if(!uri||/[\x00-\x20\x7f-\x9f]/u.test(uri))return null;
+  try {const url=new URL(uri);return ['http:','https:'].includes(url.protocol)?url.href:null;}catch{return null;}
+}
+/** Widget widths come from the current native cells, never from a server profile negotiation. */
+export class NativeWidths implements IUnicodeVersionProvider {
+  readonly version='native-cells';private widths=new Map<number,0|1|2>();
+  private counts=new Map<number,number>();private rows=new Map<string,Map<number,0|1|2>>();
+  update(snapshot:Snapshot):void {
+    // The dictionary retains only current rows; unchanged history does not rescan every cell.
+    for(const [key,characters] of this.rows)if(!snapshot.rows.has(key)) {
+      for(const cp of characters.keys()) {const count=this.counts.get(cp)!-1;if(count===0){this.counts.delete(cp);this.widths.delete(cp);}else this.counts.set(cp,count);}
+      this.rows.delete(key);
+    }
+    for(const [key,row] of snapshot.rows)if(!this.rows.has(key)) {
+      const characters=new Map<number,0|1|2>();
+      for(const cell of cells(row)) {let first=true;for(const c of cell.text){characters.set(c.codePointAt(0)!,first?cell.width as 0|1|2:0);first=false;}}
+      this.rows.set(key,characters);
+      for(const [cp,width] of characters){this.widths.set(cp,width);this.counts.set(cp,(this.counts.get(cp)??0)+1);}
+    }
+  }
+  wcwidth(cp:number):0|1|2{return this.widths.get(cp)??1;}
+  charProperties(cp:number,previous:number):number {
+    let width:number=this.wcwidth(cp),join=width===0&&((previous>>1)&3)!==0;
+    if(join)width=(previous>>1)&3;
+    return (width<<1)|(join?1:0);
+  }
+}
+function paintRow(row:Row,snapshot:Snapshot):string {
+  let output='',span=0;
+  for(const cell of cells(row)) {
+    const next=row.styles[span];
+    if(next?.column===cell.column) {
+      const uri=safeLink(next.hyperlink);output+=`${ESC}]8;;${uri??''}${ESC}\\`+sgr(next.style,snapshot);span++;
+    }
+    // A native tab occupies a column plus existing blanks. Never interpret it as a paint command.
+    if(cell.width)output+=cell.text==='\t'?' ':cell.text;
+  }
+  return output+`${ESC}]8;;${ESC}\\`;
+}
+function rowAt(snapshot:Snapshot,order:BufferOrder,index:number):Row{return snapshot.rows.get(order.lines[index]!)!;}
+function paintLines(snapshot:Snapshot,order:BufferOrder,start:number,end:number):string {
+  let output='';
+  for(let i=start;i<end;i++) {
+    if(i>start)output+=rowAt(snapshot,order,i-1).wrapped?'':'\r\n';
+    // EL resets stale wrapped-from-previous state only on a hard newline.
+    if(i===0||!rowAt(snapshot,order,i-1).wrapped)output+=CSI+'2K';
+    output+=paintRow(rowAt(snapshot,order,i),snapshot);
+  }
+  return output;
+}
+function modes(snapshot:Snapshot):string {
+  const input=snapshot.header.input;
+  const settings:[number,boolean][]=[[1,input.application_cursor],[2004,input.bracketed_paste],[1004,input.focus_reporting],[1000,input.mouse_click],[1002,input.mouse_drag],[1003,input.mouse_motion],[1006,input.mouse_sgr],[1007,input.alternate_scroll],[25,snapshot.header.cursor.visible]];
+  // All mouse protocols are reset before enabling the current one; they are mutually exclusive in the widget.
+  let result=CSI+'?1000l'+CSI+'?1002l'+CSI+'?1003l'+CSI+'?1006l';
+  for(const [code,enabled] of settings)if(enabled||![1000,1002,1003,1006].includes(code))result+=`${CSI}?${code}${enabled?'h':'l'}`;
+  return result+ESC+(input.application_keypad?'=':'>')+CSI+'20'+(input.line_feed_new_line?'h':'l');
+}
+/** Public widget API only. The application VT stream is never fed to this renderer. */
+export class NativeDisplay {
+  private previous:Snapshot|null=null;private disposed=false;
+  private widths=new NativeWidths();
+  constructor(readonly term:Terminal) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
+  dispose():void {this.disposed=true;this.previous=null;}
+  async apply(snapshot:Snapshot):Promise<void> {
+    if(this.disposed)return;
+    const h=snapshot.header,old=this.previous;
+    const viewport=this.term.buffer.active.viewportY,atBottom=viewport===this.term.buffer.active.baseY;
+    this.widths.update(snapshot);this.term.options.theme=theme(snapshot);
+    this.term.options.cursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
+    this.term.options.cursorBlink=h.cursor.blinking;
+    let full=!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
+    let dropped=0,added=0;
+    if(!full&&old) {
+      const oldOrder=old.header.normal,order=h.normal;
+      const indices=new Map(oldOrder.lines.map((key,i)=>[key,i]));
+      const anchor=order.lines.findIndex(key=>indices.has(key));
+      if(anchor<0)full=true;
+      else {
+        dropped=indices.get(order.lines[anchor]!)!-anchor;
+        added=order.lines.length-oldOrder.lines.length+dropped;
+        if(dropped<0||added<0||dropped>oldOrder.lines.length)full=true;
+        // Changes to already historical cells need a reconstruction: public VT cannot address scrollback.
+        for(let i=0;!full&&i<Math.min(order.history,oldOrder.history-dropped);i++)if(order.lines[i]!==oldOrder.lines[i+dropped])full=true;
+      }
+    }
+    let output='';
+    if(full) {
+      this.term.reset();this.term.resize(h.cols,h.rows);this.term.options.scrollback=h.limits.scrollback;
+      output=paintLines(snapshot,h.normal,0,h.normal.lines.length);
+    } else if(old) {
+      const oldNormal=old.header.normal,order=h.normal;
+      const normalChanged=added!==0||order.lines.some((key,i)=>key!==oldNormal.lines[i]);
+      if(old.header.alternate_active&&(!h.alternate_active||normalChanged))output+=CSI+'?47l';
+      if(normalChanged) {
+        if(added) {
+          // Update the old visible rows before they become history, then append actual rows.
+          const startVisible=Math.max(0,oldNormal.history-dropped),oldY=Math.max(0,dropped-oldNormal.history);
+          const start=order.lines.length-added;
+          output+=position(0,oldY)+paintLines(snapshot,order,startVisible,start);
+          for(let i=start;i<order.lines.length;i++)output+=(i>0&&rowAt(snapshot,order,i-1).wrapped?'':'\r\n')+paintRow(rowAt(snapshot,order,i),snapshot);
+        }
+        // Repaint the finite visible grid, keeping the existing scrollback/selection intact.
+        output+=position(0,0)+paintLines(snapshot,order,order.history,order.lines.length);
+      }
+      if(h.alternate_active) {
+        const switched=!old.header.alternate_active||normalChanged;
+        if(switched)output+=CSI+'?47h';
+        if(switched||h.alternate.lines.some((key,i)=>key!==old.header.alternate.lines[i]))output+=position(0,0)+paintLines(snapshot,h.alternate,0,h.rows);
+      }
+    }
+    if(full&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
+    const active=h.alternate_active?h.alternate:h.normal;
+    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot);
+    await new Promise<void>(resolve=>this.term.write(output,resolve));
+    if(this.disposed)return;this.previous=snapshot;
+    if(!h.alternate_active){if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(Math.max(0,viewport-dropped));}
+  }
+  selectionText():string {
+    const snapshot=this.previous,selection=this.term.getSelectionPosition();
+    if(!snapshot||!selection)return '';
+    const order=snapshot.header.alternate_active?snapshot.header.alternate:snapshot.header.normal;
+    let result='';
+    for(let y=selection.start.y;y<=selection.end.y&&y<order.lines.length;y++) {
+      const row=rowAt(snapshot,order,y),start=y===selection.start.y?selection.start.x:0,end=y===selection.end.y?selection.end.x:snapshot.header.cols;
+      let line='';for(const cell of cells(row))if(cell.column>=start&&cell.column<end)line+=cell.text;
+      if(y<selection.end.y&&!row.wrapped)line=line.replace(/ +$/u,'');
+      result+=line;if(y<selection.end.y&&!row.wrapped)result+='\n';
+    }
+    return result;
+  }
+}

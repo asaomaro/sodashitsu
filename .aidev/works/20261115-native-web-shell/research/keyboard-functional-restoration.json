@@ -1,0 +1,8 @@
+{
+  "file": "web/src/keyboard.ts",
+  "exact_restored": true,
+  "sha256_before": "f77563a396bfbc59830d3e96b2b3cc9e7e7229e8310cf3e59253209f67ce7c98",
+  "sha256_after": "f77563a396bfbc59830d3e96b2b3cc9e7e7229e8310cf3e59253209f67ce7c98",
+  "negative_exit": 1,
+  "positive_exit": 0
+}

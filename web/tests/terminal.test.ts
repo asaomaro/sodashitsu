@@ -1,0 +1,61 @@
+import { Terminal as Headless } from '@xterm/headless';
+import type { Terminal } from '@xterm/xterm';
+import { afterEach, expect, it } from 'vitest';
+import { NativeDisplay, safeLink } from '../src/terminal';
+import type { Row, Snapshot } from '../src/protocol';
+import { header, nativeRow, style } from './fixtures';
+const terms:Headless[]=[];
+afterEach(()=>{for(const term of terms.splice(0))term.dispose();});
+function fixture(){const term=new Headless({cols:2,rows:1,allowProposedApi:true,scrollback:5000});terms.push(term);return {term,display:new NativeDisplay(term as unknown as Terminal)};}
+function snapshot(lines:Row[],history=0,cols=2,rows=1):Snapshot {
+  const h=header();h.cols=cols;h.rows=rows;h.normal={history,cursor:[0,0],lines:lines.map(r=>r.key)};
+  const alt=Array.from({length:rows},(_,i)=>({...nativeRow('alt'+i,' '.repeat(cols)),cells:Array(cols).fill(5)}));h.alternate={history:0,cursor:[0,0],lines:alt.map(r=>r.key)};
+  return {header:h,rows:new Map([...lines,...alt].map(r=>[r.key,r])),exit:null,error:null,reset:true};
+}
+const line=(term:Headless,index:number)=>term.buffer.normal.getLine(index)?.translateToString(false);
+it('paints native wide, combining, colors and current geometry using the public widget',async()=>{
+  const {term,display}=fixture();const wide={...nativeRow('one'),text:'A界é🦀',cells:[5,14,0,13,18,0],styles:[{column:0,style:{...style,foreground:{rgb:[1,2,3] as const},underline:'curly' as const},hyperlink:null}]};
+  await display.apply(snapshot([wide],0,6));
+  expect(line(term,0)).toBe('A界é🦀');expect(term.buffer.normal.getLine(0)!.getCell(1)!.getWidth()).toBe(2);
+  expect(term.buffer.normal.getLine(0)!.getCell(3)!.getChars()).toBe('é');
+  expect(term.buffer.normal.getLine(0)!.getCell(0)!.getFgColor()).toBe(0x010203);
+});
+it('maintains native scrollback and soft versus hard row boundaries',async()=>{
+  const {term,display}=fixture();const a={...nativeRow('a','aa'),wrapped:true},b=nativeRow('b','bb'),c=nativeRow('c','cc');
+  await display.apply(snapshot([a,b,c],2));
+  expect(term.buffer.normal.baseY).toBe(2);expect([0,1,2].map(i=>line(term,i))).toEqual(['aa','bb','cc']);
+  expect(term.buffer.normal.getLine(1)!.isWrapped).toBe(true);expect(term.buffer.normal.getLine(2)!.isWrapped).toBe(false);
+});
+it('appends changed old visible rows before they become history and trims by current row keys',async()=>{
+  const {term,display}=fixture();const first=snapshot([nativeRow('a','aa'),nativeRow('b','bb'),nativeRow('c','cc')],1,2,2);
+  await display.apply(first);
+  const second=snapshot([first.rows.get('a')!,first.rows.get('b')!,nativeRow('c2','c!'),nativeRow('d','dd')],2,2,2);(second as {reset:boolean}).reset=false;
+  await display.apply(second);expect([0,1,2,3].map(i=>line(term,i))).toEqual(['aa','bb','c!','dd']);
+  expect(term.buffer.normal.baseY).toBe(2);
+});
+it('reconstructs changed historical rows and switches alternate buffers without losing native normal state',async()=>{
+  const {term,display}=fixture();const first=snapshot([nativeRow('a','aa'),nativeRow('b','bb')],1);await display.apply(first);
+  const second=snapshot([nativeRow('a2','a!'),first.rows.get('b')!],1);(second as {reset:boolean}).reset=false;
+  second.header.alternate_active=true;const alt=nativeRow('alternate','ZZ');second.header.alternate.lines=['alternate'];(second.rows as Map<string,Row>).set('alternate',alt);
+  await display.apply(second);expect(term.buffer.active.type).toBe('alternate');expect(term.buffer.active.getLine(0)!.translateToString()).toBe('ZZ');
+  const third={...second,header:{...second.header,alternate_active:false},reset:false};await display.apply(third);
+  expect(term.buffer.active.type).toBe('normal');expect([0,1].map(i=>line(term,i))).toEqual(['a!','bb']);
+});
+it('never interprets a native tab or unsafe hyperlink as output commands',async()=>{
+  const {term,display}=fixture();const row={...nativeRow('tab','\tX'),styles:[{column:0,style,hyperlink:'https://example.test/\x1b[2J'}]};
+  await display.apply(snapshot([row]));expect(line(term,0)).toBe(' X');
+  expect(safeLink('javascript:alert(1)')).toBeNull();expect(safeLink('https://example.test/\x1b')).toBeNull();expect(safeLink('https://example.test/a')).toBe('https://example.test/a');
+});
+it('keeps newly wrapped visible rows joined when a later frame moves them into history',async()=>{
+  const {term,display}=fixture();const first=snapshot([nativeRow('a','aa'),nativeRow('b','bb'),nativeRow('c','cc')],1,2,2);await display.apply(first);
+  const next=snapshot([first.rows.get('a')!,{...nativeRow('b2','b!'),wrapped:true},nativeRow('c2','c!'),nativeRow('d','dd'),nativeRow('e','ee')],3,2,2);(next as {reset:boolean}).reset=false;
+  await display.apply(next);expect([0,1,2,3,4].map(i=>line(term,i))).toEqual(['aa','b!','c!','dd','ee']);
+  expect(term.buffer.normal.getLine(2)!.isWrapped).toBe(true);
+});
+
+it('discards widget scrollback when the native history shrinks to zero',async()=>{
+  const {term,display}=fixture(),kept=nativeRow('kept','bb');
+  await display.apply(snapshot([nativeRow('removed','aa'),kept],1));
+  const next=snapshot([kept]);(next as {reset:boolean}).reset=false;
+  await display.apply(next);expect(term.buffer.normal.baseY).toBe(0);expect(term.buffer.normal.length).toBe(1);expect(line(term,0)).toBe('bb');
+});

@@ -1,0 +1,98 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Terminal } from '@xterm/xterm';
+import { NativeDisplay, safeLink } from '../terminal';
+import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
+import type { Snapshot } from '../protocol';
+const props=defineProps<{enabled:boolean;blocked:boolean}>();
+const emit=defineEmits<{input:[Uint8Array];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
+const host=ref<HTMLElement>();let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
+let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
+let layout:ReadonlyMap<string,string>|undefined;
+let keyTextSent:string|null=null,compositionFinishing=false;
+let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
+const handlers:(()=>void)[]=[];
+const allowed=()=>props.enabled&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
+function send(value:string){if(allowed())emit('input',new TextEncoder().encode(value));}
+function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
+function fit(){
+  if(!term||!host.value||!snapshot||!props.enabled||props.blocked)return;
+  const screen=host.value.querySelector('.xterm-screen')?.getBoundingClientRect(),box=host.value.getBoundingClientRect();
+  if(!screen?.width||!screen.height||box.width<10||box.height<10)return;
+  const cellWidth=screen.width/term.cols,cellHeight=screen.height/term.rows,limits=snapshot.header.limits;
+  const padding=getComputedStyle(host.value),gutter=host.value.querySelector('.scrollbar.vertical')?.getBoundingClientRect().width??0;
+  const width=host.value.clientWidth-parseFloat(padding.paddingLeft)-parseFloat(padding.paddingRight)-gutter;
+  const height=host.value.clientHeight-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom);
+  let cols=Math.max(limits.min_columns,Math.min(limits.max_columns,Math.floor(width/cellWidth)));
+  const rows=Math.max(1,Math.min(limits.max_rows,Math.floor(height/cellHeight)));
+  cols=Math.min(cols,Math.floor(limits.visible_cells/rows),Math.floor(limits.allocated_cells/(2*rows+limits.scrollback)));
+  if(cols<limits.min_columns)return;
+  if(cols!==snapshot.header.cols||rows!==snapshot.header.rows)emit('resize',cols,rows,Math.min(65535,Math.round(cols*cellWidth)),Math.min(65535,Math.round(rows*cellHeight)));
+}
+async function copy(){if(!term?.hasSelection())return;try{await navigator.clipboard.writeText(display?.selectionText()??'');}catch{emit('notice','clipboard_unavailable');}}
+function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
+async function apply(value:Snapshot){
+  if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
+  const first=snapshot===null;snapshot=value;await display.apply(value);
+  if(first)scheduleFit();
+}
+function focus(){if(!props.blocked)term?.focus();}
+defineExpose({apply,focus,fit,copy});
+onMounted(async()=>{
+  try {await Promise.race([document.fonts.load('14px "Sodashitsu Nerd Symbols"','\ue0b0'),new Promise(resolve=>setTimeout(resolve,500))]);}catch{/* system monospace remains usable */}
+  if(disposed||!host.value){markReady();return;}
+  term=new Terminal({cols:132,rows:43,scrollback:5000,allowProposedApi:true,fontFamily:'"Sodashitsu Nerd Symbols", monospace',fontSize:14,lineHeight:1.15,allowTransparency:false,convertEol:false,altClickMovesCursor:false,logLevel:'off',screenReaderMode:true,
+    linkHandler:{activate:(event,uri)=>{const url=safeLink(uri);if(url&&(event.ctrlKey||event.metaKey))window.open(url,'_blank','noopener,noreferrer');}},
+  });
+  term.open(host.value);display=new NativeDisplay(term);markReady();term.textarea?.setAttribute('aria-label','端末への入力');
+  term.attachCustomKeyEventHandler(event=>{
+    if(!allowed())return false;
+    if(composition||event.isComposing)return false;
+    if(event.ctrlKey&&event.shiftKey&&event.code==='KeyM') {if(event.type==='keydown'){event.preventDefault();emit('escapeUI');}return false;}
+    if(event.ctrlKey&&event.shiftKey&&event.code==='KeyC'){event.preventDefault();if(event.type==='keydown')void copy();return false;}
+    if(event.metaKey&&event.code==='KeyA'){event.preventDefault();if(event.type==='keydown')term?.selectAll();return false;}
+    // Browser paste/copy events retain the platform's own clipboard gesture.
+    if(event.ctrlKey&&event.shiftKey&&event.code==='KeyV'||event.metaKey&&['KeyC','KeyV'].includes(event.code))return false;
+    if(!snapshot)return false;
+    const encoded=kittyKey(event,snapshot.header.input,layout);
+    if(encoded===null)return true;
+    event.preventDefault();event.stopPropagation();if(encoded)send(encoded);return false;
+  });
+  const data=term.onData(value=>{if(!snapshot)return;if(compositionFinishing)compositionFinishing=false;if(!composition&&!/[\x00-\x1f\x7f-\x9f]/u.test(value))keyTextSent=value;if((value==='\x1b[I'||value==='\x1b[O')&&props.enabled&&!props.blocked){emit('input',new TextEncoder().encode(value));return;}send(textInput(value,snapshot.header.input));});
+  const binary=term.onBinary(value=>{if(allowed())emit('input',Uint8Array.from(value,c=>c.charCodeAt(0)&255));});
+  handlers.push(()=>data.dispose(),()=>binary.dispose());
+  // xterm's screen-reader mode leaves text-only input events to the host. Its key
+  // and composition handlers still own those paths; consume only the remaining commit.
+  listen(host.value,'keydown',()=>{keyTextSent=null;compositionFinishing=false;},true);
+  listen(host.value,'keyup',()=>{keyTextSent=null;},true);
+  listen(host.value,'input',event=>{
+    if(!(event instanceof InputEvent))return;
+    if(event.target!==term?.textarea||!allowed()||composition||compositionFinishing||event.isComposing||event.inputType!=='insertText'||!event.data||!snapshot)return;
+    if(event.data!==keyTextSent)send(textInput(event.data,snapshot.header.input));
+    keyTextSent=null;
+  },true);
+  listen(host.value,'compositionstart',()=>{composition=true;},true);listen(host.value,'compositionend',event=>{composition=false;compositionFinishing=event.data.length>0;},true);
+  listen(host.value,'copy',event=>{if(!term?.hasSelection())return;event.clipboardData?.setData('text/plain',display?.selectionText()??'');event.preventDefault();event.stopPropagation();},true);
+  listen(host.value,'paste',event=>{if(!allowed()||!snapshot)return;const text=event.clipboardData?.getData('text/plain');if(text!==undefined){event.preventDefault();event.stopPropagation();send(pasteInput(text,snapshot.header.input));}},true);
+  const mouse=(event:MouseEvent|WheelEvent)=>{
+    const input=snapshot?.header.input;if(!input?.mouse_utf8||input.mouse_sgr||event.shiftKey||!props.enabled||props.blocked)return;
+    const active=input.mouse_click||input.mouse_drag||input.mouse_motion;if(!active)return;
+    if(event.type==='mousemove'&&!input.mouse_motion&&(!input.mouse_drag||!event.buttons))return;
+    const screen=host.value?.querySelector('.xterm-screen')?.getBoundingClientRect();if(!screen||!term)return;
+    const x=Math.floor((event.clientX-screen.left)/(screen.width/term.cols))+1,y=Math.floor((event.clientY-screen.top)/(screen.height/term.rows))+1;
+    if(x<1||y<1||x>term.cols||y>term.rows)return;
+    let button=event.type==='wheel'?((event as WheelEvent).deltaY<0?64:65):event.type==='mouseup'?3:event.type==='mousemove'?(event.buttons&1?0:event.buttons&4?1:event.buttons&2?2:3)+32:event.button===1?1:event.button===2?2:0;
+    button|=(event.altKey?8:0)|(event.ctrlKey?16:0);
+    event.preventDefault();event.stopPropagation();focus();emit('input',utf8Mouse(button,x,y));
+  };
+  for(const name of ['mousedown','mouseup','mousemove','wheel'] as const)listen(host.value,name,mouse,true);
+  observer=new ResizeObserver(scheduleFit);observer.observe(host.value);window.addEventListener('focus',scheduleFit);handlers.push(()=>window.removeEventListener('focus',scheduleFit));
+  const keyboard=(navigator as Navigator&{keyboard?:{getLayoutMap:()=>Promise<ReadonlyMap<string,string>>}}).keyboard;
+  void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
+  if(snapshot)await display.apply(snapshot);
+  if(props.enabled)focus();
+});
+watch(()=>props.enabled,enabled=>{if(term)term.options.disableStdin=!enabled;if(enabled)scheduleFit();});
+onBeforeUnmount(()=>{disposed=true;markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
+</script>
+<template><div ref="host" class="terminal-host" aria-label="端末の出力と入力" /></template>

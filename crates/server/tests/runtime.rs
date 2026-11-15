@@ -419,3 +419,61 @@ async fn pending_and_active_websockets_share_the_finite_client_limit() {
     drop(sockets);
     server.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn embedded_web_assets_are_public_fixed_paths_with_browser_boundaries() {
+    let temp = Temp::new();
+    let server = Server::start(temp.config()).await.unwrap();
+    for (path, content_type) in [
+        ("/", "text/html; charset=utf-8"),
+        ("/assets/app.js", "text/javascript; charset=utf-8"),
+        ("/assets/app.css", "text/css; charset=utf-8"),
+        ("/fonts/nerd-symbols.ttf", "font/ttf"),
+        ("/licenses/web.txt", "text/plain; charset=utf-8"),
+    ] {
+        let response = client()
+            .get(format!("{}{path}", server.url()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], content_type);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+        assert_eq!(response.headers()["x-frame-options"], "DENY");
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert!(
+            csp.contains("script-src 'self'")
+                && csp.contains("connect-src 'self'")
+                && csp.contains("frame-ancestors 'none'")
+        );
+        assert!(!csp.contains("unsafe-eval") && !response.headers().contains_key("set-cookie"));
+        assert!(!response.bytes().await.unwrap().is_empty());
+    }
+    for (path, expected) in [
+        ("/src/main.ts", StatusCode::NOT_FOUND),
+        ("/assets/app.js.map", StatusCode::NOT_FOUND),
+        ("/auth.json", StatusCode::NOT_FOUND),
+        ("/%2e%2e/auth.json", StatusCode::NOT_FOUND),
+        ("/assets/%2e%2e/auth.json", StatusCode::NOT_FOUND),
+        ("/assets/app.js?token=not-a-secret", StatusCode::FORBIDDEN),
+    ] {
+        let response = client()
+            .get(format!("{}{path}", server.url()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{path}");
+    }
+    let rejected = client()
+        .get(server.url())
+        .header("origin", "https://untrusted.invalid")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    assert!(server.shutdown().await.unwrap().complete);
+}

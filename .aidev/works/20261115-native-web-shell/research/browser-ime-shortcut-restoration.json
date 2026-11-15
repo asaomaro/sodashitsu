@@ -1,0 +1,10 @@
+{
+  "source_exact_restored": true,
+  "file": "web/src/components/TerminalPane.vue",
+  "sha256_before": "57c0f2bd18119ddc8bded3f7bb77caf85fba8f39873ca425f898ce6b82f63b27",
+  "sha256_after": "57c0f2bd18119ddc8bded3f7bb77caf85fba8f39873ca425f898ce6b82f63b27",
+  "negative_exit": 1,
+  "positive_exit": 0,
+  "compiled_assets_restored_before_positive_build": true,
+  "positive_assets_rebuilt_from_current_source": true
+}

@@ -1,0 +1,11 @@
+{
+  "exact_restored": true,
+  "files": {
+    "web/src/components/TerminalPane.vue": "4c0adbe639885c2e495a90575adb7ed78e47ef270818c9f17d2af89c80c9366e",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.js": "7e1136046a48ec06270c5dd47e2f57a852c87ee01d6d299201038c66cccd37cb",
+    "web/dist/assets/app.css": "8314c3097592551092c46067b8069d76a42172f9aa8507d987857246a0d698bc"
+  },
+  "negative_browser_exit": 1,
+  "positive_browser_exit": 0
+}

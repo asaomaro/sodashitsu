@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/terminal.test.ts (6 tests | 1 failed | 5 skipped) 18ms
+   × keeps newly wrapped visible rows joined when a later frame moves them into history 17ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/terminal.test.ts > keeps newly wrapped visible rows joined when a later frame moves them into history
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/terminal.test.ts:53:52
+     51|   const next=snapshot([first.rows.get('a')!,{...nativeRow('b2','b!'),w…
+     52|   await display.apply(next);expect([0,1,2,3,4].map(i=>line(term,i))).t…
+     53|   expect(term.buffer.normal.getLine(2)!.isWrapped).toBe(true);
+       |                                                    ^
+     54| });
+     55|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  1 failed | 59 skipped (60)
+   Start at  21:03:51
+   Duration  247ms (transform 71%, import 22%, tests 4%, worker 3%)
+

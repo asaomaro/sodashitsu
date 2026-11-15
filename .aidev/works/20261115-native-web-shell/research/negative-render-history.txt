@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/terminal.test.ts (7 tests | 1 failed | 6 skipped) 17ms
+   × discards widget scrollback when the native history shrinks to zero 16ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/terminal.test.ts > discards widget scrollback when the native history shrinks to zero
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ tests/terminal.test.ts:60:62
+     58|   await display.apply(snapshot([nativeRow('removed','aa'),kept],1));
+     59|   const next=snapshot([kept]);(next as {reset:boolean}).reset=false;
+     60|   await display.apply(next);expect(term.buffer.normal.baseY).toBe(0);e…
+       |                                                              ^
+     61| });
+     62|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  1 failed | 60 skipped (61)
+   Start at  21:09:47
+   Duration  378ms (transform 81%, import 14%, tests 3%, worker 2%)
+

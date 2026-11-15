@@ -1,0 +1,8 @@
+{
+  "file": "web/src/terminal.ts",
+  "exact_restored": true,
+  "sha256_before": "d486f77c494fbe6efceff3e2e754f5ab3556a8c1b1145d81b17331e93164c1a3",
+  "sha256_after": "d486f77c494fbe6efceff3e2e754f5ab3556a8c1b1145d81b17331e93164c1a3",
+  "negative_exit": 1,
+  "positive_exit": 0
+}

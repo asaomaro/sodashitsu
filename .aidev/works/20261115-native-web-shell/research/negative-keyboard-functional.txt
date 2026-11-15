@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/keyboard.test.ts (7 tests | 1 failed | 6 skipped) 9ms
+   × uses canonical functional escape codes under disambiguation even in application cursor mode 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/keyboard.test.ts > uses canonical functional escape codes under disambiguation even in application cursor mode
+AssertionError: expected null to be '\u001b[1;1A' // Object.is equality
+
+- Expected:
+"[1;1A"
+
++ Received:
+null
+
+ ❯ tests/keyboard.test.ts:37:62
+     35| it('uses canonical functional escape codes under disambiguation even i…
+     36|  const modes={...header().input,disambiguate_escape_codes:true,applica…
+     37|  expect(kittyKey(key({key:'ArrowUp',code:'ArrowUp'}),modes)).toBe('\x1…
+       |                                                              ^
+     38|  expect(kittyKey(key({key:'F13',code:'F13'}),modes)).toBe('\x1b[57376;…
+     39| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  1 failed | 61 skipped (62)
+   Start at  21:12:11
+   Duration  531ms (transform 79%, import 17%, worker 3%, tests 1%)
+

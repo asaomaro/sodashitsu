@@ -108,3 +108,12 @@ third_party/vte/** -text
 
 .aidev/works/20261115-native-terminal-stream/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261115-native-web-shell/research/*input-budget*.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*browser-direct-text.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*render-wrap.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*render-history.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*browser-fit.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*keyboard-functional.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*browser-ime-shortcut.txt -diff -text
+# Third-party notices retain upstream license text verbatim.
+web/public/fonts/LICENSE* -text whitespace=-blank-at-eol,-blank-at-eof
+web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
