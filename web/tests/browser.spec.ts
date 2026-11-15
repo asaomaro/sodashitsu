@@ -462,3 +462,18 @@ test('closing the selected pane retains the surviving terminal widget and its in
  const unsubscribed=wire.sent.slice(before).filter(frame=>frame.method==='pane_unsubscribe').map(frame=>(frame.params as {pane_id:string}).pane_id);
  expect(unsubscribed).toContain(closing);expect(unsubscribed).not.toContain(survivor);await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('an accepted resize reports its original pane and run after switching tabs',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);const old=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!,oldPane=old.panes[0]!.id;
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();const other=(await state(page,soda)).snapshot.workspaces[0]!.tabs[1]!,otherPane=other.panes[0]!.id;
+ await page.locator(`#tab-${old.id}`).click();await expect(activePane(page)).toHaveAttribute('data-pane-id',oldPane);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');
+ await expect.poll(()=>activePane(page).evaluate(pane=>{const host=pane.querySelector('.terminal-host')!.getBoundingClientRect(),screen=pane.querySelector('.xterm-screen')!.getBoundingClientRect();return screen.right<=host.right+1&&screen.bottom<=host.bottom+1;})).toBe(true);
+ let held=false,release=()=>{},requests=0,run='';
+ await page.route(`**/api/v1/panes/${oldPane}/resize`,async route=>{requests++;run=route.request().headers()['soda-run-id']!;const response=await route.fetch();expect(response.status()).toBe(200);held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({status:503,contentType:'application/json',body:'{}'}).catch(()=>{});});
+ await page.setViewportSize({width:1100,height:780});await expect.poll(()=>held).toBe(true);
+ try{
+  await page.locator(`#tab-${other.id}`).click();await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');release();
+  const alert=page.getByRole('alert');await expect(alert).toContainText(`端末 ${oldPane.slice(0,8)}（実行 ${run.slice(0,8)}）`);await expect(alert).toContainText('操作結果を確認できませんでした');await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);
+  await input(page).click();await command(page,"printf 'NEW_''PANE_OK\\n'",'NEW_PANE_OK');expect(requests).toBe(1);
+ }finally{release();}
+});

@@ -3,10 +3,10 @@
 ## 実行したもの
 - server: `cargo test -p sodashitsu-server` — final-server-fixed.txtの62件成功、失敗0、skip0。最初の通し試験のprogram準備競合をD10で解消した。
 - frontend: `pnpm --dir web test` — final-unit-fixed.txtの91件成功、失敗0、skip0。
-- browser: `pnpm --dir web test:browser` — final-browser.txtの25件成功、失敗0、skip0。D11の通知理由修正後はcurrent Vue/Rustを再buildし、関連3件もfinal-error-browser.txtで成功。current全25はcommitted外部smokeで再確認する。
-- localの重複を除く最終対象は178 unique。targeted再実行・負対照・外部smokeで同じcaseを加算しない。
+- browser: current 3b82f90のcommitted外部worktreeで全26件成功、失敗0、skip0（external-smoke.txt）。local R1の25件とD11後の関連3件、survivor修正の関連2件も成功したが重複加算しない。
+- 重複を除く最終対象は179 unique（server62 + frontend91 + browser26）。targeted再実行・負対照・外部smokeで同じcaseを加算しない。
 - `pnpm --dir web build`、Rust release soda build、全workspace/all-targets/all-features clippy `-D warnings`、`cargo fmt -- --check`成功。実行logはfinal-build/release/clippy-fixed/fmt-fixed.txt。
-- product task commits: f20c43d / 61d7542 / 24998fd / b76cc7a。旧Node版との一致/移行検証は含まない。
+- product task commits: f20c43d / 61d7542 / 24998fd / b76cc7a、test R1修正3b82f90。旧Node版との一致/移行検証は含まない。
 
 ## 受け入れ基準ごとの判定
 - AC1: pass — nested実browserのright/down/寸法と各pane固有marker。leaf UUIDの同じDOM nodeがzoom/close後も生存する。
@@ -15,7 +15,7 @@
 - AC4: pass — 実pointer/keyboard比率preview取消・保存・zoom/復帰。server topologyの保存ファイル一致と通常restartも成功。分割線を跨ぐfocus/dragも回帰試験と負対照で確認。
 - AC5: pass — 実64表示後、63paneと別tabを構成し、末尾commitを保留したままlocal tabを切替。先頭unsubscribeがtransaction ownerとなり、63件のpaced解除後もwelcomeは増えず旧PTY/runが生存。status HTTP pendingもabortして解除を塞がない。
 - AC6: pass — malformed/frame queue/slow paint/model budget/auth/run fences、close確認集合の既存raceを維持。観測上限は具体的な最終通知として残す。
-- AC7: local tests/task commits/crossは完了。committed外部17smokeとfresh finalはこの記録の後段へ追記する。親T6全体は未完了。
+- AC7: local tests/task commits/cross R2/committed外部17smokeは完了。fresh finalはreview工程で実施する。親T6全体は未完了。
 - AC-I1: pass — 領域/見出し/selectorで入力先が変わり背景出力とremote focus-onlyでは変わらない。
 - AC-I2: pass — mouse/keyboardで比率確定/取消、zoom対象と復帰を確認。
 - AC-I3: pass — manual tab/selector/header/separator/zoomと端末CtrlShiftM。UI操作のbytesがPTYへ出ない。
@@ -23,7 +23,89 @@
 - AC-I5: pass — 390px/desktop、180x120最小とscroll、mobileの実screenがhostに収まった後の画像をroot目視。64paneは2560x1800の全領域をDOM寸法/画像で確認。
 
 ## 起動確認（smoke）
-committed外部worktree専用targetの17smokeを実行中。`.aidev/config.yml`は一時cd prefixだけを与え、finallyで元bytesへ復元する。結果とSHA/HEAD/clean statusはexternal-env.jsonに記録する。新CLI入口はなく、既存--webの実25caseに新しい表示/操作入口の起動検証を含める。
+committed外部3b82f900d302aea9162d1de2d4e3939a2e16012a、専用targetで17項目成功。current全browser26を含む。root/外部targetは別path、external tracked/untracked clean、HEAD不変、config SHA eb7779f56045934ab2cd15f50a130dab104cb99abc90d500e339069c74d60851へexact復元をexternal-env.jsonで確認。新CLI入口はなく、既存--webの実26caseに新しい表示/操作入口の起動検証を含める。
+
+```text
+$ python3 /tmp/soda-multipane-external-smoke.py
+smoke: 20261115-native-web-multipane
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+native live PTY smoke passed: Unicode/raw bytes, unique query owner, resize, backpressure/resume, idle synchronized deadline, exit/paused stop and all FD cleanup
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --web
+
+Running 26 tests using 1 worker
+
+(node:2911551) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/26] tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/26] tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/26] tests/browser.spec.ts:78:1 › network reconnect gets a new connection and never replays an old input batch
+[4/26] tests/browser.spec.ts:87:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/26] tests/browser.spec.ts:96:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/26] tests/browser.spec.ts:103:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/26] tests/browser.spec.ts:142:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/26] tests/browser.spec.ts:149:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/26] tests/browser.spec.ts:159:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/26] tests/browser.spec.ts:168:1 › malformed native wide-cell layout closes without rendering or ACK
+[11/26] tests/browser.spec.ts:177:1 › workspace tabs add, split, name, reorder and close real panes
+[12/26] tests/browser.spec.ts:199:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[13/26] tests/browser.spec.ts:212:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[14/26] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[15/26] tests/browser.spec.ts:237:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[16/26] tests/browser.spec.ts:250:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[17/26] tests/browser.spec.ts:259:1 › closing a tab rechecks a changed confirmation set before sending any close
+[18/26] tests/browser.spec.ts:270:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[19/26] tests/browser.spec.ts:284:1 › a delayed native close event cannot clear a newly reopened confirmation
+[20/26] tests/browser.spec.ts:292:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[21/26] tests/browser.spec.ts:334:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[22/26] tests/browser.spec.ts:383:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[23/26] tests/browser.spec.ts:396:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[24/26] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[25/26] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+[26/26] tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+  26 passed (2.0m)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --topology
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+smoke: pass (exit 0, 17 本)
+
+```
 
 ## 未検証の穴
 このleafの最終runnerにはskipなし。Linux隔離fixtureでのcurrent機能結線であり、正式PSS/CPU/latency比較や3OS実機を代替しない。親T11/T12に残る。画像/ファイル/ask/display/全設定/agent等の親T6/T8残scopeは未完了。
@@ -1230,5 +1312,103 @@ Running 2 tests using 1 worker
 [1/2] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
 [2/2] tests/browser.spec.ts:454:1 › closing the selected pane retains the surviving terminal widget and its input ownership
   2 passed (14.9s)
+
+```
+
+## fresh final R1修正の検証
+受理済みresizeの失敗を、hidden/新runでも元pane/run付きで通知する。owner世代guardだけを戻しunit2件と、Vue/Rust実buildした実HTTP/browser通知の試験が失敗。source/assets exact復元後、frontend93件と追加browser1件が成功。最終182 uniqueのcurrent browser27は外部smokeで再確認する。
+
+```text
+$ pnpm --dir web exec vitest run tests/resize.test.ts -t 'reports the original accepted resize failure'
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/resize.test.ts (5 tests | 2 failed | 3 skipped) 8ms
+   × reports the original accepted resize failure after its owner becomes hidden 6ms
+   × reports the original accepted resize failure after its owner becomes new-run 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/resize.test.ts > reports the original accepted resize failure after its owner becomes hidden
+ FAIL  tests/resize.test.ts > reports the original accepted resize failure after its owner becomes new-run
+AssertionError: expected [] to deeply equal [ { …(3) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "error": Error {
+-       "message": "outcome_unknown",
+-     },
+-     "pane": "11111111-1111-4111-8111-111111111111",
+-     "run": "22222222-2222-4222-8222-222222222222",
+-   },
+- ]
++ []
+
+ ❯ tests/resize.test.ts:37:55
+     35|  scheduler.view(new Map([[P,R]]));scheduler.resize(P,R,10,2,100,20);sc…
+     36|  scheduler.view(change==='hidden'?new Map():new Map([[P,W]]));if(chang…
+     37|  sent[0]!.reject(failure);await tick();expect(errors).toEqual([{error:…
+       |                                                       ^
+     38|  if(change==='hidden')expect(sent).toHaveLength(1);else{expect(sent).t…
+     39|  scheduler.dispose();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 3 skipped (5)
+   Start at  02:04:53
+   Duration  211ms (transform 62%, import 22%, worker 8%, tests 8%, environment 1%)
+
+
+```
+
+```text
+$ pnpm --dir web test:browser --grep 'an accepted resize reports'
+$ playwright test --grep 'an accepted resize reports'
+
+Running 1 test using 1 worker
+
+(node:2945331) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs
+  1) tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "端末 b8806340（実行 15e9ec6b）"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 8000ms
+      - waiting for getByRole('alert')
+
+
+      474 |  try{
+      475 |   await page.locator(`#tab-${other.id}`).click();await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');release();
+    > 476 |   const alert=page.getByRole('alert');await expect(alert).toContainText(`端末 ${oldPane.slice(0,8)}（実行 ${run.slice(0,8)}）`);await expect(alert).toContainText('操作結果を確認できませんでした');await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);
+          |                                                           ^
+      477 |   await input(page).click();await command(page,"printf 'NEW_''PANE_OK\\n'",'NEW_PANE_OK');expect(requests).toBe(1);
+      478 |  }finally{release();}
+      479 | });
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:476:59
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-an-accepted-resize-ea519-nd-run-after-switching-tabs/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-an-accepted-resize-ea519-nd-run-after-switching-tabs/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs 
+[ELIFECYCLE] Command failed with exit code 1.
 
 ```

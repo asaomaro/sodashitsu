@@ -38,20 +38,20 @@
 - 実fixtureのDOM/ブラウザframe/PTY状態で検証。正式な軽量比較をこの結線試験で代用しない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: right/down/nested layoutの同tabで全paneの実出力を対応する領域に同時表示し、実DOM寸法とmarkerで識別できる。
-- [ ] AC2: 9/32実paneで旧8購読境界を跨いでも初回表示・差分・ACKが成立し、64上限内の通常layoutを扱う。queue/容量上限は明示的に検証する。
-- [ ] AC3: focus/mouse/keyboard/pasteを正しいpane/runへ送り、他paneへの誤送信/旧入力再送/描画前入力を防ぐ。既存IME/clipboard/history/terminal modeの試験を維持する。
-- [ ] AC4: ratioとzoom/復帰がcurrent APIと通常保存へ反映され、キーボード/マウスで操作と取消ができる。
-- [ ] AC5: tab切替/終了/対象消失/通常restart/再接続で古い購読・callback・cacheを解放し、動作中PTYを暗黙に止めず、同UUIDの明示startを維持する。
-- [ ] AC6: auth失効/壊れframe/遅延描画/観測予算超過を安全に扱い、入力先や結果を誤認しない。close確認集合の変化も引き続き終了前に拒否する。
+- [x] AC1: right/down/nested layoutの同tabで全paneの実出力を対応する領域に同時表示し、実DOM寸法とmarkerで識別できる。
+- [x] AC2: 9/32実paneで旧8購読境界を跨いでも初回表示・差分・ACKが成立し、64上限内の通常layoutを扱う。queue/容量上限は明示的に検証する。
+- [x] AC3: focus/mouse/keyboard/pasteを正しいpane/runへ送り、他paneへの誤送信/旧入力再送/描画前入力を防ぐ。既存IME/clipboard/history/terminal modeの試験を維持する。
+- [x] AC4: ratioとzoom/復帰がcurrent APIと通常保存へ反映され、キーボード/マウスで操作と取消ができる。
+- [x] AC5: tab切替/終了/対象消失/通常restart/再接続で古い購読・callback・cacheを解放し、動作中PTYを暗黙に止めず、同UUIDの明示startを維持する。
+- [x] AC6: auth失効/壊れframe/遅延描画/観測予算超過を安全に扱い、入力先や結果を誤認しない。close確認集合の変化も引き続き終了前に拒否する。
 - [ ] AC7: 関連unit/型/build/実browser、committed外部smoke、fresh final/local commitsを完了し、親T6の未完了範囲を記録する。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 選ぶ: paneの領域/見出しとpane selectorから入力先を選べる。選択の印が見え、背景出力で変わらない。
-- [ ] AC-I2 調整/取消: 分割線を動かして比率を確定し、Escape/取消で未確定状態を戻す。拡大/復帰の対象を明示する。
-- [ ] AC-I3 キーボード: pane選択・比率・拡大/復帰をキーボードだけで通す。端末入力と画面操作のキーを分離する。
-- [ ] AC-I4 フォーカス: 新paneは初回paint後にのみ入力可。遅いstatus/paint/比率の応答で後から選んだpaneやUI focusを奪わない。layoutで非表示化された旧入力を新paneへ漏らさない。
-- [ ] AC-I5 表示領域: 390px幅/desktop、深いsplit/zoomで操作を失わず、pane枠・分割線のキー/ポインターをPTYへ流さない。
+- [x] AC-I1 選ぶ: paneの領域/見出しとpane selectorから入力先を選べる。選択の印が見え、背景出力で変わらない。
+- [x] AC-I2 調整/取消: 分割線を動かして比率を確定し、Escape/取消で未確定状態を戻す。拡大/復帰の対象を明示する。
+- [x] AC-I3 キーボード: pane選択・比率・拡大/復帰をキーボードだけで通す。端末入力と画面操作のキーを分離する。
+- [x] AC-I4 フォーカス: 新paneは初回paint後にのみ入力可。遅いstatus/paint/比率の応答で後から選んだpaneやUI focusを奪わない。layoutで非表示化された旧入力を新paneへ漏らさない。
+- [x] AC-I5 表示領域: 390px幅/desktop、深いsplit/zoomで操作を失わず、pane枠・分割線のキー/ポインターをPTYへ流さない。
 
 ## 未確定事項 / 確認したいこと
 複数購読のtransport予算・ACKとDOM mountの順・選択/可視状態の関係をresearch/architectureで確定する。既存のsingle Clientは置換対象であり移行adapterを残さない。charterなし。現時点でユーザー判断が必要な事項なし。

@@ -17,3 +17,6 @@ T4 R1/R2: CHECK: ok / FINDINGS: 0（multipane_evidence_check）。R2はD10 progr
 cross R1: CHECK: ok / FINDINGS: 0（multipane_cross fresh context）。T2 R2 status cancellationを含む横断所有・ACK・focusを点検。
 
 cross R2: CHECK: ok / FINDINGS: 0（multipane_cross）。test R1で判明した選択修復前の空view/生存pane再生成を修正し、新差分を横断再点検。
+
+## ラウンド1（2026-11-15T17:02:48.889392+00:00）
+- [should][conv:-] web/src/resize.ts:39: 受理済みresizeの失敗がtab/zoomでhiddenとなった後にowner世代照合で通知されない。未送信job破棄と受理済み結果を分離し、元pane/runを付けて通知する。対応: codingへ差し戻し、captured pane/runで通知するよう修正済み。hidden/new-run unit2件と実HTTP保留browserを追加。fix-only負対照失敗→source/assets exact復元→93unit/関連1browser成功、fresh final R2へ（multipane_final fresh context）。

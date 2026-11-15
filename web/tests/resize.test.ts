@@ -29,3 +29,12 @@ it('observes an accepted failure once and never retries it automatically',async(
  scheduler.view(new Map([[P,R]]));scheduler.resize(P,R,10,2,100,20);await tick();
  expect(count).toBe(1);expect(errors).toHaveLength(1);scheduler.dispose();
 });
+it.each(['hidden','new-run'])('reports the original accepted resize failure after its owner becomes %s',async(change)=>{
+ const failure=new Error('outcome_unknown'),errors:{error:unknown;pane:string;run:string}[]=[],sent:{pane:string;run:string;resolve:()=>void;reject:(error:unknown)=>void}[]=[];
+ const scheduler=new ResizeScheduler((pane,run)=>new Promise<void>((resolve,reject)=>sent.push({pane,run,resolve,reject})),(error,pane,run)=>errors.push({error,pane,run}));
+ scheduler.view(new Map([[P,R]]));scheduler.resize(P,R,10,2,100,20);scheduler.resize(P,R,11,2,110,20);
+ scheduler.view(change==='hidden'?new Map():new Map([[P,W]]));if(change==='new-run')scheduler.resize(P,W,12,2,120,20);
+ sent[0]!.reject(failure);await tick();expect(errors).toEqual([{error:failure,pane:P,run:R}]);
+ if(change==='hidden')expect(sent).toHaveLength(1);else{expect(sent).toHaveLength(2);expect(sent[1]).toMatchObject({pane:P,run:W});sent[1]!.resolve();await tick();expect(errors).toHaveLength(1);}
+ scheduler.dispose();
+});

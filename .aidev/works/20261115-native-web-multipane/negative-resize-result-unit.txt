@@ -1,0 +1,43 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/resize.test.ts (5 tests | 2 failed | 3 skipped) 8ms
+   × reports the original accepted resize failure after its owner becomes hidden 6ms
+   × reports the original accepted resize failure after its owner becomes new-run 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/resize.test.ts > reports the original accepted resize failure after its owner becomes hidden
+ FAIL  tests/resize.test.ts > reports the original accepted resize failure after its owner becomes new-run
+AssertionError: expected [] to deeply equal [ { …(3) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "error": Error {
+-       "message": "outcome_unknown",
+-     },
+-     "pane": "11111111-1111-4111-8111-111111111111",
+-     "run": "22222222-2222-4222-8222-222222222222",
+-   },
+- ]
++ []
+
+ ❯ tests/resize.test.ts:37:55
+     35|  scheduler.view(new Map([[P,R]]));scheduler.resize(P,R,10,2,100,20);sc…
+     36|  scheduler.view(change==='hidden'?new Map():new Map([[P,W]]));if(chang…
+     37|  sent[0]!.reject(failure);await tick();expect(errors).toEqual([{error:…
+       |                                                       ^
+     38|  if(change==='hidden')expect(sent).toHaveLength(1);else{expect(sent).t…
+     39|  scheduler.dispose();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 3 skipped (5)
+   Start at  02:04:53
+   Duration  211ms (transform 62%, import 22%, worker 8%, tests 8%, environment 1%)
+

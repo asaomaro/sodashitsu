@@ -41,3 +41,9 @@
 
 ## D14: survivor guardの負対照と再点検
 背景: D13のguardだけを外してVue/Rustを再buildすると、新caseで同じclose後focus失敗が再現した。決定: source/assets SHA exact復元→再build→既存narrowとsurvivorの2case成功を確認し、cross R2へ提示。理由: 単にfocusを再設定するのではなく、生存widget/input所有と購読を維持する。影響: cross R2指摘0、T4を再完了し追加local fix commit後、coding再承認→test R2のcommitted外部17smokeへ進む。追加caseでbrowserは26、重複を除く最終対象は179。T4/cross上限を増やしていない。
+
+## D15: fresh final R1の受理済みresize結果を保持
+背景: fresh final R1 should1で、owner世代変更後の受理済みresize失敗が捨てられる指摘。reviewへ記録してsent_back、test/coding承認を外し再開。決定: 未送信jobは従来通り破棄し、送信済みrequestの失敗はhidden/new runでもcaptured pane/run付きで通知する。Appは短いpane/runとサイズ変更の失敗を表示し、新しい入力先を変更しない。理由: 古い未送信処理と受理済みの結果不明を混同しない。影響: unit hidden/new-runの2caseと、実HTTPで受理後replyを保留しtabを切り替えて503とするbrowserを追加する。T4/crossの上限を増やさず、fresh final R2で修正差分を再点検する。
+
+## D16: resize受理済み結果の負対照とlocal修正commit
+背景: D15を修正しhidden/new-runの2unitと、serverが200で受理したresizeのreplyを保留→tab切替→503にする実browserを追加。決定: owner世代で通知を抑止するguardだけを戻す負対照を行った。理由: 通知漏れをunitと利用者が見るalertの双方で捉える。影響: negative unit2件とVue/Rust実再buildのbrowserが失敗、source/assets SHA exact復元→positive93unit/1browser成功。元pane/runとサイズ変更の結果不明を示し、新しい入力先を変更せず再送しない。T4/crossの点検上限は増やさずfresh final R2へ。追加caseで最終対象はserver62+frontend93+browser27=182 unique。

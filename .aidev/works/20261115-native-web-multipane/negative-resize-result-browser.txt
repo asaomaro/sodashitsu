@@ -1,0 +1,42 @@
+$ playwright test --grep 'an accepted resize reports'
+
+Running 1 test using 1 worker
+
+(node:2945331) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs
+  1) tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "端末 b8806340（実行 15e9ec6b）"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 8000ms
+      - waiting for getByRole('alert')
+
+
+      474 |  try{
+      475 |   await page.locator(`#tab-${other.id}`).click();await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');release();
+    > 476 |   const alert=page.getByRole('alert');await expect(alert).toContainText(`端末 ${oldPane.slice(0,8)}（実行 ${run.slice(0,8)}）`);await expect(alert).toContainText('操作結果を確認できませんでした');await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);
+          |                                                           ^
+      477 |   await input(page).click();await command(page,"printf 'NEW_''PANE_OK\\n'",'NEW_PANE_OK');expect(requests).toBe(1);
+      478 |  }finally{release();}
+      479 | });
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:476:59
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-an-accepted-resize-ea519-nd-run-after-switching-tabs/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-an-accepted-resize-ea519-nd-run-after-switching-tabs/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:466:1 › an accepted resize reports its original pane and run after switching tabs 
+[ELIFECYCLE] Command failed with exit code 1.

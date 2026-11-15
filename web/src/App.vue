@@ -24,7 +24,7 @@ const client=new Client({phase:value=>{phase.value=value;},state:value=>{state.v
  const pane=snapshot.header.pane_id;await nextTick();const view=views.get(pane);if(!view)return false;
  titles.set(pane,snapshot.header.metadata.title);return view.apply(snapshot);
 }});
-const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),error=>client.report(error));
+const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));

@@ -10,7 +10,7 @@ export class ResizeScheduler {
   private generation = 0;
   private disposed = false;
   constructor(private readonly send: (pane: UUID, run: UUID, ...size: Size) => Promise<void>,
-    private readonly error: (error: unknown) => void) {}
+    private readonly error: (error: unknown, pane: UUID, run: UUID) => void) {}
   view(owners: ReadonlyMap<UUID, UUID>): void {
     if (owners.size > 64) throw new Error('resize observation limit');
     for (const [pane, previous] of this.owners) if (owners.get(pane) !== previous.run) {
@@ -37,7 +37,9 @@ export class ResizeScheduler {
       if (this.owners.get(pane)?.generation !== job.generation) continue;
       this.active++; this.inFlight.add(pane);
       void this.send(job.pane, job.run, ...job.size).catch(error => {
-        if (!this.disposed && this.owners.get(pane)?.generation === job.generation) this.error(error);
+        // Visibility only cancels unsent jobs. This request was already sent;
+        // its outcome still belongs to the captured pane/run after a switch.
+        if (!this.disposed) this.error(error, job.pane, job.run);
       }).finally(() => { this.active--; this.inFlight.delete(pane); this.pump(); });
     }
   }

@@ -14,7 +14,7 @@ server runtime/ws.rsとlive test、web client/protocol/App/TerminalPane、新規
 - Client `statuses: Map<UUID,PaneStatus>`、Hooks `status(pane,status|null)`、`render(snapshot):Promise<boolean>`。render falseはcomponent破棄/visible世代失効を表す。hidden frameはunsubscribeまでdrainしACKしない。activeだけreadyを確認してinput。resize(pane,…)は可視・status・CID/runで固定。stopPane(pane)とstartPane(pane)も明示対象。
 - entry `{model,status,subscribed,draining,generation,painted}`。status HTTPは最大2並列で取得し各replyの世代を照合。subscribe/unsubscribeは順次paced controlで最大32queueを超えない。reconcileはlatest viewへ収束し古いcontinuationを捨てる。
 - TerminalModelは`retainedBytes`を公開。共有64MiBの論理payload budget（text UTF16長×2、cells数×8、行/ID/headerの保守的加算、pending freshも含む）を各apply後に照合。actual JS heap/PSS上限とは主張しない。1model最大16MiB transactionは維持。hidden modelをclear/delete。
-- Resize schedulerは全体2request並列・paneごと最新だけcoalesce、visible上限64。開始時にpane/runを捕捉し、hidden/世代変更の未送信resizeを捨てる。受理済みHTTPは結果を観測し別paneへ再送しない。
+- Resize schedulerは全体2request並列・paneごと最新だけcoalesce、visible上限64。開始時にpane/runを捕捉し、hidden/世代変更の未送信resizeを捨てる。受理済みHTTPは結果を観測し別paneへ再送しない。失敗通知にはJobに捕捉したpane/runを渡し、現在ownerの世代照合で抑止しない。
 
 ## 配信 / lifecycle
 1. server subscribeはobserve成功後entryを登録しreplyする。初回も通常round-robin schedulerが送る。全体1in-flightがある間ほかを送らない。ACKはexact pane/run/sequence、3秒期限維持。ACK前のunsubscribeはその待ちを解除する。次開始indexを更新し連続出力paneが他を飢餓にしない。state/input/replyは待たせない。
