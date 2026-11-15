@@ -5,3 +5,5 @@
 
 - T2 R1: should1（server-runtime冒頭/HTTP text説明がWS未実装と残る）。該当2箇所と関連terminal docの現況を更新、code指摘なし。再点検へ。[conv:-]
 - T2 R2: doc修正差分再点検、CHECK ok / FINDINGS 0。code変更なし、release両入口成功。
+
+- cross R1: 全taskをまたぐcache→owner→WS→current consumer、grant/run/lease、EOF/restartの点検。CHECK ok / FINDINGS 0。T3はtest/docsのみのため単独点検なし。

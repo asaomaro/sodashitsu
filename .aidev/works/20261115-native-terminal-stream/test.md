@@ -20,3 +20,6 @@ T2/T3、cross/fresh final、実WS/WSS/PTY/release/外部smokeは後続。画像/
 - sync期限のpublisher dirty hookとpeer Close reply flushはfix-only negative→exact source SHA/bytes restore→再buildpositiveをresearch/に記録。稼働環境不使用。
 - ./scripts/smoke --server: 最新sourceで再buildしたrelease HTTP/WS+HTTPS/WSSの両process smoke成功。最初のTLS close失敗と修正はD6。
 - T2 taskcheck R1 should1は文書の古い未実装表現。修正後のR2は0件。T3は追加境界/再起動とcommitted外部smoke/fresh final。
+
+## T3境界確認
+terminal_streamは7件成功。追加3件は通常server restart後のUUID保持/not_running/新run/旧CID・run拒否、別のvalid sessionのCID相互流用拒否、8購読上限/解除後再購読/future ACK1008/child継続。server uniqueは64、terminal50/kernel12と合わせ126。T3新testのclippy、workspace全target check/fmt成功。全体testを理由なく再実行していない。cross R1は0件。

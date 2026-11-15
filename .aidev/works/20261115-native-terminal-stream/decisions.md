@@ -20,3 +20,6 @@ TCP受信が速くJS描画だけ遅いclientも扱うため、paneごと最大1 
 
 ## D6: peer Closeの応答はlibrary queueをflush
 最初のrelease TLS smokeでclose待機がEOFとなった。新しい独立実通信試験でもResetWithoutClosingHandshakeを再現した。rootが固定依存tungstenite 0.29.0 protocol::do_close/writeとaxum 0.8.9 Sink::poll_flushを直読し、peer Close後に2個目のCloseをsendするとSendAfterClosingとなり、libraryがqueuedしたreplyをflushすべきと確認。close専用1秒flushで修正、fix-only枝削除→再build101→exact bytes/SHA復元→再build0のrawをresearch/negative-close-flush.txt等に記録。idle sync配信hookも同じfix-only正負/復元をresearch/negative-idle-sync.txt等に記録。稼働processや実stateは未使用。
+
+## D7: T3後半をtest/review工程で受入
+T3の実装/追加検証は完了しcross0。committed外部smokeはtest工程、fresh finalはreview工程の仕事なので、T3を未チェックのままcodingを承認して両工程へ進む。tasks_doneはその時点のチェック済み2。T3チェックは両方完了後にrootが更新する。未実装の置き去りではなく工程間の所有分担。leaf後は親T5同期→Vueへ継続する。

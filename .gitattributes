@@ -105,3 +105,5 @@ third_party/vte/** -text
 
 # Current terminal-stream raw compiler/test/negative-control evidence.
 .aidev/works/20261115-native-terminal-stream/research/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+
+.aidev/works/20261115-native-terminal-stream/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

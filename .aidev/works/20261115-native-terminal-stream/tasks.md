@@ -27,3 +27,5 @@ Rowの全mutable経路/clone/serdeとCell16byte維持、lazy cache/共有budget�
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5
       点検: doc/test中心なのでtask単独は省きcrossへ。実processの連続出力/再接続/resize/EOF/stop-start/logout/slowreader/globalstop、全consumer static、committed外部smoke、fresh final。全体testは変更/失敗の理由なく二重実行しない
+
+      進捗: T3の追加境界7試験/clippy/workspace static/cross0済み。committed外部smokeはtest工程、fresh finalはreview工程で消化するためT3のチェックはそれらの完了後に行う。

@@ -17,6 +17,7 @@ struct Fixture {
     root: Temp,
     server: ServerHandle,
     cookie: String,
+    token: String,
     client: Client,
 }
 impl Fixture {
@@ -63,9 +64,10 @@ while True:
             .timeout(Duration::from_secs(6))
             .build()
             .unwrap();
+        let token = server.take_initial_token().unwrap().expose().to_owned();
         let response = client
             .post(format!("{}/api/v1/login", server.url()))
-            .json(&json!({"token":server.take_initial_token().unwrap().expose()}))
+            .json(&json!({"token":token}))
             .send()
             .await
             .unwrap();
@@ -81,6 +83,7 @@ while True:
             root: Temp(root),
             server,
             cookie,
+            token,
             client,
         }
     }
@@ -170,11 +173,14 @@ struct Stream {
 }
 impl Stream {
     async fn connect(f: &Fixture) -> Self {
+        Self::connect_cookie(f, &f.cookie).await
+    }
+    async fn connect_cookie(f: &Fixture, cookie: &str) -> Self {
         let mut request = format!("ws://{}/api/v1/ws", f.server.address())
             .into_client_request()
             .unwrap();
         for (key, value) in [
-            ("cookie", f.cookie.clone()),
+            ("cookie", cookie.to_owned()),
             ("origin", f.server.url()),
             ("sec-websocket-protocol", "soda.v1".into()),
         ] {
@@ -517,5 +523,223 @@ async fn unacknowledged_display_is_bounded_and_closed_while_another_client_and_p
     assert_eq!(commits, 1);
     f.input(&fast, &run, &pane, b"Q").await;
     fast.until("normal", "INPUT_Q").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_adopting_a_child() {
+    let mut f = Fixture::new().await;
+    let (pane, _workspace, run) = f.create().await;
+    let mut old = Stream::connect(&f).await;
+    old.subscribe(&pane, &run).await;
+    f.input(&old, &run, &pane, b"C").await;
+    old.until("normal", "COMPLETE").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+    f.server = Server::start(Config {
+        state_dir: f.root.join("state"),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    assert!(f.server.take_initial_token().is_none());
+    let status: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{pane}/status", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["pane_id"], pane);
+    assert_eq!(status["status"], "not_running");
+    assert!(status["run_id"].is_null());
+    assert_eq!(
+        f.post(
+            &old.connection,
+            &run,
+            &pane,
+            "input",
+            b"X".to_vec(),
+            Some("application/octet-stream")
+        )
+        .await
+        .status(),
+        401
+    );
+    let mut current = Stream::connect(&f).await;
+    assert_eq!(
+        current
+            .request(
+                2,
+                "pane_subscribe",
+                Some(json!({"pane_id":pane,"run_id":run}))
+            )
+            .await["error"]["code"],
+        "run_changed"
+    );
+    assert_eq!(
+        f.client
+            .post(format!("{}/api/v1/panes/{pane}/start", f.server.url()))
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let status: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{pane}/status", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let new_run = status["run_id"].as_str().unwrap();
+    assert_ne!(new_run, run);
+    assert_eq!(
+        f.post(
+            &current.connection,
+            &run,
+            &pane,
+            "input",
+            b"X".to_vec(),
+            Some("application/octet-stream")
+        )
+        .await
+        .status(),
+        409
+    );
+    current.subscribe(&pane, new_run).await;
+    f.input(&current, new_run, &pane, b"C").await;
+    current.until("normal", "COMPLETE").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_valid_session_cannot_use_another_sessions_live_connection_capability() {
+    let f = Fixture::new().await;
+    let (pane, _workspace, run) = f.create().await;
+    let own = Stream::connect(&f).await;
+    let login = f
+        .client
+        .post(format!("{}/api/v1/login", f.server.url()))
+        .json(&json!({"token":f.token}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 200);
+    let other = login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_ne!(other, f.cookie);
+    let other_client = Stream::connect_cookie(&f, &other).await;
+    for (cookie, connection) in [
+        (&other, &own.connection),
+        (&f.cookie, &other_client.connection),
+    ] {
+        let result = f
+            .client
+            .post(format!("{}/api/v1/panes/{pane}/input", f.server.url()))
+            .header("cookie", cookie)
+            .header("soda-connection-id", connection)
+            .header("soda-run-id", &run)
+            .header("content-type", "application/octet-stream")
+            .body("X")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(result.status(), 401);
+    }
+    f.input(&own, &run, &pane, b"C").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+async fn raw_request(socket: &mut Socket, id: u32, method: &str, params: Value) -> Value {
+    socket
+        .send(Message::Text(
+            json!({"id":id,"method":method,"params":params})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    loop {
+        let text = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        let event: Value = serde_json::from_str(&text).unwrap();
+        if event["event"] == "terminal_commit" {
+            socket.send(Message::Text(json!({"id":0,"method":"pane_ack","params":{"pane_id":event["pane_id"],"run_id":event["run_id"],"sequence":event["sequence"]}}).to_string().into())).await.unwrap();
+        }
+        if event["id"] == id {
+            return event;
+        }
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_not_stop_children() {
+    let f = Fixture::new().await;
+    let mut client = Stream::connect(&f).await;
+    let mut panes = Vec::new();
+    for _ in 0..9 {
+        panes.push(f.create().await);
+    }
+    for (index, (pane, _workspace, run)) in panes.iter().enumerate() {
+        let response = raw_request(
+            &mut client.socket,
+            10 + index as u32,
+            "pane_subscribe",
+            json!({"pane_id":pane,"run_id":run}),
+        )
+        .await;
+        if index < 8 {
+            assert_eq!(response["result"]["subscribed"], true);
+        } else {
+            assert_eq!(response["error"]["code"], "capacity");
+        }
+    }
+    let removed = raw_request(
+        &mut client.socket,
+        30,
+        "pane_unsubscribe",
+        json!({"pane_id":panes[0].0}),
+    )
+    .await;
+    assert_eq!(removed["result"]["unsubscribed"], true);
+    let subscribed = raw_request(
+        &mut client.socket,
+        31,
+        "pane_subscribe",
+        json!({"pane_id":panes[8].0,"run_id":panes[8].2}),
+    )
+    .await;
+    assert_eq!(subscribed["result"]["subscribed"], true);
+    client.socket.send(Message::Text(json!({"id":0,"method":"pane_ack","params":{"pane_id":panes[8].0,"run_id":panes[8].2,"sequence":"18446744073709551615"}}).to_string().into())).await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match client.socket.next().await {
+                Some(Ok(Message::Close(close))) => break close.unwrap().code,
+                Some(Ok(Message::Text(_))) => {}
+                value => panic!("unexpected ACK close result: {value:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(u16::from(closed), 1008);
+    let survivor = Stream::connect(&f).await;
+    f.input(&survivor, &panes[8].2, &panes[8].0, b"C").await;
     assert!(f.server.shutdown().await.unwrap().complete);
 }
