@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration } from '../src/registrations';
+import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,registrationTerminal } from '../src/registrations';
 import { operationRecord } from '../src/extensions';
 import { ProtocolError } from '../src/protocol';
 import { extensionEntry, extensionRecord } from './extension-fixtures';
@@ -53,5 +53,15 @@ describe('current registration wire and raw entry ownership',()=>{
     for(const bad of [{...r,key:'registration:user:other'},{...r,change:{...r.change,may_stop_run:false}},{...r,change:{...r.change,target:{scope:'project',workspace_id:W}}},{...r,write_id:null},{...r,effect:'unknown'},{...r,cleanup_incomplete:true},{...r,status:'queued',changed:null,write_id:null,effect:'unknown'},{...r,status:'failed',changed:null,error:'old_alias'}])expect(()=>registrationRecord(bad)).toThrow(ProtocolError);
     expect(matchesRegistration(registrationRecord(r),user,'a'.repeat(64),{kind:'replace',id:'sample'})).toBe(true);
     expect(matchesRegistration(registrationRecord(r),user,'b'.repeat(64),{kind:'replace',id:'sample'})).toBe(false);
+  });
+  it('retains file effect and cleanup on settled cancellation or timeout without claiming an unchanged file',()=>{
+    const r=registrationRecordFixture();
+    for(const status of ['cancelled','timed_out'])for(const effect of ['none','unknown','replaced']){
+      const value={...r,status,error:status,changed:null,effect,cleanup_incomplete:true};
+      const record=registrationRecord(value);expect(record.effect).toBe(effect);expect(record.cleanup_incomplete).toBe(true);expect(registrationTerminal(record)).toBe(true);
+      expect(()=>registrationRecord({...value,changed:false})).toThrow(ProtocolError);
+      expect(()=>registrationRecord({...value,error:'busy'})).toThrow(ProtocolError);
+    }
+    expect(registrationRecord({...r,status:'rejected',write_id:null,changed:null,error:'unavailable',effect:'none'}).error).toBe('unavailable');
   });
 });

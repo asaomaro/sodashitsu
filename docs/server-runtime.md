@@ -201,4 +201,4 @@ move_tabは同workspaceの現行before_id直前へ移動、nullなら末尾。�
 
 認証済みの`POST /api/v1/extension-registrations/read`でuserか既知workspaceのprojectを選び、現在文書とsource versionを取得します。`edit`へ新規operation UUID・同target・確認したversion・単一Entryのadd/replace/removeを送り、`operation`で同sessionの保持中結果を照会します。編集だけ、同じsessionの実native WS connection IDをheaderに要求します。
 
-本文・応答の上限、project承認、競合、runへの影響と応答喪失後の手順は[現在登録のHTTP API](extensions-registration.md)を参照してください。現在の画面は有効/無効・承認等を管理でき、登録編集フォームは後続です。Node版の設定や実行中プロセスの引継ぎは行いません。
+本文・応答の上限、project承認、競合、runへの影響と応答喪失後の手順は[現在登録のHTTP API](extensions-registration.md)を参照してください。現在の画面は有効/無効・承認等を管理でき、ヘッダー「拡張の登録」から現在の登録を追加・編集・削除できます。Node版の設定や実行中プロセスの引継ぎは行いません。

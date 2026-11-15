@@ -303,3 +303,92 @@ Running 5 tests using 1 worker
 [5/5] tests/registrations-browser.spec.ts:134:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
   5 passed (5.5s)
 ```
+
+## T3の追加検証
+- 保存先切替の未送信確認破棄/無mkdir、同値保存のbytes/inode/mode維持、実64KiB current文書の>64KiB responseをUIで読む3件成功。t3-browser.txt。
+- frontend全120件成功（settled取消/期限のeffect/cleanupを保持するcontract試験1件追加）。t3-tests.txt。
+- 最新Vue/static buildとnative埋込server build成功。t3-build.txt/t3-server-build.txt。正式testの全56browser/全18smoke、fresh finalはこれから実施する。
+
+## cross R1の追加境界: 単一Entryのpretty膨張
+backslashを多く含む有効な単一Entry、文書全体65536bytesの実fileを入力に、readは成功するが編集文字列が65591bytesとなって上限を超える失敗を確認。修正前の生出力:
+
+```text
+$ SODA_TEST_EXTENSION_BIN=target/release/soda-extension-fixture SODA_SERVER_BIN=target/release/soda pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'one full document-sized'
+
+Running 1 test using 1 worker
+
+(node:4120254) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit
+  1) tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 65536
+    Received:    65591
+
+      161 |  const entry={id:'large',execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('\\'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null};
+      162 |  const doc={schema_version:1,extensions:[entry]},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);entry.execution.args[3]='\\'.repeat(8192-Math.ceil(excess/2));if(Buffer.byteLength(JSON.stringify(doc))<65536)entry.execution.args[3]+='x';expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);expect(Buffer.byteLength(JSON.stringify(entry,null,2))).toBeGreaterThan(65536);
+    > 163 |  await configure(soda,[entry]);await login(page,soda);await open(page);await editor(page).getByRole('button',{name:'編集 large',exact:true}).click();const raw=await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue();expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(65536);expect(JSON.parse(raw)).toEqual(entry);
+          |                                                                                                                                                                                                                                                          ^
+      164 |  await confirm(page);await succeeded(page);await expect(result(page)).toContainText('なし（同じ内容）');expect((await saved(soda)).extensions).toEqual([entry]);
+      165 | });
+      166 |
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:163:250
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-one--4b428--exceed-the-raw-input-limit/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-one--4b428--exceed-the-raw-input-limit/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit 
+```
+
+## cross修正の負対照 / 正対照
+current sourceから作る編集/削除控えを共通editableJSONへ接続し、prettyが64KiBを超える場合だけcompact化。user入力のraw保存は変更しない。保護1点だけを戻すactual web/native build負対照で65591bytesの同じassert失敗、source bytes/SHA厳密復元・再build・正対照成功。t3-size-negative-env.json。
+
+```text
+$ pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'one full document-sized'
+
+Running 1 test using 1 worker
+
+(node:4123083) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit
+  1) tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 65536
+    Received:    65591
+
+      161 |  const entry={id:'large',execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('\\'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null};
+      162 |  const doc={schema_version:1,extensions:[entry]},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);entry.execution.args[3]='\\'.repeat(8192-Math.ceil(excess/2));if(Buffer.byteLength(JSON.stringify(doc))<65536)entry.execution.args[3]+='x';expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);expect(Buffer.byteLength(JSON.stringify(entry,null,2))).toBeGreaterThan(65536);
+    > 163 |  await configure(soda,[entry]);await login(page,soda);await open(page);await editor(page).getByRole('button',{name:'編集 large',exact:true}).click();const raw=await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue();expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(65536);expect(JSON.parse(raw)).toEqual(entry);
+          |                                                                                                                                                                                                                                                          ^
+      164 |  await confirm(page);await succeeded(page);await expect(result(page)).toContainText('なし（同じ内容）');expect((await saved(soda)).extensions).toEqual([entry]);
+      165 | });
+      166 |
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:163:250
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-one--4b428--exceed-the-raw-input-limit/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-one--4b428--exceed-the-raw-input-limit/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit 
+```
+
+修正後の最大単一Entry試験も成功。削除控え/取消の追加assert後、同じ対象caseだけ再実行する。
+
+T3の単一Entryサイズ修正はT3重要taskcheck R1指摘0、cross R2指摘0。編集と削除控え/取消を実DOM/HTTPで確認し、17番目の新規browser caseが成功。最新codeの57browser全数・全18smokeは正式testへ。

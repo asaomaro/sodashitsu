@@ -47,3 +47,21 @@
 - 決定: 手動結果照会と一覧の明示source read buttonはaria-disabledを使い、関数入口でloading/ready等を再検査して重複受付を防ぐ。native disabledによる遅いblurを起こさずfocusを維持する。DOMから外す結果/草稿や確認の救済はD7の限定条件を維持。
 - 理由・代替案: setTimeoutでblurを追い掛けると遅いfocus奪取を増やす。guardで実行可否を所有し、見えているbuttonのfocusを残す。
 - 影響: aria-disabled保護1点を戻す負対照とreadSource保護1点の負対照を別々に実buildで失敗確認し、exact復元/再build後の正対照を行う。
+
+## D9: 追加browserと最終smokeの時間枠を有界にする
+- 背景: 新editor16scenarioと既存40scenario、特に累計30回の実2秒pollは約1分を要する。既存40は2.9分。
+- 決定: design通りsmokeTimeoutSecを240→420秒へ。新specは既存--webの恒久対象。独立target/committed外部worktreeの全18smokeで全56browserを一度検証する。T3追加3caseは保存先切替無送信/無mkdir、no-opのbytes/inode/mode維持、最大64KiB current文書と>64KiB read envelope。
+- 理由・代替案: poll予算を短縮してtestへ合わせず、browserの実経過と単一worker/retry0を保つ。全Rust suiteをfrontend-only変更で意味なく再実行しない。
+- 影響: 新config SHA256 b5e7f021b4c70087d3e737874b4979becd4f59af019ba0bfbc3c0453cb2ef6bdをexternal driverのfinallyでexact復元。T3はtest/docs/CSS見た目/configのみでcrossへ集約し、状態やAPIの追加変更はない。
+
+## D10: 文書の追加アンカー確認を計上する
+- 背景: T3の登録手順の更新時、既存host/runtime文書にも「Vue editor後続」という同機能の古い案内が残っていた。
+- 決定: 当該2箇所も現在の登録画面案内へ更新する。追加の検索/照合をunplanned lookup1件として記録する。
+- 理由・代替案: 登録編集本文だけ更新して別の同API案内を誤った状態で残さない。関連しない旧UI節の全改稿は後続の全体文書受入へ残す。
+- 影響: codingのunplanned_lookupsは現在合計1。source調査はrootが実施。
+
+## D11: T3を重要点検へ追加し、canonical→編集文字列のサイズ境界を直す
+- 背景: cross R1 should1をreportして記録。backslashを多く含む有効な単一Entryはcanonical文書64KiBでもpretty表示が64KiBを超える。2Entryの境界試験だけでは検出できていなかった。
+- 決定: 追加実browser回帰でまず失敗を確認し、prettyが入力上限を超える場合だけcompact canonical文字列を使う。編集と削除用控えの両consumerで同じ関数を使う。現在形式の表示上の整形であり、旧reader/互換処理ではない。
+- 理由・代替案: 上限を緩めたりuserのrawを再生成せず、serverから読んだcanonical Entryを全項目保ったまま入力可能にする。元のJSON編集入力はexact rawのまま。
+- 影響: D9時点のT3はtest/docsだけだったが、今回のproduct変更をT3重要taskcheckへ追加する（tasksの条件に従う）。crossはR2で修正結合だけを再点検。回数上限をresetしない。

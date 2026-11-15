@@ -37,11 +37,11 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 
 この入口はproduction registration featureだけのメモリ内検証です。実ファイルの読込と承認は`./scripts/smoke --config`、実子の起動・要求/応答・停止は`./scripts/smoke --controller`、実行環境とargvは`./scripts/smoke --launch`で確認します。
 
-設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。設定編集HTTPは下記の現在APIに対応しています。Vue編集フォーム・package/services・他OS/正式性能は後続です。
+設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。設定編集HTTPとVueの登録編集に対応しています。package/services・他OS/正式性能は後続です。
 
 ## 現在文書の編集（Rust保存API）
 
-`store::edit::ConfigEditStore` は、現在形式の文書に一つのEntryを追加・置換・削除します。`ConfigLocation` は信頼したRust呼出し側がuserのprivate state directoryかprojectのcanonical rootから作り、任意の外部入力pathを直接渡すためのAPIではありません。HTTPからは下記の現在APIを使います。Vueの登録編集フォームは後続です。
+`store::edit::ConfigEditStore` は、現在形式の文書に一つのEntryを追加・置換・削除します。`ConfigLocation` は信頼したRust呼出し側がuserのprivate state directoryかprojectのcanonical rootから作り、任意の外部入力pathを直接渡すためのAPIではありません。画面からは下記の登録editor、HTTPからは現在APIを使います。
 
 `inspect(location)` は既存の有界IO poolで文書・exists・opaque `SourceVersion` を読み、ファイル・ディレクトリ・ロックを作りません。設定がない場合は現在の空文書を返します。不正な現在形式、読込不能、安全条件を満たさない場所は固定のエラーとなり、推測して空文書に置き換えません。versionはEntryの実行承認digestとは別の値です。
 
@@ -96,3 +96,17 @@ queued/running/uncertainは確定前です。succeeded/failed/rejected/cancelled
 userの有効な登録は、保存後の通常再読込で実行対象になります。projectの新digestは自動承認せず、既存の承認APIで別に判断します。Replace/Removeは対象の現在runを受理後に停止する場合があり、file保存が失敗してeffect noneでも対象runの一時停止・再起動があり得ます。実行中の登録内容と同じ置換では不要な停止を避け、Addは既存runを停止しません。他の登録の内容と順を保持し、承認/無効stateをまとめて書き換えません。
 
 `./scripts/smoke --extensions`は実Rust/Node peer・認証HTTP/WS・追加/置換/削除/再起動・project承認・応答未読/画面切断・保留IO/期限/停止と結果の所有を隔離して確認します。正式PSS/CPU/latencyと他OSの受入は、この確認に含めません。
+
+## 画面から登録を追加・編集・削除する
+
+ヘッダーの「拡張の登録」を開きます。「保存する範囲」でユーザー設定か、現在のワークスペースに対応するプロジェクトを選び、表示されたルートと保存先を確かめてください。プロジェクトはサーバーが解決したGitルートを使い、任意のパスは入力できません。未作成の設定は空の一覧となり、読むだけではファイルを作りません。不正・読み取り不能・安全でない設定は診断を表示して保存を止めます。
+
+「Rustの登録を追加」「Node.jsの登録を追加」は入力例を開きます。最初はenabled=falseです。実行先をサーバー上の絶対パスへ直し、id・args・許可・view等のJSON全体を編集してください。登録は別プロセスで動き、OSの隔離環境ではありません。既存登録は「編集」で全項目を読み、IDを変更せず置換します。IDの変更は追加と削除を明示して行います。省略項目は現在形式の既定値になります。入力64KiB、全体16件・64KiBなどの通常制限を適用します。大きな既存登録では整形用の空白で上限を超えないよう、全項目を保持した詰めたJSONで表示します。
+
+「確認へ進む」で保存先・確認した版・JSON全文を確認してから保存します。取消は保存しません。ユーザーの有効な登録は保存後に実行対象となり、プロジェクトの新内容は「拡張機能」で別に承認が必要です。更新・削除は対象の実行を一時停止する場合があり、保存失敗でも停止・再起動は起こり得ます。他の登録や順序、承認・無効状態はまとめて変更しません。同じ内容の置換は「変更なし」となります。
+
+手動編集等と競合したら、新しい内容を読み直して確認し直してください。再接続やワークスペースの変更では確認した版を無効にし、入力はコピー用に残します。「入力を破棄して読み直す」で現在の内容から始め直せます。古い入力へ新しい版を自動で付け替えません。保存先の明示変更・閉じる/Escapeは未送信の入力と確認を破棄します。
+
+送信後は保存結果、操作ID、file effect、回収の問題を確認できます。送信したJSONも結果欄からコピーできます。画面を閉じてもサーバーが受理した処理は続き、同じsessionで開き直すと既知のIDの結果を確認できます。変更は自動再送しません。表示中の自動照会は2秒間隔・1操作累計30回までで、開き直しても回数を戻しません。通信失敗・404・上限後は「結果を再確認」で1回ずつ照会します。結果がないことは未実行の証明ではありません。不明を了承して進める場合も、現在の登録を読み直してから新しい意図として操作してください。
+
+Tab/Shift+Tabで画面内を移り、ボタンはEnter/Space、Escapeで閉じます。JSON欄のEnterは改行です。確認では取消にfocusが移り、戻ると元の操作へ、閉じると入口へ戻ります。狭い画面でも本文をスクロールして操作できます。閉じた画面の観測は停止し、session失効時は入力・確認・保持した結果を画面から消します。設定ファイルの旧形式変換や初回移行は本体に含めません。

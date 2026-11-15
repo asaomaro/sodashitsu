@@ -28,3 +28,4 @@
 .registration-list strong{margin-right:auto;overflow-wrap:anywhere}
 .registration-editor .extension-registration{white-space:pre-wrap;overflow-wrap:anywhere}
 .registration-editor .dialog-actions{flex-wrap:wrap}
+.registration-editor button[aria-disabled="true"]{opacity:.55;cursor:default}

@@ -20,8 +20,8 @@ T1とT2はprotocol/非同期所有/入力安全の重要taskで独立taskcheck�
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   点検: 重要taskcheck。実isolatedRust/Node/server/WSでCRUD/順序/current restart、project承認が別、manual競合/不正非修復、close/reopen/遅いreply/reconnect/既知ID、draft/version無再bind、累計30poll→手動1回、session消去、keyboard/focus/390px/背面PTY入力非漏洩。T2では新specの関連caseだけを実行し全既存browserは正式testへ。
-- [ ] T3: 結合の不足ケース・利用手順・恒久smokeを整える
+- [x] T3: 結合の不足ケース・利用手順・恒久smokeを整える
   対象: research A6/A8、design「検証 / 起動確認」、web/tests/registrations-browser.spec.ts/既存spec、docs/extensions-registration.md、.aidev/config.yml smokeTimeoutSec、work内external-smoke-driver/test-result/walkthrough、native親T7/progress（後者更新はdeliver）
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-  点検: test/docs/configだけはcross。新specを--webの恒久対象とし、累計browser時間を有限420秒へ。正式test/fresh review/deliverの成果物とnative親の残scopeもこのtaskで引き継ぐ（coding時は実装と対象試験まで、正式工程は後続）。全体testを二重に流さず、受入結果/失敗生出力/skipは正直に記録。
+  点検: cross R1のcanonical→prettyサイズ境界修正に伴いT3も重要taskcheckへ追加。修正対象はRegistrationEditorの編集/削除控えの共通整形だけ。その他test/docs/configはcross。新specを--webの恒久対象とし、累計browser時間を有限420秒へ。正式test/fresh review/deliverの成果物とnative親の残scopeもこのtaskで引き継ぐ（coding時は実装と対象試験まで、正式工程は後続）。全体testを二重に流さず、受入結果/失敗生出力/skipは正直に記録。

@@ -1,0 +1,11 @@
+
+Running 3 tests using 1 worker
+
+(node:4114623) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/registrations-browser.spec.ts:142:1 › changing the destination discards an unsubmitted confirmation and read never creates the missing project folder
+[2/3] tests/registrations-browser.spec.ts:149:1 › saving identical current content reports no change and preserves original file bytes and permissions
+[3/3] tests/registrations-browser.spec.ts:154:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+  3 passed (3.1s)

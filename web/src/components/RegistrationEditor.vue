@@ -63,10 +63,15 @@ async function edit(kind:'add'|'replace',id:string,value:string,action:string){
  await nextTick();if(still(g)&&stage.value==='edit')textarea.value?.focus();
 }
 function add(kind:'native'|'javascript'){void edit('add','',example(kind),`add:${kind}`);}
-function replace(entry:Record<string,unknown>){void edit('replace',entry.id as string,JSON.stringify(entry,null,2),`edit:${entry.id}`);}
+function editableJSON(entry:Record<string,unknown>){
+ const pretty=JSON.stringify(entry,null,2);
+ if(new TextEncoder().encode(pretty).length>65536)return JSON.stringify(entry);
+ return pretty;
+}
+function replace(entry:Record<string,unknown>){void edit('replace',entry.id as string,editableJSON(entry),`edit:${entry.id}`);}
 function askRemove(entry:Record<string,unknown>){
  if(!canEdit.value||!current.value)return;
- lastAction=`remove:${entry.id}`;confirmation.value={source:current.value,edit:{kind:'remove',id:entry.id as string},original:JSON.stringify(entry,null,2),returnStage:'list',action:lastAction};stage.value='confirm';void focusCancel();
+ lastAction=`remove:${entry.id}`;confirmation.value={source:current.value,edit:{kind:'remove',id:entry.id as string},original:editableJSON(entry),returnStage:'list',action:lastAction};stage.value='confirm';void focusCancel();
 }
 async function focusCancel(){const g=generation;await nextTick();if(still(g)&&stage.value==='confirm')dialog.value?.querySelector<HTMLButtonElement>('[data-registration-cancel]')?.focus();}
 function ask(){

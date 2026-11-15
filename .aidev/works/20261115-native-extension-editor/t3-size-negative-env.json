@@ -1,0 +1,12 @@
+{
+  "original_sha256": "e5dd8a44f8b17a9f5d1520c3df2ef81ed94ca9b9fd37d386a55b6705f8a92da3",
+  "protection": "canonical formatting stays within current raw input bound",
+  "negative_web_build": 0,
+  "negative_server_build": 0,
+  "negative_test": 1,
+  "exact_bytes_restored": true,
+  "restored_sha256": "e5dd8a44f8b17a9f5d1520c3df2ef81ed94ca9b9fd37d386a55b6705f8a92da3",
+  "positive_web_build": 0,
+  "positive_server_build": 0,
+  "positive_test": 0
+}

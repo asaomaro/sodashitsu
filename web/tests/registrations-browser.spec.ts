@@ -1,5 +1,5 @@
 import { expect,type Page } from '@playwright/test';
-import { mkdir,readFile,writeFile } from 'node:fs/promises';
+import { mkdir,readFile,writeFile,chmod,stat,access } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test,root,login,create,state,frames,tabTo,type Harness } from './harness';
@@ -137,4 +137,30 @@ test('connection loss during confirmation returns to a disabled copyable draft w
  await configure(soda,[native('sample',false)]);await login(page,soda);await open(page);await editor(page).getByRole('button',{name:'編集 sample',exact:true}).click();await editor(page).getByRole('button',{name:'確認へ進む'}).click();await expect(editor(page).getByRole('button',{name:'取消',exact:true})).toBeFocused();
  (connection as import('@playwright/test').WebSocketRoute|null)?.close({code:1012,reason:'isolated confirmation renewal'});
  await expect(editor(page).getByLabel('登録内容（JSON・全項目）')).toBeVisible();await expect.poll(()=>wire.received.filter(f=>f.event==='welcome').length).toBeGreaterThanOrEqual(2);await expect(editor(page).getByRole('button',{name:'確認へ進む'})).toBeDisabled();expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+});
+
+test('changing the destination discards an unsubmitted confirmation and read never creates the missing project folder',async({page,soda})=>{
+ await mkdir(join(soda.project,'.git'));await writeFile(join(soda.project,'.git/HEAD'),'ref: refs/heads/main\n');await login(page,soda);await create(page,soda);const workspace=(await state(page,soda)).snapshot.workspaces[0]!;
+ let edits=0;page.on('request',r=>{if(r.url().endsWith('/extension-registrations/edit'))edits++;});await open(page);await editor(page).getByLabel('保存する範囲').selectOption(workspace.id);await fill(page,native('not-submitted',false));await editor(page).getByRole('button',{name:'確認へ進む'}).click();await expect(editor(page).getByRole('button',{name:'確認した登録を保存'})).toBeVisible();
+ await editor(page).getByLabel('保存する範囲').selectOption('user');await expect(editor(page).getByRole('button',{name:'Rustの登録を追加'})).toBeEnabled();await expect(editor(page).getByRole('button',{name:'確認した登録を保存'})).not.toBeVisible();await expect(editor(page)).not.toContainText('not-submitted');
+ await expect(access(join(soda.project,'.soda'))).rejects.toThrow();await expect(access(join(soda.directory,'state/extensions.json'))).rejects.toThrow();expect(edits).toBe(0);
+});
+
+test('saving identical current content reports no change and preserves original file bytes and permissions',async({page,soda})=>{
+ const path=join(soda.directory,'state/extensions.json');await configure(soda,[native('noop',false)]);await chmod(path,0o644);const bytes=await readFile(path),before=await stat(path);
+ await login(page,soda);await open(page);await editor(page).getByRole('button',{name:'編集 noop',exact:true}).click();await confirm(page);await succeeded(page);await expect(result(page)).toContainText('なし（同じ内容）');await expect(result(page)).toContainText('ファイル保存: none');expect(await readFile(path)).toEqual(bytes);const after=await stat(path);expect(after.ino).toBe(before.ino);expect(after.mode&0o777).toBe(0o644);
+});
+
+test('a full 64KiB current document crosses the read envelope intact and every entry remains editable',async({page,soda})=>{
+ const entries=['first','second'].map(id=>({id,execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('x'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null}));
+ const doc={schema_version:1,extensions:entries},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);expect(excess).toBeLessThan(8192);entries[1]!.execution.args[3]='x'.repeat(8192-excess);expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);
+ await configure(soda,entries);await login(page,soda);let responseBytes=0;page.on('response',r=>{if(r.url().endsWith('/extension-registrations/read'))void r.body().then(b=>{responseBytes=b.length;});});await open(page);await editor(page).getByRole('button',{name:'編集 second',exact:true}).click();const value=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(value.execution.args[3]).toHaveLength(8192-excess);expect(value.enabled).toBe(false);await expect.poll(()=>responseBytes).toBeGreaterThan(65536);expect((await saved(soda)).extensions).toHaveLength(2);
+});
+
+test('one full document-sized entry remains editable when pretty printing would exceed the raw input limit',async({page,soda})=>{
+ const entry={id:'large',execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('\\'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null};
+ const doc={schema_version:1,extensions:[entry]},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);entry.execution.args[3]='\\'.repeat(8192-Math.ceil(excess/2));if(Buffer.byteLength(JSON.stringify(doc))<65536)entry.execution.args[3]+='x';expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);expect(Buffer.byteLength(JSON.stringify(entry,null,2))).toBeGreaterThan(65536);
+ await configure(soda,[entry]);await login(page,soda);await open(page);await editor(page).getByRole('button',{name:'編集 large',exact:true}).click();const raw=await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue();expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(65536);expect(JSON.parse(raw)).toEqual(entry);
+ await confirm(page);await succeeded(page);await expect(result(page)).toContainText('なし（同じ内容）');expect((await saved(soda)).extensions).toEqual([entry]);
+ await acknowledge(page);await editor(page).getByRole('button',{name:'削除 large',exact:true}).click();const removed=await editor(page).locator('.registration-content .extension-registration').innerText();expect(Buffer.byteLength(removed)).toBeLessThanOrEqual(65536);expect(JSON.parse(removed)).toEqual(entry);await editor(page).getByRole('button',{name:'取消',exact:true}).click();await expect(editor(page).getByRole('button',{name:'削除 large',exact:true})).toBeFocused();expect((await saved(soda)).extensions).toEqual([entry]);
 });

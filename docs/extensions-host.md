@@ -15,7 +15,7 @@ Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指�
 
 state directoryはサーバのprivate directory（0700）、設定ファイルは所有者だけが変更できるregular file（推奨0600）にします。省略したuser登録のcwdはstate directoryです。別の作業場所が必要なら登録の`cwd`へ絶対パスを指定します。childへ渡す通常環境はPATH/LANG/LC_ALL/TZ、HOMEはstate directory。現在の`SODA_SERVER_URL`と拡張ID/scope/run IDはホストが注入します。一般のAPIキーやサーバ認証tokenは継承しません。別プロセスはOS sandboxではありません。
 
-workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。画面からの承認・拒否・取り消しと有効/無効に対応します。現在登録の追加・編集・削除は[登録編集HTTP](extensions-registration.md)に対応しています。Vue編集フォームと配布パッケージ操作は後続です。未承認を自動許可する入口はありません。
+workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。画面からの承認・拒否・取り消しと有効/無効に対応します。現在登録の追加・編集・削除は[登録編集画面とHTTP](extensions-registration.md)に対応しています。配布パッケージ操作は後続です。未承認を自動許可する入口はありません。
 
 現在提供する拡張要求は`ext.features`と`ext.panes`です。pane一覧には`id/workspaceId/tabId/label/cwd/shell`があり、project拡張には同rootのpaneだけを返します。paneのUUIDは保存されたものを使い、PTYのrun状態は含みません。追加・削除は通知へ反映しますが、管理処理中は追従が遅れることがあります。pane変更・display・ask・agent等の業務サービスは後続実装です。機能一覧は利用可能な2要求だけを広告します。
 
