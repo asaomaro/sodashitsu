@@ -4,7 +4,7 @@
 全製品の親計画。各taskは独立aidev workへ分割し、対象とproducer→consumerをそこで具体化する。親のcoding/test/reviewは全機能の統合受入で行い、libraryやcleanupだけで完了にしない。root直列実装/一次照合、重要taskcheckとfresh finalのみ独立context。各task local commit、途中push無し。
 
 ## 作業順序と依存
-T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で実PTY/Vueへ進む。T7〜T10は機能単位に分割。T11/T12は全成果物のOS/性能/配布/統合受入。大きい領域はleafの要件時点で数十file以内へ切る。
+T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で実PTY/Vue基盤(N3a)へ進む。T7/T8で拡張/サービス、T9/T10でCLI/TUI/desktop/mediaを機能単位に分割し、そのproducerを受けてT13で残Vue機能と全体UI(N3b)を仕上げる。T11/T12はT13を含む全成果物のOS/性能/配布/統合受入。大きい領域はleafの要件時点で数十file以内へ切る。
 
 ## リスク / 点検
 旧runtime reader/JSON quirksを名前だけ変えて残さない。通常のUTF8/VT/JSON機能、missing state初期化、current configの既定値、セキュリティ/取消所有を誤って削らない。旧CLI/fixtureもconsumerとして直接更新し、一時互換shimを作らない。危険taskは各leafのtasksでtaskcheck対象を明記、doc/testだけはcrossへ。最後の独立review/修正再reviewは全leaf必須。旧gold一致ではなくnative正負試験と実結合/E2Eで受入。
@@ -40,12 +40,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       AC: AC1, AC2, AC3, AC5, AC8, AC9, AC15, AC16
       点検: 実shell/Unicode/応答/resize/逆圧/close/cancel/FD/通常再起動を重要点検
       進捗: 664eca9で非journal継続端末/byte分割/kernel結合文字上限を追加。実PTY query/resize/逆圧/idle同期期限/停止/FDのrelease probe成功、current引継ぎ能力宣言は削除済み。d733436のterminal42/Cell所有9/unsupported4・全consumer静的検査・committed外部15smoke/fresh finalゼロでcore slice完了。48e5594でserver workspace/PTY操作・保存・同UUID通常restart・dynamic HTTP/WS stateへ接続、T1独立点検EOF修正再点検ゼロ。6422bf1でserver53試験・全consumer静的検査・HTTP/TLS実shell・committed外部15smoke/fresh finalゼロを確認しこのslice完了。bc067d3でcompact native描画、b23dad3でWS/ACK/connection-run fence、afe9fb2で再接続/通常restart/容量・別session境界を接続。terminal50/server64/kernel12、release WS/WSS、committed外部15smoke、cross/fresh finalゼロで親T5完了。画像等の親AC5全体とVue adapterは後続T6以降で未受入
-- [ ] T6: Vueをcurrent APIへ接続し主要操作を成立させる（N3）
-      対象: Vue/assets、typed API client、terminal/forms/display/設定/モバイル
+- [x] T6: Vueのcurrent API基盤と端末・構造操作を成立させる（N3a）
+      対象: Vue/assets、typed API client、native terminal/タブ・ペイン構造操作/比率・拡大/基盤モバイル
       依存: T5
       AC: AC1, AC3, AC5, AC8, AC11, AC16, AC17
-      点検: 実browser E2E、IME/画像/clipboard/フォーム/入力所有、旧backend adapter不在
-      進捗: native-web-shellでab927f8のcurrent palette/limits/WS入力、cea5c1cのtyped model/client、0581754のembedded Vue/端末widgetを接続。2721b03のwide列契約修正後、terminal52/server70/frontend67/browser10の199unique、専用targetのcommitted外部16smoke/fresh final R2ゼロで基本web sliceを受入。各task local commit。native-workspace-operations/backendとnative-web-workspace-controls（5efd4e7）の外部17smoke/fresh final通過済み。native-web-multipaneでf20c43d/61d7542/24998fdの64購読/複数描画/比率/拡大を実装し3b82f90/b400c18の生存pane/受理済み結果も補強。実9/32/64pane等182unique・外部17smoke・fresh final R2ゼロで同時表示slice完了。画像・フォーム・display・全設定等の親T6残scopeは未完了。
+      点検: 実browser E2E、IME/clipboard/入力所有・描画/構造操作・mobile、旧backend adapter不在。画像・フォーム・display・全設定等の完成はT13
+      進捗: native-web-shellでab927f8のcurrent palette/limits/WS入力、cea5c1cのtyped model/client、0581754のembedded Vue/端末widgetを接続。2721b03のwide列契約修正後、terminal52/server70/frontend67/browser10の199unique、専用targetのcommitted外部16smoke/fresh final R2ゼロで基本web sliceを受入。各task local commit。native-workspace-operations/backendとnative-web-workspace-controls（5efd4e7）の外部17smoke/fresh final通過済み。native-web-multipaneでf20c43d/61d7542/24998fdの64購読/複数描画/比率/拡大を実装し3b82f90/b400c18の生存pane/受理済み結果も補強。実9/32/64pane等182unique・外部17smoke・fresh final R2ゼロで同時表示slice完了。画像・フォーム・display・全設定等はT13に未完了として残す。全Vue完成をここで受入済みにしない。
 - [ ] T7: 拡張のservice routingとcurrent packageを実装する（N4）
       対象: host/live services、Node/native SDK例、current manifest/pack/install/enable/remove
       依存: T5, T6
@@ -55,7 +55,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       対象: workspace tree/search/editor/Git、agent hooks/fork/subagents/usage/conversation/graph、ask/display/pluginCLI/work、schedules/machines/remote preview/desktop等
       依存: T5, T6, T7
       AC: AC1, AC2, AC3, AC4, AC8, AC9, AC11, AC15, AC16, AC17
-      点検: 各機能の所有/権限/保存/イベントとUI導線。API総数や旧response文字列一致ではなく通常機能を検証
+      点検: 各機能の所有/権限/保存/イベントと必要な最小UI導線。全Vue完成はT13で判定。API総数や旧response文字列一致ではなく通常機能を検証
 - [ ] T9: current CLI/TUIを完成する（N6）
       対象: soda/sodactl/TUI、current protocol、terminal描画/キー/質問/通知
       依存: T5, T7, T8
@@ -66,19 +66,25 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T6, T8
       AC: AC1, AC3, AC8, AC10, AC11, AC12, AC13, AC16, AC17
       点検: window/media別work、実機操作/focus/取消/終了/permission/WebView解放
+- [ ] T13: 残Vue機能と全体UIを完成する（N3b）
+      対象: 画像/ファイルclipboardと端末表示、質問フォーム/表示パネル/全設定、workspace/Git/agent会話・graph・usage/schedules/machines/remote/pluginのUI、モバイル、CLI/desktop/mediaとの画面連携
+      依存: T6, T7, T8, T9, T10
+      AC: AC1, AC3, AC5, AC6, AC7, AC8, AC9, AC11, AC12, AC15, AC16, AC17
+      点検: 各サービス/CLI/OS providerの完了後に残UIを結線し、実browser/キーボード/IME/画像・ファイル/フォーム/設定/remote導線で受入。全UI完成をT6基盤やAPIだけで代替しない
+      進捗: T6の未完了scopeをここに明示した。対応するleafで部分機能が済んだ場合も、未検証の残機能をこのtaskへ記録し、全体受入まで未完了を維持する
 - [ ] T11: 各OSの配布・性能・通常更新を検証する（N8）
       対象: build/package、OS台帳、performance artifacts、current install/update/restore docs
-      依存: T7, T8, T9, T10
+      依存: T7, T8, T9, T10, T13
       AC: AC1, AC2, AC13, AC14, AC15, AC16, AC17
       点検: real OS/同条件bench/全trial/失敗記録、Node移行コード不在、未検証は未完了
 - [ ] T12: 全機能統合受入・独立review・履歴維持pushで着地する
       対象: 親test/review/deliver、feature matrix/残課題/remote
-      依存: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11
+      依存: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T13
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16, AC17
       点検: leaf証跡/未検証穴/producer-consumer全体整合、外部smoke/必要E2E、最後にlocal履歴をそのままpush
 
-T6補足: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。実HTTP/WS/再起動、91domain/server+browser10の101unique、外部17smoke/fresh finalゼロでbackend slice完了。親T6は未完了、Vue操作へ継続。
+T6補足（backend slice当時）: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。実HTTP/WS/再起動、91domain/server+browser10の101unique、外部17smoke/fresh finalゼロでbackend slice完了。当時はVue操作が未完了で後続した。現在の基盤T6は受入済み、残UIはT13。
 
 T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。5efd4e7時点では1pane選択表示、同時配置等は未実装だった。7352932の確認集合照合も加え、171unique/外部17smoke/fresh final R2ゼロで操作UI slice完了。
 
-T6同時表示補足: native-web-multipaneでf20c43d/61d7542/24998fd/b76cc7aと3b82f90/b400c18をlocal commit。64購読・個別model/ACK/input/resize、nested layout/ratio/zoomと生存widget所有を実装。182unique、committed専用target外部17smoke（browser27）、fresh final R2ゼロ。親T6の画像・フォーム・display・全設定等は残る。
+T6同時表示補足: native-web-multipaneでf20c43d/61d7542/24998fd/b76cc7aと3b82f90/b400c18をlocal commit。64購読・個別model/ACK/input/resize、nested layout/ratio/zoomと生存widget所有を実装。182unique、committed専用target外部17smoke（browser27）、fresh final R2ゼロ。画像・フォーム・display・全設定等はT13に未完了として残る。

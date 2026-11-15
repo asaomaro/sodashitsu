@@ -1,0 +1,33 @@
+changed existing files: ['.aidev/works/20261115-native-sodashitsu/architecture.md', '.aidev/works/20261115-native-sodashitsu/tasks.md', 'docs/migration/progress.md']
+runtime/API/schema/dependencies diff: empty
+parent requirements exact SHA256: e323e5a3c3f43c77537f834a4fdfaf5387956010e3a3c5a233a7aaec9b6157e0
+$ ./scripts/aidev coverage 20261115-native-sodashitsu --strict
+coverage: 20261115-native-sodashitsu
+ac    design  tasks
+AC1   yes     T1,T4,T5,T6,T7,T8,T9,T10,T13,T11,T12
+AC2   yes     T1,T2,T3,T4,T5,T8,T11,T12
+AC3   yes     T4,T5,T6,T8,T9,T10,T13,T12
+AC4   yes     T2,T8,T9,T12
+AC5   yes     T3,T5,T6,T9,T13,T12
+AC6   yes     T2,T7,T13,T12
+AC7   yes     T2,T7,T13,T12
+AC8   yes     T1,T2,T4,T5,T6,T7,T8,T9,T10,T13,T12
+AC9   yes     T2,T5,T7,T8,T9,T13,T12
+AC10  yes     T10,T12
+AC11  yes     T6,T8,T10,T13,T12
+AC12  yes     T10,T13,T12
+AC13  yes     T10,T11,T12
+AC14  yes     T3,T11,T12
+AC15  yes     T4,T5,T8,T13,T11,T12
+AC16  yes     T1,T2,T3,T4,T5,T6,T7,T8,T9,T10,T13,T11,T12
+AC17  yes     T1,T2,T3,T4,T6,T7,T8,T9,T10,T13,T11,T12
+coverage-summary: ac=17 design=17/17(100%) tasks=17/17(100%) task_rows=13 no_ac=0 ac_none=0 gaps=0
+coverage-gaps: struct=0 cover=0
+$ ./scripts/aidev coverage --strict
+coverage: 20261115-native-feature-order
+ac   design  tasks
+AC1  yes     T1
+AC2  yes     T1
+AC3  yes     T1
+coverage-summary: ac=3 design=3/3(100%) tasks=3/3(100%) task_rows=1 no_ac=0 ac_none=0 gaps=0
+coverage-gaps: struct=0 cover=0

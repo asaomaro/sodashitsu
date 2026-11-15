@@ -1,0 +1,4 @@
+events:
+  - { ts: 2026-11-15T17:15:34Z, phase: requirements, event: start }
+  - { ts: 2026-11-15T17:15:34Z, phase: requirements, event: approved, metrics: { ac_total: 3, ac_covered: 3, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-15T17:15:34Z, phase: coding, event: start }

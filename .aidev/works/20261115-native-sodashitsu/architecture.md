@@ -35,12 +35,15 @@ flowchart TB
 | N0c | native terminal/old oracle cleanup | byte state/response→PTY/UI、旧tools/compat全参照解除 |
 | N1 | server起動・state/auth/persist・HTTP/WS read-only | 起動ready/completion→clients |
 | N2 | live PTY/端末・mutation/保存・再接続 | pane owner/state→Vue/CLI/TUI |
-| N3 | Vue current API接続 | current DTO/frame→操作画面 |
+| N3a (T6) | Vue current API基盤/端末・構造操作 | N2 current DTO/frame→基盤画面 |
 | N4 | extension services/package | approved registry/entry→live host/配布 |
 | N5 | workspace/Git/agent/graph/usage/schedules/remote services | domain events/operations→clients |
 | N6 | CLI/TUI | current API→端末利用 |
 | N7 | native desktop/media/Python | current API→OS UIと入出力 |
-| N8 | OS実機/性能/配布/通常更新 | 全成果物→利用者 |
+| N3b (T13) | 残Vue機能/全体UI受入 | N4/N5/N6/N7の機能provider→全Vue導線 |
+| N8 | OS実機/性能/配布/通常更新 | N3bを含む全成果物→利用者 |
+
+N3aの基盤完成と全Vue機能完成を分ける。forms/display/全設定等を提供するサービスとCLI/OS側が先行し、残UIと画面間の結合をN3bで仕上げる。N7はN3a/N5を使ってnative/OS providerを実装し、全Vue完成待ちにしない。N8/最終統合はN3bを必須とする。
 
 N0a〜cはAPIの旧adapterを一時的に残さず、依存するconsumerも同じwork内で直接新APIへ変更する。大きいN5は機能単位、N7はwindow/media単位へさらに独立workとして割る。file数が数十を超える範囲を一つのleafへまとめない。
 
