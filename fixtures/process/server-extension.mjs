@@ -16,7 +16,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(process.env.SODA_PANE_ID, undefined);
     report({ event: 'ready', kind: 'javascript', pid: process.pid, run_id: hello.runId,
       url: process.env.SODA_SERVER_URL, cwd: process.cwd(), home: process.env.HOME });
-    for (const [id, method] of [['features', 'ext.features'], ['panes', 'ext.panes'], ['unsupported', 'test.unsupported']]) {
+    for (const [id, method] of [['features', 'ext.features'], ['panes', 'ext.panes'], ['unsupported', 'ext.approve']]) {
       console.log(JSON.stringify({ id, method }));
     }
   } else if (message.type === 'ext.panes') {

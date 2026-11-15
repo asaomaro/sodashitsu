@@ -1,15 +1,19 @@
-//! Product ownership of the read-only native extension controller.
+//! Product ownership of the native extension controller.
+mod control;
+mod journal;
 use super::{
     Error, Result,
     lifecycle::{Clients, Status},
     storage::StateFiles,
 };
 use crate::auth::{AuthService, Secret};
+pub(super) use control::{Change, ChangeRequest};
+use journal::Journal;
 use serde_json::{Value, json};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_extension_host::controller::{
     Controller, Options,
-    model::{Decision, Pane, SessionSnapshot, Workspace},
+    model::{Pane, SessionSnapshot, Workspace},
 };
 use std::{
     future::Future,
@@ -26,6 +30,7 @@ pub(super) enum Operation {
     Reload,
     Restart(String),
     Log(String),
+    Change(ChangeRequest),
 }
 struct Job {
     secret: Secret,
@@ -41,6 +46,7 @@ pub(super) struct Host {
     controller: Controller,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
+    journal: Arc<Journal>,
     join: tokio::sync::Mutex<Option<JoinHandle<Result<()>>>>,
 }
 /// This bundle outlives the worker on panic/abort, and retains the server lease.
@@ -48,11 +54,13 @@ struct Cleanup {
     controller: Controller,
     clients: Arc<Clients>,
     _files: Arc<StateFiles>,
+    journal: Arc<Journal>,
 }
 struct Guard(Option<Cleanup>);
 impl Drop for Guard {
     fn drop(&mut self) {
         if let Some(cleanup) = self.0.take() {
+            cleanup.journal.interrupt();
             cleanup.controller.stop_now();
             cleanup.clients.fault();
             // Forced runtime/process termination has no graceful completion guarantee.
@@ -115,8 +123,14 @@ fn publish(
 }
 fn controller_error(error: ControllerError) -> Error {
     match error {
-        ControllerError::Busy => Error::Busy,
+        ControllerError::Busy
+        | ControllerError::Check(
+            sodashitsu_extension_host::controller::reconcile::CheckError::WritePending,
+        ) => Error::Busy,
         ControllerError::NotFound => Error::NotFound,
+        ControllerError::StaleRegistration => Error::Conflict,
+        ControllerError::ScreenRequired => Error::Unauthorized,
+        ControllerError::Scope => Error::InvalidInput,
         ControllerError::Limit => Error::ObservationLimit,
         _ => Error::Internal,
     }
@@ -160,7 +174,8 @@ impl Host {
             .base_env
             .insert("HOME".into(), directory.into_os_string());
         options.server_url = Some(url.into());
-        let controller = Controller::new(options).map_err(controller_error)?;
+        let ports = Arc::new(control::ScreenPorts::new(clients.clone())?);
+        let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
         Self::own(controller, files, clients, auth, documents)
     }
     fn own(
@@ -173,48 +188,73 @@ impl Host {
         publish(&controller, &mut documents)?;
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));
+        let journal = Arc::new(Journal::default());
         let guard = Guard(Some(Cleanup {
             controller: controller.clone(),
             clients: clients.clone(),
             _files: files,
+            journal: journal.clone(),
         }));
         let join = tokio::spawn(run(guard, auth, documents, receive, startup.clone()));
         Ok(Self {
             controller,
             send,
             startup,
+            journal,
             join: tokio::sync::Mutex::new(Some(join)),
         })
     }
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
         let extensions: Vec<_> = self.controller.snapshot().into_iter().map(|view| {
-            let decision = match view.decision { Decision::Eligible => "eligible", Decision::Disabled => "disabled",
-                Decision::Pending => "pending", Decision::Denied => "denied" };
+            let decision = control::decision(view.decision);
             let last_exit = view.last_exit.map(|exit| json!({"run_id":exit.run_id.as_str(),"code":exit.code,
                 "signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
-            json!({"key":view.key,"decision":decision,"state":view.state.as_str(),"failures":view.failures,
+            json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),
+                "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,
+                "decision":decision,"state":view.state.as_str(),"failures":view.failures,
                 "run_id":view.run_id.map(|id| id.as_str().to_owned()),"digest":view.digest.to_hex(),"last_exit":last_exit})
         }).collect();
-        let problems: Vec<_> = self.controller.problems().into_iter().map(|problem| json!({
-            "scope":problem.scope.map(|scope| match scope { sodashitsu_extension_host::launch::Scope::User => "user",
-                sodashitsu_extension_host::launch::Scope::Project => "project" }),
-            "path":problem.path.to_string_lossy(),"message":problem.message,
-        })).collect();
+        let problems: Vec<_> = self
+            .controller
+            .problems()
+            .into_iter()
+            .map(|problem| {
+                json!({
+                    "scope":problem.scope.map(control::scope),
+                    "path":problem.path.to_string_lossy(),"message":problem.message,
+                })
+            })
+            .collect();
         json!({"ready":startup.ready,"problem":startup.problem,"extensions":extensions,"problems":problems})
     }
+    pub fn candidate(&self, key: &str) -> Result<Value> {
+        control::candidate(&self.controller, key)
+    }
+    pub fn operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
+        self.journal.get(secret, id)
+    }
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+        let permit = self.send.try_reserve().map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => Error::Busy,
+            mpsc::error::TrySendError::Closed(_) => Error::Closed,
+        })?;
+        // Reserve a caller-known intent only after a queue slot is guaranteed.
+        if let Operation::Change(request) = &operation {
+            self.journal.reserve(
+                &secret,
+                request.operation_id,
+                &request.key,
+                request.digest,
+                request.change,
+            )?;
+        }
         let (reply, receive) = oneshot::channel();
-        self.send
-            .try_send(Job {
-                secret,
-                operation,
-                reply,
-            })
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })?;
+        permit.send(Job {
+            secret,
+            operation,
+            reply,
+        });
         receive.await.map_err(|_| Error::OutcomeUnknown)?
     }
     pub async fn wait_stopped(&self) -> Result<()> {
@@ -233,6 +273,7 @@ async fn run(
 ) -> Result<()> {
     let cleanup = guard.0.as_ref().expect("owned cleanup");
     let controller = &cleanup.controller;
+    let journal = &cleanup.journal;
     let clients = &cleanup.clients;
     let mut status = clients.subscribe();
     let started = settle(controller, clients, &mut status, controller.start()).await;
@@ -254,19 +295,31 @@ async fn run(
             },
             job = receive.recv() => {
                 let Some(job) = job else { clients.stop(); break; };
+                let operation_id = if let Operation::Change(request) = &job.operation { Some(request.operation_id) } else { None };
                 let result = if clients.status() != Status::Running { Err(Error::Closed) }
-                else if !auth.verify_session(Some(&job.secret)) { Err(Error::Unauthorized) }
+                else if !auth.verify_session(Some(&job.secret)) || matches!(&job.operation, Operation::Change(request) if request.grant.check_session(&job.secret).is_err()) { Err(Error::Unauthorized) }
                 else if !matches!(&job.operation, Operation::Log(_)) && publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
                 else { match job.operation {
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
                     Operation::Log(key) => controller.log(&key).map(|log| json!({"key":key,"lines":log.lines,"dropped":log.dropped})).map_err(controller_error),
+                    Operation::Change(request) => {
+                        match journal.begin(request.operation_id) {
+                            Err(error) => Err(error),
+                            Ok(()) => match control::apply(controller,&request) {
+                                Ok(ticket) => journal.attach(request.operation_id,ticket).and_then(|()| journal.get(&job.secret,request.operation_id)),
+                                Err(error) => { journal.reject_before_write(request.operation_id,error); journal.get(&job.secret,request.operation_id) },
+                            },
+                        }
+                    },
                 }};
+                if let (Some(id), Err(error)) = (operation_id, &result) { journal.reject_queued(id,*error); }
                 let _ = job.reply.send(result);
             }
         }
     }
     receive.close();
+    journal.interrupt();
     while let Some(job) = receive.recv().await {
         let _ = job.reply.send(Err(Error::Closed));
     }
@@ -277,6 +330,7 @@ async fn run(
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    mod controls;
     use super::*;
     use crate::{
         auth,

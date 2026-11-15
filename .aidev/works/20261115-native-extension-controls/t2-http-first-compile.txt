@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0425]: cannot find type `ServerHandle` in this scope
+  --> crates/server/tests/extension_runtime/peers.rs:31:24
+   |
+31 | async fn logs(server: &ServerHandle, cookie: &str, key: &str) -> Value {
+   |                        ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `ServerHandle` in this scope
+  --> crates/server/tests/extension_runtime/peers.rs:44:28
+   |
+44 | async fn verified(server: &ServerHandle, cookie: &str, key: &str) -> Vec<Value> {
+   |                            ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `ServerHandle` in this scope
+  --> crates/server/tests/extension_runtime/peers.rs:66:31
+   |
+66 | async fn changed_run(server: &ServerHandle, cookie: &str, key: &str, old: &str) -> String {
+   |                               ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `ServerHandle` in this scope
+  --> crates/server/tests/extension_runtime/peers.rs:80:26
+   |
+80 | async fn reload(server: &ServerHandle, cookie: &str) {
+   |                          ^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `sodashitsu-server` (test "extension_runtime") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...

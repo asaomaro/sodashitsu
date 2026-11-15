@@ -20,8 +20,8 @@ core契約→server所有/認証→typed client→Vue導線→統合/文書。5t
   依存: なし
   AC: AC1, AC3, AC4, AC5, AC8, AC9
   検証: current候補/metadata整合、wrong digest無変更、実保存/clone完了時刻、既存screen/保存/失効testsとcontroller smoke。重要taskcheck後local commit。
-- [ ] T2: 実画面grantと有界journal・管理HTTPを結線
-  対象: research A1/A3/A4 `crates/server/src/runtime/lifecycle.rs::{Clients,ConnectionGrant}`、`extensions.rs::{Host,Operation,call,run,view}` と新規`extensions/control.rs`/`journal.rs`、`http.rs::extension_operation`、新規`server/tests/extension_controls.rs`（必要な所有単体は同module内）、`scripts/smoke --extensions`の新試験入口追加
+- [x] T2: 実画面grantと有界journal・管理HTTPを結線
+  対象: research A1/A3/A4 `crates/server/src/runtime/lifecycle.rs::{Clients,ConnectionGrant}`、`extensions.rs::{Host,Operation,call,run,view}` と新規`extensions/control.rs`/`journal.rs`、`http.rs::extension_operation`、新規`server/tests/extension_controls.rs`（必要な所有単体は同module内）、`scripts/smoke --extensions`の新試験入口追加、既存`server/tests/terminal_stream.rs`の再起動fixture準備待機（D11）
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9
   検証: 真の接続/同session/失効/closed/架空ID、key/digest/body、queued記録/受理前permit・dup/cap/TTL/evict、ticket分類とcaller取消/stop時lease・失効、Node NDJSON管理unsupported。重要taskcheck後local commit。

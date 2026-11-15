@@ -1,0 +1,21 @@
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error: this `if` has identical blocks
+   --> crates/server/src/runtime/extensions.rs:297:65
+    |
+297 |                 else if !auth.verify_session(Some(&job.secret)) { Err(Error::Unauthorized) }
+    |                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: same as this
+   --> crates/server/src/runtime/extensions.rs:298:131
+    |
+298 | ...equest.grant.check_session(&job.secret).is_err()) { Err(Error::Unauthorized) }
+    |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#if_same_then_else
+    = note: `-D clippy::if-same-then-else` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::if_same_then_else)]`
+
+error: could not compile `sodashitsu-server` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error

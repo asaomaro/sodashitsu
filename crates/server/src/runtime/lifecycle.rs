@@ -139,6 +139,20 @@ impl Clients {
         grant.check()?;
         Ok(grant)
     }
+    pub fn is_live_connection(&self, value: &str) -> bool {
+        let Ok(id) = Uuid::parse_str(value) else {
+            return false;
+        };
+        if id.is_nil() || id.to_string() != value {
+            return false;
+        }
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.status == Status::Running
+            && state
+                .clients
+                .get(&id)
+                .is_some_and(|entry| !*entry.cancelled.borrow())
+    }
     pub fn count(&self) -> usize {
         self.state
             .lock()
@@ -186,6 +200,15 @@ pub(super) struct ConnectionGrant {
     id: Uuid,
 }
 impl ConnectionGrant {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+    pub fn check_session(&self, secret: &Secret) -> Result<()> {
+        if verifier(secret) != verifier(&self.secret) {
+            return Err(Error::Unauthorized);
+        }
+        self.check()
+    }
     pub fn check(&self) -> Result<()> {
         let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
         if state.status != Status::Running

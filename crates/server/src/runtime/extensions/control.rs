@@ -1,0 +1,113 @@
+//! Native screen capability adapter; it does not expose management to NDJSON.
+use super::super::{
+    Error, Result,
+    lifecycle::{Clients, ConnectionGrant},
+};
+use super::controller_error;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sodashitsu_extension_host::{
+    controller::{
+        Controller,
+        actions::WriteTicket,
+        model::Decision,
+        ports::{BusinessError, Features, HandlerFuture, NoServices, Ports, RunContext},
+    },
+    registration::Scope,
+    trust::Digest,
+};
+use std::sync::Arc;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(in crate::runtime) enum Change {
+    Enabled { enabled: bool },
+    Approve {},
+    Deny {},
+    Revoke {},
+}
+pub(in crate::runtime) struct ChangeRequest {
+    pub operation_id: Uuid,
+    pub key: String,
+    pub digest: Digest,
+    pub change: Change,
+    pub grant: ConnectionGrant,
+}
+pub(super) struct ScreenPorts {
+    clients: Arc<Clients>,
+    base: NoServices,
+}
+impl ScreenPorts {
+    pub fn new(clients: Arc<Clients>) -> Result<Self> {
+        Ok(Self {
+            clients,
+            base: NoServices::new().map_err(|_| Error::Internal)?,
+        })
+    }
+}
+impl Ports for ScreenPorts {
+    fn features(&self, c: &RunContext) -> std::result::Result<Features, BusinessError> {
+        self.base.features(c)
+    }
+    fn handle<'a>(
+        &'a self,
+        c: &'a RunContext,
+        r: &'a sodashitsu_extension_host::request::Request,
+    ) -> HandlerFuture<'a> {
+        self.base.handle(c, r)
+    }
+    fn is_screen(&self, client: &str) -> bool {
+        self.clients.is_live_connection(client)
+    }
+}
+pub(super) fn scope(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "user",
+        Scope::Project => "project",
+    }
+}
+pub(super) fn decision(decision: Decision) -> &'static str {
+    match decision {
+        Decision::Eligible => "eligible",
+        Decision::Disabled => "disabled",
+        Decision::Pending => "pending",
+        Decision::Denied => "denied",
+    }
+}
+pub(super) fn candidate(controller: &Controller, key: &str) -> Result<Value> {
+    let d = controller.registration(key).ok_or(Error::NotFound)?;
+    Ok(
+        json!({"key":d.key,"digest":d.digest.to_hex(),"scope":scope(d.scope),"root":d.root,
+        "entry":d.entry.to_value(),"decision":decision(d.decision),"disabled_by_user":d.disabled_by_user,"group_writable":d.group_writable}),
+    )
+}
+pub(super) fn apply(controller: &Controller, request: &ChangeRequest) -> Result<WriteTicket> {
+    // Recheck inside this effect owner, not just during HTTP admission.
+    request.grant.check()?;
+    let client = request.grant.id().to_string();
+    match request.change {
+        Change::Enabled { enabled } => {
+            controller.set_enabled(&client, &request.key, request.digest, enabled)
+        }
+        Change::Approve {} => controller.decide(&client, &request.key, request.digest, true),
+        Change::Deny {} => controller.decide(&client, &request.key, request.digest, false),
+        Change::Revoke {} => {
+            let d = controller
+                .registration(&request.key)
+                .ok_or(Error::NotFound)?;
+            if d.digest != request.digest {
+                return Err(Error::Conflict);
+            }
+            if d.scope != Scope::Project {
+                return Err(Error::InvalidInput);
+            }
+            controller.revoke(
+                &client,
+                d.root.as_deref().ok_or(Error::Internal)?,
+                d.entry.id(),
+            )
+        }
+    }
+    .map_err(controller_error)
+}

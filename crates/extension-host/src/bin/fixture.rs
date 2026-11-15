@@ -290,7 +290,7 @@ fn server_peer() {
     for (id, method) in [
         ("features", "ext.features"),
         ("panes", "ext.panes"),
-        ("unsupported", "test.unsupported"),
+        ("unsupported", "ext.approve"),
     ] {
         println!("{}", json!({"id":id,"method":method}));
     }

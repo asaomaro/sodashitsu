@@ -47,3 +47,27 @@
 - 決定: 内部stageの対象消滅は表示中の管理タイトル等、全体closeはAppの元入口/表示中の代替入口、logoutは新login画面のfocusへ任せる。併せて結果の対象を取り違えないようOperationRecordに受理時digestも表示する。
 - 理由・代替案: opener/stageの所有を区別し、非表示要素へfocusしない。keyが同じで登録内容が変わっても結果は受理時digestへ結び付ける。
 - 影響: design/architectureのfocus記述を最小修正。現在の14 ACは維持し、実browserのtarget消滅/close/logout/late応答で検証する。
+
+## D9: core呼出し直前の段階も不明として所有する
+- 背景: T2のpanic/abort境界の実装点検。queuedのままcore actionを呼ぶと、ticket取得とjournal attachの間の異常を「未実行の拒否」と誤分類しかねない。
+- 決定: core呼出し直前にStartingへ移し、通常はticketへattachする。guard異常終了はQueuedだけclosed rejection、Startingはeffect unknownのuncertain、既存ticketはそのままとする。write_id未取得のrunning/uncertainはnullを許す。既知のcore pre-write拒否だけnone/rejectedとする。
+- 理由・代替案: 書込の可能性がある段階を取消・未実行と推測しない。追加taskや永続履歴は不要。
+- 影響: journal unit/owner異常試験とtyped clientのnullable write_idに含める。core tracker/leaseの所有は不変。
+
+## D10: 現在protocolのWS契約と空variantのstrict shapeを確認
+- 背景: T2初回fixtureで必要なsoda.v1 subprotocolを省略し400となった。http.rs::websocket/topology.rs::connectを直読してfixtureを訂正。次にstrict入力試験が、serdeのtagged unit variantではunknown fieldを無視することを検出した。
+- 決定: approve/deny/revokeを空struct variantへ変更しdeny_unknown_fieldsを実際に効かせる。wireは同じkind objectの現在形式のみ。実HTTPのunknown field回帰をfix-only負対照/実build/厳密復元で確認する。
+- 理由・代替案: 不要fieldを無視する互換挙動や、試験の400条件緩和を作らない。subprotocolは製品を変えずfixtureが現在契約を使う。
+- 影響: 初回compile/refactor輸入漏れ・WS失敗・shape失敗の原ログを保存。T2の予期しない一次再探索はWS契約の1箇所。
+
+## D11: 再起動後の端末fixtureでも子プログラムの準備を待つ
+- 背景: T2の全server試験と単独再試験で既存terminal_streamの再起動ケースが6秒timeout。新runの購読完了だけで入力し、Pythonのtty.setrawがその入力をflushする可能性があった。受入済み95bb45cの隔離worktreeでは同じ試験は通り、常時失敗ではない。
+- 決定: 第二runでもRED出力を待つ。fixtureの既存hold-start gateで子の準備を遅らせ、待機行だけを除去した負対照が実build後にtimeout、厳密bytes/SHA復元後の正対照が成功することを確認した。製品の入力処理やtimeoutは変更しない。
+- 理由・代替案: 購読はPTY接続を保証するが、子プログラムのraw modeを保証しない。待ち時間の引き上げや無根拠な再実行を採らない。
+- 影響: T2対象にterminal_stream.rsのfixture補正を追加。初回負対照はrelease joinも除去していたため、joinをCOMPLETE後へ移し、RED待機だけを除去する厳密な負対照に改めて原ログを保存。予期しない探索はD10のWS契約に加え、実保存lockの種類と既存端末fixtureの計3箇所。
+
+## D12: 保存中の競合を内部エラーにしない
+- 背景: T2 taskcheck R1 should1。coreのreserve_write失敗はCheckError::WritePendingで、包括分岐によりinternalへ落ちていた。
+- 決定: WritePendingをBusyへ対応付け、既存の保留IO実HTTP試験に別operation_idの拒否分類を加えた。
+- 理由・代替案: 正常な単一write制限を障害として扱わない。受理済み先行処理と追加要求の結果を混同しない。
+- 影響: 原ログpending-write-negative/positive.txtに修正だけを戻した実build失敗と厳密復元後成功を保存。

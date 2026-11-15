@@ -218,6 +218,46 @@ async fn extensions(
 struct ExtensionKey {
     key: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtensionOperationId {
+    operation_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtensionChange {
+    operation_id: String,
+    key: String,
+    digest: String,
+    change: super::extensions::Change,
+}
+fn extension_json<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> super::Result<T> {
+    if single(headers, "content-type").and_then(|value| value.split(';').next())
+        != Some("application/json")
+    {
+        return Err(super::Error::InvalidInput);
+    }
+    serde_json::from_slice(body).map_err(|_| super::Error::InvalidInput)
+}
+fn extension_key(value: &str) -> super::Result<()> {
+    if value.is_empty()
+        || value.len() > 640
+        || !value.is_ascii()
+        || value.bytes().any(|b| b.is_ascii_control())
+    {
+        return Err(super::Error::InvalidInput);
+    }
+    Ok(())
+}
+fn extension_response(result: super::Result<serde_json::Value>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => operation_error(error),
+    }
+}
 async fn extension_operation(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -227,40 +267,69 @@ async fn extension_operation(
     if !authenticated(&headers, &shared) {
         return failure(StatusCode::UNAUTHORIZED);
     }
+    let Some(secret) = session(&headers, &shared) else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
     let operation = match action.as_str() {
         "reload" if body.is_empty() => super::extensions::Operation::Reload,
         "reload" => return failure(StatusCode::BAD_REQUEST),
-        "log" | "restart" => {
-            if single(&headers, "content-type").and_then(|value| value.split(';').next())
-                != Some("application/json")
-            {
-                return failure(StatusCode::BAD_REQUEST);
-            }
-            let Ok(input) = serde_json::from_slice::<ExtensionKey>(&body) else {
-                return failure(StatusCode::BAD_REQUEST);
+        "log" | "restart" | "candidate" => {
+            let input = match extension_json::<ExtensionKey>(&headers, &body) {
+                Ok(input) => input,
+                Err(error) => return operation_error(error),
             };
-            if input.key.is_empty()
-                || input.key.len() > 640
-                || !input.key.is_ascii()
-                || input.key.bytes().any(|b| b.is_ascii_control())
-            {
-                return failure(StatusCode::BAD_REQUEST);
+            if let Err(error) = extension_key(&input.key) {
+                return operation_error(error);
             }
-            if action == "log" {
-                super::extensions::Operation::Log(input.key)
-            } else {
-                super::extensions::Operation::Restart(input.key)
+            match action.as_str() {
+                "candidate" => return extension_response(shared.extensions.candidate(&input.key)),
+                "log" => super::extensions::Operation::Log(input.key),
+                _ => super::extensions::Operation::Restart(input.key),
+            }
+        }
+        "operation" => {
+            let input = match extension_json::<ExtensionOperationId>(&headers, &body) {
+                Ok(input) => input,
+                Err(error) => return operation_error(error),
+            };
+            let id = match target(&input.operation_id) {
+                Ok(id) => id,
+                Err(error) => return operation_error(error),
+            };
+            return extension_response(shared.extensions.operation(&secret, id));
+        }
+        "change" => {
+            let input = match extension_json::<ExtensionChange>(&headers, &body) {
+                Ok(input) => input,
+                Err(error) => return operation_error(error),
+            };
+            let request = (|| -> super::Result<super::extensions::ChangeRequest> {
+                extension_key(&input.key)?;
+                let operation_id = target(&input.operation_id)?;
+                let digest = sodashitsu_extension_host::trust::Digest::from_hex(&input.digest)
+                    .ok_or(super::Error::InvalidInput)?;
+                let connection = target(
+                    single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?,
+                )?;
+                let grant = shared
+                    .clients
+                    .connection(&shared.auth, secret.clone(), connection)?;
+                Ok(super::extensions::ChangeRequest {
+                    operation_id,
+                    key: input.key,
+                    digest,
+                    change: input.change,
+                    grant,
+                })
+            })();
+            match request {
+                Ok(request) => super::extensions::Operation::Change(request),
+                Err(error) => return operation_error(error),
             }
         }
         _ => return failure(StatusCode::NOT_FOUND),
     };
-    let Some(secret) = session(&headers, &shared) else {
-        return failure(StatusCode::UNAUTHORIZED);
-    };
-    match shared.extensions.call(secret, operation).await {
-        Ok(value) => Json(value).into_response(),
-        Err(error) => operation_error(error),
-    }
+    extension_response(shared.extensions.call(secret, operation).await)
 }
 
 fn operation_error(error: super::Error) -> Response {

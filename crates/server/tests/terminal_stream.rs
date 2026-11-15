@@ -595,6 +595,13 @@ async fn native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_ad
             .await["error"]["code"],
         "run_changed"
     );
+    // Hold the replacement child before tty.setraw to exercise the readiness boundary.
+    let gate = f.root.join("hold-start");
+    std::fs::write(&gate, b"").unwrap();
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        std::fs::remove_file(gate).unwrap();
+    });
     assert_eq!(
         f.client
             .post(format!("{}/api/v1/panes/{pane}/start", f.server.url()))
@@ -631,8 +638,11 @@ async fn native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_ad
         409
     );
     current.subscribe(&pane, new_run).await;
+    // A subscription may precede the child's tty.setraw, which flushes queued input.
+    current.until("normal", "RED").await;
     f.input(&current, new_run, &pane, b"C").await;
     current.until("normal", "COMPLETE").await;
+    release.await.unwrap();
     assert!(f.server.shutdown().await.unwrap().complete);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

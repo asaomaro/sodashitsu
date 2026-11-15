@@ -1,0 +1,29 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.96s
+     Running tests/extension_controls.rs (target/debug/build/sodashitsu-server/0ba0de7e967c07d2/out/extension_controls-0ba0de7e967c07d2)
+
+running 6 tests
+test administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission ... FAILED
+test invalid_approval_truth_is_a_retained_failure_and_is_never_repaired ... ok
+test closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results ... ok
+test a_known_operation_survives_an_unread_http_reply_and_a_closed_screen_until_real_io_finishes ... ok
+test project_approval_deny_revoke_and_enable_never_grant_another_root ... ok
+test live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent ... ok
+
+failures:
+
+---- administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission stdout ----
+
+thread 'administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission' (3258105) panicked at crates/server/tests/extension_controls.rs:585:9:
+assertion `left == right` failed
+  left: 200
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.26s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_controls`

@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.70s
+     Running tests/extension_controls.rs (target/debug/build/sodashitsu-server/0ba0de7e967c07d2/out/extension_controls-0ba0de7e967c07d2)
+
+running 1 test
+
+thread 'a_known_operation_survives_an_unread_http_reply_and_a_closed_screen_until_real_io_finishes' (3339208) panicked at crates/server/tests/extension_controls.rs:511:9:
+assertion `left == right` failed
+  left: String("internal")
+ right: "busy"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test a_known_operation_survives_an_unread_http_reply_and_a_closed_screen_until_real_io_finishes ... FAILED
+
+failures:
+
+failures:
+    a_known_operation_survives_an_unread_http_reply_and_a_closed_screen_until_real_io_finishes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_controls`

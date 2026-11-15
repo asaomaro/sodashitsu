@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.87s
+     Running tests/extension_controls.rs (target/debug/build/sodashitsu-server/0ba0de7e967c07d2/out/extension_controls-0ba0de7e967c07d2)
+
+running 1 test
+
+thread 'administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission' (3295742) panicked at crates/server/tests/extension_controls.rs:597:9:
+assertion `left == right` failed
+  left: 200
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission ... FAILED
+
+failures:
+
+failures:
+    administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_controls`

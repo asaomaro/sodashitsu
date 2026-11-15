@@ -1,0 +1,36 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.61s
+     Running tests/extension_controls.rs (target/debug/build/sodashitsu-server/0ba0de7e967c07d2/out/extension_controls-0ba0de7e967c07d2)
+
+running 3 tests
+test live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent ... FAILED
+test closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results ... FAILED
+test project_approval_deny_revoke_and_enable_never_grant_another_root ... FAILED
+
+failures:
+
+---- live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent stdout ----
+
+thread 'live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent' (3249792) panicked at crates/server/tests/extension_controls.rs:29:75:
+called `Result::unwrap()` on an `Err` value: Http(Response { status: 400, version: HTTP/1.1, headers: {"content-type": "application/json", "cache-control": "no-store", "connection": "close", "content-length": "36", "date": "Sun, 15 Nov 2026 18:52:51 GMT"}, body: Some([123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 105, 110, 118, 97, 108, 105, 100, 95, 114, 101, 113, 117, 101, 115, 116, 34, 125, 125]) })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results stdout ----
+
+thread 'closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results' (3249791) panicked at crates/server/tests/extension_controls.rs:29:75:
+called `Result::unwrap()` on an `Err` value: Http(Response { status: 400, version: HTTP/1.1, headers: {"content-type": "application/json", "cache-control": "no-store", "connection": "close", "content-length": "36", "date": "Sun, 15 Nov 2026 18:52:51 GMT"}, body: Some([123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 105, 110, 118, 97, 108, 105, 100, 95, 114, 101, 113, 117, 101, 115, 116, 34, 125, 125]) })
+
+---- project_approval_deny_revoke_and_enable_never_grant_another_root stdout ----
+
+thread 'project_approval_deny_revoke_and_enable_never_grant_another_root' (3249793) panicked at crates/server/tests/extension_controls.rs:29:75:
+called `Result::unwrap()` on an `Err` value: Http(Response { status: 400, version: HTTP/1.1, headers: {"content-type": "application/json", "cache-control": "no-store", "connection": "close", "content-length": "36", "date": "Sun, 15 Nov 2026 18:52:51 GMT"}, body: Some([123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 105, 110, 118, 97, 108, 105, 100, 95, 114, 101, 113, 117, 101, 115, 116, 34, 125, 125]) })
+
+
+failures:
+    closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results
+    live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent
+    project_approval_deny_revoke_and_enable_never_grant_another_root
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_controls`
