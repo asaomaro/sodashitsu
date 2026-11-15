@@ -49,6 +49,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         Action::Serve(Config {
             state_dir: directory,
             listen: listen.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()),
+            tls: None,
         })
     } else {
         Action::Reset(directory)

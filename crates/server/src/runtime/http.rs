@@ -36,11 +36,14 @@ fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     Some(value)
 }
 fn valid_origin(request: &Request, shared: &Shared) -> bool {
-    if single(request.headers(), "host") != Some(shared.authority.as_str()) {
+    if !single(request.headers(), "host")
+        .is_some_and(|host| shared.access.authorities.iter().any(|v| v == host))
+    {
         return false;
     }
     if request.headers().contains_key("origin")
-        && single(request.headers(), "origin") != Some(shared.origin.as_str())
+        && !single(request.headers(), "origin")
+            .is_some_and(|origin| shared.access.origins.iter().any(|v| v == origin))
     {
         return false;
     }
@@ -48,7 +51,12 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
         return false;
     }
     if let Some(authority) = request.uri().authority()
-        && (authority.as_str() != shared.authority || request.uri().scheme_str() != Some("http"))
+        && (!shared
+            .access
+            .authorities
+            .iter()
+            .any(|v| v == authority.as_str())
+            || request.uri().scheme_str() != Some(shared.access.scheme()))
     {
         return false;
     }
@@ -133,7 +141,7 @@ async fn login(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Byte
         Ok(Reply::Login {
             session_id: Some(id),
         }) if shared.clients.status() == Status::Running => {
-            let Ok(cookie) = shared.auth.cookies().build_set(&id, false) else {
+            let Ok(cookie) = shared.auth.cookies().build_set(&id, shared.access.secure) else {
                 return failure(StatusCode::SERVICE_UNAVAILABLE);
             };
             let Ok(cookie) = cookie.parse::<axum::http::HeaderValue>() else {
@@ -164,7 +172,7 @@ async fn logout(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Byt
             let Ok(cookie) = shared
                 .auth
                 .cookies()
-                .build_clear(false)
+                .build_clear(shared.access.secure)
                 .and_then(|text| text.parse().map_err(|_| crate::auth::Error::Internal))
             else {
                 return failure(StatusCode::SERVICE_UNAVAILABLE);

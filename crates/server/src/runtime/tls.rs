@@ -1,0 +1,179 @@
+use super::{Error, Result};
+use rustls::{
+    ServerConfig,
+    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+};
+use sodashitsu_persist::{
+    file::{self, BoundedFile, ReadPolicy},
+    operation::{Context, OperationPool, Outcome},
+};
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio_rustls::TlsAcceptor;
+use zeroize::Zeroizing;
+
+const MAX_BYTES: usize = 256 * 1024;
+#[derive(Clone, Debug)]
+pub struct TlsConfig {
+    pub certificate: PathBuf,
+    pub private_key: PathBuf,
+    /// Primary public host first. IPv6 input is bare, without brackets or port.
+    pub hosts: Vec<String>,
+}
+impl TlsConfig {
+    pub(super) fn validate(&self) -> Result<()> {
+        if !self.certificate.is_absolute()
+            || !self.private_key.is_absolute()
+            || self.hosts.is_empty()
+            || self.hosts.len() > 8
+        {
+            return Err(Error::InvalidConfig);
+        }
+        for (index, host) in self.hosts.iter().enumerate() {
+            if !valid_host(host) || self.hosts[..index].contains(host) {
+                return Err(Error::InvalidConfig);
+            }
+        }
+        Ok(())
+    }
+}
+fn valid_host(host: &str) -> bool {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return host == ip.to_string();
+    }
+    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return false;
+    }
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+pub(super) struct PreparedTls {
+    pub acceptor: TlsAcceptor,
+    hosts: Vec<String>,
+}
+pub(super) struct Access {
+    pub authorities: Vec<String>,
+    pub origins: Vec<String>,
+    pub origin: String,
+    pub secure: bool,
+}
+impl Access {
+    pub fn scheme(&self) -> &'static str {
+        if self.secure { "https" } else { "http" }
+    }
+    pub fn new(address: SocketAddr, tls: Option<&PreparedTls>) -> Self {
+        let secure = tls.is_some();
+        let scheme = if secure { "https" } else { "http" };
+        let mut authorities = Vec::new();
+        if let Some(tls) = tls {
+            for host in &tls.hosts {
+                let host = if host.parse::<std::net::Ipv6Addr>().is_ok() {
+                    format!("[{host}]")
+                } else {
+                    host.clone()
+                };
+                authorities.push(format!("{host}:{}", address.port()));
+                if address.port() == 443 {
+                    authorities.push(host);
+                }
+            }
+        } else {
+            authorities.push(address.to_string());
+        }
+        let origins: Vec<_> = authorities
+            .iter()
+            .map(|v| format!("{scheme}://{v}"))
+            .collect();
+        // Browsers serialize default ports without :443.
+        let primary = if secure && address.port() == 443 {
+            1
+        } else {
+            0
+        };
+        Self {
+            origin: origins[primary].clone(),
+            origins,
+            authorities,
+            secure,
+        }
+    }
+}
+fn read(ctx: &Context, path: &Path, private: bool) -> Result<Zeroizing<Vec<u8>>> {
+    let policy = ReadPolicy {
+        max_bytes: MAX_BYTES,
+        expected_uid: Some(file::current_uid().map_err(|_| Error::InvalidConfig)?),
+        forbidden_mode: if private { 0o077 } else { 0o022 },
+    };
+    let file = BoundedFile::open(ctx, path, policy).map_err(|_| Error::InvalidConfig)?;
+    let before = file.metadata();
+    let bytes = Zeroizing::new(file.read(ctx).map_err(|_| Error::InvalidConfig)?);
+    if file::metadata(ctx, path).map_err(|_| Error::InvalidConfig)? != before {
+        return Err(Error::InvalidConfig);
+    }
+    Ok(bytes)
+}
+fn load(ctx: &Context, config: TlsConfig) -> Result<PreparedTls> {
+    let cert = read(ctx, &config.certificate, false)?;
+    let key = read(ctx, &config.private_key, true)?;
+    let certificates = CertificateDer::pem_slice_iter(&cert)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| Error::InvalidConfig)?;
+    if certificates.is_empty() || certificates.len() > 8 {
+        return Err(Error::InvalidConfig);
+    }
+    let mut keys = PrivateKeyDer::pem_slice_iter(&key);
+    let key = keys
+        .next()
+        .ok_or(Error::InvalidConfig)?
+        .map_err(|_| Error::InvalidConfig)?;
+    if keys.next().is_some() {
+        return Err(Error::InvalidConfig);
+    }
+    let mut tls =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| Error::InvalidConfig)?
+            .with_no_client_auth()
+            .with_single_cert(certificates, key)
+            .map_err(|_| Error::InvalidConfig)?;
+    tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    ctx.ensure_live().map_err(|_| Error::InvalidConfig)?;
+    Ok(PreparedTls {
+        acceptor: TlsAcceptor::from(Arc::new(tls)),
+        hosts: config.hosts,
+    })
+}
+pub(super) async fn prepare(config: Option<TlsConfig>) -> Result<Option<PreparedTls>> {
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let pool = OperationPool::with_limit(2).map_err(|_| Error::Internal)?;
+    let operation = pool
+        .start(Duration::from_secs(5), move |ctx| Ok(load(ctx, config)))
+        .map_err(|_| Error::InvalidConfig)?;
+    let result = match operation.wait().await {
+        Outcome::Finished(result) => result.map_err(|_| Error::InvalidConfig)?,
+        Outcome::CommitInProgress(pending) => {
+            pending.wait().await.map_err(|_| Error::InvalidConfig)?
+        }
+        Outcome::Cancelled(monitor) | Outcome::TimedOut(monitor) => {
+            monitor.settled().await;
+            Err(Error::InvalidConfig)
+        }
+    };
+    result.map(Some)
+}

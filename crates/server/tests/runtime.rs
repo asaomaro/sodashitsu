@@ -36,6 +36,7 @@ impl Temp {
         Config {
             state_dir: self.state(),
             listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
         }
     }
 }
@@ -45,6 +46,7 @@ impl Drop for Temp {
     }
 }
 fn client() -> Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

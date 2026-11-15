@@ -93,3 +93,6 @@ third_party/vte/** -text
 # Native server startup raw compiler/test/negative-control evidence.
 .aidev/works/20261115-native-server-startup/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261115-native-server-startup/test-result.md whitespace=-blank-at-eof
+
+# Native TLS raw compiler/test evidence.
+.aidev/works/20261115-native-server-tls/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

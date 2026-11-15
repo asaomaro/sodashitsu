@@ -19,6 +19,8 @@ use tokio::{
 };
 
 const CONNECTIONS: usize = 64;
+const HANDSHAKES: usize = 8;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 struct SocketIo {
     stream: TcpStream,
     _permit: OwnedSemaphorePermit,
@@ -59,7 +61,36 @@ async fn accept(listener: &TcpListener, slots: Arc<Semaphore>) -> io::Result<Soc
         _permit: permit,
     })
 }
-async fn connection(socket: SocketIo, shared: Arc<Shared>) {
+async fn accepted(
+    socket: SocketIo,
+    shared: Arc<Shared>,
+    tls: Option<tokio_rustls::TlsAcceptor>,
+    handshakes: Arc<Semaphore>,
+) {
+    if let Some(tls) = tls {
+        let Ok(permit) = handshakes.try_acquire_owned() else {
+            return;
+        };
+        let mut status = shared.clients.subscribe();
+        if shared.clients.status() != Status::Running {
+            return;
+        }
+        let result = tokio::select! { biased;
+            _ = status.changed() => return,
+            result = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(socket)) => result,
+        };
+        drop(permit);
+        if let Ok(Ok(socket)) = result {
+            connection(Box::new(socket), shared).await;
+        }
+    } else {
+        connection(socket, shared).await;
+    }
+}
+async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    socket: T,
+    shared: Arc<Shared>,
+) {
     let mut status = shared.clients.subscribe();
     let service = TowerToHyperService::new(super::http::router(shared.clone()));
     let mut builder = hyper::server::conn::http1::Builder::new();
@@ -87,8 +118,13 @@ async fn connection(socket: SocketIo, shared: Arc<Shared>) {
     // Includes body/handler and an unresponsive reader of the response.
     let _ = tokio::time::timeout(Duration::from_secs(20), serve).await;
 }
-pub(super) async fn run(listener: TcpListener, shared: Arc<Shared>) -> Result<StopReport> {
+pub(super) async fn run(
+    listener: TcpListener,
+    shared: Arc<Shared>,
+    tls: Option<tokio_rustls::TlsAcceptor>,
+) -> Result<StopReport> {
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
     let mut status = shared.clients.subscribe();
     let mut connections = JoinSet::new();
     let mut health = tokio::time::interval(Duration::from_secs(1));
@@ -111,7 +147,7 @@ pub(super) async fn run(listener: TcpListener, shared: Arc<Shared>) -> Result<St
             _=touch.tick()=>{ let _=shared.auth.submit(Command::PersistTouched); },
             socket=accept(&listener, slots.clone())=>{
                 match socket {
-                    Ok(socket)=>{ connections.spawn(connection(socket, shared.clone())); },
+                    Ok(socket)=>{ connections.spawn(accepted(socket, shared.clone(), tls.clone(), handshakes.clone())); },
                     Err(_)=>shared.clients.fault(),
                 }
             },
@@ -126,7 +162,8 @@ pub(super) async fn run(listener: TcpListener, shared: Arc<Shared>) -> Result<St
         }
         shared.clients.drained().await;
         super::finish_auth(&shared.auth, &shared.files).await?;
-        if slots.available_permits() != CONNECTIONS {
+        if slots.available_permits() != CONNECTIONS || handshakes.available_permits() != HANDSHAKES
+        {
             return Err(Error::ShutdownIncomplete);
         }
         if shared.clients.status() == Status::Fault {

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "rustls",
+    "version": "0.23.46",
+    "license": "Apache-2.0 OR ISC OR MIT",
+    "rust_version": "1.71",
+    "manifest_sha256": "ef983ace35d7ad699e22682ee0ee45211f805b074fc9e84190b62f200259070f"
+  },
+  {
+    "name": "tokio-rustls",
+    "version": "0.26.6",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.71",
+    "manifest_sha256": "ad124b109caa4315c0a45dabb5211f272bf913462914ddeedb4c9aa9f6e19e41"
+  },
+  {
+    "name": "rustls-pki-types",
+    "version": "1.16.0",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.60",
+    "manifest_sha256": "2a154a236267dcd894b6dddbf989d9a9e5d308404cb569607ec2f586407679e5"
+  },
+  {
+    "name": "reqwest",
+    "version": "0.13.5",
+    "license": "MIT OR Apache-2.0",
+    "rust_version": "1.85.0",
+    "manifest_sha256": "ab36603e15fa21c4fe1f4e9810245dcb06499cdcf6e6b07296e5d2a3c25c69a1"
+  }
+]

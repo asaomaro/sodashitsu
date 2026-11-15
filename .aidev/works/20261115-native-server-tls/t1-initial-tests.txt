@@ -1,0 +1,38 @@
+   Compiling zeroize v1.9.1
+   Compiling untrusted v0.9.0
+   Compiling getrandom v0.2.17
+   Compiling openssl-probe v0.2.2
+   Compiling rustls-pki-types v1.16.0
+   Compiling ring v0.17.14
+   Compiling rustls-native-certs v0.8.5
+   Compiling rustls-webpki v0.103.17
+   Compiling rustls v0.23.46
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.72s
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/9201a6357814af7f/out/tls-9201a6357814af7f)
+
+running 4 tests
+test invalid_material_and_public_names_do_not_create_or_repair_state ... FAILED
+test tls_host_origin_chain_hostname_and_plaintext_are_checked ... ok
+test https_wss_current_auth_revocation_and_normal_restart ... ok
+test stalled_handshakes_are_bounded_timeout_and_shutdown_releases_them ... ok
+
+failures:
+
+---- invalid_material_and_public_names_do_not_create_or_repair_state stdout ----
+
+thread 'invalid_material_and_public_names_do_not_create_or_repair_state' (1175656) panicked at crates/server/tests/tls.rs:322:41:
+called `Result::unwrap_err()` on an `Ok` value: ServerHandle { address: 0.0.0.0:36725, status: Running, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    invalid_material_and_public_names_do_not_create_or_repair_state
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.08s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test tls`

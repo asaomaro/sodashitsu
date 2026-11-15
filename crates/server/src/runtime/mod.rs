@@ -1,8 +1,10 @@
-//! One native owner of current state, authentication and bounded loopback transport.
+//! One native owner of current state, authentication and bounded native transport.
 mod http;
 mod lifecycle;
 mod storage;
+mod tls;
 mod transport;
+pub use tls::TlsConfig;
 mod ws;
 
 use crate::auth::{AuthService, Command, Health, Options, Reply, Secret};
@@ -35,7 +37,7 @@ impl std::fmt::Display for Error {
             Self::StateInUse => "state directory is already owned by another server",
             Self::InvalidState => "invalid or unsafe current state; files were not repaired",
             Self::Persistence => "state operation failed; server cannot continue",
-            Self::Bind => "cannot bind the loopback listener",
+            Self::Bind => "cannot bind the listener",
             Self::Unauthorized => "authentication required",
             Self::Busy => "server capacity reached",
             Self::Closed => "server is closing or already stopped",
@@ -49,14 +51,19 @@ impl std::error::Error for Error {}
 pub struct Config {
     pub state_dir: PathBuf,
     pub listen: SocketAddr,
+    pub tls: Option<TlsConfig>,
 }
 impl Config {
     fn validate(&self) -> Result<()> {
         if !cfg!(target_os = "linux") {
             return Err(Error::Unsupported);
         }
-        if !self.state_dir.is_absolute() || !self.listen.ip().is_loopback() {
+        if !self.state_dir.is_absolute() || (self.tls.is_none() && !self.listen.ip().is_loopback())
+        {
             return Err(Error::InvalidConfig);
+        }
+        if let Some(tls) = &self.tls {
+            tls.validate()?;
         }
         Ok(())
     }
@@ -66,8 +73,7 @@ struct Shared {
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
     document: Arc<SessionDocument>,
-    authority: String,
-    origin: String,
+    access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +124,7 @@ async fn finish_auth(auth: &AuthService, files: &StateFiles) -> Result<()> {
 impl Server {
     pub async fn start(config: Config) -> Result<ServerHandle> {
         config.validate()?;
+        let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
         let listener = TcpListener::bind(config.listen)
@@ -135,20 +142,19 @@ impl Server {
         if clients.status() != Status::Running || auth.health() != Health::Ready {
             return Err(Error::Persistence);
         }
-        let authority = address.to_string();
+        let access = tls::Access::new(address, tls.as_ref());
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),
             files,
             document,
-            origin: format!("http://{authority}"),
-            authority,
+            access,
         });
         let guard = ManagerGuard(clients);
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;
-            transport::run(listener, owned).await
+            transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await
         });
         Ok(ServerHandle {
             address,
@@ -184,7 +190,7 @@ impl ServerHandle {
         self.address
     }
     pub fn url(&self) -> String {
-        self.shared.origin.clone()
+        self.shared.access.origin.clone()
     }
     pub fn take_initial_token(&mut self) -> Option<Secret> {
         self.token.take()
@@ -220,6 +226,7 @@ mod tests {
         let mut server = Server::start(Config {
             state_dir: directory.clone(),
             listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
         })
         .await
         .unwrap();
@@ -241,12 +248,14 @@ mod tests {
         let config = Config {
             state_dir: directory.clone(),
             listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
         };
         let mut server = Server::start(config.clone()).await.unwrap();
         let token = server.take_initial_token().unwrap();
         let url = server.url();
         let clients = server.shared.clients.clone();
         let (entered, release) = server.shared.files.pause_next_auth_save();
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let request = tokio::spawn(async move {
             reqwest::Client::builder()
                 .no_proxy()

@@ -9,7 +9,7 @@ publish.workspace = true
 default = ["runtime"]
 auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
 test-support = ["auth"]
-runtime = ["auth", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread"]
+runtime = ["auth", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize"]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"], optional = true }
@@ -26,11 +26,15 @@ axum = { version = "=0.8.9", default-features = false, features = ["http1", "tok
 hyper = { version = "=1.12.0", features = ["server", "http1"], optional = true }
 hyper-util = { version = "=0.1.21", features = ["tokio", "service", "server"], optional = true }
 
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"], optional = true }
+zeroize = { version = "=1.9.1", optional = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "=0.31.3", features = ["fs", "user"], optional = true }
 
 [dev-dependencies]
-reqwest = { version = "=0.13.5", default-features = false, features = ["json"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["connect", "handshake"] }
 futures-util = { version = "=0.3.34", features = ["sink"] }
 
