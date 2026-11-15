@@ -1,12 +1,169 @@
-use crate::query::CwdPlatform;
-use std::{borrow::Cow, sync::Arc};
+//! Validated display hints. These values never authorize filesystem access.
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
-/// An immutable, cheap snapshot. Text is shared with the session until its field changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub const TITLE_BYTES: usize = 4096;
+pub const CWD_URI_BYTES: usize = 16 * 1024;
+pub const CWD_PATH_BYTES: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidMetadata {
+    TooLarge,
+    InvalidText,
+    InvalidUri,
+    InvalidPath,
+    InvalidProgress,
+}
+impl fmt::Display for InvalidMetadata {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "metadata exceeds its byte limit",
+            Self::InvalidText => "invalid metadata text",
+            Self::InvalidUri => "invalid current-directory file URI",
+            Self::InvalidPath => "invalid current-directory path",
+            Self::InvalidProgress => "invalid progress value",
+        })
+    }
+}
+impl std::error::Error for InvalidMetadata {}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CwdHint {
+    uri: Arc<str>,
+}
+impl fmt::Debug for CwdHint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CwdHint { file_uri: <redacted> }")
+    }
+}
+fn decoded_path(path: &str) -> Result<String, InvalidMetadata> {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = |v: u8| (v as char).to_digit(16).map(|n| n as u8);
+            let high = bytes.get(i + 1).and_then(|&v| hex(v));
+            let low = bytes.get(i + 2).and_then(|&v| hex(v));
+            let (Some(high), Some(low)) = (high, low) else {
+                return Err(InvalidMetadata::InvalidUri);
+            };
+            decoded.push(high * 16 + low);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let value = String::from_utf8(decoded).map_err(|_| InvalidMetadata::InvalidUri)?;
+    if value.chars().any(char::is_control) {
+        return Err(InvalidMetadata::InvalidUri);
+    }
+    Ok(value)
+}
+impl CwdHint {
+    pub fn from_uri(value: &str) -> Result<Self, InvalidMetadata> {
+        if value.len() > CWD_URI_BYTES {
+            return Err(InvalidMetadata::TooLarge);
+        }
+        if !value
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("file://"))
+            || value
+                .chars()
+                .any(|c| c.is_control() || c == ' ' || c == '\\')
+        {
+            return Err(InvalidMetadata::InvalidUri);
+        }
+        // Parse the original path first: URL canonicalization must not hide an invalid escape.
+        decoded_path(value)?;
+        let uri = url::Url::parse(value).map_err(|_| InvalidMetadata::InvalidUri)?;
+        if uri.scheme() != "file"
+            || !uri.username().is_empty()
+            || uri.password().is_some()
+            || uri.port().is_some()
+            || uri.query().is_some()
+            || uri.fragment().is_some()
+            || !uri.path().starts_with('/')
+            || uri.as_str().len() > CWD_URI_BYTES
+        {
+            return Err(InvalidMetadata::InvalidUri);
+        }
+        decoded_path(uri.path())?;
+        Ok(Self {
+            uri: Arc::from(uri.as_str()),
+        })
+    }
+    pub fn from_path(path: &Path) -> Result<Self, InvalidMetadata> {
+        let text = path.to_str().ok_or(InvalidMetadata::InvalidPath)?;
+        if text.len() > CWD_PATH_BYTES {
+            return Err(InvalidMetadata::TooLarge);
+        }
+        if !path.is_absolute() || text.chars().any(char::is_control) {
+            return Err(InvalidMetadata::InvalidPath);
+        }
+        let uri = url::Url::from_directory_path(path).map_err(|_| InvalidMetadata::InvalidPath)?;
+        Self::from_uri(uri.as_str())
+    }
+    pub fn uri(&self) -> &str {
+        &self.uri
+    }
+    /// Lexical conversion only; remote-host URIs can return None on this OS.
+    pub fn local_path(&self) -> Option<PathBuf> {
+        url::Url::parse(&self.uri).ok()?.to_file_path().ok()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressState {
+    Normal,
+    Error,
+    Indeterminate,
+    Paused,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    state: ProgressState,
+    percent: Option<u8>,
+}
+impl Progress {
+    pub fn new(state: u8, percent: Option<u8>) -> Result<Option<Self>, InvalidMetadata> {
+        if percent.is_some_and(|v| v > 100) {
+            return Err(InvalidMetadata::InvalidProgress);
+        }
+        let state = match state {
+            0 => return Ok(None),
+            1 if percent.is_some() => ProgressState::Normal,
+            2 => ProgressState::Error,
+            3 => ProgressState::Indeterminate,
+            4 => ProgressState::Paused,
+            _ => return Err(InvalidMetadata::InvalidProgress),
+        };
+        Ok(Some(Self {
+            state,
+            percent: if state == ProgressState::Indeterminate {
+                None
+            } else {
+                percent
+            },
+        }))
+    }
+    pub fn state(self) -> ProgressState {
+        self.state
+    }
+    pub fn percent(self) -> Option<u8> {
+        self.percent
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct Metadata {
-    pub(super) title: Arc<str>,
-    pub(super) progress: Option<Arc<str>>,
-    pub(super) cwd: Option<Arc<str>>,
+    title: Arc<str>,
+    progress: Option<Progress>,
+    cwd: Option<CwdHint>,
 }
 impl Default for Metadata {
     fn default() -> Self {
@@ -17,155 +174,48 @@ impl Default for Metadata {
         }
     }
 }
+impl fmt::Debug for Metadata {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Metadata")
+            .field("title_bytes", &self.title.len())
+            .field("progress", &self.progress)
+            .field("has_cwd", &self.cwd.is_some())
+            .finish()
+    }
+}
 impl Metadata {
     pub fn title(&self) -> &str {
         &self.title
     }
-    pub fn progress(&self) -> Option<&str> {
-        self.progress.as_deref()
+    pub fn progress(&self) -> Option<Progress> {
+        self.progress
     }
-    pub fn cwd_hint(&self) -> Option<&str> {
-        self.cwd.as_deref()
+    pub fn cwd(&self) -> Option<&CwdHint> {
+        self.cwd.as_ref()
     }
-}
-
-pub(super) fn js_trim(s: &str) -> &str {
-    s.trim_matches(|c| {
-        matches!(c, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}'
-        | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}'
-        | '\u{205f}' | '\u{3000}' | '\u{feff}')
-    })
-}
-pub(super) fn sanitize_osc(s: &str) -> Cow<'_, str> {
-    let excluded = |c: char| matches!(c, '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}');
-    if s.chars().any(excluded) {
-        Cow::Owned(s.chars().filter(|&c| !excluded(c)).collect())
-    } else {
-        Cow::Borrowed(s)
-    }
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let x = (*b.get(i + 1)? as char).to_digit(16)?;
-            let y = (*b.get(i + 2)? as char).to_digit(16)?;
-            out.push((16 * x + y) as u8);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
+    pub(crate) fn set_title(&mut self, title: String) {
+        if title.len() <= TITLE_BYTES && !title.chars().any(char::is_control) {
+            self.title = Arc::from(title);
         }
     }
-    String::from_utf8(out).ok()
-}
-fn separator(b: u8) -> bool {
-    b == b'/' || b == b'\\'
-}
-
-/// Only absolute drive/UNC paths reach this lexical normalizer. It never consults the host FS.
-fn windows_absolute(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let (prefix, tail) =
-        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && separator(b[2]) {
-            (s[..2].to_owned(), &s[3..])
-        } else if b.len() >= 3 && separator(b[0]) && separator(b[1]) && !separator(b[2]) {
-            let server_end = s[2..].find(['/', '\\'])? + 2;
-            let share_start = server_end + 1;
-            if b.get(share_start).is_none_or(|&c| separator(c)) {
-                return None;
-            }
-            let share_end = s[share_start..]
-                .find(['/', '\\'])
-                .map_or(s.len(), |i| i + share_start);
-            (
-                format!("\\\\{}\\{}", &s[2..server_end], &s[share_start..share_end]),
-                &s[share_end..],
-            )
+    pub(crate) fn set_progress(&mut self, state: u8, percent: Option<u8>) {
+        if let Ok(progress) = Progress::new(state, percent) {
+            self.progress = progress;
+        }
+    }
+    pub(crate) fn set_cwd_uri(&mut self, uri: &str) {
+        if let Ok(cwd) = CwdHint::from_uri(uri) {
+            self.cwd = Some(cwd);
+        }
+    }
+    pub(crate) fn set_cwd_path(&mut self, raw: &str) {
+        let raw = if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
+            &raw[1..raw.len() - 1]
         } else {
-            return None;
+            raw
         };
-    let mut parts = Vec::new();
-    for part in tail.split(['/', '\\']) {
-        match part {
-            "" | "." => (),
-            ".." => {
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    let mut out = prefix;
-    out.push('\\');
-    out.push_str(&parts.join("\\"));
-    if !parts.is_empty() && b.last().is_some_and(|&c| separator(c)) {
-        out.push('\\');
-    }
-    Some(out)
-}
-
-pub(super) fn parse_osc7(data: &str, platform: CwdPlatform) -> Option<String> {
-    let url = url::Url::parse(data).ok()?;
-    if url.scheme() != "file" {
-        return None;
-    }
-    let path = percent_decode(url.path())?;
-    let b = path.as_bytes();
-    if platform == CwdPlatform::Windows
-        && b.len() >= 3
-        && b[0] == b'/'
-        && b[1].is_ascii_alphabetic()
-        && b[2] == b':'
-        && (b.len() == 3 || b[3] == b'/')
-    {
-        return windows_absolute(&format!("{}\\{}", &path[1..3], path.get(4..).unwrap_or("")));
-    }
-    Some(path)
-}
-pub(super) fn parse_osc9(data: &str, platform: CwdPlatform) -> Option<String> {
-    let path = js_trim(data.strip_prefix("9;")?);
-    let path = if path.len() >= 2 && path.starts_with('"') && path.ends_with('"') {
-        &path[1..path.len() - 1]
-    } else {
-        path
-    };
-    let path = sanitize_osc(path);
-    if platform == CwdPlatform::Windows {
-        windows_absolute(&path)
-    } else if path.starts_with('/') {
-        Some(path.into_owned())
-    } else {
-        None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn original_path_cases_match_on_both_declared_platforms() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tools/compat/terminal/query-metadata.json"
-        ))
-        .unwrap();
-        let cases = fixture["pathCases"].as_array().unwrap();
-        assert_eq!(cases.len(), 50);
-        for c in cases {
-            let platform = if c["platform"] == "win32" {
-                CwdPlatform::Windows
-            } else {
-                CwdPlatform::Posix
-            };
-            let input = c["input"].as_str().unwrap();
-            let actual = if c["kind"] == "osc7" {
-                parse_osc7(input, platform)
-            } else {
-                parse_osc9(input, platform)
-            };
-            assert_eq!(serde_json::to_value(actual).unwrap(), c["expected"], "{c}");
+        if let Ok(cwd) = CwdHint::from_path(Path::new(raw)) {
+            self.cwd = Some(cwd);
         }
     }
 }

@@ -80,7 +80,6 @@ fn full_state(s: &Session) -> impl std::fmt::Debug + PartialEq + use<> {
                 .map(|y| {
                     (
                         b.wrapped(y),
-                        b.wrapped_from_previous(y),
                         (0..b.columns())
                             .map(|x| b.cell(y, x).unwrap().to_owned())
                             .collect::<Vec<_>>(),
@@ -146,29 +145,29 @@ fn restore_drains_replay_replies_and_reinstates_only_pending_responses() {
 fn projection_rejects_shared_link_amplification_without_changing_state() {
     let mut s = Session::new(Config {
         cols: 64,
-        rows: 2,
+        rows: 4,
         scrollback: 0,
         ..Config::default()
     })
     .unwrap();
-    let link = "x".repeat(300_000);
+    let link = "x".repeat(60_000);
     s.write(&format!(
         "\x1b]8;;https://example.test/{link}\x1b\\{}",
-        "a".repeat(64)
+        "a".repeat(200)
     ))
     .unwrap();
     assert!(matches!(
         s.view().projection(),
         Err(Error::ObservationBudget)
     ));
-    assert_eq!(s.view().active().cursor(), (64, 0));
+    assert_eq!(s.view().active().cursor(), (8, 3));
     assert!(s.checkpoint().is_ok());
     s.reset();
     assert!(s.view().projection().is_ok());
 }
 
 #[test]
-fn compatible_attributes_and_row_state_survive_partial_checkpoint() {
+fn native_attributes_and_links_survive_partial_checkpoint_without_style_coercion() {
     let mut s = Session::new(Config {
         cols: 8,
         rows: 3,
@@ -177,13 +176,10 @@ fn compatible_attributes_and_row_state_survive_partial_checkpoint() {
     })
     .unwrap();
     s.write("\x1b[5;53mabcdefghi\x1b[?45").unwrap();
-    assert_eq!(s.view().active().wrapped_from_previous(1), Some(true));
-    assert_eq!(s.view().active().wrapped_from_previous(-1), None);
-    assert_eq!(s.view().active().wrapped_from_previous(3), None);
-    let a = s.view().active().cell(0, 0).unwrap().attributes();
-    assert!(a.blink && a.overline);
-    let checkpoint = s.checkpoint().unwrap();
-    let mut restored = Session::restore(&checkpoint).unwrap();
+    assert_eq!(s.view().active().wrapped(0), Some(true));
+    let attrs = s.view().active().cell(0, 0).unwrap().attributes();
+    assert!(attrs.blink && attrs.overline);
+    let mut restored = Session::restore(&s.checkpoint().unwrap()).unwrap();
     for text in [
         "h\x1b[2;1H\x08",
         "\x1b[25;55mX",
@@ -194,19 +190,15 @@ fn compatible_attributes_and_row_state_survive_partial_checkpoint() {
         restored.write(text).unwrap();
         assert_eq!(full_state(&s), full_state(&restored));
     }
-    let linked = s.view().active().cell(0, 0).unwrap();
-    // Locate the link rather than depending on its cursor location after soft reset.
-    let link = s.view().active();
+    let view = s.view().active();
     assert!(
-        (0..link.rows() as i32).any(|y| (0..link.columns()).any(|x| {
-            let c = link.cell(y, x).unwrap();
-            c.hyperlink().is_some() && c.attributes().underline
+        (0..view.rows() as i32).any(|y| (0..view.columns()).any(|x| {
+            let c = view.cell(y, x).unwrap();
+            c.hyperlink().is_some() && !c.attributes().underline
         }))
     );
-    assert!(linked.attributes().blink && linked.attributes().overline);
     s.reset();
     s.write("\x1b[5;53mZ").unwrap();
-    let a = s.view().active().cell(0, 0).unwrap().attributes();
-    assert!(a.blink && a.overline);
-    assert_eq!(s.view().active().wrapped_from_previous(1), Some(false));
+    let attrs = s.view().active().cell(0, 0).unwrap().attributes();
+    assert!(attrs.blink && attrs.overline);
 }

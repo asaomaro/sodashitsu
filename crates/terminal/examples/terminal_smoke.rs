@@ -1,4 +1,4 @@
-use sodashitsu_terminal::{Config, ResponseRole, Session};
+use sodashitsu_terminal::{Appearance, CellPixels, Config, QueryContext, ResponseRole, Session};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config {
         cols: 16,
@@ -32,8 +32,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restored.response_role(), ResponseRole::Replica);
     assert!(restored.take_responses().is_empty());
     assert_eq!(replica.view().projection()?, restored.view().projection()?);
+    let context = QueryContext {
+        appearance: Some(Appearance::Dark),
+        cell_pixels: Some(CellPixels::new(10, 20)?),
+        ..QueryContext::default()
+    };
+    let mut native = Session::new_with_context(config, context)?;
+    native.write("\x1b]2;pending\x1b")?;
+    assert_eq!(native.metadata().title(), "");
+    let mut native = Session::restore(&native.checkpoint()?)?;
+    native.write("\\\x1b]9;4;1;25\x07\x1b[14t\x1b[16t\x1b[?996n\x1bP$qm\x1b\\")?;
+    assert_eq!(native.metadata().title(), "pending");
+    assert_eq!(native.metadata().progress().unwrap().percent(), Some(25));
+    assert_eq!(
+        native.take_responses(),
+        [
+            "\x1b[4;60;160t",
+            "\x1b[6;20;10t",
+            "\x1b[?997;1n",
+            "\x1bP1$r0;39;49m\x1b\\"
+        ]
+    );
+    native.write("A\r\nB\x1b[1J")?;
+    assert_eq!(native.view().active().cell(0, 0).unwrap().character(), ' ');
     println!(
-        "native terminal smoke: Unicode width/combining/wide, buffers/history, resize/checkpoint/reset, owner/replica replies; finite session only"
+        "native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only"
     );
     Ok(())
 }

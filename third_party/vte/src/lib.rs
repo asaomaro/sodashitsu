@@ -36,10 +36,6 @@ use core::str;
 use arrayvec::ArrayVec;
 
 mod params;
-#[cfg(feature = "std")]
-mod xterm_params;
-#[cfg(feature = "std")]
-pub use xterm_params::{XtermParam, XtermParams};
 
 #[cfg(feature = "ansi")]
 pub mod ansi;
@@ -48,6 +44,11 @@ pub use params::{Params, ParamsIter};
 const MAX_INTERMEDIATES: usize = 2;
 const MAX_OSC_PARAMS: usize = 16;
 const MAX_OSC_RAW: usize = 1024;
+#[cfg(feature = "std")]
+const MAX_OSC_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy)]
+enum PendingString { Osc, Dcs }
 
 /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
 ///
@@ -58,8 +59,6 @@ const MAX_OSC_RAW: usize = 1024;
 #[derive(Default)]
 pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     state: State,
-    #[cfg(feature = "std")]
-    xterm_params: Option<Box<XtermParams>>,
     intermediates: [u8; MAX_INTERMEDIATES],
     intermediate_idx: usize,
     params: Params,
@@ -70,19 +69,15 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     osc_raw: Vec<u8>,
     osc_params: [(usize, usize); MAX_OSC_PARAMS],
     osc_num_params: usize,
+    osc_bytes: usize,
+    osc_overflow: bool,
+    pending_string: Option<PendingString>,
     ignoring: bool,
     partial_utf8: [u8; 4],
     partial_utf8_len: usize,
 }
 
 impl Parser {
-    /// Opt-in control callbacks with independent xterm parameter storage.
-    /// DCS payload is UTF-8; callers normalize Unicode C1 controls before parsing.
-    #[cfg(feature = "std")]
-    pub fn new_xterm() -> Self {
-        Self { xterm_params: Some(Box::default()), ..Self::default() }
-    }
-
     /// Create a new Parser
     pub fn new() -> Parser {
         Default::default()
@@ -90,21 +85,6 @@ impl Parser {
 }
 
 impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
-    fn xterm_enabled(&self) -> bool {
-        #[cfg(feature = "std")]
-        { self.xterm_params.is_some() }
-        #[cfg(not(feature = "std"))]
-        { false }
-    }
-
-    fn end_dcs<P: Perform>(&self, performer: &mut P, success: bool) {
-        #[cfg(feature = "std")]
-        if self.xterm_enabled() && performer.xterm_unhook(success) { return; }
-        #[cfg(not(feature = "std"))]
-        let _ = success;
-        performer.unhook();
-    }
-
     /// Create a new Parser with a custom size for the Operating System Command
     /// buffer.
     ///
@@ -194,6 +174,22 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     #[inline(always)]
     fn change_state<P: Perform>(&mut self, performer: &mut P, byte: u8) {
+        if let Some(pending) = self.pending_string.take() {
+            if byte == b'\\' {
+                match pending {
+                    PendingString::Osc => self.osc_end(performer, byte),
+                    PendingString::Dcs => performer.unhook(),
+                }
+                self.state = State::Ground;
+                return;
+            }
+            performer.cancel();
+            match pending {
+                PendingString::Osc => self.clear_osc(),
+                PendingString::Dcs => performer.unhook(),
+            }
+            // The ESC started a new sequence instead of completing ST.
+        }
         match self.state {
             State::CsiEntry => self.advance_csi_entry(performer, byte),
             State::CsiIgnore => self.advance_csi_ignore(performer, byte),
@@ -346,22 +342,22 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         match byte {
             0x00..=0x17 | 0x19 | 0x1C..=0x7E => performer.put(byte),
             0x18 | 0x1A => {
-                self.end_dcs(performer, false);
+                performer.cancel();
+                performer.unhook();
                 performer.execute(byte);
                 self.state = State::Ground
             },
             0x1B => {
-                self.end_dcs(performer, true);
+                self.pending_string = Some(PendingString::Dcs);
                 self.reset_params();
                 self.state = State::Escape
             },
             0x7F => (),
-            0x80..=0xFF if self.xterm_enabled() => performer.put(byte),
             0x9C => {
-                self.end_dcs(performer, true);
+                performer.unhook();
                 self.state = State::Ground
             },
-            _ => (),
+            _ => performer.put(byte),
         }
     }
 
@@ -399,8 +395,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 self.state = State::Ground
             },
             0x5D => {
-                self.osc_raw.clear();
-                self.osc_num_params = 0;
+                self.clear_osc();
                 self.state = State::OscString
             },
             0x5E..=0x5F => self.state = State::SosPmApcString,
@@ -434,6 +429,14 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     #[inline(always)]
     fn advance_osc_string<P: Perform>(&mut self, performer: &mut P, byte: u8) {
+        if byte >= 0x20 {
+            #[cfg(feature = "std")]
+            let limit = MAX_OSC_BYTES;
+            #[cfg(not(feature = "std"))]
+            let limit = OSC_RAW_BUF_SIZE;
+            if self.osc_bytes >= limit { self.osc_overflow = true; }
+            else { self.osc_bytes += 1; }
+        }
         match byte {
             0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => (),
             0x07 => {
@@ -441,12 +444,13 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 self.state = State::Ground
             },
             0x18 | 0x1A => {
-                self.osc_end(performer, byte);
+                performer.cancel();
+                self.clear_osc();
                 performer.execute(byte);
                 self.state = State::Ground
             },
             0x1B => {
-                self.osc_end(performer, byte);
+                self.pending_string = Some(PendingString::Osc);
                 self.reset_params();
                 self.state = State::Escape
             },
@@ -457,8 +461,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                         return;
                     }
                 }
-                self.action_osc_put_param();
-                if self.xterm_enabled() { self.action_osc_put(b';'); }
+                self.action_osc_put_param()
             },
             _ => self.action_osc_put(byte),
         }
@@ -486,13 +489,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         } else {
             self.params.push(self.param);
         }
-        #[cfg(feature = "std")]
-        if let Some(params) = &self.xterm_params {
-            if params.valid() && performer.xterm_csi_dispatch(params, self.intermediates(), byte as char) {
-                self.state = State::Ground;
-                return;
-            }
-        }
         performer.csi_dispatch(self.params(), self.intermediates(), self.ignoring, byte as char);
 
         self.state = State::Ground
@@ -505,13 +501,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         } else {
             self.params.push(self.param);
         }
-        #[cfg(feature = "std")]
-        if let Some(params) = &self.xterm_params {
-            if params.valid() && performer.xterm_hook(params, self.intermediates(), byte as char) {
-                self.state = State::DcsPassthrough;
-                return;
-            }
-        }
         performer.hook(self.params(), self.intermediates(), self.ignoring, byte as char);
         self.state = State::DcsPassthrough;
     }
@@ -520,8 +509,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     fn action_collect(&mut self, byte: u8) {
         if self.intermediate_idx == MAX_INTERMEDIATES {
             self.ignoring = true;
-            #[cfg(feature = "std")]
-            if let Some(params) = &mut self.xterm_params { params.invalidate(); }
         } else {
             self.intermediates[self.intermediate_idx] = byte;
             self.intermediate_idx += 1;
@@ -531,8 +518,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Advance to the next subparameter.
     #[inline]
     fn action_subparam(&mut self) {
-        #[cfg(feature = "std")]
-        if let Some(params) = &mut self.xterm_params { params.sub_separator(); }
         if self.params.is_full() {
             self.ignoring = true;
         } else {
@@ -544,8 +529,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Advance to the next parameter.
     #[inline]
     fn action_param(&mut self) {
-        #[cfg(feature = "std")]
-        if let Some(params) = &mut self.xterm_params { params.separator(); }
         if self.params.is_full() {
             self.ignoring = true;
         } else {
@@ -557,8 +540,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Advance inside the parameter without terminating it.
     #[inline]
     fn action_paramnext(&mut self, byte: u8) {
-        #[cfg(feature = "std")]
-        if let Some(params) = &mut self.xterm_params { params.digit(byte); }
         if self.params.is_full() {
             self.ignoring = true;
         } else {
@@ -571,6 +552,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Add OSC param separator.
     #[inline]
     fn action_osc_put_param(&mut self) {
+        if self.osc_overflow { return; }
         let idx = self.osc_raw.len();
 
         let param_idx = self.osc_num_params;
@@ -579,12 +561,12 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             0 => self.osc_params[param_idx] = (0, idx),
 
             // Only process up to MAX_OSC_PARAMS.
-            MAX_OSC_PARAMS => return,
+            MAX_OSC_PARAMS => { self.osc_overflow = true; return; },
 
             // All other params depend on previous indexing.
             _ => {
                 let prev = self.osc_params[param_idx - 1];
-                let begin = prev.1 + usize::from(self.xterm_enabled());
+                let begin = prev.1;
                 self.osc_params[param_idx] = (begin, idx);
             },
         }
@@ -594,6 +576,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     #[inline(always)]
     fn action_osc_put(&mut self, byte: u8) {
+        if self.osc_overflow { return; }
         #[cfg(not(feature = "std"))]
         {
             if self.osc_raw.is_full() {
@@ -605,9 +588,15 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         self.action_osc_put_param();
-        self.osc_dispatch(performer, byte);
+        if !self.osc_overflow { self.osc_dispatch(performer, byte); }
+        self.clear_osc();
+    }
+
+    fn clear_osc(&mut self) {
         self.osc_raw.clear();
         self.osc_num_params = 0;
+        self.osc_bytes = 0;
+        self.osc_overflow = false;
     }
 
     /// Reset escape sequence parameters and intermediates.
@@ -618,8 +607,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         self.param = 0;
 
         self.params.clear();
-        #[cfg(feature = "std")]
-        if let Some(params) = &mut self.xterm_params { params.clear(); }
     }
 
     /// Separate method for osc_dispatch that borrows self as read-only
@@ -627,10 +614,6 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// The aliasing is needed here for multiple slices into self.osc_raw
     #[inline]
     fn osc_dispatch<P: Perform>(&self, performer: &mut P, byte: u8) {
-        #[cfg(feature = "std")]
-        if self.xterm_enabled() && performer.xterm_osc_dispatch(
-            &self.osc_raw, byte != 0x18 && byte != 0x1A, byte == 0x07,
-        ) { return; }
         let mut slices: [MaybeUninit<&[u8]>; MAX_OSC_PARAMS] =
             unsafe { MaybeUninit::uninit().assume_init() };
 
@@ -817,16 +800,6 @@ enum State {
 /// referenced if something isn't clear. If the site disappears at some point in
 /// the future, consider checking archive.org.
 pub trait Perform {
-    /// Optional complete control callbacks, called only by the std opt-in constructor.
-    #[cfg(feature = "std")]
-    fn xterm_csi_dispatch(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_osc_dispatch(&mut self, _raw: &[u8], _success: bool, _bell: bool) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_hook(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_unhook(&mut self, _success: bool) -> bool { false }
-
     /// Draw a character to the screen and update states.
     fn print(&mut self, _c: char) {}
 
@@ -855,6 +828,9 @@ pub trait Perform {
     /// The previously selected handler should be notified that the DCS has
     /// terminated.
     fn unhook(&mut self) {}
+
+    /// Cancel an incomplete control string before its final callback.
+    fn cancel(&mut self) {}
 
     /// Dispatch an operating system command.
     fn osc_dispatch(&mut self, _params: &[&[u8]], _bell_terminated: bool) {}

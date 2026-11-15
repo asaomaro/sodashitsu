@@ -90,3 +90,7 @@ tools/compat/auth/*.json -text
 
 # Native terminal budget checks preserve raw cargo output.
 .aidev/works/20261115-native-terminal-width/t2-*-budget.txt -text whitespace=-blank-at-eof
+
+# Native terminal compiler/test/negative-control diagnostics remain verbatim.
+.aidev/works/20261115-native-terminal-engine/t*-*.txt -text whitespace=-blank-at-eof
+.aidev/works/20261115-native-terminal-engine/test-result.md whitespace=-blank-at-eof

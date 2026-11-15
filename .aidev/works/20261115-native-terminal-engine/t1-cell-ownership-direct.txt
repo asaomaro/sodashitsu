@@ -1,0 +1,71 @@
+   Compiling serde_core v1.0.229
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling rustix v1.1.6
+   Compiling memchr v2.8.3
+   Compiling zmij v1.0.23
+   Compiling cfg-if v1.0.5
+   Compiling parking_lot_core v0.9.12
+   Compiling serde v1.0.229
+   Compiling linux-raw-sys v0.12.1
+   Compiling serde_json v1.0.154
+   Compiling scopeguard v1.2.0
+   Compiling smallvec v1.16.5
+   Compiling signal-hook v0.4.6
+   Compiling log v0.4.35
+   Compiling arrayvec v0.7.8
+   Compiling regex-syntax v0.8.11
+   Compiling itoa v1.0.19
+   Compiling cursor-icon v1.2.0
+   Compiling unicode-width v0.2.3
+   Compiling base64 v0.22.1
+   Compiling home v0.5.12
+   Compiling lock_api v0.4.14
+   Compiling aho-corasick v1.1.5
+   Compiling syn v3.0.10
+   Compiling errno v0.3.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling regex-automata v0.4.18
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.229
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling polling v3.11.0
+   Compiling rustix-openpty v0.2.0
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+error[E0599]: no associated function or constant named `EXPLICIT_SPACE` found for struct `term::cell::Flags` in the current scope
+   --> src/term/cell/storage.rs:380:34
+    |
+380 |           copy.insert_flags(Flags::EXPLICIT_SPACE | Flags::WIDE_CHAR);
+    |                                    ^^^^^^^^^^^^^^ associated function or constant not found in `term::cell::Flags`
+    |
+   ::: src/term/cell.rs:16:1
+    |
+ 16 | / bitflags! {
+ 17 | |     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ 18 | |     #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+ 19 | |     pub struct Flags: u32 {
+...   |
+ 43 | | }
+    | |_- associated function or constant `EXPLICIT_SPACE` not found for this struct
+
+error[E0599]: no associated function or constant named `EXPLICIT_SPACE` found for struct `term::cell::Flags` in the current scope
+   --> src/term/cell/storage.rs:384:41
+    |
+384 |           assert_eq!(copy.flags(), Flags::EXPLICIT_SPACE | Flags::WIDE_CHAR);
+    |                                           ^^^^^^^^^^^^^^ associated function or constant not found in `term::cell::Flags`
+    |
+   ::: src/term/cell.rs:16:1
+    |
+ 16 | / bitflags! {
+ 17 | |     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ 18 | |     #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+ 19 | |     pub struct Flags: u32 {
+...   |
+ 43 | | }
+    | |_- associated function or constant `EXPLICIT_SPACE` not found for this struct
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `alacritty_terminal` (lib test) due to 2 previous errors

@@ -12,6 +12,13 @@ use crate::vte::ansi::Rgb;
 /// itself.
 #[derive(Clone)]
 pub enum Event {
+    /// Current-directory URI/path hints, never permission to open a file.
+    CwdUri(String),
+    CwdPath(String),
+    Progress { state: u8, percent: Option<u8> },
+    CellSizeQuery,
+    ColorSchemeQuery,
+    TerminalReset,
     /// Grid has changed possibly requiring a mouse cursor shape change.
     MouseCursorDirty,
 
@@ -61,6 +68,12 @@ pub enum Event {
 impl Debug for Event {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Event::CwdUri(_) => write!(f, "CwdUri(<redacted>)"),
+            Event::CwdPath(_) => write!(f, "CwdPath(<redacted>)"),
+            Event::Progress {state,percent} => write!(f,"Progress({state}, {percent:?})"),
+            Event::CellSizeQuery => write!(f,"CellSizeQuery"),
+            Event::ColorSchemeQuery => write!(f,"ColorSchemeQuery"),
+            Event::TerminalReset => write!(f,"TerminalReset"),
             Event::ClipboardStore(ty, text) => write!(f, "ClipboardStore({ty:?}, {text})"),
             Event::ClipboardLoad(ty, _) => write!(f, "ClipboardLoad({ty:?})"),
             Event::TextAreaSizeRequest(_) => write!(f, "TextAreaSizeRequest"),
@@ -101,8 +114,6 @@ pub trait OnResize {
 
 /// Event Loop for notifying the renderer about terminal events.
 pub trait EventListener {
-    /// Synchronous borrowed compatibility events; listeners must not retain references.
-    fn send_mirror_event(&self, _event: crate::term::query::MirrorEvent<'_>) {}
     fn send_event(&self, _event: Event) {}
 }
 

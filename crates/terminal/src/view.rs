@@ -65,12 +65,10 @@ impl<'a> CellRef<'a> {
             1
         }
     }
-    /// Diagnostic glyph: a native tab sentinel becomes a blank, as in the oracle projection.
+    /// Native glyph and combining characters; wide spacers carry no text.
     pub fn text(self) -> String {
         let mut s = if self.width() == 0 {
             String::new()
-        } else if self.character() == '\t' {
-            " ".into()
         } else {
             self.character().to_string()
         };
@@ -85,7 +83,7 @@ impl<'a> CellRef<'a> {
             bold: c.flags().contains(Flags::BOLD),
             dim: c.flags().contains(Flags::DIM),
             italic: c.flags().contains(Flags::ITALIC),
-            underline: c.flags().intersects(Flags::ALL_UNDERLINES) || c.hyperlink().is_some(),
+            underline: c.flags().intersects(Flags::ALL_UNDERLINES),
             blink: c.flags().contains(Flags::BLINK),
             overline: c.flags().contains(Flags::OVERLINE),
             inverse: c.flags().contains(Flags::INVERSE),
@@ -149,12 +147,6 @@ impl<'a> BufferView<'a> {
         self.cell(line, self.columns() - 1)
             .map(|c| c.0.flags().contains(Flags::WRAPLINE))
     }
-    /// Canonical row state, independent of edits to the previous row's last cell.
-    pub fn wrapped_from_previous(self, line: i32) -> Option<bool> {
-        self.line_range()
-            .contains(&line)
-            .then(|| self.grid[Line(line)].is_xterm_wrapped())
-    }
 }
 #[derive(Clone, Copy)]
 pub struct View<'a> {
@@ -198,7 +190,7 @@ impl<'a> View<'a> {
     pub fn application_cursor_keys(self) -> bool {
         self.session.term.mode().contains(TermMode::APP_CURSOR)
     }
-    /// Diagnostic flags only. This is not a replacement for compatible mode serialization.
+    /// Native diagnostic flags, not a product wire or persistence format.
     pub fn native_mode_bits(self) -> u32 {
         self.session.term.mode().bits()
     }

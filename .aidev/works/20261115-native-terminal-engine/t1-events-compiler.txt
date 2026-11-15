@@ -1,0 +1,33 @@
+    Checking vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+error[E0063]: missing field `report_color_scheme` in initializer of `term::Term<_>`
+   --> third_party/alacritty_terminal/src/term/mod.rs:428:9
+    |
+428 |         Term {
+    |         ^^^^ missing `report_color_scheme`
+
+warning: unreachable pattern
+    --> third_party/alacritty_terminal/src/term/mod.rs:1963:13
+     |
+1963 |             _ => {
+     |             ^ no value can reach this
+     |
+note: multiple earlier patterns match some of the same values
+    --> third_party/alacritty_terminal/src/term/mod.rs:1963:13
+     |
+1917 |             Attr::BlinkSlow | Attr::BlinkFast => cursor.template.insert_flags(Flags::BLINK),
+     |             --------------------------------- matches some of the same values
+1918 |             Attr::CancelBlink => cursor.template.remove_flags(Flags::BLINK),
+     |             ----------------- matches some of the same values
+1919 |             Attr::Overline => cursor.template.insert_flags(Flags::OVERLINE),
+     |             -------------- matches some of the same values
+1920 |             Attr::CancelOverline => cursor.template.remove_flags(Flags::OVERLINE),
+     |             -------------------- matches some of the same values
+...
+1963 |             _ => {
+     |             ^ ...and 22 other patterns collectively make this unreachable
+     = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+For more information about this error, try `rustc --explain E0063`.
+warning: `alacritty_terminal` (lib) generated 1 warning
+error: could not compile `alacritty_terminal` (lib) due to 1 previous error; 1 warning emitted

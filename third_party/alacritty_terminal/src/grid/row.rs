@@ -11,20 +11,11 @@ use crate::grid::GridCell;
 use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
 
-#[cfg(feature = "serde")]
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
 /// A row in the grid.
 #[derive(Default, Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Row<T> {
     inner: Vec<T>,
-
-    /// xterm marks the destination row independently of mutable end cells.
-    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_false"))]
-    pub(crate) xterm_wrapped_from_previous: bool,
 
     /// Maximum number of occupied entries.
     ///
@@ -36,7 +27,6 @@ pub struct Row<T> {
 impl<T: PartialEq> PartialEq for Row<T> {
     fn eq(&self, other: &Self) -> bool {
         self.inner == other.inner
-            && self.xterm_wrapped_from_previous == other.xterm_wrapped_from_previous
     }
 }
 
@@ -62,7 +52,7 @@ impl<T: Default> Row<T> {
             inner.set_len(columns);
         }
 
-        Row { inner, occ: 0, xterm_wrapped_from_previous: false }
+        Row { inner, occ: 0 }
     }
 
     /// Increase the number of columns in the row.
@@ -104,7 +94,6 @@ impl<T: Default> Row<T> {
         D: PartialEq,
     {
         debug_assert!(!self.inner.is_empty());
-        self.xterm_wrapped_from_previous = false;
 
         // Mark all cells as dirty if template cell changed.
         let len = self.inner.len();
@@ -123,14 +112,8 @@ impl<T: Default> Row<T> {
 
 #[allow(clippy::len_without_is_empty)]
 impl<T> Row<T> {
-    /// Canonical xterm state, populated only by explicit compatibility mode.
-    pub fn is_xterm_wrapped(&self) -> bool {
-        self.xterm_wrapped_from_previous
-    }
-
-    #[inline]
     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
-        Row { inner: vec, occ, xterm_wrapped_from_previous: false }
+        Row { inner: vec, occ }
     }
 
     #[inline]

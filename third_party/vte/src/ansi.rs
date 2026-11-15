@@ -31,8 +31,6 @@ use log::debug;
 use serde::{Deserialize, Serialize};
 
 use crate::{Params, ParamsIter};
-#[cfg(feature = "std")]
-use crate::XtermParams;
 
 /// Maximum time before a synchronized update is aborted.
 const SYNC_UPDATE_TIMEOUT: Duration = Duration::from_millis(150);
@@ -228,6 +226,10 @@ fn parse_legacy_color(color: &[u8]) -> Option<Rgb> {
     })
 }
 
+fn join_osc_text(parts: &[&[u8]]) -> Option<String> {
+    parts.iter().map(|bytes| str::from_utf8(bytes).ok()).collect::<Option<Vec<_>>>().map(|parts|parts.join(";"))
+}
+
 fn parse_number(input: &[u8]) -> Option<u8> {
     if input.is_empty() {
         return None;
@@ -243,42 +245,21 @@ fn parse_number(input: &[u8]) -> Option<u8> {
 
 /// Internal state for VTE processor.
 #[derive(Debug, Default)]
+struct StatusRequest {
+    active: bool,
+    valid: bool,
+    len: usize,
+    bytes: [u8; 16],
+}
+
+#[derive(Debug, Default)]
 struct ProcessorState<T: Timeout> {
-    #[cfg(feature = "std")]
-    xterm_controls: bool,
-    #[cfg(feature = "std")]
-    xterm_dcs: Option<DcsPayload>,
     /// Last processed character for repetition.
     preceding_char: Option<char>,
+    status_request: StatusRequest,
 
     /// State for synchronized terminal updates.
     sync_state: SyncState<T>,
-}
-
-/// Only selected DCS handlers retain a payload. The limit follows the source
-/// handler's UTF-16 length; input supplied by the finite facade is valid UTF-8.
-#[cfg(feature = "std")]
-#[derive(Debug, Default)]
-struct DcsPayload {
-    bytes: Vec<u8>,
-    units: usize,
-    overflow: bool,
-}
-
-#[cfg(feature = "std")]
-impl DcsPayload {
-    fn push(&mut self, byte: u8) {
-        if self.overflow { return; }
-        if byte < 0x80 || byte >= 0xC0 {
-            self.units += if byte >= 0xF0 { 2 } else { 1 };
-        }
-        if self.units > 10_000_000 {
-            self.overflow = true;
-            self.bytes.clear();
-            return;
-        }
-        self.bytes.push(byte);
-    }
 }
 
 #[derive(Debug)]
@@ -318,15 +299,6 @@ impl<T: Timeout> Processor<T> {
     #[inline]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Opt-in complete control callbacks; the default constructor is unchanged.
-    #[cfg(feature = "std")]
-    pub fn new_xterm() -> Self {
-        Self {
-            parser: crate::Parser::new_xterm(),
-            state: ProcessorState { xterm_controls: true, ..ProcessorState::default() },
-        }
     }
 
     /// Synchronized update timeout.
@@ -534,34 +506,6 @@ pub trait Timeout: Default {
 /// XXX Should probably not provide default impls for everything, but it makes
 /// writing specific handler impls for tests far easier.
 pub trait Handler {
-    /// Complete controls before native information loss. False retains native dispatch.
-    #[cfg(feature = "std")]
-    fn xterm_csi(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_osc(&mut self, _raw: &[u8], _success: bool, _bell: bool) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_dcs_start(&mut self, _params: &XtermParams, _intermediates: &[u8], _action: char) -> bool { false }
-    #[cfg(feature = "std")]
-    fn xterm_dcs_end(&mut self, _raw: &[u8], _success: bool) {}
-    #[cfg(feature = "std")]
-    fn xterm_esc(&mut self, _intermediates: &[u8], _byte: u8) -> bool { false }
-
-    /// Optional SGR group handler. Returning true consumes this group only.
-    /// Color arguments consumed by the original parser are not separate groups here.
-    /// The default preserves the original attribute dispatch.
-    fn xterm_sgr(&mut self, _params: &[u16]) -> bool {
-        false
-    }
-
-    /// Optional C0 LF/VT/FF handler, distinct from ESC D (IND).
-    /// False retains the original linefeed callback; true consumes the control.
-    fn xterm_c0_linefeed(&mut self) -> bool {
-        false
-    }
-
-    /// Optional DECSTR handler. The default retains the original no-op behavior.
-    fn xterm_soft_reset(&mut self) {}
-
     /// OSC to set window title.
     fn set_title(&mut self, _: Option<String>) {}
 
@@ -597,6 +541,16 @@ pub trait Handler {
 
     /// Report device status.
     fn device_status(&mut self, _: usize) {}
+
+    /// A complete, bounded DECRQSS request key.
+    fn report_status(&mut self, _: &[u8]) {}
+    fn private_device_status(&mut self, _: usize) {}
+    fn cell_size_pixels(&mut self) {}
+    fn set_cwd_uri(&mut self, _: String) {}
+    fn set_cwd_path(&mut self, _: String) {}
+    fn set_progress(&mut self, _: u8, _: Option<u8>) {}
+    fn soft_reset(&mut self) {}
+
 
     /// Move cursor forward `cols`.
     fn move_forward(&mut self, _col: usize) {}
@@ -921,10 +875,6 @@ pub enum Mode {
     Unknown(u16),
 }
 
-impl From<u16> for Mode {
-    fn from(value: u16) -> Self { Self::new(value) }
-}
-
 impl Mode {
     fn new(mode: u16) -> Self {
         match mode {
@@ -965,10 +915,6 @@ pub enum PrivateMode {
     Named(NamedPrivateMode),
     /// Unknown private mode.
     Unknown(u16),
-}
-
-impl From<u16> for PrivateMode {
-    fn from(value: u16) -> Self { Self::new(value) }
 }
 
 impl PrivateMode {
@@ -1229,6 +1175,10 @@ pub enum Attr {
     DottedUnderline,
     /// Dashed underlined text.
     DashedUnderline,
+    /// Draw an overline.
+    Overline,
+    /// Cancel overline.
+    CancelOverline,
     /// Blink cursor slowly.
     BlinkSlow,
     /// Blink cursor fast.
@@ -1363,32 +1313,6 @@ where
     H: Handler + 'a,
     T: Timeout,
 {
-    #[cfg(feature = "std")]
-    fn xterm_csi_dispatch(&mut self, params: &XtermParams, intermediates: &[u8], action: char) -> bool {
-        self.handler.xterm_csi(params, intermediates, action)
-    }
-
-    #[cfg(feature = "std")]
-    fn xterm_osc_dispatch(&mut self, raw: &[u8], success: bool, bell: bool) -> bool {
-        self.handler.xterm_osc(raw, success, bell)
-    }
-
-    #[cfg(feature = "std")]
-    fn xterm_hook(&mut self, params: &XtermParams, intermediates: &[u8], action: char) -> bool {
-        if self.handler.xterm_dcs_start(params, intermediates, action) {
-            self.state.xterm_dcs = Some(DcsPayload::default());
-            true
-        } else { false }
-    }
-
-    #[cfg(feature = "std")]
-    fn xterm_unhook(&mut self, success: bool) -> bool {
-        if let Some(payload) = self.state.xterm_dcs.take() {
-            self.handler.xterm_dcs_end(&payload.bytes, success && !payload.overflow);
-            true
-        } else { false }
-    }
-
     #[inline]
     fn print(&mut self, c: char) {
         self.handler.input(c);
@@ -1401,11 +1325,7 @@ where
             C0::HT => self.handler.put_tab(1),
             C0::BS => self.handler.backspace(),
             C0::CR => self.handler.carriage_return(),
-            C0::LF | C0::VT | C0::FF => {
-                if !self.handler.xterm_c0_linefeed() {
-                    self.handler.linefeed();
-                }
-            },
+            C0::LF | C0::VT | C0::FF => self.handler.linefeed(),
             C0::BEL => self.handler.bell(),
             C0::SUB => self.handler.substitute(),
             C0::SI => self.handler.set_active_charset(CharsetIndex::G0),
@@ -1416,25 +1336,29 @@ where
 
     #[inline]
     fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
-        debug!(
-            "[unhandled hook] params={:?}, ints: {:?}, ignore: {:?}, action: {:?}",
-            params, intermediates, ignore, action
-        );
+        let selected = !ignore && action == 'q' && intermediates == b"$"
+            && params.iter().all(|p| p == [0]) && params.iter().count() <= 1;
+        self.state.status_request = StatusRequest { active: selected, valid: selected, ..Default::default() };
     }
 
-    #[inline]
     fn put(&mut self, byte: u8) {
-        #[cfg(feature = "std")]
-        if let Some(payload) = &mut self.state.xterm_dcs {
-            payload.push(byte);
+        let request = &mut self.state.status_request;
+        if !request.active || !request.valid { return; }
+        if !(0x20..=0x7e).contains(&byte) || request.len == request.bytes.len() {
+            request.valid = false;
             return;
         }
-        debug!("[unhandled put] byte={:?}", byte);
+        request.bytes[request.len] = byte;
+        request.len += 1;
     }
 
-    #[inline]
+    fn cancel(&mut self) { self.state.status_request = StatusRequest::default(); }
+
     fn unhook(&mut self) {
-        debug!("[unhandled unhook]");
+        let request = core::mem::take(&mut self.state.status_request);
+        if request.active && request.valid {
+            self.handler.report_status(&request.bytes[..request.len]);
+        }
     }
 
     #[inline]
@@ -1458,20 +1382,31 @@ where
         }
 
         match params[0] {
-            // Set window title.
+            // Text fields are complete UTF8 values; never drop invalid segments or trim paths.
             b"0" | b"2" => {
                 if params.len() >= 2 {
-                    let title = params[1..]
-                        .iter()
-                        .flat_map(|x| str::from_utf8(x))
-                        .collect::<Vec<&str>>()
-                        .join(";")
-                        .trim()
-                        .to_owned();
-                    self.handler.set_title(Some(title));
-                    return;
+                    if let Some(title) = join_osc_text(&params[1..]) {
+                        self.handler.set_title(Some(title));
+                    }
                 }
-                unhandled(params);
+            },
+            b"7" => {
+                if params.len() >= 2 {
+                    if let Some(uri) = join_osc_text(&params[1..]) { self.handler.set_cwd_uri(uri); }
+                }
+            },
+            b"9" => {
+                if params.get(1) == Some(&b"4".as_slice()) && (3..=4).contains(&params.len()) {
+                    let Some(state) = parse_number(params[2]) else { return; };
+                    let percent = if params.len() == 4 {
+                        let Some(value) = parse_number(params[3]) else { return; };
+                        if value > 100 { return; }
+                        Some(value)
+                    } else { None };
+                    if state <= 4 && (state != 1 || percent.is_some()) { self.handler.set_progress(state,percent); }
+                } else if params.get(1) == Some(&b"9".as_slice()) && params.len() >= 3 {
+                    if let Some(path) = join_osc_text(&params[2..]) { self.handler.set_cwd_path(path); }
+                }
             },
 
             // Set color index.
@@ -1811,8 +1746,9 @@ where
                 }
             },
             ('n', []) => handler.device_status(next_param_or(0) as usize),
+            ('n', [b'?']) => handler.private_device_status(next_param_or(0) as usize),
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
-            ('p', [b'!']) => handler.xterm_soft_reset(),
+            ('p', [b'!']) => handler.soft_reset(),
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
@@ -1851,6 +1787,7 @@ where
             ('T', []) => handler.scroll_down(next_param_or(1) as usize),
             ('t', []) => match next_param_or(1) as usize {
                 14 => handler.text_area_size_pixels(),
+                16 => handler.cell_size_pixels(),
                 18 => handler.text_area_size_chars(),
                 22 => handler.push_title(),
                 23 => handler.pop_title(),
@@ -1884,8 +1821,6 @@ where
 
     #[inline]
     fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
-        #[cfg(feature = "std")]
-        if self.state.xterm_controls && !_ignore && self.handler.xterm_esc(intermediates, byte) { return; }
         macro_rules! unhandled {
             () => {{
                 debug!(
@@ -1945,9 +1880,6 @@ where
 #[inline]
 fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIter<'_>) {
     while let Some(param) = params.next() {
-        if handler.xterm_sgr(param) {
-            continue;
-        }
         let attr = match param {
             [0] => Some(Attr::Reset),
             [1] => Some(Attr::Bold),
@@ -1969,6 +1901,8 @@ fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIte
             [23] => Some(Attr::CancelItalic),
             [24] => Some(Attr::CancelUnderline),
             [25] => Some(Attr::CancelBlink),
+            [53] => Some(Attr::Overline),
+            [55] => Some(Attr::CancelOverline),
             [27] => Some(Attr::CancelReverse),
             [28] => Some(Attr::CancelHidden),
             [29] => Some(Attr::CancelStrike),

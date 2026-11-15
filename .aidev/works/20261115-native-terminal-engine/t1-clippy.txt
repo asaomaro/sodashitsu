@@ -1,0 +1,28 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+error: this `if` statement can be collapsed
+  --> crates/terminal/src/events.rs:26:9
+   |
+26 | /         if self.role == ResponseRole::Owner && subscribed && colors_changed {
+27 | |             if let Some(appearance) = self.context.appearance {
+28 | |                 self.responses.push(appearance.report().into());
+29 | |             }
+30 | |         }
+   | |_________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+   = note: `-D clippy::collapsible-if` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+   |
+26 ~         if self.role == ResponseRole::Owner && subscribed && colors_changed
+27 ~             && let Some(appearance) = self.context.appearance {
+28 |                 self.responses.push(appearance.report().into());
+29 ~             }
+   |
+
+error: could not compile `sodashitsu-terminal` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-terminal` (lib test) due to 1 previous error

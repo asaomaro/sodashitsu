@@ -1,0 +1,14 @@
+warning: method `copy_extra_from` is never used
+   --> third_party/alacritty_terminal/src/term/cell/storage.rs:268:28
+    |
+ 84 | impl Cell {
+    | --------- method in this implementation
+...
+268 |     pub(in crate::term) fn copy_extra_from(&mut self, source: &Self) {
+    |                            ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.20s

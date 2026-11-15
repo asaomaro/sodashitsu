@@ -1,0 +1,21 @@
+{
+  "kind": "root-read-only-pinned-source",
+  "files": [
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/vte-0.15.0/src/lib.rs",
+      "sha256": "fac2b9feef901019e1fcb3d413238d3b032001395abd8e727c26b4cafffba758"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/vte-0.15.0/src/ansi.rs",
+      "sha256": "2ce81d9282575b0f79d7a127463c177d966d1da13eea32d5ecbc0dc35f392b13"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alacritty_terminal-0.26.0/src/term/mod.rs",
+      "sha256": "94be91817bec509ddb229fc83093fcbc044bd0929fb8758b236c939cb21df647"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alacritty_terminal-0.26.0/src/grid/row.rs",
+      "sha256": "02e068ba66a2122e79c5b604b44f4e0b798cd385cfe5c65c32eb307ebd243d2a"
+    }
+  ]
+}

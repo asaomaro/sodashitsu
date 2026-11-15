@@ -1,12 +1,12 @@
-//! Bounded-input terminal state adoption layer. Not a live pane or xterm replacement.
-//! Compatible query replies and metadata are finite-state observations; live PTY ownership is separate.
+//! Finite native terminal state and bounded responses. Live PTY ownership is separate.
 #![forbid(unsafe_code)]
 
+mod context;
+mod events;
 mod metadata;
-mod query;
 mod view;
-pub use metadata::Metadata;
-pub use query::{Appearance, CwdPlatform, HexColor, Palette, QueryContext};
+pub use context::{Appearance, CellPixels, InvalidCellPixels, Palette, QueryContext, Rgb};
+pub use metadata::{CwdHint, InvalidMetadata, Metadata, Progress, ProgressState};
 pub use view::{Attributes, BufferView, CellData, CellRef, Color, Projection, View};
 
 use alacritty_terminal::{
@@ -156,15 +156,24 @@ impl Responses {
     }
 }
 #[derive(Clone)]
-struct EventSink(Arc<Mutex<query::State>>);
+struct EventSink(Arc<Mutex<events::State>>);
 impl Default for EventSink {
     fn default() -> Self {
-        Self::new(QueryContext::default(), ResponseRole::Owner)
+        Self::new(
+            QueryContext::default(),
+            ResponseRole::Owner,
+            Size {
+                cols: 132,
+                rows: 43,
+            },
+        )
     }
 }
 impl EventSink {
-    fn new(context: QueryContext, role: ResponseRole) -> Self {
-        Self(Arc::new(Mutex::new(query::State::new(context, role))))
+    fn new(context: QueryContext, role: ResponseRole, size: Size) -> Self {
+        Self(Arc::new(Mutex::new(events::State::new(
+            context, role, size,
+        ))))
     }
     fn poisoned(&self) -> bool {
         self.0
@@ -181,14 +190,6 @@ impl EventSink {
 }
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
-        if let Event::PtyWrite(text) = event {
-            let mut state = self.0.lock().expect("private response lock");
-            if state.role == ResponseRole::Owner {
-                state.responses.push(text);
-            }
-        }
-    }
-    fn send_mirror_event(&self, event: alacritty_terminal::term::query::MirrorEvent<'_>) {
         self.0.lock().expect("private response lock").event(event);
     }
 }
@@ -198,7 +199,6 @@ enum Operation {
     Write(String),
     Resize(Size),
     Context(Box<QueryContext>),
-    NotifyAppearance,
 }
 
 /// Private, in-memory replay checkpoint; not ANSI, a wire protocol, or persistent data.
@@ -242,8 +242,8 @@ impl Session {
         role: ResponseRole,
     ) -> Result<Self, Error> {
         let size = config.validate()?;
-        let events = EventSink::new(context, role);
-        let mut term = Term::new(
+        let events = EventSink::new(context, role, size);
+        let term = Term::new(
             NativeConfig {
                 scrolling_history: config.scrollback,
                 ..NativeConfig::default()
@@ -251,13 +251,12 @@ impl Session {
             &size,
             events.clone(),
         );
-        term.enable_mirror_queries();
         Ok(Self {
             config,
             initial_context: context,
             size,
             term,
-            parser: Processor::new_xterm(),
+            parser: Processor::new(),
             events,
             operations: Arc::default(),
             input_bytes: 0,
@@ -293,35 +292,7 @@ impl Session {
         self.healthy()
     }
     fn advance_input(&mut self, text: &str) {
-        let bytes = text.as_bytes();
-        let mut start = 0;
-        let mut i = 0;
-        while i + 1 < bytes.len() {
-            if bytes[i] == 0xC2 && (0x80..=0x9F).contains(&bytes[i + 1]) {
-                self.parser.advance(&mut self.term, &bytes[start..i]);
-                // C1 introducers/executes abort an existing string before changing state.
-                // ST succeeds; all other sequences start from ground without dispatching a partial body.
-                let canonical: &[u8] = match bytes[i + 1] {
-                    0x84 => b"\x18\x1bD",
-                    0x85 => b"\x18\x1bE",
-                    0x88 => b"\x18\x1bH",
-                    0x90 => b"\x18\x1bP",
-                    0x98 => b"\x18\x1bX",
-                    0x9B => b"\x18\x1b[",
-                    0x9C => b"\x1b\\",
-                    0x9D => b"\x18\x1b]",
-                    0x9E => b"\x18\x1b^",
-                    0x9F => b"\x18\x1b_",
-                    _ => b"\x18",
-                };
-                self.parser.advance(&mut self.term, canonical);
-                i += 2;
-                start = i;
-            } else {
-                i += 1;
-            }
-        }
-        self.parser.advance(&mut self.term, &bytes[start..]);
+        self.parser.advance(&mut self.term, text.as_bytes());
     }
     pub fn metadata(&self) -> Metadata {
         self.events
@@ -338,27 +309,11 @@ impl Session {
         }
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Context(Box::new(context)));
-        self.events.0.lock().expect("private response lock").context = context;
-        Ok(())
-    }
-    pub fn notify_appearance_may_have_changed(&mut self) -> Result<(), Error> {
-        self.healthy()?;
-        if !self
-            .events
-            .0
-            .lock()
-            .expect("private response lock")
-            .would_notify()
-        {
-            return Ok(());
-        }
-        self.operation_admission()?;
-        Arc::make_mut(&mut self.operations).push(Operation::NotifyAppearance);
         self.events
             .0
             .lock()
             .expect("private response lock")
-            .notify();
+            .update_context(context, self.term.color_scheme_reporting());
         self.healthy()
     }
     pub fn resize(&mut self, cols: usize, rows: usize) -> Result<(), Error> {
@@ -369,7 +324,8 @@ impl Session {
         }
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Resize(size));
-        self.term.resize_with_reflow(size, false);
+        self.term.resize(size);
+        self.events.0.lock().expect("private response lock").size = size;
         self.size = size;
         Ok(())
     }
@@ -401,7 +357,6 @@ impl Session {
                 Operation::Write(text) => restored.write(text)?,
                 Operation::Resize(size) => restored.resize(size.cols, size.rows)?,
                 Operation::Context(context) => restored.update_context(**context)?,
-                Operation::NotifyAppearance => restored.notify_appearance_may_have_changed()?,
             }
             restored.take_responses();
         }
@@ -439,14 +394,9 @@ impl Session {
     pub fn is_poisoned(&self) -> bool {
         self.events.poisoned()
     }
-    /// Compatible responses in parser/event order. This finite session does not own a PTY.
+    /// Terminal responses in parser/event order. This finite session does not own a PTY.
     pub fn take_responses(&mut self) -> Vec<String> {
         self.events.take()
-    }
-    /// Legacy method name; responses now use the compatible query handler.
-    #[deprecated(note = "use take_responses; finite compatible replies replace native diagnostics")]
-    pub fn take_native_responses(&mut self) -> Vec<String> {
-        self.take_responses()
     }
 }
 
@@ -455,7 +405,14 @@ mod tests {
     use super::*;
     #[test]
     fn replica_native_events_never_enter_or_overflow_the_response_queue() {
-        let sink = EventSink::new(QueryContext::default(), ResponseRole::Replica);
+        let sink = EventSink::new(
+            QueryContext::default(),
+            ResponseRole::Replica,
+            Size {
+                cols: 132,
+                rows: 43,
+            },
+        );
         sink.send_event(Event::PtyWrite("x".repeat(RESPONSE_BYTES + 1)));
         for _ in 0..=RESPONSE_COUNT {
             sink.send_event(Event::PtyWrite("native".into()));

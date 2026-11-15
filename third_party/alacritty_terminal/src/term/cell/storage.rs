@@ -265,23 +265,7 @@ impl Cell {
         }
     }
 
-    pub(in crate::term) fn copy_extra_from(&mut self, source: &Self) {
-        if source.extra().is_none() {
-            self.replace_extra(None);
-        } else if self.fg() == source.fg()
-            && self.bg() == source.bg()
-            && (self.flags().bits() ^ source.flags().bits()) & RARE == 0
-        {
-            let character = self.c;
-            let flags = self.flags();
-            let mut replacement = source.clone();
-            replacement.c = character;
-            replacement.set_flags(flags);
-            *self = replacement;
-        } else {
-            self.replace_extra(source.extra().cloned());
-        }
-    }
+
 }
 
 /// Reinstates exactly the moved Arc count, including when mutation/clone unwinds.
@@ -393,11 +377,11 @@ mod tests {
         let original = rich();
         let mut copy = original.clone();
         let pointer = original.data() as *const _;
-        copy.insert_flags(Flags::EXPLICIT_SPACE | Flags::WIDE_CHAR);
+        copy.insert_flags(Flags::OVERLINE | Flags::WIDE_CHAR);
         copy.remove_flags(Flags::BOLD);
         assert_eq!(copy.data() as *const _, pointer);
         assert_eq!(original.flags(), Flags::BOLD);
-        assert_eq!(copy.flags(), Flags::EXPLICIT_SPACE | Flags::WIDE_CHAR);
+        assert_eq!(copy.flags(), Flags::OVERLINE | Flags::WIDE_CHAR);
         assert_eq!(copy.flags().bits() & RARE, 0);
         copy.set_flags(Flags::from_bits_retain(u32::MAX));
         copy.remove_flags(Flags::BOLD);
@@ -487,24 +471,6 @@ mod tests {
         assert_eq!(cell.flags(), Flags::BOLD);
         assert_eq!(cell.fg(), Color::Indexed(255));
         assert_eq!(cell.bg(), Color::Indexed(17));
-    }
-
-    #[test]
-    fn extra_only_restore_preserves_character_colors_and_full_flags() {
-        let source = rich();
-        let mut target = Cell::from_parts('z', source.fg(), source.bg(), Flags::ITALIC, None);
-        target.copy_extra_from(&source);
-        assert_eq!(target.c, 'z');
-        assert_eq!(target.flags(), Flags::ITALIC);
-        assert_eq!(target.extra(), source.extra());
-        assert!(std::ptr::eq(target.data(), source.data()));
-        target.set_fg(Color::Named(NamedColor::Blue));
-        target.set_flags(Flags::from_bits_retain(RARE | 7));
-        target.copy_extra_from(&source);
-        assert_eq!(target.c, 'z');
-        assert_eq!(target.fg(), Color::Named(NamedColor::Blue));
-        assert_eq!(target.flags().bits(), RARE | 7);
-        assert_eq!(target.extra(), source.extra());
     }
 
     #[test]

@@ -1,0 +1,21 @@
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+   --> crates/terminal/src/lib.rs:408:20
+    |
+408 |         let sink = EventSink::new(QueryContext::default(), ResponseRole::Replica);
+    |                    ^^^^^^^^^^^^^^------------------------------------------------ argument #3 of type `Size` is missing
+    |
+note: associated function defined here
+   --> crates/terminal/src/lib.rs:173:8
+    |
+173 |     fn new(context: QueryContext, role: ResponseRole, size: Size) -> Self {
+    |        ^^^                                            ----------
+help: provide the argument
+    |
+408 |         let sink = EventSink::new(QueryContext::default(), ResponseRole::Replica, /* Size */);
+    |                                                                                 ++++++++++++
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `sodashitsu-terminal` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

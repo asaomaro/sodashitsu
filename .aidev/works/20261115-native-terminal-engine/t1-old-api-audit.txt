@@ -1,0 +1,1 @@
+crates/terminal/tests/native_metadata.rs:32:fn native_absolute_path_keeps_spaces_without_js_trim_or_filesystem_access() {
