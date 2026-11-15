@@ -16,7 +16,7 @@ pub mod config;
 
 #[cfg(feature = "config")]
 pub mod approval;
-#[cfg(feature = "config")]
+#[cfg(feature = "json")]
 pub mod state;
 
 #[cfg(feature = "store")]

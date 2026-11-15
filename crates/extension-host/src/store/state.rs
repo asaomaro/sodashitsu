@@ -1,6 +1,5 @@
 use super::{
     DiskRead, StoreError, StoreResult, WriteOperation, WriteReport, disk_read, disk_read_at, lift,
-    utf8,
 };
 use crate::state::{self, DisabledKeys, StateError, StateLoad};
 use sodashitsu_persist::{
@@ -9,7 +8,6 @@ use sodashitsu_persist::{
     file::ParentDir,
     operation::{Context, Operation, OperationPool, WriterGate},
 };
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -42,7 +40,10 @@ fn snapshot(read: DiskRead) -> Snapshot {
         DiskRead::Missing => Snapshot::Missing,
         DiskRead::Corrupt(reason) => Snapshot::Corrupt(format!("{FILE_NAME}: {reason}")),
         DiskRead::Unreadable(reason) => Snapshot::Unreadable(format!("{FILE_NAME}: {reason}")),
-        DiskRead::Bytes(bytes) => match utf8(&bytes).map(state::parse_state_json) {
+        DiskRead::Bytes(bytes) => match std::str::from_utf8(&bytes)
+            .ok()
+            .map(state::parse_state_json)
+        {
             Some(StateLoad::Ok(keys)) => Snapshot::Loaded(keys),
             Some(StateLoad::Fail(problem)) => Snapshot::Corrupt(problem),
             None => Snapshot::Corrupt(format!("{FILE_NAME}: JSON として読めません")),
@@ -83,10 +84,11 @@ impl StateStore {
     }
     pub fn set_disabled(
         &self,
-        key: Utf16String,
+        key: String,
         disabled: bool,
-        known: Vec<Utf16String>,
+        known: Vec<String>,
     ) -> StoreResult<WriteOperation> {
+        state::validate_input(&key, &known).map_err(state_error)?;
         let directory = self.directory.clone();
         let op = self
             .writer
@@ -100,9 +102,9 @@ impl StateStore {
 fn write(
     context: &Context,
     directory: &Path,
-    key: Utf16String,
+    key: String,
     disabled: bool,
-    known: Vec<Utf16String>,
+    known: Vec<String>,
 ) -> StoreResult<WriteReport> {
     let parent = ParentDir::create_private(context, directory)?;
     let current = snapshot(disk_read_at(
@@ -113,13 +115,11 @@ fn write(
     )?);
     let keys = match current {
         Snapshot::Loaded(keys) => keys,
-        Snapshot::Missing | Snapshot::Corrupt(_) => DisabledKeys::default(),
+        Snapshot::Missing => DisabledKeys::default(),
+        Snapshot::Corrupt(_) => return Err(StoreError::StateInvalid),
         Snapshot::Unreadable(_) => return Err(StoreError::StateUnreadable),
     };
-    let next = keys.plan_set(&key, disabled, &known).map_err(|e| match e {
-        StateError::Limit => StoreError::StateLimit,
-        StateError::InvalidKey => StoreError::InvalidInput,
-    })?;
+    let next = keys.plan_set(&key, disabled, &known).map_err(state_error)?;
     let bytes = next.to_json();
     if bytes.len() > state::FILE_BYTES {
         return Err(StoreError::TooLarge);
@@ -127,4 +127,11 @@ fn write(
     PreparedWrite::prepare(context, &parent, Path::new(FILE_NAME), bytes.as_bytes())?
         .commit(context, None)?;
     Ok(WriteReport { changed: true })
+}
+
+fn state_error(error: StateError) -> StoreError {
+    match error {
+        StateError::Limit => StoreError::StateLimit,
+        StateError::InvalidKey => StoreError::InvalidInput,
+    }
 }

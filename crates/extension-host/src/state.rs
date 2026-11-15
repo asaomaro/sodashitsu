@@ -1,12 +1,56 @@
-//! Ordered disabled keys. Corrupt reads fail closed; store writes may explicitly
-//! rebuild corrupt data, but must never overwrite unreadable state.
-use crate::config::fields::Fields;
-use sodashitsu_protocol::raw_json::{Kind, Utf16String, parse_raw};
-use std::fmt;
+//! Current native disabled-extension state. Old or invalid documents are rejected.
+use serde_json::{Value, json};
+use sodashitsu_protocol::json::{self as native, Limits};
+use std::{collections::BTreeSet, fmt};
 pub const FILE_BYTES: usize = 128 * 1024;
 pub const KEYS_MAX: usize = 256;
+pub const KNOWN_KEYS_MAX: usize = 1024;
+pub const KEY_BYTES_MAX: usize = 137;
+fn limits() -> Limits {
+    Limits {
+        input_bytes: FILE_BYTES,
+        output_bytes: FILE_BYTES,
+        max_depth: 3,
+        max_nodes: KEYS_MAX + 3,
+    }
+}
+fn id(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+fn valid_key(key: &str) -> bool {
+    if key.len() > KEY_BYTES_MAX {
+        return false;
+    }
+    if let Some(id_text) = key.strip_prefix("user:") {
+        return id(id_text);
+    }
+    let Some((hash, id_text)) = key.strip_prefix("project:").and_then(|s| s.split_once(':')) else {
+        return false;
+    };
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && id(id_text)
+}
+pub(crate) fn validate_input(key: &str, known: &[String]) -> Result<(), StateError> {
+    if known.len() > KNOWN_KEYS_MAX {
+        return Err(StateError::Limit);
+    }
+    if !valid_key(key) || known.iter().any(|k| !valid_key(k)) {
+        return Err(StateError::InvalidKey);
+    }
+    Ok(())
+}
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct DisabledKeys(Vec<Utf16String>);
+pub struct DisabledKeys(Vec<String>);
 impl fmt::Debug for DisabledKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DisabledKeys")
@@ -15,48 +59,39 @@ impl fmt::Debug for DisabledKeys {
     }
 }
 impl DisabledKeys {
-    pub fn iter(&self) -> impl Iterator<Item = &Utf16String> {
-        self.0.iter()
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
     }
-    pub fn contains(&self, key: &Utf16String) -> bool {
-        self.0.contains(key)
+    pub fn contains(&self, key: &str) -> bool {
+        self.0.iter().any(|k| k == key)
     }
     pub fn to_json(&self) -> String {
-        format!(
-            "{{\"version\":1,\"disabled\":[{}]}}\n",
-            self.0
-                .iter()
-                .map(Utf16String::to_json_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        )
+        // The private invariant bounds every key, node and byte below limits.
+        let mut text = native::encode(&json!({"schema_version":1,"disabled":self.0}), limits())
+            .expect("validated disabled state");
+        text.push('\n');
+        text
     }
     pub fn plan_set(
         &self,
-        key: &Utf16String,
+        key: &str,
         disabled: bool,
-        known: &[Utf16String],
+        known: &[String],
     ) -> Result<Self, StateError> {
-        let length = char::decode_utf16(key.units().iter().copied()).count();
-        if !(1..=160).contains(&length) {
-            return Err(StateError::InvalidKey);
-        }
+        validate_input(key, known)?;
+        let known: BTreeSet<&str> = known.iter().map(String::as_str).collect();
         let mut set = self.0.clone();
         if disabled {
-            if !set.contains(key) {
-                set.push(key.clone());
+            if !self.contains(key) {
+                set.push(key.to_owned());
             }
         } else {
             set.retain(|k| k != key);
         }
-        let project = |key: &Utf16String| {
-            key.units()
-                .starts_with(&[112, 114, 111, 106, 101, 99, 116, 58])
-        };
-        set.retain(|k| known.contains(k) || project(k));
+        set.retain(|k| known.contains(k.as_str()) || k.starts_with("project:"));
         let mut index = 0;
         while set.len() > KEYS_MAX && index < set.len() {
-            if project(&set[index]) && !known.contains(&set[index]) {
+            if set[index].starts_with("project:") && !known.contains(set[index].as_str()) {
                 set.remove(index);
             } else {
                 index += 1;
@@ -77,7 +112,7 @@ impl fmt::Display for StateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidKey => "invalid disabled extension key",
-            Self::Limit => "画面で無効にできる拡張は 256 件までです",
+            Self::Limit => "disabled extension state exceeds key limits",
         })
     }
 }
@@ -88,47 +123,29 @@ pub enum StateLoad {
     Fail(String),
 }
 pub fn parse_state_json(text: &str) -> StateLoad {
-    let failure = |reason: &str| StateLoad::Fail(format!("extension-state.json: {reason}"));
-    if text.len() > FILE_BYTES {
-        return failure("大きすぎます");
-    }
-    let raw = match parse_raw(text) {
-        Ok(r) => r,
-        Err(_) => return failure("JSON として読めません"),
+    let failure = || StateLoad::Fail("extension-state.json: invalid current state".into());
+    let Ok(Value::Object(mut object)) = native::parse(text.as_bytes(), limits()) else {
+        return failure();
     };
-    let keys = (|| {
-        let f = Fields::new(raw)?;
-        if f.has_unknown(&["version", "disabled"]) {
-            return None;
-        }
-        let version = f.get("version")?;
-        if version.kind() != Kind::Number || version.as_str().parse::<f64>().ok() != Some(1.0) {
-            return None;
-        }
-        let array = f.get("disabled")?;
-        if array.kind() != Kind::Array {
-            return None;
-        }
-        let mut values = Vec::new();
-        array.visit_array_values(|v| values.push(v)).ok()?;
-        if values.len() > KEYS_MAX {
-            return None;
-        }
-        let mut keys = Vec::new();
-        for raw in values {
-            let key = raw.string_utf16(320).ok()?;
-            let count = char::decode_utf16(key.units().iter().copied()).count();
-            if !(1..=160).contains(&count) {
-                return None;
-            }
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-        Some(DisabledKeys(keys))
-    })();
-    match keys {
-        Some(keys) => StateLoad::Ok(keys),
-        None => failure("形が正しくありません"),
+    if object.len() != 2 || object.remove("schema_version").and_then(|v| v.as_u64()) != Some(1) {
+        return failure();
     }
+    let Some(Value::Array(values)) = object.remove("disabled") else {
+        return failure();
+    };
+    if !object.is_empty() || values.len() > KEYS_MAX {
+        return failure();
+    }
+    let mut seen = BTreeSet::new();
+    let mut keys = Vec::with_capacity(values.len());
+    for value in values {
+        let Value::String(key) = value else {
+            return failure();
+        };
+        if !valid_key(&key) || !seen.insert(key.clone()) {
+            return failure();
+        }
+        keys.push(key);
+    }
+    StateLoad::Ok(DisabledKeys(keys))
 }

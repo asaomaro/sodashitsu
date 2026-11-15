@@ -125,11 +125,11 @@ async fn disabled_and_corrupt_state_fail_closed_and_write_reservation_blocks_sta
         CheckError::WritePending
     );
     h.files.release_write();
-    written(h.files.state().set_disabled(
-        Utf16String::from(d.key.as_str()),
-        true,
-        vec![Utf16String::from(d.key.as_str())],
-    ))
+    written(
+        h.files
+            .state()
+            .set_disabled(d.key.clone(), true, vec![d.key.clone()]),
+    )
     .await
     .unwrap();
     assert_eq!(

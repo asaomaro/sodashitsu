@@ -70,7 +70,7 @@ impl Controller {
         enabled: bool,
     ) -> Result<WriteTicket, Error> {
         self.screen(client)?;
-        if key.len() > 640 {
+        if key.len() > crate::state::KEY_BYTES_MAX {
             return Err(Error::NotFound);
         }
         let _permit = self
@@ -82,11 +82,7 @@ impl Controller {
         if !state.desired.iter().any(|d| d.key == key) {
             return Err(Error::NotFound);
         }
-        let known = state
-            .desired
-            .iter()
-            .map(|d| Utf16String::from(d.key.as_str()))
-            .collect();
+        let known = state.desired.iter().map(|d| d.key.clone()).collect();
         drop(state);
         let ticket = self.shared.start_write(|| {
             self.shared

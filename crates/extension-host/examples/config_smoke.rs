@@ -118,9 +118,7 @@ mod linux {
                 .lookup(&root_key, "hello", digest),
             Lookup::None { .. }
         ));
-        let key = Utf16String::from(
-            approval::instance_key(Scope::Project, Some(&root_key), "hello")?.as_str(),
-        );
+        let key = approval::instance_key(Scope::Project, Some(&root_key), "hello")?;
         let state = StateStore::new(root.clone(), pool.clone());
         written(state.set_disabled(key.clone(), true, vec![key.clone()])).await?;
         let StateLoad::Ok(keys) = finish(state.load()).await? else {

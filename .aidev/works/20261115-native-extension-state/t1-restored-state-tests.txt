@@ -1,0 +1,26 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running tests/state.rs (target/debug/build/sodashitsu-extension-host/13301c4ed9b71b12/out/state-13301c4ed9b71b12)
+
+running 6 tests
+test current_state_roundtrip_order_and_redacted_debug ... ok
+test normal_updates_deduplicate_and_drop_missing_user_but_keep_missing_project ... ok
+test key_grammar_is_native_bounded_and_used_for_both_inputs ... ok
+test only_current_shape_and_unique_standard_strings_are_accepted ... ok
+test retention_evicts_oldest_unknown_project_and_never_silently_evicts_known ... ok
+test parser_byte_node_and_collection_limits_are_finite ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/state_store.rs (target/debug/build/sodashitsu-extension-host/bf860df4ebd4dfcd/out/state_store-bf860df4ebd4dfcd)
+
+running 6 tests
+test invalid_keys_do_not_corrupt_valid_state ... ok
+test queued_state_write_keeps_clone_busy_until_cancelled_worker_returns ... ok
+test over_limit_mutation_preserves_exact_existing_bytes ... ok
+test unreadable_is_preserved_and_missing_can_be_created_privately ... ok
+test current_state_read_write_reload_and_noop ... ok
+test old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

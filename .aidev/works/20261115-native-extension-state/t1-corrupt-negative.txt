@@ -1,0 +1,23 @@
+    Blocking waiting for file lock on build directory
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.30s
+     Running tests/state_store.rs (target/debug/build/sodashitsu-extension-host/bf860df4ebd4dfcd/out/state_store-bf860df4ebd4dfcd)
+
+running 1 test
+test old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten ... FAILED
+
+failures:
+
+---- old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten stdout ----
+
+thread 'old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten' (343449) panicked at crates/extension-host/tests/state_store.rs:53:18:
+called `Result::unwrap_err()` on an `Ok` value: WriteReport { changed: true }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test state_store`

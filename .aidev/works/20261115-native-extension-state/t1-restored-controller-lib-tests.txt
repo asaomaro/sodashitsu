@@ -1,0 +1,21 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.94s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/de6d8bb0025c2974/out/sodashitsu_extension_host-de6d8bb0025c2974)
+
+running 13 tests
+test controller::model::revision_tests::exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_queued_panes_before_transport_acceptance ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_already_enqueued_action_and_rewrites_closed ... ok
+test controller::pump::scope_send_tests::late_scope_change_returns_safe_correlated_error_for_queued_panes_reply ... ok
+test controller::pump::scope_send_tests::non_scope_metadata_changes_do_not_invalidate_the_scope_stamp ... ok
+test controller::runtime::retained_log_tests::reading_a_retained_log_updates_lru_and_count_never_exceeds_32 ... ok
+test controller::runtime::write_tracking_tests::deadline_reports_uncertainty_and_retains_worker_until_cleanup ... ok
+test controller::runtime::write_tracking_tests::dropping_caller_ticket_does_not_cancel_admitted_intent ... ok
+test controller::runtime::write_tracking_tests::stop_captures_and_cancels_exact_write_but_retains_slot_until_worker_settles ... ok
+test controller::pump::tests::mailbox_has_per_run_count_global_byte_limit_and_shared_drop_accounting ... ok
+test controller::runtime::retained_log_tests::retained_logs_obey_total_byte_budget_and_report_evicted_lines ... ok
+test controller::runtime::maintenance_race_tests::reconcile_during_bad_line_cleanup_preserves_failure_reason_and_backoff ... ok
+test controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 4.01s
+

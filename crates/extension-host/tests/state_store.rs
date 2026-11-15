@@ -8,70 +8,73 @@ use sodashitsu_extension_host::{
     },
 };
 use sodashitsu_persist::operation::OperationPool;
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::fs;
-use store_common::{Temp, finish, mode, text, written};
-fn fixture() -> serde_json::Value {
-    serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/config-approval.json"
-    ))
-    .unwrap()
-}
+use store_common::{Temp, finish, mode, written};
 #[tokio::test]
-async fn original_state_read_oracle_preserves_utf16_and_fail_closed() {
-    let f = fixture();
-    for c in f["stateReads"].as_array().unwrap() {
-        let temp = Temp::new();
-        fs::write(temp.0.join(FILE_NAME), c["text"].as_str().unwrap()).unwrap();
-        mode(temp.0.join(FILE_NAME), 0o600);
-        let store = StateStore::new(temp.0.clone(), OperationPool::new());
-        match finish(store.load()).await.unwrap() {
-            StateLoad::Ok(keys) => {
-                assert_eq!(c["expected"]["ok"], true);
-                assert_eq!(
-                    keys.iter().cloned().collect::<Vec<_>>(),
-                    c["expected"]["disabled"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(text)
-                        .collect::<Vec<_>>()
-                );
-            }
-            StateLoad::Fail(problem) => {
-                assert_eq!(c["expected"]["ok"], false);
-                assert_eq!(problem, c["expected"]["problem"].as_str().unwrap());
-            }
-        }
-    }
-}
-#[tokio::test]
-async fn original_state_mutations_match_and_over_limit_is_unchanged() {
-    let f = fixture();
-    for c in f["stateMutations"].as_array().unwrap() {
-        let temp = Temp::new();
-        let before = c["before"]
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| c["before"].to_string());
-        fs::write(temp.0.join(FILE_NAME), before).unwrap();
-        mode(temp.0.join(FILE_NAME), 0o600);
-        let store = StateStore::new(temp.0.clone(), OperationPool::new());
-        let result = written(store.set_disabled(
-            text(&c["key"]),
-            c["disabled"].as_bool().unwrap(),
-            c["known"].as_array().unwrap().iter().map(text).collect(),
-        ))
-        .await;
-        if c["result"]["ok"] == true {
-            result.unwrap();
-        } else {
-            assert_eq!(result.unwrap_err(), StoreError::StateLimit);
-        }
-        let after: serde_json::Value =
+async fn current_state_read_write_reload_and_noop() {
+    let temp = Temp::new();
+    let store = StateStore::new(temp.0.clone(), OperationPool::new());
+    for disabled in [true, true, false] {
+        written(store.set_disabled("user:a".into(), disabled, vec!["user:a".into()]))
+            .await
+            .unwrap();
+        let StateLoad::Ok(keys) = finish(store.load()).await.unwrap() else {
+            panic!("load failed")
+        };
+        assert_eq!(keys.contains("user:a"), disabled);
+        let saved: serde_json::Value =
             serde_json::from_slice(&fs::read(temp.0.join(FILE_NAME)).unwrap()).unwrap();
-        assert_eq!(after, c["after"], "{}", c["name"]);
+        assert_eq!(saved["schema_version"], 1);
+        assert!(saved.get("version").is_none());
     }
+}
+#[tokio::test]
+async fn old_unknown_corrupt_bom_and_invalid_utf8_are_fail_closed_and_never_overwritten() {
+    for data in [
+        b"{".as_slice(),
+        br#"{"version":1,"disabled":["user:a"]}"#,
+        br#"{"schema_version":2,"disabled":[]}"#,
+        br#"{"schema_version":1,"disabled":["user:a","user:a"]}"#,
+        b"\xef\xbb\xbf{\"schema_version\":1,\"disabled\":[]}",
+        b"\xff",
+    ] {
+        let temp = Temp::new();
+        let file = temp.0.join(FILE_NAME);
+        fs::write(&file, data).unwrap();
+        mode(&file, 0o600);
+        let store = StateStore::new(temp.0.clone(), OperationPool::new());
+        assert!(matches!(
+            finish(store.load()).await.unwrap(),
+            StateLoad::Fail(_)
+        ));
+        assert_eq!(
+            written(store.set_disabled("user:a".into(), true, vec!["user:a".into()]))
+                .await
+                .unwrap_err(),
+            StoreError::StateInvalid
+        );
+        assert_eq!(fs::read(&file).unwrap(), data);
+    }
+}
+#[tokio::test]
+async fn over_limit_mutation_preserves_exact_existing_bytes() {
+    let temp = Temp::new();
+    let file = temp.0.join(FILE_NAME);
+    let known: Vec<String> = (0..=sodashitsu_extension_host::state::KEYS_MAX)
+        .map(|i| format!("user:a{i}"))
+        .collect();
+    let before =
+        serde_json::json!({"schema_version":1,"disabled":&known[..known.len()-1]}).to_string();
+    fs::write(&file, &before).unwrap();
+    mode(&file, 0o600);
+    let store = StateStore::new(temp.0.clone(), OperationPool::new());
+    assert_eq!(
+        written(store.set_disabled(known.last().unwrap().clone(), true, known))
+            .await
+            .unwrap_err(),
+        StoreError::StateLimit
+    );
+    assert_eq!(fs::read(&file).unwrap(), before.as_bytes());
 }
 #[tokio::test]
 async fn unreadable_is_preserved_and_missing_can_be_created_privately() {
@@ -82,7 +85,7 @@ async fn unreadable_is_preserved_and_missing_can_be_created_privately() {
         finish(store.load()).await.unwrap(),
         StateLoad::Ok(_)
     ));
-    let key = Utf16String::from("user:hello");
+    let key = String::from("user:hello");
     written(store.set_disabled(key.clone(), true, vec![key.clone()]))
         .await
         .unwrap();
@@ -114,13 +117,13 @@ async fn unreadable_is_preserved_and_missing_can_be_created_privately() {
 async fn invalid_keys_do_not_corrupt_valid_state() {
     let temp = Temp::new();
     let store = StateStore::new(temp.0.clone(), OperationPool::new());
-    let key = Utf16String::from("user:hello");
+    let key = String::from("user:hello");
     written(store.set_disabled(key.clone(), true, vec![key]))
         .await
         .unwrap();
     let before = fs::read(temp.0.join(FILE_NAME)).unwrap();
     assert_eq!(
-        written(store.set_disabled(Utf16String::from(""), true, vec![]))
+        written(store.set_disabled(String::new(), true, vec![]))
             .await
             .unwrap_err(),
         StoreError::InvalidInput
@@ -146,7 +149,7 @@ fn queued_state_write_keeps_clone_busy_until_cancelled_worker_returns() {
     let store = StateStore::new(temp.0.clone(), OperationPool::new());
     let clone = store.clone();
     runtime.block_on(async move {
-        let key = Utf16String::from("user:hello");
+        let key = String::from("user:hello");
         let op = store
             .set_disabled(key.clone(), true, vec![key.clone()])
             .unwrap();

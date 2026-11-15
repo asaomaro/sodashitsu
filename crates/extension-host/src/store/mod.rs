@@ -40,6 +40,7 @@ pub enum StoreError {
     ApprovalUnreadable,
     ApprovalFuture,
     StateUnreadable,
+    StateInvalid,
     LegacyOrderingRequired,
     InvalidInput,
     TooLarge,
@@ -62,13 +63,14 @@ impl std::fmt::Display for StoreError {
                 Self::Busy => "記録を書いている途中です。しばらくしてからもう一度試してください",
                 Self::ApprovalUnreadable => "承認の記録を読めないので、書き換えませんでした",
                 Self::ApprovalFuture => "新しい版が書いた承認の記録なので、書き換えませんでした",
+                Self::StateInvalid => "拡張の無効の記録が不正なので、書き換えませんでした",
                 Self::StateUnreadable => "拡張の無効の記録を読めないので、書き換えませんでした",
                 Self::LegacyOrderingRequired => {
                     "従来の時刻文字列の並べ替えが必要なので、承認の記録を書き換えませんでした"
                 }
                 Self::InvalidInput => "記録する値の形が正しくありません",
                 Self::TooLarge => "記録が保存できる大きさを超えるので、書き換えませんでした",
-                Self::StateLimit => "画面で無効にできる拡張は 256 件までです",
+                Self::StateLimit => "拡張の無効の記録が件数の上限を超えています",
                 Self::Persistence(_) => unreachable!(),
             }),
         }

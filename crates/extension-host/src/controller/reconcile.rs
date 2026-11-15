@@ -16,7 +16,6 @@ use sodashitsu_persist::{
     Kind,
     operation::{Operation, OperationPool, Outcome},
 };
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -65,7 +64,7 @@ impl Desired {
             .expect("project root constructed by bounded loader");
         let disabled = match state {
             StateLoad::Fail(_) => true,
-            StateLoad::Ok(keys) => keys.contains(&Utf16String::from(key.as_str())),
+            StateLoad::Ok(keys) => keys.contains(&key),
         };
         let decision = if !e.enabled || disabled {
             Decision::Disabled
@@ -609,7 +608,7 @@ impl Files {
             .ok_or(CheckError::Transient)?
         {
             StateLoad::Fail(_) => return Err(CheckError::Disabled),
-            StateLoad::Ok(keys) if keys.contains(&Utf16String::from(d.key.as_str())) => {
+            StateLoad::Ok(keys) if keys.contains(&d.key) => {
                 return Err(CheckError::Disabled);
             }
             _ => {}
