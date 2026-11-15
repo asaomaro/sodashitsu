@@ -13,3 +13,6 @@
 
 ## D3: CLI provider選択
 - reqwest通常OS verifierを維持するため、単一用途CLI processでring providerをexplicit installし失敗を成功扱いしない。serverはglobal providerに依存しないbuilder。platform verifierの不要な直接依存や独自trust実装を避ける。
+
+## D4: 実process TLS試験の配置
+- T2のactualprocess受入用scriptをscripts/smoke_server_tls.pyへ置き、debug binaryで確認。T3では同じscriptをrelease入口へ結線し重複した試験実装を作らない。調査A4の範囲内で追加探索なし。

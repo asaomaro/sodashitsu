@@ -1,4 +1,4 @@
-use sodashitsu_server::runtime::{Config, Error, Server};
+use sodashitsu_server::runtime::{Config, Error, Server, TlsConfig};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen LOOPBACK_IP:PORT]\n       soda token reset --state-dir ABS\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TUI and TLS/LAN are not implemented yet.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TLS is required for LAN; TUI is not implemented yet.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -25,6 +25,9 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     };
     let mut directory = None;
     let mut listen = None;
+    let mut certificate = None;
+    let mut private_key = None;
+    let mut hosts = Vec::new();
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
         let value = rest.next().ok_or(())?;
@@ -36,20 +39,40 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 .ok_or(())?
                 .parse::<SocketAddr>()
                 .map_err(|_| ())?;
-            if !address.ip().is_loopback() {
-                return Err(());
-            }
             listen = Some(address);
+        } else if serve && flag == "--tls-cert" && certificate.is_none() {
+            certificate = Some(PathBuf::from(value));
+        } else if serve && flag == "--tls-key" && private_key.is_none() {
+            private_key = Some(PathBuf::from(value));
+        } else if serve && flag == "--tls-host" && hosts.len() < 8 {
+            hosts.push(value.to_str().ok_or(())?.to_owned());
         } else {
             return Err(());
         }
     }
     let directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
+    let tls = match (certificate, private_key, hosts.is_empty()) {
+        (None, None, true) => None,
+        (Some(certificate), Some(private_key), false)
+            if certificate.is_absolute() && private_key.is_absolute() =>
+        {
+            Some(TlsConfig {
+                certificate,
+                private_key,
+                hosts,
+            })
+        }
+        _ => return Err(()),
+    };
+    let listen = listen.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap());
+    if tls.is_none() && !listen.ip().is_loopback() {
+        return Err(());
+    }
     Ok(if serve {
         Action::Serve(Config {
             state_dir: directory,
-            listen: listen.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()),
-            tls: None,
+            listen,
+            tls,
         })
     } else {
         Action::Reset(directory)

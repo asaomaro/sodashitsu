@@ -11,8 +11,8 @@
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（素材/IO所有、TCP/handshake/upgrade/停止、権限と非上書き）。scoped実HTTPS/WSSと異常素材/Host/Origin/stop/resource試験、existingserver回帰
-- [ ] T2: soda TLS起動設定とsodactl検証済HTTPS/明示CAを提供
-      対象: research A2/A3 bin/soda.rs parse/USAGE、sodactl/src/client.rs endpoint/request/run/main.rs USAGE、両CLI Cargo/lock、binary_args/server_client/currentConfig consumer
+- [x] T2: soda TLS起動設定とsodactl検証済HTTPS/明示CAを提供
+      対象: research A2/A3 bin/soda.rs parse/USAGE、sodactl/src/client.rs endpoint/request/run/main.rs USAGE、両CLI Cargo/lock、binary_args/server_client/currentConfig consumer、scripts/smoke_server_tls.py（T2実process試験、T3でrelease入口へ接続）
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（CLI入力/secret/certtrust/有限read、actualprocess）。hostname/CA負試験とplainloopback継続、currentCLI回帰

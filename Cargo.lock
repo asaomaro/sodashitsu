@@ -1790,10 +1790,12 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sodashitsu-domain",
  "sodashitsu-extension-host",
+ "sodashitsu-persist",
  "sodashitsu-protocol",
  "tokio",
  "url",

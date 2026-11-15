@@ -11,7 +11,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Usage: sodactl login|session|state|logout --url http://LOOPBACK:PORT\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,

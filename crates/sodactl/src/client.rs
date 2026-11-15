@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::{
     ffi::OsString,
     io::{self, Write},
+    path::PathBuf,
     time::Duration,
 };
 
@@ -38,8 +39,8 @@ fn valid_secret(value: &str) -> bool {
             .decode(value)
             .is_ok_and(|bytes| bytes.len() == 32 && URL_SAFE_NO_PAD.encode(bytes) == value)
 }
-fn endpoint(args: &[OsString]) -> Result<(String, Url), Failure> {
-    if args.len() != 3 || args[1] != "--url" {
+fn endpoint(args: &[OsString]) -> Result<(String, Url, Option<PathBuf>), Failure> {
+    if !matches!(args.len(), 3 | 5) || args[1] != "--url" {
         return Err(Failure::input(super::USAGE));
     }
     let command = args[0]
@@ -50,18 +51,17 @@ fn endpoint(args: &[OsString]) -> Result<(String, Url), Failure> {
     }
     let raw = args[2]
         .to_str()
-        .ok_or_else(|| Failure::input("invalid loopback URL"))?;
+        .ok_or_else(|| Failure::input("invalid server URL"))?;
     if raw.len() > 2048 || raw.chars().any(char::is_control) {
-        return Err(Failure::input("invalid loopback URL"));
+        return Err(Failure::input("invalid server URL"));
     }
-    let parsed = Url::parse(raw).map_err(|_| Failure::input("invalid loopback URL"))?;
+    let parsed = Url::parse(raw).map_err(|_| Failure::input("invalid server URL"))?;
     let loopback = match parsed.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         _ => false,
     };
-    if parsed.scheme() != "http"
-        || !loopback
+    if !(parsed.scheme() == "https" || parsed.scheme() == "http" && loopback)
         || !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.query().is_some()
@@ -70,10 +70,22 @@ fn endpoint(args: &[OsString]) -> Result<(String, Url), Failure> {
         || parsed.port_or_known_default() == Some(0)
     {
         return Err(Failure::input(
-            "expected an explicit loopback HTTP URL without credentials, query, fragment or path",
+            "expected HTTPS or loopback HTTP without credentials, query, fragment or path",
         ));
     }
-    Ok((command.into(), parsed))
+    let ca = if args.len() == 5 {
+        if args[3] != "--ca-file" || parsed.scheme() != "https" {
+            return Err(Failure::input(super::USAGE));
+        }
+        let path = PathBuf::from(&args[4]);
+        if !path.is_absolute() {
+            return Err(Failure::input("CA file must be absolute"));
+        }
+        Some(path)
+    } else {
+        None
+    };
+    Ok((command.into(), parsed, ca))
 }
 async fn body(mut response: Response) -> Result<Vec<u8>, Failure> {
     if response.status() == StatusCode::UNAUTHORIZED {
@@ -102,15 +114,60 @@ async fn body(mut response: Response) -> Result<Vec<u8>, Failure> {
 struct AuthResult {
     authenticated: bool,
 }
-async fn request(command: &str, base: Url) -> Result<String, Failure> {
-    let http = Client::builder()
+async fn certificates(path: PathBuf) -> Result<Vec<reqwest::Certificate>, Failure> {
+    use sodashitsu_persist::{
+        file::{self, BoundedFile, ReadPolicy},
+        operation::{OperationPool, Outcome},
+    };
+    let invalid = || Failure::input("invalid or unsafe CA file");
+    let pool = OperationPool::with_limit(2).map_err(|_| invalid())?;
+    let operation = pool
+        .start(Duration::from_secs(5), move |ctx| {
+            let file = BoundedFile::open(
+                ctx,
+                &path,
+                ReadPolicy {
+                    max_bytes: 256 * 1024,
+                    expected_uid: None,
+                    forbidden_mode: 0o022,
+                },
+            )?;
+            let before = file.metadata();
+            let bytes = file.read(ctx)?;
+            Ok((bytes, file::metadata(ctx, &path)? == before))
+        })
+        .map_err(|_| invalid())?;
+    let (bytes, unchanged) = match operation.wait().await {
+        Outcome::Finished(result) => result.map_err(|_| invalid())?,
+        Outcome::CommitInProgress(pending) => pending.wait().await.map_err(|_| invalid())?,
+        Outcome::Cancelled(monitor) | Outcome::TimedOut(monitor) => {
+            monitor.settled().await;
+            return Err(invalid());
+        }
+    };
+    if !unchanged {
+        return Err(invalid());
+    }
+    let certs = reqwest::Certificate::from_pem_bundle(&bytes).map_err(|_| invalid())?;
+    if certs.is_empty() {
+        return Err(invalid());
+    }
+    Ok(certs)
+}
+async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String, Failure> {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .map_err(|_| network())?;
+    let mut builder = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .timeout(Duration::from_secs(10))
-        .http1_only()
-        .build()
-        .map_err(|_| network())?;
+        .http1_only();
+    if let Some(path) = ca {
+        builder = builder.tls_certs_only(certificates(path).await?);
+    }
+    let http = builder.build().map_err(|_| network())?;
     let route = if command == "login" {
         "api/v1/login"
     } else if command == "logout" {
@@ -180,12 +237,12 @@ async fn request(command: &str, base: Url) -> Result<String, Failure> {
     }
 }
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
-    let (command, url) = endpoint(args)?;
+    let (command, url, ca) = endpoint(args)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| network())?;
-    let result = runtime.block_on(request(&command, url))?;
+    let result = runtime.block_on(request(&command, url, ca))?;
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "{result}").map_err(Failure::io)?;
     stdout.flush().map_err(Failure::io)

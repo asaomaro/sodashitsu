@@ -1,0 +1,5 @@
+   Compiling hyper-rustls v0.27.10
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+   Compiling reqwest v0.13.5
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.94s

@@ -209,3 +209,24 @@ fn oversized_declared_or_streamed_responses_are_closed_before_waiting_for_the_bo
         );
     }
 }
+
+#[test]
+fn tls_ca_options_are_explicit_bounded_and_cannot_disable_verification() {
+    for extra in [
+        vec!["--ca-file", "relative"],
+        vec!["--insecure", "true"],
+        vec!["--ca-file"],
+        vec!["--ca-file", "/tmp/absent", "--ca-file", "/tmp/absent"],
+    ] {
+        let mut args = vec!["state", "--url", "https://localhost:9"];
+        args.extend(extra);
+        assert_failure(
+            command()
+                .args(args)
+                .env("SODA_SESSION", "A".repeat(43))
+                .output()
+                .unwrap(),
+            2,
+        );
+    }
+}
