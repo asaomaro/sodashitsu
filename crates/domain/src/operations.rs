@@ -1,0 +1,389 @@
+//! Current native topology intents. Planning has no process or filesystem effects.
+use crate::*;
+use serde::{Deserialize, Deserializer, Serialize};
+use uuid::Uuid;
+
+fn id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Uuid, D::Error> {
+    let text = String::deserialize(d)?;
+    let value = Uuid::parse_str(&text).map_err(serde::de::Error::custom)?;
+    if value.is_nil() || value.to_string() != text {
+        return Err(serde::de::Error::custom("expected canonical nonnil UUID"));
+    }
+    Ok(value)
+}
+fn optional_id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Uuid>, D::Error> {
+    #[derive(Deserialize)]
+    struct Id(#[serde(deserialize_with = "id")] Uuid);
+    Ok(Option::<Id>::deserialize(d)?.map(|v| v.0))
+}
+fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(d)
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Edit {
+    AddTab {
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+        cwd: String,
+        shell: String,
+    },
+    SplitPane {
+        #[serde(deserialize_with = "id")]
+        pane_id: Uuid,
+        direction: Direction,
+        ratio: f64,
+        cwd: String,
+        shell: String,
+    },
+    ClosePane {
+        #[serde(deserialize_with = "id")]
+        pane_id: Uuid,
+    },
+    CloseTab {
+        #[serde(deserialize_with = "id")]
+        tab_id: Uuid,
+    },
+    FocusPane {
+        #[serde(deserialize_with = "id")]
+        pane_id: Uuid,
+    },
+    RenameTab {
+        #[serde(deserialize_with = "id")]
+        tab_id: Uuid,
+        label: String,
+    },
+    RenamePane {
+        #[serde(deserialize_with = "id")]
+        pane_id: Uuid,
+        #[serde(deserialize_with = "nullable_text")]
+        label: Option<String>,
+    },
+    MoveTab {
+        #[serde(deserialize_with = "id")]
+        tab_id: Uuid,
+        #[serde(deserialize_with = "optional_id")]
+        before_id: Option<Uuid>,
+    },
+    ResizeSplit {
+        #[serde(deserialize_with = "id")]
+        split_id: Uuid,
+        ratio: f64,
+    },
+    ZoomPane {
+        #[serde(deserialize_with = "id")]
+        pane_id: Uuid,
+        enabled: bool,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditError {
+    InvalidInput,
+    NotFound,
+    Limit,
+    Entropy,
+}
+impl From<Error> for EditError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::LimitExceeded => Self::Limit,
+            Error::Entropy => Self::Entropy,
+            _ => Self::InvalidInput,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum EditOutcome {
+    Tab { tab_id: Uuid, pane_id: Uuid },
+    Split { pane_id: Uuid, split_id: Uuid },
+    Closed { closed: bool },
+    Updated { updated: bool },
+}
+pub struct Change {
+    pub document: SessionDocument,
+    pub added: Vec<Pane>,
+    pub removed: Vec<Uuid>,
+    pub outcome: EditOutcome,
+}
+type EditResult<T> = std::result::Result<T, EditError>;
+fn pane_at(s: &Snapshot, id: Uuid) -> EditResult<(usize, usize, usize)> {
+    for (w, workspace) in s.workspaces.iter().enumerate() {
+        for (t, tab) in workspace.tabs.iter().enumerate() {
+            if let Some(p) = tab.panes.iter().position(|pane| pane.id == id) {
+                return Ok((w, t, p));
+            }
+        }
+    }
+    Err(EditError::NotFound)
+}
+fn tab_at(s: &Snapshot, id: Uuid) -> EditResult<(usize, usize)> {
+    s.workspaces
+        .iter()
+        .enumerate()
+        .find_map(|(w, workspace)| {
+            workspace
+                .tabs
+                .iter()
+                .position(|tab| tab.id == id)
+                .map(|t| (w, t))
+        })
+        .ok_or(EditError::NotFound)
+}
+fn set_focus(s: &mut Snapshot, w: usize, t: usize, pane_id: Uuid) {
+    let workspace = &mut s.workspaces[w];
+    workspace.active_tab_id = workspace.tabs[t].id;
+    let tab = &mut workspace.tabs[t];
+    tab.focused_pane_id = pane_id;
+    if tab.zoomed_pane_id.is_some_and(|id| id != pane_id) {
+        tab.zoomed_pane_id = None;
+    }
+    s.focus = Some(Focus {
+        workspace_id: workspace.id,
+        tab_id: tab.id,
+        pane_id,
+    });
+}
+fn repair_focus(s: &mut Snapshot) {
+    let Some(focus) = &s.focus else {
+        return;
+    };
+    let Some(workspace) = s.workspaces.iter().find(|w| w.id == focus.workspace_id) else {
+        s.focus = None;
+        return;
+    };
+    let tab = workspace
+        .tabs
+        .iter()
+        .find(|t| t.id == workspace.active_tab_id)
+        .expect("active tab");
+    s.focus = Some(Focus {
+        workspace_id: workspace.id,
+        tab_id: tab.id,
+        pane_id: tab.focused_pane_id,
+    });
+}
+fn remove_tab(s: &mut Snapshot, w: usize, t: usize) -> Vec<Uuid> {
+    let workspace = &mut s.workspaces[w];
+    let tab = workspace.tabs.remove(t);
+    if workspace.tabs.is_empty() {
+        s.workspaces.remove(w);
+    } else if workspace.active_tab_id == tab.id {
+        workspace.active_tab_id = workspace.tabs[0].id;
+    }
+    tab.panes.into_iter().map(|p| p.id).collect()
+}
+fn first_pane(node: &Layout) -> Uuid {
+    match node {
+        Layout::Pane { pane_id } => *pane_id,
+        Layout::Split { first, .. } => first_pane(first),
+    }
+}
+fn remove_leaf(node: Layout, target: Uuid) -> Option<Layout> {
+    match node {
+        Layout::Pane { pane_id } => (pane_id != target).then_some(Layout::Pane { pane_id }),
+        Layout::Split {
+            id,
+            direction,
+            ratio,
+            first,
+            second,
+        } => match (remove_leaf(*first, target), remove_leaf(*second, target)) {
+            (Some(first), Some(second)) => Some(Layout::Split {
+                id,
+                direction,
+                ratio,
+                first: Box::new(first),
+                second: Box::new(second),
+            }),
+            (sibling, None) | (None, sibling) => sibling,
+        },
+    }
+}
+fn split_leaf(
+    node: &mut Layout,
+    target: Uuid,
+    added: Uuid,
+    split_id: Uuid,
+    direction: Direction,
+    ratio: f64,
+) -> bool {
+    match node {
+        Layout::Pane { pane_id } if *pane_id == target => {
+            *node = Layout::Split {
+                id: split_id,
+                direction,
+                ratio,
+                first: Box::new(Layout::Pane { pane_id: target }),
+                second: Box::new(Layout::Pane { pane_id: added }),
+            };
+            true
+        }
+        Layout::Split { first, second, .. } => {
+            split_leaf(first, target, added, split_id, direction, ratio)
+                || split_leaf(second, target, added, split_id, direction, ratio)
+        }
+        _ => false,
+    }
+}
+fn resize(node: &mut Layout, target: Uuid, value: f64) -> bool {
+    match node {
+        Layout::Split {
+            id,
+            ratio,
+            first,
+            second,
+            ..
+        } => {
+            if *id == target {
+                *ratio = value;
+                true
+            } else {
+                resize(first, target, value) || resize(second, target, value)
+            }
+        }
+        _ => false,
+    }
+}
+impl SessionDocument {
+    pub fn plan(&self, edit: Edit, saved_ms: u64) -> EditResult<Change> {
+        let mut s = self.snapshot().clone();
+        s.saved_ms = saved_ms;
+        let mut added = vec![];
+        let mut removed = vec![];
+        let mut outcome = EditOutcome::Updated { updated: true };
+        match edit {
+            Edit::AddTab {
+                workspace_id,
+                cwd,
+                shell,
+            } => {
+                let w = s
+                    .workspaces
+                    .iter()
+                    .position(|w| w.id == workspace_id)
+                    .ok_or(EditError::NotFound)?;
+                let mut single = Workspace::single(cwd, shell)?;
+                let tab = single.tabs.remove(0);
+                let pane_id = tab.focused_pane_id;
+                outcome = EditOutcome::Tab {
+                    tab_id: tab.id,
+                    pane_id,
+                };
+                added.push(tab.panes[0].clone());
+                s.workspaces[w].tabs.push(tab);
+                let t = s.workspaces[w].tabs.len() - 1;
+                set_focus(&mut s, w, t, pane_id);
+            }
+            Edit::SplitPane {
+                pane_id,
+                direction,
+                ratio,
+                cwd,
+                shell,
+            } => {
+                let (w, t, _) = pane_at(&s, pane_id)?;
+                let pane = Pane {
+                    id: new_id()?,
+                    label: None,
+                    cwd,
+                    shell,
+                };
+                let split_id = new_id()?;
+                let tab = &mut s.workspaces[w].tabs[t];
+                assert!(split_leaf(
+                    &mut tab.layout,
+                    pane_id,
+                    pane.id,
+                    split_id,
+                    direction,
+                    ratio
+                ));
+                tab.zoomed_pane_id = None;
+                tab.panes.push(pane.clone());
+                set_focus(&mut s, w, t, pane.id);
+                outcome = EditOutcome::Split {
+                    pane_id: pane.id,
+                    split_id,
+                };
+                added.push(pane);
+            }
+            Edit::ClosePane { pane_id } => {
+                let (w, t, p) = pane_at(&s, pane_id)?;
+                if s.workspaces[w].tabs[t].panes.len() == 1 {
+                    removed = remove_tab(&mut s, w, t);
+                } else {
+                    let tab = &mut s.workspaces[w].tabs[t];
+                    tab.layout = remove_leaf(tab.layout.clone(), pane_id).expect("remaining leaf");
+                    tab.panes.remove(p);
+                    if tab.focused_pane_id == pane_id {
+                        tab.focused_pane_id = first_pane(&tab.layout);
+                    }
+                    tab.zoomed_pane_id = None;
+                    removed.push(pane_id);
+                }
+                repair_focus(&mut s);
+                outcome = EditOutcome::Closed { closed: true };
+            }
+            Edit::CloseTab { tab_id } => {
+                let (w, t) = tab_at(&s, tab_id)?;
+                removed = remove_tab(&mut s, w, t);
+                repair_focus(&mut s);
+                outcome = EditOutcome::Closed { closed: true };
+            }
+            Edit::FocusPane { pane_id } => {
+                let (w, t, _) = pane_at(&s, pane_id)?;
+                set_focus(&mut s, w, t, pane_id);
+            }
+            Edit::RenameTab { tab_id, label } => {
+                let (w, t) = tab_at(&s, tab_id)?;
+                s.workspaces[w].tabs[t].label = label;
+            }
+            Edit::RenamePane { pane_id, label } => {
+                let (w, t, p) = pane_at(&s, pane_id)?;
+                s.workspaces[w].tabs[t].panes[p].label = label;
+            }
+            Edit::MoveTab { tab_id, before_id } => {
+                let (w, t) = tab_at(&s, tab_id)?;
+                if before_id == Some(tab_id) {
+                    return Err(EditError::InvalidInput);
+                }
+                let tabs = &mut s.workspaces[w].tabs;
+                if let Some(anchor) = before_id
+                    && !tabs.iter().any(|tab| tab.id == anchor)
+                {
+                    return Err(EditError::NotFound);
+                }
+                let tab = tabs.remove(t);
+                let before = before_id
+                    .and_then(|id| tabs.iter().position(|t| t.id == id))
+                    .unwrap_or(tabs.len());
+                tabs.insert(before, tab);
+            }
+            Edit::ResizeSplit { split_id, ratio } => {
+                if !s.workspaces.iter_mut().any(|w| {
+                    w.tabs
+                        .iter_mut()
+                        .any(|t| resize(&mut t.layout, split_id, ratio))
+                }) {
+                    return Err(EditError::NotFound);
+                }
+            }
+            Edit::ZoomPane { pane_id, enabled } => {
+                let (w, t, _) = pane_at(&s, pane_id)?;
+                if enabled {
+                    set_focus(&mut s, w, t, pane_id);
+                    s.workspaces[w].tabs[t].zoomed_pane_id = Some(pane_id);
+                } else if s.workspaces[w].tabs[t].zoomed_pane_id == Some(pane_id) {
+                    s.workspaces[w].tabs[t].zoomed_pane_id = None;
+                }
+            }
+        }
+        Ok(Change {
+            document: SessionDocument::new(s)?,
+            added,
+            removed,
+            outcome,
+        })
+    }
+}

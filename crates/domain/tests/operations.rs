@@ -1,0 +1,354 @@
+use sodashitsu_domain::*;
+use uuid::Uuid;
+fn initial() -> (SessionDocument, Uuid, Uuid, Uuid) {
+    let w = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let (wid, tid, pid) = (w.id, w.active_tab_id, w.tabs[0].focused_pane_id);
+    let mut s = Snapshot::empty(0);
+    s.workspaces.push(w);
+    s.focus = Some(Focus {
+        workspace_id: wid,
+        tab_id: tid,
+        pane_id: pid,
+    });
+    (SessionDocument::new(s).unwrap(), wid, tid, pid)
+}
+fn split(doc: &SessionDocument, pane_id: Uuid, direction: Direction) -> Change {
+    doc.plan(
+        Edit::SplitPane {
+            pane_id,
+            direction,
+            ratio: 0.4,
+            cwd: "/tmp".into(),
+            shell: "/bin/sh".into(),
+        },
+        1,
+    )
+    .unwrap()
+}
+fn add(doc: &SessionDocument, workspace_id: Uuid) -> Change {
+    doc.plan(
+        Edit::AddTab {
+            workspace_id,
+            cwd: "/tmp".into(),
+            shell: "/bin/sh".into(),
+        },
+        2,
+    )
+    .unwrap()
+}
+fn tab(doc: &SessionDocument) -> &Tab {
+    &doc.snapshot().workspaces[0].tabs[0]
+}
+fn apply(doc: &SessionDocument, edit: Edit) -> SessionDocument {
+    doc.plan(edit, 9).unwrap().document
+}
+#[test]
+fn nested_close_preserves_sibling_identity_and_background_focus() {
+    let (original, wid, tid, p1) = initial();
+    let first = split(&original, p1, Direction::Right);
+    let p2 = first.added[0].id;
+    let outer = tab(&first.document).layout.clone();
+    let second = split(&first.document, p2, Direction::Down);
+    let p3 = second.added[0].id;
+    assert_ne!(p1, p2);
+    assert_ne!(p2, p3);
+    assert_eq!(
+        tab(&original).panes.len(),
+        1,
+        "planning cannot mutate source"
+    );
+    let background = add(&second.document, wid);
+    let focus = background.document.snapshot().focus.clone();
+    let result = background
+        .document
+        .plan(Edit::ClosePane { pane_id: p2 }, 4)
+        .unwrap();
+    assert_eq!(result.removed, vec![p2]);
+    assert_eq!(
+        result.document.snapshot().focus,
+        focus,
+        "background close must not steal focus"
+    );
+    match (&outer, &tab(&result.document).layout) {
+        (
+            Layout::Split {
+                id: a,
+                first: af,
+                ratio: ar,
+                ..
+            },
+            Layout::Split {
+                id: b,
+                first: bf,
+                second,
+                ratio: br,
+                ..
+            },
+        ) => {
+            assert_eq!((a, af, ar), (b, bf, br));
+            assert_eq!(**second, Layout::Pane { pane_id: p3 });
+        }
+        _ => panic!("expected preserved outer split"),
+    }
+    let focused = apply(&result.document, Edit::FocusPane { pane_id: p3 });
+    let closed = apply(&focused, Edit::ClosePane { pane_id: p3 });
+    assert_eq!(tab(&closed).layout, Layout::Pane { pane_id: p1 });
+    assert_eq!(
+        closed.snapshot().focus,
+        Some(Focus {
+            workspace_id: wid,
+            tab_id: tid,
+            pane_id: p1
+        })
+    );
+    assert!(SessionDocument::parse(&closed.to_json().unwrap()).is_ok());
+}
+#[test]
+fn cascade_closes_exact_process_set_without_recreating_workspace() {
+    let (doc, wid, _, p1) = initial();
+    let c = split(&doc, p1, Direction::Right);
+    let p2 = c.added[0].id;
+    let a = add(&c.document, wid);
+    let new_tab = a.document.snapshot().workspaces[0].active_tab_id;
+    let final_pane = a.added[0].id;
+    let closed = a
+        .document
+        .plan(
+            Edit::CloseTab {
+                tab_id: tab(&doc).id,
+            },
+            5,
+        )
+        .unwrap();
+    assert_eq!(closed.removed, vec![p1, p2]);
+    assert_eq!(
+        closed.document.snapshot().workspaces[0].active_tab_id,
+        new_tab
+    );
+    assert_eq!(
+        closed.document.snapshot().focus.as_ref().unwrap().pane_id,
+        final_pane
+    );
+    let final_close = closed
+        .document
+        .plan(
+            Edit::ClosePane {
+                pane_id: final_pane,
+            },
+            6,
+        )
+        .unwrap();
+    assert!(final_close.document.snapshot().workspaces.is_empty());
+    assert!(final_close.document.snapshot().focus.is_none());
+    assert_eq!(final_close.removed, vec![final_pane]);
+}
+#[test]
+fn focus_zoom_names_ratio_and_relative_order_are_current_intents() {
+    let (doc, wid, t1, p1) = initial();
+    let c = split(&doc, p1, Direction::Down);
+    let p2 = c.added[0].id;
+    let split_id = match tab(&c.document).layout {
+        Layout::Split { id, .. } => id,
+        _ => unreachable!(),
+    };
+    let zoom = apply(
+        &c.document,
+        Edit::ZoomPane {
+            pane_id: p1,
+            enabled: true,
+        },
+    );
+    assert_eq!(tab(&zoom).zoomed_pane_id, Some(p1));
+    let no_op = apply(
+        &zoom,
+        Edit::ZoomPane {
+            pane_id: p2,
+            enabled: false,
+        },
+    );
+    assert_eq!(tab(&no_op).zoomed_pane_id, Some(p1));
+    let focus = apply(&no_op, Edit::FocusPane { pane_id: p2 });
+    assert_eq!(tab(&focus).zoomed_pane_id, None);
+    let named = apply(
+        &focus,
+        Edit::RenamePane {
+            pane_id: p2,
+            label: Some("作業😀".into()),
+        },
+    );
+    assert_eq!(tab(&named).panes[1].label.as_deref(), Some("作業😀"));
+    let named = apply(
+        &named,
+        Edit::RenameTab {
+            tab_id: t1,
+            label: "端末".into(),
+        },
+    );
+    assert_eq!(tab(&named).label, "端末");
+    let resized = apply(
+        &named,
+        Edit::ResizeSplit {
+            split_id,
+            ratio: 0.7,
+        },
+    );
+    assert!(matches!(
+        tab(&resized).layout,
+        Layout::Split { ratio: 0.7, .. }
+    ));
+    let a = add(&resized, wid);
+    let t2 = a.document.snapshot().workspaces[0].active_tab_id;
+    let b = add(&a.document, wid);
+    let t3 = b.document.snapshot().workspaces[0].active_tab_id;
+    let moved = apply(
+        &b.document,
+        Edit::MoveTab {
+            tab_id: t3,
+            before_id: Some(t1),
+        },
+    );
+    assert_eq!(
+        moved.snapshot().workspaces[0]
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
+        vec![t3, t1, t2]
+    );
+    assert_eq!(moved.snapshot().focus, b.document.snapshot().focus);
+    let moved = apply(
+        &moved,
+        Edit::MoveTab {
+            tab_id: t3,
+            before_id: None,
+        },
+    );
+    assert_eq!(
+        moved.snapshot().workspaces[0]
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
+        vec![t1, t2, t3]
+    );
+}
+#[test]
+fn invalid_edits_never_change_source_or_bypass_domain_budgets() {
+    let (doc, _, tab_id, pane_id) = initial();
+    let bytes = doc.to_json().unwrap();
+    for ratio in [0.0, 1.0, -0.1, f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            doc.plan(
+                Edit::SplitPane {
+                    pane_id,
+                    direction: Direction::Right,
+                    ratio,
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into()
+                },
+                1
+            ),
+            Err(EditError::InvalidInput)
+        ));
+    }
+    assert!(matches!(
+        doc.plan(
+            Edit::RenameTab {
+                tab_id,
+                label: "\0".into()
+            },
+            0
+        ),
+        Err(EditError::InvalidInput)
+    ));
+    assert!(matches!(
+        doc.plan(
+            Edit::RenamePane {
+                pane_id,
+                label: Some("a".repeat(MAX_TEXT_BYTES + 1))
+            },
+            0
+        ),
+        Err(EditError::Limit)
+    ));
+    assert!(matches!(
+        doc.plan(
+            Edit::MoveTab {
+                tab_id,
+                before_id: Some(tab_id)
+            },
+            0
+        ),
+        Err(EditError::InvalidInput)
+    ));
+    assert!(matches!(
+        doc.plan(
+            Edit::MoveTab {
+                tab_id,
+                before_id: Some(new_id().unwrap())
+            },
+            0
+        ),
+        Err(EditError::NotFound)
+    ));
+    assert!(matches!(
+        doc.plan(
+            Edit::ClosePane {
+                pane_id: Uuid::nil()
+            },
+            0
+        ),
+        Err(EditError::NotFound)
+    ));
+    let mut nested = doc.clone();
+    for _ in 1..MAX_LAYOUT_DEPTH {
+        nested = split(&nested, pane_id, Direction::Right).document;
+    }
+    assert!(matches!(
+        nested.plan(
+            Edit::SplitPane {
+                pane_id,
+                direction: Direction::Down,
+                ratio: 0.5,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into()
+            },
+            1
+        ),
+        Err(EditError::Limit)
+    ));
+    assert_eq!(doc.to_json().unwrap(), bytes);
+}
+#[test]
+fn wire_requires_exact_fields_and_canonical_identifiers() {
+    let p = new_id().unwrap().to_string();
+    let valid = serde_json::json!({"op":"move_tab","tab_id":p,"before_id":null});
+    assert!(serde_json::from_value::<Edit>(valid.clone()).is_ok());
+    for text in [
+        p.to_uppercase(),
+        p.replace('-', ""),
+        Uuid::nil().to_string(),
+    ] {
+        let mut bad = valid.clone();
+        bad["tab_id"] = text.into();
+        assert!(serde_json::from_value::<Edit>(bad).is_err());
+    }
+    for key in ["before_id", "tab_id", "op"] {
+        let mut bad = valid.clone();
+        bad.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<Edit>(bad).is_err());
+    }
+    let mut extra = valid;
+    extra["unknown"] = true.into();
+    assert!(serde_json::from_value::<Edit>(extra).is_err());
+    assert!(
+        serde_json::from_value::<Edit>(serde_json::json!({"op":"rename_pane","pane_id":p}))
+            .is_err()
+    );
+    assert!(
+        serde_json::from_value::<Edit>(
+            serde_json::json!({"op":"rename_pane","pane_id":p,"label":null})
+        )
+        .is_ok()
+    );
+}

@@ -1,5 +1,7 @@
 //! Current native core session model. Validation never starts processes or performs IO.
 mod model;
+mod operations;
+pub use operations::{Change, Edit, EditError, EditOutcome};
 mod validate;
 pub use model::*;
 use serde::{Deserialize, Serialize};
