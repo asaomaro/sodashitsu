@@ -17,3 +17,15 @@ T4 R2: 指摘0件。修正後の拡張browser7件成功、既存27件は直前�
 
 T5のroot回帰補正: 背景readのdisabledと消える確定/結果buttonの焦点喪失を実browserで検出。修正3箇所の負対照3件失敗/厳密復元/正対照成功。取消後の元actionへのfocusもキーボード試験で検出し、該当分岐だけ戻した負対照失敗/厳密復元/正対照成功。重要taskcheck対象へ昇格。
 T5 R1: 指摘0件。製品focus補正/追加競合・keyboard試験/利用者文書とdeadlineを独立点検。修正後の拡張browser13件成功。外部committed18smokeはtest工程のゲートとして実行する（D16）。
+
+cross R1: 指摘0件。core same-lock候補/完了時刻→live同session grant→awaitなしqueue/journal受理→typed record照合→Vue close/logout/epoch/既知IDreadの横断不変条件を独立点検。
+
+## 最終レビュー R1
+新規context `/root/extension_controls_final` がbase669c513→bd373d1の全体を要件/価値/正確性/保守/規約と実証跡で点検。外部一次照合・編集・state変更・試験再実行は委譲していない。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+未解決must/should/nitなし。全14AC成立。親T7/T13と正式性能/他OS等の未完了scopeは残す。

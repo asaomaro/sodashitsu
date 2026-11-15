@@ -35,22 +35,22 @@
 full/autonomous aidev、状態/認証/保存/プロトコルtaskは独立taskcheck、全体crossとfresh final。各task local commit、親全task完了までpushなし。最初から新規current専用。登録数・本文・結果・log・保存待ち・状態確認・retained結果を有限にする。authorityはeffect ownerで確認し、accepted操作/IO/失効の所有をcaller取消と分離する。別プロセスはOS sandboxではない。元repo/参照repo/稼働server/実stateは不変更。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 隔離serverと実Node/native登録を入力に、画面がscope/root/key/実行状態/run/終了/問題を表示し、完全な登録内容を確認できる。
-- [ ] AC2: 上限付きlogと現在状態の更新が読め、管理画面を閉じると不要な観測を停止する。読取だけで設定再読込やrun置換を起こさない。
-- [ ] AC3: 認可された画面の有効/無効操作が現在形式へ保存され、失効/子回収と通常restart後の状態へ反映する。projectの未承認状態を有効化だけで回避しない。
-- [ ] AC4: root/実行先/引数/cwd/allow等の完全な登録とdigestを確認してから承認・拒否でき、対象変更・古いdigest・別root・別keyでは誤った起動許可を保存しない。
-- [ ] AC5: 承認取り消しで対象runの権限を失効・回収し、再読込/サーバ再起動後も未承認である。他root/他runへ影響しない。
-- [ ] AC6: 明示reload/restartの画面操作が現在APIの結果と対象runを表示し、busy/失敗/古い対象を診断する。受理済み不明の操作を自動再送しない。
-- [ ] AC7: 未認証/失効session、存在しない/閉じた/別sessionの画面接続、不正Origin/Host、入力上限/不正shapeを拒否し、拡張自身や架空IDで永続変更の画面権限を得られない。
-- [ ] AC8: accepted保存のcaller取消・接続切断・保存中shutdown・IO失敗でもowner/lease/失効intentと結果確認を保ち、確定/失敗/不明を区別する。結果確認とretentionも有界。
-- [ ] AC9: Rust/Vue scoped検証、実HTTP/NDJSON、キーボード/実browserと既存機能の関係E2E、committed外部worktree smoke、fresh finalと必要な修正再reviewを通す。
+- [x] AC1: 隔離serverと実Node/native登録を入力に、画面がscope/root/key/実行状態/run/終了/問題を表示し、完全な登録内容を確認できる。
+- [x] AC2: 上限付きlogと現在状態の更新が読め、管理画面を閉じると不要な観測を停止する。読取だけで設定再読込やrun置換を起こさない。
+- [x] AC3: 認可された画面の有効/無効操作が現在形式へ保存され、失効/子回収と通常restart後の状態へ反映する。projectの未承認状態を有効化だけで回避しない。
+- [x] AC4: root/実行先/引数/cwd/allow等の完全な登録とdigestを確認してから承認・拒否でき、対象変更・古いdigest・別root・別keyでは誤った起動許可を保存しない。
+- [x] AC5: 承認取り消しで対象runの権限を失効・回収し、再読込/サーバ再起動後も未承認である。他root/他runへ影響しない。
+- [x] AC6: 明示reload/restartの画面操作が現在APIの結果と対象runを表示し、busy/失敗/古い対象を診断する。受理済み不明の操作を自動再送しない。
+- [x] AC7: 未認証/失効session、存在しない/閉じた/別sessionの画面接続、不正Origin/Host、入力上限/不正shapeを拒否し、拡張自身や架空IDで永続変更の画面権限を得られない。
+- [x] AC8: accepted保存のcaller取消・接続切断・保存中shutdown・IO失敗でもowner/lease/失効intentと結果確認を保ち、確定/失敗/不明を区別する。結果確認とretentionも有界。
+- [x] AC9: Rust/Vue scoped検証、実HTTP/NDJSON、キーボード/実browserと既存機能の関係E2E、committed外部worktree smoke、fresh finalと必要な修正再reviewを通す。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: 拡張管理の入口から一覧を開け、閉じる/Escapeで戻る。詳細/log/承認確認も同じ管理導線内で開閉できる。未確定の確認は閉じると破棄する。
-- [ ] AC-I2 確定/取り消し: 承認/拒否/取り消しや有効変更を対象と内容を確認して確定し、確定前の取消は保存しない。受理後は進行中/結果不明を明示し、画面を閉じることを取消成功と表示しない。
-- [ ] AC-I3 キーボード: 開く→登録選択→詳細/log/変更確認→確定/取消→戻るをTab/Shift+Tab/Enter/Space/Escapeで操作できる。
-- [ ] AC-I4 focus: 開いたら管理画面内、閉じたら元の入口へ戻す。確認から戻ると同じ登録の操作へ戻し、対象消滅時は管理内の安全な位置。遅い結果/更新で新しいfocusを奪わない。
-- [ ] AC-I5 入力所有: 管理画面上のキー/ホイールを背面の端末へ漏らさず、狭い画面でも本文/操作へ到達できる。既存workspaceの確認・再接続・pane選択のfocusを退行させない。
+- [x] AC-I1 開く/閉じる: 拡張管理の入口から一覧を開け、閉じる/Escapeで戻る。詳細/log/承認確認も同じ管理導線内で開閉できる。未確定の確認は閉じると破棄する。
+- [x] AC-I2 確定/取り消し: 承認/拒否/取り消しや有効変更を対象と内容を確認して確定し、確定前の取消は保存しない。受理後は進行中/結果不明を明示し、画面を閉じることを取消成功と表示しない。
+- [x] AC-I3 キーボード: 開く→登録選択→詳細/log/変更確認→確定/取消→戻るをTab/Shift+Tab/Enter/Space/Escapeで操作できる。
+- [x] AC-I4 focus: 開いたら管理画面内、閉じたら元の入口へ戻す。確認から戻ると同じ登録の操作へ戻し、対象消滅時は管理内の安全な位置。遅い結果/更新で新しいfocusを奪わない。
+- [x] AC-I5 入力所有: 管理画面上のキー/ホイールを背面の端末へ漏らさず、狭い画面でも本文/操作へ到達できる。既存workspaceの確認・再接続・pane選択のfocusを退行させない。
 
 ## 未確定事項 / 確認したいこと
 researchで実在画面の認証/接続capability、controllerのscreen/write ticket/失効境界、現在UIのdialog/focusと観測APIを一次codeから確認する。管理操作の結果保持と確認の粒度をdesignで確定する。既存の明示承認/隔離state/自律継続方針の範囲で進め、利用者判断が本当に必要な時だけ確認する。

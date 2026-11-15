@@ -101,3 +101,8 @@
 - 決定: 確認のactionから現在表示中の同じ操作buttonへ戻す。対象や操作buttonが消えた場合だけheadingへfallback。過去のDOM nodeを無理に復元しない。
 - 理由・代替案: Enter/Space/Tab/Shift+Tab/Escapeで操作を継続でき、古いfocus intentで新しいfocusを奪わない。
 - 影響: 実browser失敗、focus復元の該当選択分岐だけを戻したVue/Rust再buildの負対照失敗、厳密復元・再build正対照成功を保存。T5の予期しない探索は背景loadingと消える確定/結果buttonの2箇所（work累計5）。当初25files見込からfixture共有・既存端末fixture補正・dist/設定入口を含め約33product filesへ増えたが、新しい機能scopeは追加せず各重要taskを独立点検・local commitで分けた。以後の登録編集/package/serviceは別leafに残す。
+
+## D18: test-resultの原ログを無改変で残す
+- 背景: Playwright原出力の行末spaceをtest-resultのfenceへそのまま収録し、着地前diff checkが検出した。
+- 決定: 既存workと同じく、このworkのtest-result.mdだけにwhitespace attributeを設定し、原ログは切り詰めない。
+- 影響: 製品コード/試験結果は不変更。全体globの例外やsourceの警告抑制は追加しない。
