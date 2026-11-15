@@ -20,8 +20,8 @@ model current/Unicode/合計/他Entry、実fileのstable read・pinned child・n
   依存: T1
   AC: AC1, AC3, AC5, AC7, AC8
   検証: 同descriptor read前後metadata、変化拒否、context/basename、child missing/create0700、既存mode不変更、symlink/非dir/uid/mode/parent差替え、cancel/no IO継続。重要taskcheck後commit。
-- [ ] T3: 条件付きatomic commitとCreateOnlyを提供する
-  対象: 親research A2 `crates/persist/src/atomic.rs::PreparedWrite`、`crates/persist/src/error.rs::Kind`、`crates/persist/tests/atomic.rs`
+- [x] T3: 条件付きatomic commitとCreateOnlyを提供する
+  対象: 親research A2 `crates/persist/src/atomic.rs::PreparedWrite`、`crates/persist/src/error.rs::Kind`、`operation.rs::Context`の確実なno-effect分類、`crates/persist/tests/atomic.rs`
   依存: T2
   AC: AC2, AC3, AC7, AC8
   検証: 実prepare後check失敗/effect none、check後新規file出現のno-replace、旧無条件replace/lease/cancel/commit-in-progress/temp/cleanup保持、unsupported backendの拒否。重要taskcheck後commit。

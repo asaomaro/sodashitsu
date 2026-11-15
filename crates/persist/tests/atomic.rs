@@ -171,3 +171,137 @@ async fn cleanup_error_after_rename_keeps_replaced_effect_and_foreign_entry() {
         .unwrap();
     assert_eq!(fs::read(tmp.join("foreign")).unwrap(), b"keep");
 }
+
+#[tokio::test]
+async fn guarded_commit_preserves_a_manually_changed_target_on_condition_failure() {
+    use sodashitsu_persist::{Error, Stage, atomic::CommitMode};
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::write(root.join("state"), b"before").unwrap();
+    let error = run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"replacement")?;
+        fs::write(root.join("state"), b"manual").unwrap();
+        write.commit_with_check(ctx, None, CommitMode::Replace, || {
+            if fs::read(root.join("state")).unwrap() != b"before" {
+                return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
+            }
+            Ok(())
+        })
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, Kind::ConditionChanged);
+    assert_eq!(error.effect, TargetEffect::None);
+    assert!(!error.cleanup_incomplete);
+    assert_eq!(fs::read(temp.0.join("state")).unwrap(), b"manual");
+    assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+}
+#[cfg(target_env = "gnu")]
+#[tokio::test]
+async fn create_only_publishes_private_bytes_and_never_replaces_a_late_foreign_file() {
+    use sodashitsu_persist::atomic::CommitMode;
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        PreparedWrite::prepare(ctx, &parent, Path::new("new"), b"ours")?.commit_with_check(
+            ctx,
+            None,
+            CommitMode::CreateOnly,
+            || Ok(()),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(fs::read(temp.0.join("new")).unwrap(), b"ours");
+    assert_eq!(
+        fs::metadata(temp.0.join("new"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    let root = temp.0.clone();
+    let error = run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"replacement")?;
+        write.commit_with_check(ctx, None, CommitMode::CreateOnly, || {
+            assert!(!root.join("state").exists());
+            // A separate writer appears after the predicate's observation.
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| fs::write(root.join("state"), b"foreign"))
+                    .join()
+                    .unwrap()
+                    .unwrap();
+            });
+            Ok(())
+        })
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, Kind::ConditionChanged);
+    assert_eq!(error.effect, TargetEffect::None);
+    assert!(!error.cleanup_incomplete);
+    assert_eq!(fs::read(temp.0.join("state")).unwrap(), b"foreign");
+    assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 2);
+}
+#[tokio::test]
+async fn guarded_commit_rechecks_a_lease_after_a_blocking_predicate() {
+    use sodashitsu_persist::{
+        atomic::CommitMode,
+        lock::{LockLease, LockOptions},
+    };
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::write(root.join("state"), b"before").unwrap();
+    let error = run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        let lease = LockLease::acquire(ctx, &parent, Path::new("state"), LockOptions::default())?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"replacement")?;
+        write.commit_with_check(ctx, Some(&lease), CommitMode::Replace, || {
+            // Identical mark, different lock inode: the former verification is stale.
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let mark = fs::read(root.join("state.lock")).unwrap();
+                        fs::remove_file(root.join("state.lock")).unwrap();
+                        fs::write(root.join("state.lock"), mark).unwrap();
+                    })
+                    .join()
+                    .unwrap();
+            });
+            Ok(())
+        })
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, Kind::LockLost);
+    assert_eq!(error.effect, TargetEffect::None);
+    assert!(error.cleanup_incomplete);
+    assert_eq!(fs::read(temp.0.join("state")).unwrap(), b"before");
+    assert!(temp.0.join("state.lock").is_file());
+}
+#[cfg(not(target_env = "gnu"))]
+#[tokio::test]
+async fn unsupported_create_only_never_invokes_the_predicate_or_replaces_any_file() {
+    use sodashitsu_persist::atomic::CommitMode;
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    let error = run(move |ctx| {
+        let parent = ParentDir::open(ctx, &root)?;
+        PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"ours")?.commit_with_check(
+            ctx,
+            None,
+            CommitMode::CreateOnly,
+            || panic!("unsupported predicate must not run"),
+        )
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, Kind::Unsupported);
+    assert_eq!(error.effect, TargetEffect::None);
+    assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 0);
+}

@@ -32,3 +32,8 @@
 - 決定: 非公開nonce名でprivate dirを作りFD/identityを保持、no-replaceで公開し、公開名を開き直して作成者扱いしない。既存/競合creatorはcreated=false。private stagingはexact cleanupし、失敗を落とさない。Linux GNU以外の新規公開はUnsupportedとして無条件renameへfallbackしない。
 - 理由・代替案: 作成成功と返すidentityを結び、公開後の差替えと競合empty dirを守る。read stable/既存openは維持する。
 - 影響: 実FSの差替え/競合2回帰、修正2点だけを外す負対照2件失敗・source SHA厳密復元・再build正対照成功。初回型推論compile失敗は原ログへ保存。T2で必要になったpublication/原始helperの再探索1件を記録。T3にはContextの単調effect更新を踏まえたEEXIST分類を引き継ぐ。
+
+## D7: no-replaceの確実な衝突だけeffect noneへ精緻化する
+- 背景: research F16。Context.set_effectはfetch_maxで、rename前のUnknownを通常setterでNoneへ戻せない。
+- 決定: commitでのUnknown記録が元々Noneからだったことを保持し、CreateOnlyのOS EEXIST確定時だけ専用private経路でNoneへ精緻化する。以前のUnknownやReplacedは保持する。新条件失敗Kindはfixed ConditionChanged。
+- 影響: T3の対象にContextを明記。一般の単調set_effectや旧commitの保守的失敗分類を弱めず、新しい公開checkはIO workerのcommit所有内で実行する。

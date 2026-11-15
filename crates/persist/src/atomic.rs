@@ -2,6 +2,11 @@
 use crate::{Result, file::ParentDir, operation::Context};
 use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitMode {
+    Replace,
+    CreateOnly,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtomicReport {
     pub replaced: bool,
     pub cleanup_incomplete: bool,
@@ -220,32 +225,65 @@ mod linux {
             context: &Context,
             lease: Option<&crate::lock::LockLease<'_>>,
         ) -> Result<AtomicReport> {
-            let parent = self.temporary.parent;
-            let target = self.target.clone();
-            self.commit_checked(context, || {
-                if let Some(lease) = lease {
-                    lease.verify_for(context, parent, &target)?;
-                }
-                Ok(())
-            })
+            self.commit_with_check(context, lease, CommitMode::Replace, || Ok(()))
         }
-        fn commit_checked(
+        /// Runs a trusted read-only predicate inside commit ownership, then
+        /// verifies temporary/parent/lease identities immediately before publication.
+        /// A blocked check remains an owned in-progress commit on cancellation.
+        pub fn commit_with_check(
             mut self,
             context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
             check: impl FnOnce() -> Result<()>,
         ) -> Result<AtomicReport> {
             file::check_context(self.temporary.context, context)?;
+            #[cfg(not(target_env = "gnu"))]
+            if mode == CommitMode::CreateOnly {
+                return Err(Error::new(Kind::Unsupported, Stage::Commit));
+            }
             context.commit(|| {
+                if let Some(lease) = lease {
+                    lease.verify_for(context, self.temporary.parent, &self.target)?;
+                }
                 check()?;
                 self.temporary.verify(context)?;
-                context.set_effect(TargetEffect::Unknown);
-                nix::fcntl::renameat(
-                    &self.temporary.directory,
-                    Path::new(DATA),
-                    &self.temporary.parent.file,
-                    &self.target,
-                )
-                .map_err(|e| os(e, Stage::Commit))?;
+                if let Some(lease) = lease {
+                    lease.verify_for(context, self.temporary.parent, &self.target)?;
+                }
+                let previously_none = context.possible_replacement();
+                let result = match mode {
+                    CommitMode::Replace => nix::fcntl::renameat(
+                        &self.temporary.directory,
+                        Path::new(DATA),
+                        &self.temporary.parent.file,
+                        &self.target,
+                    ),
+                    CommitMode::CreateOnly => {
+                        #[cfg(target_env = "gnu")]
+                        {
+                            nix::fcntl::renameat2(
+                                &self.temporary.directory,
+                                Path::new(DATA),
+                                &self.temporary.parent.file,
+                                &self.target,
+                                nix::fcntl::RenameFlags::RENAME_NOREPLACE,
+                            )
+                        }
+                        #[cfg(not(target_env = "gnu"))]
+                        {
+                            Err(nix::errno::Errno::ENOSYS)
+                        }
+                    }
+                };
+                match result {
+                    Ok(()) => {}
+                    Err(nix::errno::Errno::EEXIST) if mode == CommitMode::CreateOnly => {
+                        context.no_replacement(previously_none);
+                        return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
+                    }
+                    Err(e) => return Err(os(e, Stage::Commit)),
+                }
                 self.temporary.data_moved = true;
                 context.set_effect(TargetEffect::Replaced);
                 let cleanup = self.temporary.cleanup();
@@ -287,7 +325,7 @@ mod linux {
                 .start(long, move |ctx| {
                     let parent = ParentDir::open(ctx, &root)?;
                     PreparedWrite::prepare(ctx, &parent, Path::new("state"), b"after")?
-                        .commit_checked(ctx, || {
+                        .commit_with_check(ctx, None, CommitMode::Replace, || {
                             entered.send(()).unwrap();
                             let _ = gate.recv();
                             Ok(())
@@ -329,6 +367,18 @@ mod unsupported {
             Err(crate::Error::new(
                 crate::Kind::Unsupported,
                 crate::Stage::Prepare,
+            ))
+        }
+        pub fn commit_with_check(
+            self,
+            _: &Context,
+            _: Option<&crate::lock::LockLease<'_>>,
+            _: CommitMode,
+            _: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            Err(crate::Error::new(
+                crate::Kind::Unsupported,
+                crate::Stage::Commit,
             ))
         }
         pub fn commit(

@@ -42,6 +42,7 @@ pub enum Kind {
     Entropy,
     ParentChanged,
     IdentityChanged,
+    ConditionChanged,
     LockLost,
     CleanupIncomplete,
     Io(io::ErrorKind),

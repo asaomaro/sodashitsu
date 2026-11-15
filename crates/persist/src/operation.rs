@@ -265,6 +265,27 @@ impl Context {
     pub(crate) fn set_effect(&self, effect: TargetEffect) {
         self.state.effect.fetch_max(effect as u8, Ordering::AcqRel);
     }
+    /// Records a possible replacement before the syscall, retaining its prior truth.
+    #[cfg(feature = "io")]
+    pub(crate) fn possible_replacement(&self) -> bool {
+        self.state
+            .effect
+            .fetch_max(TargetEffect::Unknown as u8, Ordering::AcqRel)
+            == TargetEffect::None as u8
+    }
+    /// Only an atomic no-replace conflict can prove this syscall made no change.
+    /// Never erases an earlier unknown effect or a replacement recorded elsewhere.
+    #[cfg(feature = "io")]
+    pub(crate) fn no_replacement(&self, previously_none: bool) {
+        if previously_none {
+            let _ = self.state.effect.compare_exchange(
+                TargetEffect::Unknown as u8,
+                TargetEffect::None as u8,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
     #[allow(dead_code)]
     pub(crate) fn cleanup_failed(&self, os_code: Option<i32>) {
         let code = os_code.filter(|&c| c > 0).unwrap_or(-1);
