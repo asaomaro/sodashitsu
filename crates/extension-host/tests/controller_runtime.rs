@@ -283,25 +283,11 @@ async fn admission_counts_real_children_including_closing_at_32() {
     idle(&h.controller).await;
 }
 
-fn raw_field<'a>(
-    object: sodashitsu_protocol::raw_json::RawJson<'a>,
-    name: &str,
-) -> Option<sodashitsu_protocol::raw_json::RawJson<'a>> {
-    let mut result = None;
-    object
-        .visit_object_fields(|k, v| {
-            if k.string_matches(name) {
-                result = Some(v)
-            }
-        })
-        .ok()?;
-    result
-}
 struct EchoPorts {
     base: sodashitsu_extension_host::controller::ports::NoServices,
     calls: std::sync::atomic::AtomicUsize,
     stops: std::sync::atomic::AtomicUsize,
-    nonfinite: AtomicBool,
+    integer_exact: AtomicBool,
 }
 impl EchoPorts {
     fn new() -> Self {
@@ -309,7 +295,7 @@ impl EchoPorts {
             base: sodashitsu_extension_host::controller::ports::NoServices::new().unwrap(),
             calls: 0.into(),
             stops: 0.into(),
-            nonfinite: false.into(),
+            integer_exact: false.into(),
         }
     }
 }
@@ -325,37 +311,24 @@ impl sodashitsu_extension_host::controller::ports::Ports for EchoPorts {
         sodashitsu_extension_host::controller::ports::BusinessError,
     > {
         let mut f = self.base.features(c)?;
-        f.methods.push("compat.echo".into());
+        f.methods.push("fixture.echo".into());
         Ok(f)
     }
     fn handle<'a>(
         &'a self,
         c: &'a sodashitsu_extension_host::controller::ports::RunContext,
-        r: &'a sodashitsu_extension_host::request::Request<'a>,
+        r: &'a sodashitsu_extension_host::request::Request,
     ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
         Box::pin(async move {
             use sodashitsu_extension_host::controller::ports::BusinessError;
             c.authority
                 .with_run(|| self.calls.fetch_add(1, Ordering::AcqRel))
                 .map_err(|_| BusinessError::internal())?;
-            let value = r.params().and_then(|p| raw_field(p, "value"));
-            if let Some(value) = value
-                && value.kind() == sodashitsu_protocol::raw_json::Kind::Number
-                && sodashitsu_protocol::json_values::number_semantic(value)
-                    .unwrap()
-                    .is_infinite()
-            {
-                self.nonfinite.store(true, Ordering::Release);
+            let value = r.params().and_then(|p| p.get("value"));
+            if value.and_then(serde_json::Value::as_u64) == Some(9_007_199_254_740_993) {
+                self.integer_exact.store(true, Ordering::Release);
             }
-            value
-                .map(|v| {
-                    sodashitsu_protocol::json_values::normalize(
-                        v,
-                        sodashitsu_protocol::json_values::Limits::outbound(),
-                    )
-                    .map_err(|_| BusinessError::internal())
-                })
-                .transpose()
+            Ok(value.cloned())
         })
     }
     fn stopped(&self, c: &sodashitsu_extension_host::controller::ports::RunContext) {
@@ -384,8 +357,7 @@ impl LaunchResolver for Script {
     }
 }
 #[tokio::test]
-async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private_log() {
-    use sodashitsu_protocol::raw_json::parse_raw;
+async fn controller_pump_native_values_notifications_errors_and_private_log() {
     let temp = Temp::new();
     let output = temp.0.join("reply.jsonl");
     let mut script = String::from(": > \"$1\"\nprintf 'private diagnostic\\n' >&2\n");
@@ -394,14 +366,14 @@ async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private
     script.push_str(read);
     for (request, reply) in [
         (
-            r#"{"method":"compat.echo","id":1,"params":{"value":1e400}}"#,
+            r#"{"method":"fixture.echo","id":1,"params":{"value":9007199254740993}}"#,
             true,
         ),
         (r#"{"method":"not-supported","id":2}"#, true),
         ("!", true),
-        (r#"{"method":"compat.echo","params":{"value":4}}"#, false),
+        (r#"{"method":"fixture.echo","params":{"value":4}}"#, false),
         (
-            r#"{"method":"compat.echo","id":3,"params":{"value":"\ud800"}}"#,
+            r#"{"method":"fixture.echo","id":3,"params":{"value":"native😀"}}"#,
             true,
         ),
     ] {
@@ -442,19 +414,17 @@ async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private
     assert_eq!(hello["type"], "ext.hello");
     assert_eq!(
         hello["methods"],
-        serde_json::json!(["ext.features", "ext.panes", "compat.echo"])
+        serde_json::json!(["ext.features", "ext.panes", "fixture.echo"])
     );
     assert_eq!(hello["display"]["scriptEnabled"], false);
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/extensions/controller.json")).unwrap();
-    assert_eq!(hello["display"]["limits"], oracle["displayLimits"]);
+    assert_eq!(hello["display"]["limits"]["contentBytes"], 2097152);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(lines[1]).unwrap(),
         serde_json::json!({"type":"ext.panes","panes":[]})
     );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(lines[2]).unwrap(),
-        serde_json::json!({"type":"ext.result","id":1,"ok":true,"result":null})
+        serde_json::json!({"type":"ext.result","id":1,"ok":true,"result":9007199254740993u64})
     );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(lines[3]).unwrap()["error"]["code"],
@@ -465,15 +435,11 @@ async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private
         "ext.error"
     );
     assert_eq!(
-        raw_field(parse_raw(lines[5]).unwrap(), "result")
-            .unwrap()
-            .string_utf16(1)
-            .unwrap()
-            .units(),
-        &[0xd800]
+        serde_json::from_str::<serde_json::Value>(lines[5]).unwrap()["result"],
+        "native😀"
     );
     assert_eq!(ports.calls.load(Ordering::Acquire), 3);
-    assert!(ports.nonfinite.load(Ordering::Acquire));
+    assert!(ports.integer_exact.load(Ordering::Acquire));
     assert_eq!(ports.stops.load(Ordering::Acquire), 1);
     let log = c.log("user:fixture").unwrap();
     assert_eq!(log.lines, vec!["private diagnostic"]);
@@ -520,7 +486,7 @@ impl sodashitsu_extension_host::controller::ports::Ports for GatePorts {
     fn handle<'a>(
         &'a self,
         c: &'a sodashitsu_extension_host::controller::ports::RunContext,
-        r: &'a sodashitsu_extension_host::request::Request<'a>,
+        r: &'a sodashitsu_extension_host::request::Request,
     ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
         Box::pin(async move {
             let n = self.active.fetch_add(1, Ordering::AcqRel) + 1;
@@ -562,7 +528,7 @@ impl LaunchResolver for PerEntryScript {
 }
 fn waiting_peer() -> String {
     String::from(
-        "IFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"compat.echo\",\"id\":1,\"params\":{\"value\":1}}'\nIFS= read -r result || exit 93\nprintf '%s\\n' \"$result\" > \"$1\"\n",
+        "IFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"fixture.echo\",\"id\":1,\"params\":{\"value\":1}}'\nIFS= read -r result || exit 93\nprintf '%s\\n' \"$result\" > \"$1\"\n",
     )
 }
 #[tokio::test]
@@ -683,7 +649,7 @@ impl sodashitsu_extension_host::controller::ports::Ports for EventPorts {
         sodashitsu_extension_host::controller::ports::BusinessError,
     > {
         let mut f = self.base.base.features(c)?;
-        f.methods.push("compat.ready".into());
+        f.methods.push("fixture.ready".into());
         f.events
             .extend(["display.action".into(), "display.closed".into()]);
         Ok(f)
@@ -691,7 +657,7 @@ impl sodashitsu_extension_host::controller::ports::Ports for EventPorts {
     fn handle<'a>(
         &'a self,
         c: &'a sodashitsu_extension_host::controller::ports::RunContext,
-        _: &'a sodashitsu_extension_host::request::Request<'a>,
+        _: &'a sodashitsu_extension_host::request::Request,
     ) -> sodashitsu_extension_host::controller::ports::HandlerFuture<'a> {
         Box::pin(async move {
             if let Some(tx) = self.ready.lock().unwrap().take() {
@@ -713,7 +679,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
         model::{Pane, SessionSnapshot, Workspace},
         ports::OwnedEvent,
     };
-    use sodashitsu_protocol::json_values::{Limits, normalize_text};
+    use sodashitsu_protocol::json::{self as native, Limits};
     const WS: &str = "00000000-0000-4000-8000-000000000001";
     const PANE: &str = "00000000-0000-4000-8000-000000000002";
     let temp = Temp::new();
@@ -736,7 +702,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
         closed: 0.into(),
     });
     let body = String::from(
-        ": > \"$1\"\nIFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"compat.ready\"}'\nn=0\nwhile IFS= read -r line; do\n printf '%s\\n' \"$line\" >> \"$1\"\n case \"$line\" in *'\"type\":\"display.closed\"'*) n=$((n+1)); if [ \"$n\" -eq 2 ]; then exit 0; fi;; esac\ndone\nexit 93\n",
+        ": > \"$1\"\nIFS= read -r h || exit 91\nIFS= read -r p || exit 92\nprintf '%s\\n' '{\"method\":\"fixture.ready\"}'\nn=0\nwhile IFS= read -r line; do\n printf '%s\\n' \"$line\" >> \"$1\"\n case \"$line\" in *'\"type\":\"display.closed\"'*) n=$((n+1)); if [ \"$n\" -eq 2 ]; then exit 0; fi;; esac\ndone\nexit 93\n",
     );
     let mut options = Options::new(state, session, temp.0.clone());
     options.resolver = Arc::new(Script {
@@ -756,7 +722,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
         panes: vec![Pane {
             id: PANE.into(),
             workspace_id: WS.into(),
-            wire: normalize_text(&wire, Limits::default()).unwrap(),
+            value: native::parse(wire.as_bytes(), Limits::default()).unwrap(),
         }],
     })
     .unwrap();
@@ -769,7 +735,9 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     let action = format!(
         r#"{{"type":"display.action","paneId":"{PANE}","name":"test","rev":1,"action":"click","at":"2026-11-14T00:00:00.000Z"}}"#
     );
-    let event = OwnedEvent::from_json(normalize_text(&action, Limits::default()).unwrap()).unwrap();
+    let event =
+        OwnedEvent::from_value(native::parse(action.as_bytes(), Limits::default()).unwrap())
+            .unwrap();
     assert!(
         context
             .authority
@@ -780,12 +748,15 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     c.publish_snapshot(SessionSnapshot::default()).unwrap();
     for reason in ["ttl", "pane_closed"] {
         let line = format!(
-            r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"{reason}","at":"2026-11-14T00:00:00.000Z"}}"#
+            r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"{reason}","at":"2026-11-14T00:00:00.000Z","data":{{"token":"private-event-data"}},"secret":"private-event-extra"}}"#
         );
-        assert!(c.owned_event(
-            context.authority.run_id(),
-            OwnedEvent::from_json(normalize_text(&line, Limits::default()).unwrap()).unwrap()
-        ));
+        assert!(
+            c.owned_event(
+                context.authority.run_id(),
+                OwnedEvent::from_value(native::parse(line.as_bytes(), Limits::default()).unwrap())
+                    .unwrap()
+            )
+        );
     }
     let report = timeout(Duration::from_secs(8), completion.wait())
         .await
@@ -805,6 +776,13 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     assert_eq!(closed.len(), 2);
     assert_eq!(closed[0]["reason"], "out_of_scope");
     assert_eq!(closed[1]["reason"], "pane_closed");
+    for (event, reason) in closed.iter().zip(["out_of_scope", "pane_closed"]) {
+        assert_eq!(
+            **event,
+            serde_json::json!({"type":"display.closed","paneId":PANE,"name":"test","reason":reason,"at":"2026-11-14T00:00:00.000Z"})
+        );
+    }
+    assert!(!lines.contains("private-event"));
     assert!(ports.closed.load(Ordering::Acquire) >= 1);
     assert_eq!(ports.base.stops.load(Ordering::Acquire), 1);
     c.stop().await;

@@ -22,7 +22,7 @@ pub mod state;
 #[cfg(feature = "store")]
 pub mod store;
 
-#[cfg(feature = "json-values")]
+#[cfg(feature = "json")]
 pub mod reply;
 
 #[cfg(feature = "controller")]

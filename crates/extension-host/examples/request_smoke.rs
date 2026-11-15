@@ -59,10 +59,10 @@ async fn main() {
             match decoder.decode_line(packet.item()) {
                 Decoded::Request(r) => {
                     assert!(matches!(index, 3 | 23));
-                    assert!(r.method().matches("m"));
+                    assert_eq!(r.method(), "m");
                     if index == 3 {
-                        assert_eq!(r.id().unwrap().string().unwrap().units(), &[0xd800]);
-                        assert_eq!(r.params().unwrap().as_str(), r#"{"x":1e400}"#);
+                        assert_eq!(r.id().unwrap().as_value(), "native-request");
+                        assert_eq!(r.params().unwrap()["x"], 1);
                     }
                     assert_eq!(decoder.bad_lines(), 0);
                 }
@@ -96,7 +96,7 @@ async fn main() {
         assert_eq!(report.code, Some(0));
     }
     println!(
-        "request smoke: 2 explicit runtimes, UTF8/length/JSON/UTF16/reset/sticky-stop and cleanup passed"
+        "request smoke: 2 explicit runtimes, UTF8/length/JSON/native values/reset/sticky-stop and cleanup passed"
     );
 }
 #[cfg(not(target_os = "linux"))]

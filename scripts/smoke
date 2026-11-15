@@ -66,7 +66,7 @@ case "${1:-}" in
     python3 scripts/smoke_config.py "$soda_target/release/examples/config_smoke"
     ;;
   --json-boundary)
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support,json-values --bin soda-extension-fixture --example json_boundary_smoke
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture --example json_boundary_smoke
     python3 scripts/smoke_process.py "$soda_target/release/examples/json_boundary_smoke" "$soda_target/release/soda-extension-fixture" fixtures/process/json-boundary.mjs
     ;;
   --controller)

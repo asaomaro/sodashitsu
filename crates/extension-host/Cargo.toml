@@ -7,10 +7,9 @@ publish.workspace = true
 
 [features]
 default = []
-controller = ["store", "process", "json-values", "dep:getrandom"]
+controller = ["store", "process", "json", "dep:getrandom"]
 process = ["dep:tokio", "dep:nix"]
-json = ["dep:sodashitsu-protocol"]
-json-values = ["json", "sodashitsu-protocol/json-values"]
+json = ["dep:sodashitsu-protocol", "dep:serde_json"]
 config = ["json", "dep:sha2"]
 store = ["config", "dep:sodashitsu-persist", "dep:nix"]
 test-support = ["process", "json", "dep:serde_json"]
@@ -62,7 +61,7 @@ required-features = ["test-support", "store"]
 
 [[example]]
 name = "json_boundary_smoke"
-required-features = ["test-support", "json-values"]
+required-features = ["test-support"]
 
 [[example]]
 name = "controller_smoke"

@@ -1,102 +1,155 @@
 #![cfg(feature = "json")]
 use serde_json::{Value, json};
-use sodashitsu_extension_host::{
-    lines::LineItem,
-    request::{Decoded, RequestDecoder, RequestError, parse_request},
-};
-fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../../fixtures/extensions/requests.json")).unwrap()
-}
-fn error_value(e: RequestError) -> Value {
-    json!({"type":"ext.error","code":e.code(),"message":e.message()})
+use sodashitsu_extension_host::{lines::LineItem, request::*};
+fn item(text: &str) -> LineItem {
+    LineItem::Line {
+        text: text.into(),
+        bytes: text.len(),
+    }
 }
 #[test]
-fn all_original_header_decisions() {
-    let f = fixture();
-    let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 85);
-    for c in cases {
-        let actual = match parse_request(c["text"].as_str().unwrap()) {
-            Err(e) => json!({"ok":false,"code":e.code(),"message":e.message()}),
-            Ok(r) => {
-                let id = r.id().map(|id| match id.number() {
-                    Some(n) => json!({"kind":"number","bits":format!("{:016x}",n.to_bits())}),
-                    None => json!({"kind":"string","utf16":id.string().unwrap().units()}),
-                });
-                json!({"ok":true,"methodUtf16":r.method().units(),"id":id,"paramsPresent":r.params().is_some()})
-            }
+fn native_values_and_integer_ids_remain_owned_and_exact() {
+    let text = String::from(
+        r#"{"method":"m","id":18446744073709551615,"params":{"text":"操舵室😀","integer":9007199254740993}}"#,
+    );
+    let r = parse_request(&text).unwrap();
+    drop(text);
+    assert_eq!(r.method(), "m");
+    assert_eq!(r.id().unwrap().as_value().as_u64(), Some(u64::MAX));
+    assert_eq!(
+        r.params().unwrap()["integer"].as_u64(),
+        Some(9_007_199_254_740_993)
+    );
+    assert_eq!(r.params().unwrap()["text"], "操舵室😀");
+    assert!(parse_request(r#"{"method":"m"}"#).unwrap().id().is_none());
+    assert!(
+        parse_request(r#"{"method":"m","params":{}}"#)
+            .unwrap()
+            .params()
+            .is_some()
+    );
+}
+#[test]
+fn current_shape_rejects_unknown_duplicate_null_and_bad_types() {
+    for (text, error) in [
+        ("[]", RequestError::NotObject),
+        ("{}", RequestError::Method),
+        (r#"{"method":""}"#, RequestError::Method),
+        (r#"{"method":0}"#, RequestError::Method),
+        (r#"{"method":"m","id":null}"#, RequestError::Id),
+        (r#"{"method":"m","id":true}"#, RequestError::Id),
+        (r#"{"method":"m","id":""}"#, RequestError::Id),
+        (r#"{"method":"m","params":null}"#, RequestError::Params),
+        (r#"{"method":"m","params":[]}"#, RequestError::Params),
+        (r#"{"method":"m","other":1}"#, RequestError::Shape),
+        (r#"{"method":"m","method":"n"}"#, RequestError::InvalidJson),
+        (
+            r#"{"method":"m","params":{"x":1,"x":2}}"#,
+            RequestError::InvalidJson,
+        ),
+        (r#"{"method":"m","id":1e400}"#, RequestError::InvalidJson),
+        (r#"{"method":"m","id":"\ud800"}"#, RequestError::InvalidJson),
+    ] {
+        assert_eq!(parse_request(text).unwrap_err(), error, "{text}");
+    }
+}
+#[test]
+fn headers_use_utf8_characters_and_debug_redacts_all_content() {
+    for n in [1, 64] {
+        let s = "😀".repeat(n);
+        let text = json!({"method":s,"id":s}).to_string();
+        assert!(parse_request(&text).is_ok());
+    }
+    let text = json!({"method":"m","id":"😀".repeat(65)}).to_string();
+    assert_eq!(parse_request(&text).unwrap_err(), RequestError::Id);
+    let r = parse_request(
+        r#"{"method":"private-method","id":"private-id","params":{"token":"private-body"}}"#,
+    )
+    .unwrap();
+    assert!(!format!("{r:?} {:?}", r.id()).contains("private"));
+}
+#[test]
+fn malformed_structurally_large_and_long_input_are_explicit() {
+    for text in [
+        "{",
+        r#"{"method":"m","params":{"s":"\ud800"}}"#,
+        "\u{feff}{\"method\":\"m\"}",
+    ] {
+        assert_eq!(parse_request(text).unwrap_err(), RequestError::InvalidJson);
+    }
+    let long = " ".repeat(4 * 1024 * 1024 + 1);
+    assert_eq!(parse_request(&long).unwrap_err(), RequestError::TooLong);
+    let text = format!(
+        "{{\"method\":\"m\",\"params\":{{\"x\":{}0{}}}}}",
+        "[".repeat(50),
+        "]".repeat(50)
+    );
+    assert_eq!(parse_request(&text).unwrap_err(), RequestError::Limit);
+}
+#[test]
+fn counters_reset_on_valid_requests_and_stop_stays_sticky() {
+    let mut d = RequestDecoder::default();
+    for _ in 0..19 {
+        assert!(matches!(
+            d.decode_line(&item("{")),
+            Decoded::Fault(Fault {
+                stop_required: false,
+                ..
+            })
+        ));
+    }
+    assert_eq!(d.bad_lines(), 19);
+    assert!(matches!(
+        d.decode_line(&item(r#"{"method":"unknown"}"#)),
+        Decoded::Request(_)
+    ));
+    assert_eq!(d.bad_lines(), 0);
+    assert_eq!(d.handler_failed().error, RequestError::Handler);
+    assert_eq!(d.bad_lines(), 1);
+    assert!(matches!(
+        d.decode_line(&item(r#"{"method":"m","id":1}"#)),
+        Decoded::Request(_)
+    ));
+    assert_eq!(d.bad_lines(), 0);
+    for n in 1..=20 {
+        let Decoded::Fault(f) = d.decode_line(&LineItem::BadUtf8 { bytes: 1 }) else {
+            panic!("fault")
         };
-        assert_eq!(actual, c["expected"], "{}", c["caseId"]);
+        assert_eq!(f.stop_required, n == 20);
     }
-}
-#[test]
-fn all_original_counter_steps() {
-    let f = fixture();
-    let traces = f["traces"].as_array().unwrap();
-    assert_eq!(traces.len(), 4);
-    for (ti, t) in traces.iter().enumerate() {
-        let mut decoder = RequestDecoder::default();
-        let mut invoked = 0;
-        let ops = t["ops"].as_array().unwrap();
-        let expected = t["expected"].as_array().unwrap();
-        assert_eq!(ops.len(), expected.len());
-        for (i, (op, want)) in ops.iter().zip(expected).enumerate() {
-            let source = &op["item"];
-            let bytes = source["bytes"].as_u64().unwrap_or(0) as usize;
-            let item = match source["kind"].as_str().unwrap() {
-                "line" => LineItem::Line {
-                    text: source["text"].as_str().unwrap().into(),
-                    bytes,
-                },
-                "too_long" => LineItem::TooLong { bytes },
-                "bad_utf8" => LineItem::BadUtf8 { bytes },
-                kind => panic!("{kind}"),
-            };
-            let error = match decoder.decode_line(&item) {
-                Decoded::Fault(f) => {
-                    assert_eq!(f.stop_required, decoder.stopped());
-                    Some(error_value(f.error))
-                }
-                Decoded::Stopped => None,
-                Decoded::Request(_) => {
-                    invoked += 1;
-                    if op["throw"] == true {
-                        Some(error_value(decoder.handler_failed().error))
-                    } else {
-                        None
-                    }
-                }
-            };
-            assert_eq!(
-                json!({"badLines":decoder.bad_lines(),"stopped":decoder.stopped(),"invoked":invoked,"error":error}),
-                *want,
-                "trace{ti} step{i}"
-            );
-        }
-    }
-}
-#[test]
-fn params_borrow_and_keep_unnormalized_payload() {
-    let text = String::from(r#"{"method":"m","params":{"x":1,"x":1e400,"s":"\ud800"}}"#);
-    let request = parse_request(&text).unwrap();
-    let raw = request.params().unwrap().as_str();
-    assert_eq!(raw, r#"{"x":1,"x":1e400,"s":"\ud800"}"#);
-    let start = text.as_ptr() as usize;
-    assert!((start..start + text.len()).contains(&(raw.as_ptr() as usize)));
-}
-#[test]
-fn stopped_never_resets_or_overflows() {
-    let mut decoder = RequestDecoder::default();
-    for _ in 0..20 {
-        decoder.handler_failed();
-    }
-    let item = LineItem::Line {
-        text: r#"{"method":"m"}"#.into(),
-        bytes: 14,
-    };
-    assert!(matches!(decoder.decode_line(&item), Decoded::Stopped));
+    assert!(matches!(
+        d.decode_line(&item(r#"{"method":"m"}"#)),
+        Decoded::Stopped
+    ));
     for _ in 0..100 {
-        assert!(decoder.handler_failed().stop_required);
+        assert!(d.handler_failed().stop_required);
     }
-    assert_eq!(decoder.bad_lines(), 20);
+    assert_eq!(d.bad_lines(), 20);
+}
+#[test]
+fn transport_errors_have_fixed_codes_without_payload() {
+    let mut d = RequestDecoder::default();
+    let Decoded::Fault(f) = d.decode_line(&LineItem::TooLong {
+        bytes: 4 * 1024 * 1024 + 1,
+    }) else {
+        panic!("fault")
+    };
+    assert_eq!(f.error, RequestError::TooLong);
+    assert_eq!(f.error.code(), "line_too_long");
+    assert_eq!(RequestError::InvalidJson.code(), "bad_line");
+    assert_eq!(RequestError::BadUtf8.code(), "bad_line");
+    assert_eq!(RequestError::Shape.code(), "bad_request");
+    let r = parse_request(r#"{"method":"m","id":-0.0}"#).unwrap();
+    assert_eq!(
+        r.id().unwrap().as_value().as_f64().unwrap().to_bits(),
+        (-0.0f64).to_bits()
+    );
+    assert_eq!(
+        parse_request(r#"{"method":"m","id":-9223372036854775808}"#)
+            .unwrap()
+            .id()
+            .unwrap()
+            .as_value(),
+        &Value::from(i64::MIN)
+    );
 }

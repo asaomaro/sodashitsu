@@ -1,6 +1,7 @@
 //! Isolated controller/real-process exercise; no production service adapter.
 #[cfg(target_os = "linux")]
 mod linux {
+    use serde_json::json;
     use sodashitsu_extension_host::{
         controller::{
             Controller, Error, Options,
@@ -11,7 +12,6 @@ mod linux {
         },
         launch::PrepareError,
     };
-    use sodashitsu_protocol::json_values::{Limits, normalize_text};
     use std::{
         os::unix::fs::{DirBuilderExt, PermissionsExt},
         path::PathBuf,
@@ -51,7 +51,7 @@ mod linux {
         fn handle<'a>(
             &'a self,
             c: &'a RunContext,
-            r: &'a sodashitsu_extension_host::request::Request<'a>,
+            r: &'a sodashitsu_extension_host::request::Request,
         ) -> HandlerFuture<'a> {
             self.0.handle(c, r)
         }
@@ -127,11 +127,7 @@ mod linux {
             panes: vec![Pane {
                 id: PANE.into(),
                 workspace_id: WS.into(),
-                wire: normalize_text(
-                    &format!(r#"{{"id":"{PANE}","workspaceId":"{WS}"}}"#),
-                    Limits::outbound(),
-                )
-                .unwrap(),
+                value: json!({"id":PANE,"workspaceId":WS}),
             }],
         })
         .unwrap();

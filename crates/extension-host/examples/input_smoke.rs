@@ -71,8 +71,8 @@ async fn main() {
             match p.item() {
                 LineItem::Line { text, .. } => {
                     let r = parse_request(text).unwrap();
-                    assert!(r.method().matches("m"));
-                    assert_eq!(r.id().unwrap().number(), Some(f64::from(i)));
+                    assert_eq!(r.method(), "m");
+                    assert_eq!(r.id().unwrap().as_value().as_u64(), Some(i as u64));
                 }
                 _ => panic!("bad request"),
             }

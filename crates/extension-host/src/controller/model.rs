@@ -3,7 +3,8 @@ use crate::{
     approval::Digest,
     config::{Allow, Scope},
 };
-use sodashitsu_protocol::json_values::NormalizedJson;
+use serde_json::Value;
+use sodashitsu_protocol::json::{self as native, Limits, MAX_NODES};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -47,6 +48,7 @@ impl fmt::Debug for RunId {
 }
 pub fn is_uuid(text: &str) -> bool {
     text.len() == 36
+        && text.bytes().any(|b| b != b'0' && b != b'-')
         && text.bytes().enumerate().all(|(i, c)| {
             if [8, 13, 18, 23].contains(&i) {
                 c == b'-'
@@ -253,12 +255,12 @@ impl Workspace {
         Folder::new(self.cwd.clone(), self.project_dir.clone())
     }
 }
-/// The adapter supplies the full original ExtPane object. Registry validation
+/// The adapter supplies a native pane Value. Registry validation
 /// checks its identity/references, and the host filters scope before forwarding.
 pub struct Pane {
     pub id: String,
     pub workspace_id: String,
-    pub wire: NormalizedJson,
+    pub value: Value,
 }
 impl fmt::Debug for Pane {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -274,13 +276,13 @@ pub struct SessionSnapshot {
 }
 impl SessionSnapshot {
     pub fn validate(&self) -> Result<(), ModelError> {
-        use sodashitsu_protocol::raw_json::{Kind, parse_raw};
         if self.workspaces.len() > WORKSPACES_MAX || self.panes.len() > PANES_MAX {
             return Err(ModelError::InvalidSnapshot);
         }
         let mut workspaces = BTreeSet::new();
         let mut panes = BTreeSet::new();
         let mut bytes = 0usize;
+        let mut nodes = 0usize;
         for w in &self.workspaces {
             let folder = w.project_dir.as_deref().unwrap_or(&w.cwd);
             if !is_uuid(&w.id)
@@ -303,27 +305,28 @@ impl SessionSnapshot {
             {
                 return Err(ModelError::InvalidSnapshot);
             }
-            bytes = bytes
-                .checked_add(p.id.len() + p.workspace_id.len() + p.wire.as_str().len())
+            let limits = Limits {
+                output_bytes: SNAPSHOT_BYTES,
+                max_depth: 46,
+                ..Limits::default()
+            };
+            nodes = nodes
+                .checked_add(
+                    native::validate(&p.value, limits).map_err(|_| ModelError::InvalidSnapshot)?,
+                )
+                .filter(|n| *n <= MAX_NODES - 64)
                 .ok_or(ModelError::InvalidSnapshot)?;
-            if bytes > SNAPSHOT_BYTES {
-                return Err(ModelError::InvalidSnapshot);
-            }
-            let raw = parse_raw(p.wire.as_str()).map_err(|_| ModelError::InvalidSnapshot)?;
-            if raw.kind() != Kind::Object {
-                return Err(ModelError::InvalidSnapshot);
-            }
-            let (mut id, mut ws) = (None, None);
-            raw.visit_object_fields(|k, v| {
-                if k.string_matches("id") {
-                    id = Some(v.string_matches(&p.id));
-                }
-                if k.string_matches("workspaceId") {
-                    ws = Some(v.string_matches(&p.workspace_id));
-                }
-            })
-            .map_err(|_| ModelError::InvalidSnapshot)?;
-            if id != Some(true) || ws != Some(true) {
+            let encoded =
+                native::encode(&p.value, limits).map_err(|_| ModelError::InvalidSnapshot)?;
+            bytes = bytes
+                .checked_add(p.id.len() + p.workspace_id.len() + encoded.len())
+                .filter(|n| *n <= SNAPSHOT_BYTES)
+                .ok_or(ModelError::InvalidSnapshot)?;
+            if !p.value.is_object()
+                || p.value.get("id").and_then(Value::as_str) != Some(p.id.as_str())
+                || p.value.get("workspaceId").and_then(Value::as_str)
+                    != Some(p.workspace_id.as_str())
+            {
                 return Err(ModelError::InvalidSnapshot);
             }
         }
@@ -338,7 +341,7 @@ pub struct RootBinding {
     pub folder: Folder,
     pub root: Option<String>,
 }
-/// Pure helper also used by the original's synthetic non-UUID oracle.
+/// Tests whether a currently bound pane remains in the permitted folder scope.
 pub fn in_scope(
     scope: Scope,
     root: Option<&str>,

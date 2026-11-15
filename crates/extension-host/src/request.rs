@@ -1,17 +1,17 @@
-//! Header compatibility only. Params borrow the line and retain raw JSON lexemes;
-//! forwarding them requires the host's later JS-value normalization boundary.
+//! Owned native UTF-8 request values. Parsing never authorizes a service call.
 use crate::{flow::BAD_LINES_MAX, lines::LineItem};
-use sodashitsu_protocol::raw_json::{Kind, RawJson, Utf16String, parse_raw};
+use serde_json::Value;
+use sodashitsu_protocol::json::{self, Limits};
 use std::fmt;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestError {
     InvalidJson,
     NotObject,
     Method,
-    IdNonFinite,
     Id,
     Params,
+    Shape,
+    Limit,
     TooLong,
     BadUtf8,
     Handler,
@@ -26,12 +26,13 @@ impl RequestError {
     }
     pub fn message(self) -> &'static str {
         match self {
-            Self::InvalidJson => "the line is not JSON",
-            Self::NotObject => "the request must be a JSON object",
-            Self::Method => "method must be a string of 1 to 64 characters",
-            Self::IdNonFinite => "id must be a finite number or a string",
-            Self::Id => "id must be a finite number or a string of 1 to 64 characters",
+            Self::InvalidJson => "the line is not valid JSON",
+            Self::NotObject => "the request must be an object",
+            Self::Method => "method must be a nonempty string of at most 64 characters",
+            Self::Id => "id must be a number or a nonempty string of at most 64 characters",
             Self::Params => "params must be an object",
+            Self::Shape => "unknown request field",
+            Self::Limit => "request exceeds structural limits",
             Self::TooLong => "the line is too long",
             Self::BadUtf8 => "the line is not valid UTF-8",
             Self::Handler => "the request could not be processed",
@@ -44,84 +45,73 @@ impl fmt::Display for RequestError {
     }
 }
 impl std::error::Error for RequestError {}
-#[derive(Clone, Debug)]
-enum IdValue {
-    String(Utf16String),
-    Number(f64),
-}
-/// Only the parser can construct an id, so numeric values are always finite.
-#[derive(Clone, Debug)]
-pub struct RequestId(IdValue);
+#[derive(Clone, PartialEq)]
+pub struct RequestId(Value);
 impl RequestId {
-    pub fn string(&self) -> Option<&Utf16String> {
-        match &self.0 {
-            IdValue::String(s) => Some(s),
-            _ => None,
-        }
-    }
-    pub fn number(&self) -> Option<f64> {
-        match self.0 {
-            IdValue::Number(n) => Some(n),
-            _ => None,
-        }
+    pub fn as_value(&self) -> &Value {
+        &self.0
     }
 }
-#[derive(Debug)]
-pub struct Request<'a> {
-    method: Utf16String,
+impl fmt::Debug for RequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RequestId([redacted])")
+    }
+}
+pub struct Request {
+    method: String,
     id: Option<RequestId>,
-    params: Option<RawJson<'a>>,
+    params: Option<Value>,
 }
-impl<'a> Request<'a> {
-    pub fn method(&self) -> &Utf16String {
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("method_bytes", &self.method.len())
+            .field("has_id", &self.id.is_some())
+            .field("has_params", &self.params.is_some())
+            .finish()
+    }
+}
+impl Request {
+    pub fn method(&self) -> &str {
         &self.method
     }
     pub fn id(&self) -> Option<&RequestId> {
         self.id.as_ref()
     }
-    pub fn params(&self) -> Option<RawJson<'a>> {
-        self.params
+    pub fn params(&self) -> Option<&Value> {
+        self.params.as_ref()
     }
 }
-fn header_string(raw: RawJson<'_>) -> Option<Utf16String> {
-    raw.string_utf16(64).ok().filter(|s| !s.units().is_empty())
+fn header(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 256 && text.chars().count() <= 64
 }
-/// Caller must bound input size (the process path uses the 4 MiB LineReader).
-pub fn parse_request(text: &str) -> Result<Request<'_>, RequestError> {
-    let root = parse_raw(text).map_err(|_| RequestError::InvalidJson)?;
-    if root.kind() != Kind::Object {
+pub fn parse_request(text: &str) -> Result<Request, RequestError> {
+    let value = json::parse(text.as_bytes(), Limits::default()).map_err(|e| match e {
+        json::Error::InputLimit => RequestError::TooLong,
+        json::Error::DepthLimit | json::Error::NodeLimit => RequestError::Limit,
+        _ => RequestError::InvalidJson,
+    })?;
+    let Value::Object(mut object) = value else {
         return Err(RequestError::NotObject);
-    }
-    let (mut method, mut id, mut params) = (None, None, None);
-    root.visit_object_fields(|key, value| {
-        if key.string_matches("method") {
-            method = Some(value);
-        } else if key.string_matches("id") {
-            id = Some(value);
-        } else if key.string_matches("params") {
-            params = Some(value);
-        }
-    })
-    .map_err(|_| RequestError::InvalidJson)?;
-    let method = method.and_then(header_string).ok_or(RequestError::Method)?;
-    let id = match id {
-        None => None,
-        Some(raw) if raw.kind() == Kind::Number => {
-            let number = raw
-                .as_str()
-                .parse::<f64>()
-                .map_err(|_| RequestError::IdNonFinite)?;
-            if !number.is_finite() {
-                return Err(RequestError::IdNonFinite);
-            }
-            Some(RequestId(IdValue::Number(number)))
-        }
-        Some(raw) => Some(RequestId(IdValue::String(
-            header_string(raw).ok_or(RequestError::Id)?,
-        ))),
     };
-    if params.is_some_and(|p| p.kind() != Kind::Object) {
+    let method = match object.remove("method") {
+        Some(Value::String(s)) if header(&s) => s,
+        _ => return Err(RequestError::Method),
+    };
+    let id = object
+        .remove("id")
+        .map(|v| match &v {
+            Value::Number(_) => Ok(RequestId(v)),
+            Value::String(s) if header(s) => Ok(RequestId(v)),
+            _ => Err(RequestError::Id),
+        })
+        .transpose()?;
+    let params = object.remove("params");
+    if params.as_ref().is_some_and(|v| !v.is_object()) {
         return Err(RequestError::Params);
+    }
+    if !object.is_empty() {
+        return Err(RequestError::Shape);
     }
     Ok(Request { method, id, params })
 }
@@ -131,8 +121,8 @@ pub struct Fault {
     pub stop_required: bool,
 }
 #[derive(Debug)]
-pub enum Decoded<'a> {
-    Request(Request<'a>),
+pub enum Decoded {
+    Request(Request),
     Fault(Fault),
     Stopped,
 }
@@ -158,7 +148,7 @@ impl RequestDecoder {
             stop_required: self.stopped,
         }
     }
-    pub fn decode_line<'a>(&mut self, item: &'a LineItem) -> Decoded<'a> {
+    pub fn decode_line(&mut self, item: &LineItem) -> Decoded {
         if self.stopped {
             return Decoded::Stopped;
         }
@@ -175,8 +165,7 @@ impl RequestDecoder {
         };
         Decoded::Fault(self.fault(error))
     }
-    /// Use only for unexpected handler failures, after a valid request reset.
-    /// Ordinary method/business errors must not increment the bad-line counter.
+    /// Only unexpected handler failures count here, after valid header reset.
     pub fn handler_failed(&mut self) -> Fault {
         self.fault(RequestError::Handler)
     }

@@ -1,6 +1,5 @@
-//! Trusted service adapters. Async side effects must re-enter Authority guards
-//! immediately before mutation. Guarded closures must not call the controller or
-//! synchronously publish callbacks that re-enter it; defer such notifications.
+//! Trusted adapters must re-enter Authority immediately before side effects.
+//! Guarded closures must not synchronously publish re-entrant callbacks.
 use super::{
     model::{Authority, RunId},
     reconcile::Desired,
@@ -9,23 +8,20 @@ use crate::{
     config::{Allow, Scope, Unresponsive},
     request::Request,
 };
-use sodashitsu_protocol::{
-    json_values::{self, Limits, NormalizedJson},
-    raw_json::{Kind, RawJson, Utf16String, parse_raw},
-};
+use serde_json::{Value, json};
+use sodashitsu_protocol::json::{self as native, Limits, MAX_NODES};
 use std::{fmt, future::Future, pin::Pin};
-
-pub type HandlerResult = Result<Option<NormalizedJson>, BusinessError>;
+pub type HandlerResult = Result<Option<Value>, BusinessError>;
 pub type HandlerFuture<'a> = Pin<Box<dyn Future<Output = HandlerResult> + Send + 'a>>;
 pub struct BusinessError {
-    pub code: Utf16String,
-    pub message: Utf16String,
+    pub code: String,
+    pub message: String,
 }
 impl fmt::Debug for BusinessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BusinessError")
-            .field("code_units", &self.code.units().len())
-            .field("message_units", &self.message.units().len())
+            .field("code_bytes", &self.code.len())
+            .field("message_bytes", &self.message.len())
             .finish_non_exhaustive()
     }
 }
@@ -39,19 +35,17 @@ impl BusinessError {
     pub fn internal() -> Self {
         Self::new("internal", "internal error")
     }
-    pub fn unsupported(method: &Utf16String) -> Self {
-        let text = method.to_string_strict().ok().filter(|s| {
-            s.len() <= 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
-        });
-        Self::new(
-            "unsupported",
-            &text.map_or_else(
-                || "この操作は使えません".into(),
-                |s| format!("この操作は使えません: {s}"),
-            ),
-        )
+    pub fn unsupported(method: &str) -> Self {
+        let message = if method.len() <= 64
+            && method
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+        {
+            format!("この操作は使えません: {method}")
+        } else {
+            "この操作は使えません".into()
+        };
+        Self::new("unsupported", &message)
     }
 }
 #[derive(Clone, Debug)]
@@ -81,7 +75,7 @@ impl RunContext {
 pub struct Features {
     pub methods: Vec<String>,
     pub events: Vec<String>,
-    pub display: NormalizedJson,
+    pub display: Value,
 }
 impl fmt::Debug for Features {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -93,8 +87,7 @@ impl fmt::Debug for Features {
 }
 pub trait Ports: Send + Sync + 'static {
     fn features(&self, context: &RunContext) -> Result<Features, BusinessError>;
-    fn handle<'a>(&'a self, context: &'a RunContext, request: &'a Request<'a>)
-    -> HandlerFuture<'a>;
+    fn handle<'a>(&'a self, context: &'a RunContext, request: &'a Request) -> HandlerFuture<'a>;
     fn stopped(&self, _context: &RunContext) {}
     fn is_screen(&self, _client: &str) -> bool {
         false
@@ -114,16 +107,14 @@ impl NoServices {
         })
     }
 }
-/// Wire constants only. No display service or renderer is enabled by this port.
+/// Describes limits, without enabling any renderer or display service.
 pub const DISPLAY_LIMITS: &str = r#"{"contentBytes":2097152,"titleChars":80,"panelsPerPane":4,"bandsPerPane":2,"total":64,"serverBytes":33554432,"panelSize":{"min":160,"max":800,"default":320},"bandSize":{"min":24,"max":96,"default":32},"setPerSec":10,"setBytesBurst":8388608,"setBytesPerSec":2097152,"sendBytes":65536,"actionDataBytes":8192,"waitersPerPane":4,"eventQueue":64,"waitMaxMs":60000,"requestLineBytes":4194304}"#;
 pub const EXT_LIMITS: &str = r#"{"lineBytes":4194304,"requestsPerSec":50,"inputBytesPerSec":2097152,"outQueueLines":512,"displays":16,"displayBytes":8388608}"#;
+fn ext_limits() -> Result<Value, BusinessError> {
+    native::parse(EXT_LIMITS.as_bytes(), Limits::default()).map_err(|_| BusinessError::internal())
+}
 impl Ports for NoServices {
     fn features(&self, _: &RunContext) -> Result<Features, BusinessError> {
-        let display = format!(
-            r#"{{"features":[],"scriptEnabled":false,"limits":{},"renderers":{{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0,"dock":0,"float":0}},"epoch":{}}}"#,
-            DISPLAY_LIMITS,
-            quote(self.epoch.as_str())
-        );
         Ok(Features {
             methods: vec!["ext.features".into(), "ext.panes".into()],
             events: [
@@ -136,45 +127,22 @@ impl Ports for NoServices {
             .into_iter()
             .map(str::to_owned)
             .collect(),
-            display: json_values::normalize_text(&display, Limits::outbound())
-                .map_err(|_| BusinessError::internal())?,
+            display: json!({"features":[],"scriptEnabled":false,"limits":native::parse(DISPLAY_LIMITS.as_bytes(),Limits::default()).map_err(|_|BusinessError::internal())?,"renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0,"dock":0,"float":0},"epoch":self.epoch.as_str()}),
         })
     }
-    fn handle<'a>(&'a self, _: &'a RunContext, request: &'a Request<'a>) -> HandlerFuture<'a> {
+    fn handle<'a>(&'a self, _: &'a RunContext, request: &'a Request) -> HandlerFuture<'a> {
         Box::pin(async move { Err(BusinessError::unsupported(request.method())) })
     }
 }
-fn field<'a>(raw: RawJson<'a>, name: &str) -> Option<RawJson<'a>> {
-    let mut result = None;
-    raw.visit_object_fields(|k, v| {
-        if k.string_matches(name) {
-            result = Some(v);
-        }
-    })
-    .ok()?;
-    result
-}
-fn quote(s: &str) -> String {
-    Utf16String::from(s).to_json_string()
-}
-fn strings(xs: &[String]) -> String {
-    format!(
-        "[{}]",
-        xs.iter().map(|s| quote(s)).collect::<Vec<_>>().join(",")
-    )
-}
 impl Features {
     pub fn validate(&self) -> Result<(), BusinessError> {
-        if self.methods.len() > 64
-            || self.events.len() > 8
-            || self.display.as_str().len() > 64 * 1024
-        {
+        if self.methods.len() > 64 || self.events.len() > 8 {
             return Err(BusinessError::internal());
         }
-        for s in self.methods.iter().chain(&self.events) {
-            if s.is_empty()
-                || s.encode_utf16().count() > 64
-                || !s
+        for name in self.methods.iter().chain(&self.events) {
+            if name.is_empty()
+                || name.len() > 64
+                || !name
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
             {
@@ -186,124 +154,96 @@ impl Features {
         {
             return Err(BusinessError::internal());
         }
-        let d = parse_raw(self.display.as_str()).map_err(|_| BusinessError::internal())?;
-        if d.kind() != Kind::Object
-            || field(d, "features").is_none_or(|v| v.kind() != Kind::Array)
-            || field(d, "limits").is_none_or(|v| v.kind() != Kind::Object)
-            || field(d, "scriptEnabled").is_none_or(|v| v.kind() != Kind::Bool)
+        native::encode(
+            &self.display,
+            Limits {
+                output_bytes: 64 * 1024,
+                max_depth: 46,
+                max_nodes: MAX_NODES - 256,
+                ..Limits::default()
+            },
+        )
+        .map_err(|_| BusinessError::internal())?;
+        if !self.display.is_object()
+            || self.display.get("features").is_none_or(|v| !v.is_array())
+            || self.display.get("limits").is_none_or(|v| !v.is_object())
+            || self
+                .display
+                .get("scriptEnabled")
+                .is_none_or(|v| !v.is_boolean())
         {
             return Err(BusinessError::internal());
         }
         Ok(())
     }
-    pub(super) fn hello(&self, context: &RunContext) -> Result<NormalizedJson, BusinessError> {
+    pub(super) fn hello(&self, context: &RunContext) -> Result<Value, BusinessError> {
         self.validate()?;
-        let raw = parse_raw(self.display.as_str()).map_err(|_| BusinessError::internal())?;
-        let display = format!(
-            r#"{{"features":{},"scriptEnabled":{},"limits":{}}}"#,
-            field(raw, "features").unwrap().as_str(),
-            field(raw, "scriptEnabled").unwrap().as_str(),
-            field(raw, "limits").unwrap().as_str()
-        );
-        let root = context
-            .root
-            .as_ref()
-            .map_or(String::new(), |s| format!(",\"root\":{}", quote(s)));
-        let scope = if context.scope == Scope::User {
-            "user"
-        } else {
-            "project"
-        };
-        let allow: Vec<_> = context
-            .allow
-            .iter()
-            .map(|a| a.as_str().to_owned())
-            .collect();
-        let text = format!(
-            r#"{{"type":"ext.hello","v":1,"runId":{},"extension":{{"id":{},"scope":{}{}}},"allow":{},"onUnresponsive":{},"methods":{},"events":{},"display":{},"limits":{}}}"#,
-            quote(context.authority.run_id().as_str()),
-            quote(&context.id),
-            quote(scope),
-            root,
-            strings(&allow),
-            quote(context.on_unresponsive.as_str()),
-            strings(&self.methods),
-            strings(&self.events),
-            display,
-            EXT_LIMITS
-        );
-        json_values::normalize_text(&text, Limits::outbound())
-            .map_err(|_| BusinessError::internal())
+        let mut extension =
+            json!({"id":context.id,"scope":if context.scope==Scope::User{"user"}else{"project"}});
+        if let Some(root) = &context.root {
+            extension
+                .as_object_mut()
+                .expect("extension object")
+                .insert("root".into(), Value::String(root.clone()));
+        }
+        Ok(
+            json!({"type":"ext.hello","v":1,"runId":context.authority.run_id().as_str(),"extension":extension,"allow":context.allow.iter().map(|a|a.as_str()).collect::<Vec<_>>(),"onUnresponsive":context.on_unresponsive.as_str(),"methods":self.methods,"events":self.events,"display":{"features":self.display["features"],"scriptEnabled":self.display["scriptEnabled"],"limits":self.display["limits"]},"limits":ext_limits()?}),
+        )
     }
-    pub(super) fn result(&self) -> Result<NormalizedJson, BusinessError> {
+    pub(super) fn result(&self) -> Result<Value, BusinessError> {
         self.validate()?;
-        let text = format!(
-            r#"{{"methods":{},"events":{},"display":{},"limits":{}}}"#,
-            strings(&self.methods),
-            strings(&self.events),
-            self.display.as_str(),
-            EXT_LIMITS
-        );
-        json_values::normalize_text(&text, Limits::outbound())
-            .map_err(|_| BusinessError::internal())
+        Ok(
+            json!({"methods":self.methods,"events":self.events,"display":self.display,"limits":ext_limits()?}),
+        )
     }
-    pub(super) fn supports(&self, method: &Utf16String) -> bool {
-        self.methods.iter().any(|s| method.matches(s))
+    pub(super) fn supports(&self, method: &str) -> bool {
+        self.methods.iter().any(|s| s == method)
     }
 }
-
-/// Domain callbacks supply normalized wire data. Posting never acquires the
-/// authority fence; scope is checked by the receiving pump before transfer.
+/// Trusted callbacks supply Value data; the receiving pump rechecks scope.
 pub struct OwnedEvent {
     pub(super) pane: String,
     pub(super) reason: Option<String>,
     pub(super) text: String,
 }
+fn bounded_text(value: Option<&Value>, chars: usize) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .filter(|s| s.len() <= chars * 4 && s.chars().count() <= chars)
+}
 impl OwnedEvent {
-    pub fn from_json(value: NormalizedJson) -> Result<Self, BusinessError> {
-        if value.as_str().len() > 64 * 1024 {
-            return Err(BusinessError::internal());
-        }
-        let raw = parse_raw(value.as_str()).map_err(|_| BusinessError::internal())?;
-        let pane = field(raw, "paneId")
-            .and_then(|r| r.string_utf16(36).ok())
-            .and_then(|s| s.to_string_strict().ok())
-            .filter(|s| super::model::is_uuid(s))
-            .ok_or_else(BusinessError::internal)?;
-        let kind = field(raw, "type").ok_or_else(BusinessError::internal)?;
-        let reason = if kind.string_matches("display.action") {
-            None
-        } else if kind.string_matches("display.closed") {
-            Some(
-                field(raw, "reason")
-                    .and_then(|r| r.string_utf16(64).ok())
-                    .and_then(|s| s.to_string_strict().ok())
-                    .ok_or_else(BusinessError::internal)?,
-            )
-        } else {
-            return Err(BusinessError::internal());
+    pub fn from_value(value: Value) -> Result<Self, BusinessError> {
+        let limits = Limits {
+            output_bytes: 64 * 1024,
+            ..Limits::default()
         };
-        let text = if reason.is_some() {
-            let name = field(raw, "name")
-                .filter(|v| v.string_utf16(32).is_ok())
-                .ok_or_else(BusinessError::internal)?;
-            let at = field(raw, "at")
-                .filter(|v| v.string_utf16(40).is_ok())
-                .ok_or_else(BusinessError::internal)?;
-            // Only the closed notification's public identity survives its
-            // special out-of-scope delivery permission; never carry extra data.
-            let text = format!(
-                r#"{{"type":"display.closed","paneId":{},"name":{},"reason":{},"at":{}}}"#,
-                quote(&pane),
-                name.as_str(),
-                field(raw, "reason").unwrap().as_str(),
-                at.as_str()
-            );
-            json_values::normalize_text(&text, Limits::outbound())
-                .map_err(|_| BusinessError::internal())?
-                .into_string()
+        let encoded = native::encode(&value, limits).map_err(|_| BusinessError::internal())?;
+        let pane = value
+            .get("paneId")
+            .and_then(Value::as_str)
+            .filter(|s| super::model::is_uuid(s))
+            .ok_or_else(BusinessError::internal)?
+            .to_owned();
+        let reason = match value.get("type").and_then(Value::as_str) {
+            Some("display.action") => None,
+            Some("display.closed") => Some(
+                bounded_text(value.get("reason"), 64)
+                    .ok_or_else(BusinessError::internal)?
+                    .to_owned(),
+            ),
+            _ => return Err(BusinessError::internal()),
+        };
+        let text = if let Some(reason) = &reason {
+            let name = bounded_text(value.get("name"), 32).ok_or_else(BusinessError::internal)?;
+            let at = bounded_text(value.get("at"), 40).ok_or_else(BusinessError::internal)?;
+            // Out-of-scope closed delivery may never carry unrelated payload.
+            native::encode(
+                &json!({"type":"display.closed","paneId":pane,"name":name,"reason":reason,"at":at}),
+                limits,
+            )
+            .map_err(|_| BusinessError::internal())?
         } else {
-            value.into_string()
+            encoded
         };
         Ok(Self { pane, reason, text })
     }

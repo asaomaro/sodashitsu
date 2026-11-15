@@ -1,0 +1,45 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+warning: unused variable: `reason`
+   --> crates/extension-host/src/controller/ports.rs:236:32
+    |
+236 |         let text = if let Some(reason) = &reason {
+    |                                ^^^^^^ help: if this is intentional, prefix it with an underscore: `_reason`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `name`
+   --> crates/extension-host/src/controller/ports.rs:237:17
+    |
+237 |             let name = bounded_text(value.get("name"), 32).ok_or_else(BusinessError::internal)?;
+    |                 ^^^^ help: if this is intentional, prefix it with an underscore: `_name`
+
+warning: unused variable: `at`
+   --> crates/extension-host/src/controller/ports.rs:238:17
+    |
+238 |             let at = bounded_text(value.get("at"), 40).ok_or_else(BusinessError::internal)?;
+    |                 ^^ help: if this is intentional, prefix it with an underscore: `_at`
+
+warning: `sodashitsu-extension-host` (lib) generated 3 warnings (run `cargo fix --lib -p sodashitsu-extension-host` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.85s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/fcad49d34877c558/out/controller_runtime-fcad49d34877c558)
+
+running 1 test
+test owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped ... FAILED
+
+failures:
+
+---- owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped stdout ----
+
+thread 'owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped' (283856) panicked at crates/extension-host/tests/controller_runtime.rs:780:9:
+assertion `left == right` failed
+  left: Object {"at": String("2026-11-14T00:00:00.000Z"), "data": Object {"token": String("private-event-data")}, "name": String("test"), "paneId": String("00000000-0000-4000-8000-000000000002"), "reason": String("out_of_scope"), "secret": String("private-event-extra"), "type": String("display.closed")}
+ right: Object {"at": String("2026-11-14T00:00:00.000Z"), "name": String("test"), "paneId": String("00000000-0000-4000-8000-000000000002"), "reason": String("out_of_scope"), "type": String("display.closed")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 2.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

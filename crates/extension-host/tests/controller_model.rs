@@ -1,19 +1,16 @@
 #![cfg(feature = "controller")]
+use serde_json::{Value, json};
 use sodashitsu_extension_host::{
     approval::Digest,
     config::{Allow, Scope},
     controller::model::*,
 };
-use sodashitsu_protocol::json_values::{Limits, normalize_text};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, mpsc},
 };
 const WS: &str = "00000000-0000-4000-8000-000000000001";
 const PANE: &str = "00000000-0000-4000-8000-000000000002";
-fn fixture() -> serde_json::Value {
-    serde_json::from_str(include_str!("../../../fixtures/extensions/controller.json")).unwrap()
-}
 fn snapshot(path: &str) -> SessionSnapshot {
     SessionSnapshot {
         workspaces: vec![Workspace {
@@ -24,11 +21,7 @@ fn snapshot(path: &str) -> SessionSnapshot {
         panes: vec![Pane {
             id: PANE.into(),
             workspace_id: WS.into(),
-            wire: normalize_text(
-                &format!("{{\"id\":\"{PANE}\",\"workspaceId\":\"{WS}\",\"agent\":null}}"),
-                Limits::default(),
-            )
-            .unwrap(),
+            value: json!({"id":PANE,"workspaceId":WS,"agent":null}),
         }],
     }
 }
@@ -36,92 +29,63 @@ fn digest() -> Digest {
     Digest::from_hex(&"0".repeat(64)).unwrap()
 }
 #[test]
-fn original_exit_and_retry_transitions() {
-    let f = fixture();
-    assert_eq!(f["exits"].as_array().unwrap().len(), 100);
-    for c in f["exits"].as_array().unwrap() {
-        let mut s = Status::new(digest());
-        s.failures = c["failures"].as_u64().unwrap() as u32;
-        let reason = match c["reason"].as_str().unwrap() {
-            "exited" => ExitReason::Exited,
-            "crashed" => ExitReason::Crashed,
-            "spawn_failed" => ExitReason::SpawnFailed,
-            "bad_lines" => ExitReason::BadLines,
-            "not_reading" => ExitReason::NotReading,
-            _ => unreachable!(),
-        };
-        s.exited(reason, c["uptimeMs"].as_u64().unwrap(), 0);
-        assert_eq!(
-            s.state.as_str(),
-            c["expected"]["state"].as_str().unwrap(),
-            "{c}"
-        );
-        assert_eq!(u64::from(s.failures), c["expected"]["failures"]);
-        assert_eq!(s.next_retry_at, c["expected"]["nextRetryAt"].as_u64());
+fn native_exit_backoff_retry_and_success_transitions() {
+    let mut state = Status::new(digest());
+    for (attempt, delay) in [Some(1000), Some(2000), Some(4000), Some(8000), None]
+        .into_iter()
+        .enumerate()
+    {
+        state.exited(ExitReason::Crashed, 0, 0);
+        assert_eq!(state.failures, attempt as u32 + 1);
+        assert_eq!(state.next_retry_at, delay);
     }
-    assert_eq!(f["retries"].as_array().unwrap().len(), 20);
-    for c in f["retries"].as_array().unwrap() {
-        let mut s = TimeoutRetries {
-            count: c["previous"].as_u64().unwrap() as u8,
-            next_at: None,
-        };
-        s.after_pass(
-            c["saw"].as_bool().unwrap(),
-            c["stopped"].as_bool().unwrap(),
-            0,
-        );
-        assert_eq!(u64::from(s.count), c["expected"]["retries"]);
-        assert_eq!(s.next_at, c["expected"]["timerMs"].as_u64());
-    }
+    assert_eq!(state.state, RunState::Failed);
+    state.reset(digest());
+    state.exited(ExitReason::Exited, 0, 0);
+    assert_eq!(state.state, RunState::Exited);
+    assert!(state.next_retry_at.is_none());
+    let mut retry = TimeoutRetries::default();
+    retry.after_pass(true, false, 0);
+    assert_eq!(retry.next_at, Some(5000));
+    retry.after_pass(true, false, 0);
+    assert_eq!(retry.count, 1);
+    retry.next_at = None;
+    retry.after_pass(false, false, 0);
+    assert_eq!(retry.count, 0);
 }
 #[test]
-fn original_scope_and_utc_bytes() {
-    let f = fixture();
-    assert_eq!(f["scopes"].as_array().unwrap().len(), 36);
-    for c in f["scopes"].as_array().unwrap() {
-        let current = Folder::new("/project".into(), None);
-        let folder = if c["folder"] == "missing" {
-            None
-        } else {
-            Some(Folder::new(
-                if c["folder"] == "same" {
-                    "/project"
-                } else {
-                    "/changed"
-                }
-                .into(),
-                None,
-            ))
-        };
-        let binding = folder.map(|folder| RootBinding {
-            folder,
-            root: c["root"].as_str().map(str::to_owned),
-        });
-        let scope = if c["scope"] == "user" {
-            Scope::User
-        } else {
-            Scope::Project
-        };
-        assert_eq!(
-            in_scope(
-                scope,
-                Some("/project"),
-                c["hasPane"].as_bool().unwrap(),
-                Some(&current),
-                binding.as_ref()
-            ),
-            c["expected"].as_bool().unwrap(),
-            "{c}"
-        );
-    }
-    for c in f["dates"].as_array().unwrap() {
-        assert_eq!(
-            Timestamp::from_epoch_millis(c["ms"].as_u64().unwrap())
-                .unwrap()
-                .to_iso(),
-            c["expected"].as_str().unwrap()
-        );
-    }
+fn native_folder_scope_and_standard_utc() {
+    let folder = Folder::new("/project".into(), None);
+    let binding = RootBinding {
+        folder: folder.clone(),
+        root: Some("/repo".into()),
+    };
+    assert!(in_scope(Scope::User, None, true, Some(&folder), None));
+    assert!(in_scope(
+        Scope::Project,
+        Some("/repo"),
+        true,
+        Some(&folder),
+        Some(&binding)
+    ));
+    assert!(!in_scope(
+        Scope::Project,
+        Some("/other"),
+        true,
+        Some(&folder),
+        Some(&binding)
+    ));
+    assert!(!in_scope(Scope::User, None, false, Some(&folder), None));
+    assert_eq!(
+        Timestamp::from_epoch_millis(0).unwrap().to_iso(),
+        "1970-01-01T00:00:00.000Z"
+    );
+    assert_eq!(
+        Timestamp::from_epoch_millis(253_402_300_799_999)
+            .unwrap()
+            .to_iso(),
+        "9999-12-31T23:59:59.999Z"
+    );
     assert!(Timestamp::from_epoch_millis(253_402_300_800_000).is_err());
 }
 #[test]
@@ -230,7 +194,7 @@ fn invalid_snapshot_closes_scope_and_does_not_partially_publish() {
     assert!(r.snapshot().panes.is_empty());
     assert!(a.with_pane(PANE, || ()).is_err());
     let mut invalid = snapshot("/project");
-    invalid.panes[0].wire = normalize_text("{}", Limits::default()).unwrap();
+    invalid.panes[0].value = json!({});
     assert!(invalid.validate().is_err());
     let mut invalid = snapshot("/project");
     invalid.workspaces.push(invalid.workspaces[0].clone());
@@ -369,4 +333,25 @@ fn invalid_snapshot_revokes_non_pane_authority_and_blocks_admission() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn native_snapshot_rejects_aggregate_nodes_nil_and_payload_depth() {
+    let mut input = snapshot("/project");
+    input.workspaces[0].id = "00000000-0000-0000-0000-000000000000".into();
+    assert!(input.validate().is_err());
+    let mut input = snapshot("/project");
+    input.panes[0].value["extra"] = Value::Array(vec![Value::Null; 40_000]);
+    assert!(input.validate().is_ok());
+    input.panes.push(Pane{id:"00000000-0000-4000-8000-000000000003".into(),workspace_id:WS.into(),value:json!({"id":"00000000-0000-4000-8000-000000000003","workspaceId":WS,"extra":vec![Value::Null;40_000]})});
+    assert!(input.validate().is_err());
+    let mut input = snapshot("/project");
+    let mut value = Value::Null;
+    for _ in 0..44 {
+        value = Value::Array(vec![value]);
+    }
+    input.panes[0].value["extra"] = value.clone();
+    assert!(input.validate().is_ok());
+    input.panes[0].value["extra"] = Value::Array(vec![Value::Array(vec![value])]);
+    assert!(input.validate().is_err());
 }

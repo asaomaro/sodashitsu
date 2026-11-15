@@ -1,0 +1,82 @@
+{
+  "cases": [
+    {
+      "line": "{\"method\":\"fixture.echo\",\"id\":1,\"params\":{\"value\":{\"text\":\"操舵室😀\",\"list\":[true,null,42]}}}",
+      "expected": {
+        "type": "ext.result",
+        "id": 1,
+        "ok": true,
+        "result": {
+          "text": "操舵室😀",
+          "list": [
+            true,
+            null,
+            42
+          ]
+        }
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.echo\",\"id\":\"unicode😀\",\"params\":{\"value\":-0.0}}",
+      "expected": {
+        "type": "ext.result",
+        "id": "unicode😀",
+        "ok": true,
+        "result": -0.0
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.echo\",\"params\":{\"value\":true}}",
+      "expected": null
+    },
+    {
+      "line": "{\"method\":\"fixture.fail\",\"id\":4,\"params\":{\"code\":\"denied\",\"message\":\"fixture failure\"}}",
+      "expected": {
+        "type": "ext.result",
+        "id": 4,
+        "ok": false,
+        "error": {
+          "code": "denied",
+          "message": "fixture failure"
+        }
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.echo\",\"method\":\"fixture.fail\",\"id\":5}",
+      "expected": {
+        "type": "ext.error",
+        "code": "bad_line",
+        "message": "the line is not valid JSON"
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.limit\",\"id\":6,\"params\":{\"value\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}",
+      "expected": {
+        "type": "ext.result",
+        "id": 6,
+        "ok": false,
+        "error": {
+          "code": "internal",
+          "message": "fixture output byte limit"
+        }
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.echo\",\"id\":7,\"params\":{\"value\":1e400}}",
+      "expected": {
+        "type": "ext.error",
+        "code": "bad_line",
+        "message": "the line is not valid JSON"
+      }
+    },
+    {
+      "line": "{\"method\":\"fixture.echo\",\"id\":\"recovered\",\"params\":{\"value\":null}}",
+      "expected": {
+        "type": "ext.result",
+        "id": "recovered",
+        "ok": true,
+        "result": null
+      }
+    }
+  ]
+}

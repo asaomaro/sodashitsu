@@ -1,234 +1,134 @@
-#![cfg(feature = "json-values")]
+#![cfg(feature = "json")]
+use serde_json::{Value, json};
 use sodashitsu_extension_host::{
     flow::{Delivery, Enqueued, OUT_QUEUE_BYTES, OUT_QUEUE_LINES, Outbox},
     lines::LineItem,
     reply,
     request::{Decoded, RequestDecoder, RequestError, parse_request},
 };
-use sodashitsu_protocol::{
-    json_values::{ErrorKind, Limits},
-    raw_json::{Utf16String, parse_raw},
-};
-fn fixture() -> serde_json::Value {
-    serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/json-values.json"
-    ))
-    .unwrap()
+use sodashitsu_protocol::json::{Error, Limits};
+fn value(line: reply::ReplyLine) -> Value {
+    serde_json::from_str(line.as_str()).unwrap()
 }
-fn units(value: &serde_json::Value) -> Utf16String {
-    let raw = format!(
-        "\"{}\"",
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|u| format!("\\u{:04x}", u.as_u64().unwrap()))
-            .collect::<String>()
+#[test]
+fn standard_reply_ids_values_and_missing_or_null_results() {
+    let r = parse_request(r#"{"method":"m","id":18446744073709551615}"#).unwrap();
+    let result = json!({"text":"操😀\n\0","integer":9_007_199_254_740_993u64,"float":-0.0});
+    let line = reply::success(r.id(), Some(result.clone()))
+        .unwrap()
+        .unwrap();
+    assert!(!line.as_str().contains('\n'));
+    let wire = value(line);
+    assert_eq!(wire["id"].as_u64(), Some(u64::MAX));
+    assert_eq!(wire["result"], result);
+    assert!(
+        value(reply::success(r.id(), None).unwrap().unwrap())
+            .get("result")
+            .is_none()
     );
-    parse_raw(&raw).unwrap().string_utf16(4096).unwrap()
+    assert!(value(reply::success(r.id(), Some(Value::Null)).unwrap().unwrap())["result"].is_null());
+    let no_id = parse_request(r#"{"method":"m"}"#).unwrap();
+    assert!(
+        reply::success(no_id.id(), Some(json!(1)))
+            .unwrap()
+            .is_none()
+    );
+    assert!(reply::failure(None, "code", "message").unwrap().is_none());
 }
 #[test]
-fn original_response_bytes_match_including_undefined_null_and_ids() {
-    let f = fixture();
-    let cases = f["replies"].as_array().unwrap();
-    assert_eq!(cases.len(), 90);
-    for c in cases {
-        let request = parse_request(c["request"].as_str().unwrap()).unwrap();
-        let line = if c["ok"] == true {
-            let result = if c["resultAbsent"] == true {
-                None
-            } else {
-                Some(parse_raw(c["result"].as_str().unwrap()).unwrap())
-            };
-            reply::success(request.id(), result).unwrap()
-        } else {
-            let (code, message) = if c["throwKind"] == "error" {
-                (
-                    Utf16String::from("internal"),
-                    Utf16String::from("internal error"),
-                )
-            } else {
-                (units(&c["codeUnits"]), units(&c["messageUnits"]))
-            };
-            reply::failure(request.id(), &code, &message).unwrap()
-        };
+fn business_and_unassociated_errors_use_standard_serializer() {
+    let r = parse_request(r#"{"method":"m","id":"id😀"}"#).unwrap();
+    let line = reply::failure(r.id(), "business", "message\n操😀")
+        .unwrap()
+        .unwrap();
+    assert!(!format!("{line:?}").contains("message"));
+    assert_eq!(
+        value(line),
+        json!({"type":"ext.result","id":"id😀","ok":false,"error":{"code":"business","message":"message\n操😀"}})
+    );
+    for error in [
+        RequestError::InvalidJson,
+        RequestError::Shape,
+        RequestError::Handler,
+        RequestError::TooLong,
+    ] {
         assert_eq!(
-            line.as_ref().map(|line| line.as_str()),
-            c["expected"].as_str(),
-            "{}",
-            c["name"]
-        );
-        if let Some(line) = line {
-            assert!(!line.as_str().contains('\n'));
-            assert_eq!(line.stats().output_bytes, line.as_str().len());
-            assert!(!format!("{line:?}").contains("compat.echo"));
-        }
-    }
-}
-#[test]
-fn all_original_nonassociated_errors_match() {
-    let f = fixture();
-    let cases = f["errors"].as_array().unwrap();
-    assert_eq!(cases.len(), 9);
-    for c in cases {
-        let error = match c["name"].as_str().unwrap() {
-            "InvalidJson" => RequestError::InvalidJson,
-            "NotObject" => RequestError::NotObject,
-            "Method" => RequestError::Method,
-            "IdNonFinite" => RequestError::IdNonFinite,
-            "Id" => RequestError::Id,
-            "Params" => RequestError::Params,
-            "TooLong" => RequestError::TooLong,
-            "BadUtf8" => RequestError::BadUtf8,
-            "Handler" => RequestError::Handler,
-            _ => panic!("unknown error"),
-        };
-        assert_eq!(
-            reply::bad_line(error).unwrap().as_str(),
-            c["expected"].as_str().unwrap()
+            value(reply::bad_line(error).unwrap()),
+            json!({"type":"ext.error","code":error.code(),"message":error.message()})
         );
     }
 }
 #[test]
-fn frame_budget_and_work_are_shared_across_parts() {
-    let request = parse_request(r#"{"method":"m","id":"id\n\ud800"}"#).unwrap();
-    let result = parse_raw(r#"{"x":-0,"n":1e400}"#).unwrap();
-    let line = reply::success(request.id(), Some(result)).unwrap().unwrap();
-    let full = line.as_str().to_owned();
-    let stats = line.stats();
-    let exact = Limits {
-        output_bytes: full.len(),
-        work_units: stats.work_units,
-        scratch_bytes: stats.peak_scratch_bytes,
-        ..Limits::outbound()
+fn native_output_limit_is_exact_and_lf_charged_once() {
+    let r = parse_request(r#"{"method":"m","id":1}"#).unwrap();
+    let result = json!({"a":"\n\t😀"});
+    let text = reply::success(r.id(), Some(result.clone()))
+        .unwrap()
+        .unwrap()
+        .into_string();
+    let limits = Limits {
+        output_bytes: text.len(),
+        ..reply::outbound_limits()
     };
     assert_eq!(
-        reply::success_with_limits(request.id(), Some(result), exact)
+        reply::success_with_limits(r.id(), Some(result.clone()), limits)
             .unwrap()
             .unwrap()
             .as_str(),
-        full
+        text
     );
     assert_eq!(
         reply::success_with_limits(
-            request.id(),
+            r.id(),
             Some(result),
             Limits {
-                output_bytes: full.len() - 1,
-                ..exact
+                output_bytes: text.len() - 1,
+                ..limits
             }
         )
-        .unwrap_err()
-        .0,
-        ErrorKind::OutputLimit
+        .unwrap_err(),
+        Error::OutputLimit
     );
-    assert_eq!(
-        reply::success_with_limits(
-            request.id(),
-            Some(result),
-            Limits {
-                work_units: stats.work_units - 1,
-                ..exact
-            }
-        )
-        .unwrap_err()
-        .0,
-        ErrorKind::WorkLimit
-    );
-    let none = parse_request(r#"{"method":"m"}"#).unwrap();
-    assert!(
-        reply::success_with_limits(
-            none.id(),
-            Some(result),
-            Limits {
-                input_bytes: usize::MAX,
-                ..exact
-            }
-        )
+    let line = reply::success(r.id(), Some(Value::String("x".repeat(5 * 1024 * 1024))))
         .unwrap()
-        .is_none()
-    );
-    assert!(
-        reply::failure_with_limits(
-            none.id(),
-            &Utf16String::from("x"),
-            &Utf16String::from("x"),
-            Limits {
-                work_units: 0,
-                output_bytes: 0,
-                ..exact
-            }
-        )
-        .unwrap()
-        .is_none()
-    );
+        .unwrap();
+    let bytes = line.as_str().len();
+    assert!(bytes > 4 * 1024 * 1024);
+    assert!(bytes < OUT_QUEUE_BYTES);
+    let mut queue = Outbox::default();
+    assert_eq!(line.enqueue_required(&mut queue).unwrap(), Enqueued::Queued);
+    assert_eq!(queue.stats().bytes, bytes + 1);
 }
 #[test]
-fn outbound_default_accepts_larger_than_request_and_lf_is_charged_once() {
-    let request = parse_request(r#"{"method":"m","id":1}"#).unwrap();
-    let body = format!("\"{}\"", "x".repeat(5 * 1024 * 1024));
-    let raw = parse_raw(&body).unwrap();
-    let line = reply::success(request.id(), Some(raw)).unwrap().unwrap();
-    assert!(line.as_str().len() > 4 * 1024 * 1024);
-    let length = line.as_str().len();
-    let mut outbox = Outbox::default();
-    assert_eq!(
-        line.enqueue_required(&mut outbox).unwrap(),
-        Enqueued::Queued
-    );
-    assert_eq!(outbox.stats().bytes, length + 1);
-    assert!(!outbox.front().unwrap().contains('\n'));
-    let tiny = reply::bad_line(RequestError::Method).unwrap();
-    let payload = tiny.as_str().len();
-    assert_eq!(
-        reply::bad_line_with_limits(
-            RequestError::Method,
-            Limits {
-                output_bytes: payload - 1,
-                ..Limits::outbound()
-            }
-        )
-        .unwrap_err()
-        .0,
-        ErrorKind::OutputLimit
-    );
-    assert!(payload < OUT_QUEUE_BYTES);
-}
-#[test]
-fn business_or_serialization_errors_do_not_increment_bad_lines_or_partially_enqueue() {
+fn output_failure_leaves_counter_and_queue_untouched() {
     let mut decoder = RequestDecoder::default();
     let item = LineItem::Line {
         text: r#"{"method":"unknown","id":"id"}"#.into(),
         bytes: 30,
     };
-    let Decoded::Request(request) = decoder.decode_line(&item) else {
-        panic!("valid header")
+    let Decoded::Request(r) = decoder.decode_line(&item) else {
+        panic!("valid")
     };
-    let mut outbox = Outbox::default();
-    let line = reply::failure(
-        request.id(),
-        &Utf16String::from("not_found"),
-        &Utf16String::from("unknown method"),
-    )
-    .unwrap()
-    .unwrap();
-    line.enqueue_required(&mut outbox).unwrap();
-    assert_eq!(decoder.bad_lines(), 0);
-    let before = outbox.stats();
+    let mut queue = Outbox::default();
+    reply::failure(r.id(), "unsupported", "unknown method")
+        .unwrap()
+        .unwrap()
+        .enqueue_required(&mut queue)
+        .unwrap();
+    let before = queue.stats();
     assert_eq!(
         reply::success_with_limits(
-            request.id(),
-            Some(parse_raw("[1e20]").unwrap()),
+            r.id(),
+            Some(json!([1])),
             Limits {
                 output_bytes: 1,
-                ..Limits::outbound()
+                ..reply::outbound_limits()
             }
         )
-        .unwrap_err()
-        .0,
-        ErrorKind::OutputLimit
+        .unwrap_err(),
+        Error::OutputLimit
     );
-    assert_eq!(outbox.stats(), before);
+    assert_eq!(queue.stats(), before);
     assert_eq!(decoder.bad_lines(), 0);
     let mut full = Outbox::default();
     for _ in 0..OUT_QUEUE_LINES {
@@ -245,4 +145,24 @@ fn business_or_serialization_errors_do_not_increment_bad_lines_or_partially_enqu
         Enqueued::StopRequired
     );
     assert!(full.stats().stop_required);
+}
+#[test]
+fn structural_limits_and_payload_debug_remain_bounded() {
+    let r = parse_request(r#"{"method":"m","id":"private-id"}"#).unwrap();
+    assert_eq!(
+        reply::success_with_limits(
+            r.id(),
+            Some(json!([0, 1, 2])),
+            Limits {
+                max_nodes: 4,
+                ..reply::outbound_limits()
+            }
+        )
+        .unwrap_err(),
+        Error::NodeLimit
+    );
+    let line = reply::success(r.id(), Some(json!({"secret":"private-body"})))
+        .unwrap()
+        .unwrap();
+    assert!(!format!("{line:?}").contains("private"));
 }

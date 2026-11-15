@@ -1581,7 +1581,7 @@ mod maintenance_race_tests {
         fn handle<'a>(
             &'a self,
             c: &'a RunContext,
-            r: &'a crate::request::Request<'a>,
+            r: &'a crate::request::Request,
         ) -> HandlerFuture<'a> {
             self.base.handle(c, r)
         }

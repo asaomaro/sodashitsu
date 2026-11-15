@@ -9,29 +9,13 @@ async fn main() {
         reply,
         request::{Decoded, RequestDecoder, RequestError},
     };
-    use sodashitsu_protocol::{
-        json_values::{ErrorKind, Limits, number_semantic},
-        raw_json::{RawJson, Utf16String},
-    };
+    use sodashitsu_protocol::json::{Error, Limits};
     use std::{collections::BTreeMap, path::PathBuf};
     use tokio::time::{Duration, timeout};
-    fn field<'a>(object: RawJson<'a>, name: &str) -> Option<RawJson<'a>> {
-        let mut result = None;
-        object
-            .visit_object_fields(|k, v| {
-                if k.string_matches(name) {
-                    result = Some(v);
-                }
-            })
-            .unwrap();
-        result
-    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     assert_eq!(args.len(), 4, "json_boundary_smoke FIXTURE CWD NODE SCRIPT");
-    let data: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/json-values.json"
-    ))
-    .unwrap();
+    let data: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/process/native-rpc.json")).unwrap();
     let specs = [
         LaunchSpec {
             program: PathBuf::from(&args[0]),
@@ -68,7 +52,7 @@ async fn main() {
         child.try_send_line("go").unwrap();
         let mut decoder = RequestDecoder::default();
         let mut queue = Outbox::default();
-        for peer in data["peers"].as_array().unwrap() {
+        for peer in data["cases"].as_array().unwrap() {
             let packet = timeout(Duration::from_secs(5), out.recv())
                 .await
                 .unwrap()
@@ -77,54 +61,34 @@ async fn main() {
                 Decoded::Request(r) => {
                     assert_eq!(decoder.bad_lines(), 0);
                     let params = r.params().unwrap();
-                    if r.method().matches("compat.limit") {
-                        let before = queue.stats();
-                        let limits = Limits {
-                            output_bytes: 256,
-                            ..Limits::outbound()
-                        };
-                        let failure =
-                            reply::success_with_limits(r.id(), field(params, "value"), limits)
-                                .unwrap_err();
-                        assert_eq!(failure.0, ErrorKind::OutputLimit);
-                        assert_eq!(before, queue.stats());
-                        assert_eq!(decoder.bad_lines(), 0);
-                        reply::failure(
-                            r.id(),
-                            &Utf16String::from("internal"),
-                            &Utf16String::from("fixture output budget"),
-                        )
-                        .unwrap()
-                    } else {
-                        assert!(r.method().matches("compat.echo"));
-                        if let Some(failure) = field(params, "failure") {
-                            let internal =
-                                field(failure, "kind").is_some_and(|v| v.string_matches("error"));
-                            let (code, message) = if internal {
-                                (
-                                    Utf16String::from("internal"),
-                                    Utf16String::from("internal error"),
-                                )
-                            } else {
-                                (
-                                    field(failure, "code").unwrap().string_utf16(256).unwrap(),
-                                    field(failure, "message")
-                                        .unwrap()
-                                        .string_utf16(256)
-                                        .unwrap(),
-                                )
+                    match r.method() {
+                        "fixture.limit" => {
+                            let before = queue.stats();
+                            let limits = Limits {
+                                output_bytes: 256,
+                                ..Limits::default()
                             };
-                            reply::failure(r.id(), &code, &message).unwrap()
-                        } else {
-                            let value = field(params, "value");
-                            if let Some(z) = value
-                                .filter(|v| v.kind() == sodashitsu_protocol::raw_json::Kind::Object)
-                                .and_then(|v| field(v, "z"))
-                            {
-                                assert!(number_semantic(z).unwrap().is_infinite());
-                            }
-                            reply::success(r.id(), value).unwrap()
+                            let failure = reply::success_with_limits(
+                                r.id(),
+                                params.get("value").cloned(),
+                                limits,
+                            )
+                            .unwrap_err();
+                            assert_eq!(failure, Error::OutputLimit);
+                            assert_eq!(before, queue.stats());
+                            assert_eq!(decoder.bad_lines(), 0);
+                            reply::failure(r.id(), "internal", "fixture output byte limit").unwrap()
                         }
+                        "fixture.fail" => reply::failure(
+                            r.id(),
+                            params["code"].as_str().unwrap(),
+                            params["message"].as_str().unwrap(),
+                        )
+                        .unwrap(),
+                        "fixture.echo" => {
+                            reply::success(r.id(), params.get("value").cloned()).unwrap()
+                        }
+                        _ => panic!("unexpected method"),
                     }
                 }
                 Decoded::Fault(f) => {
@@ -134,7 +98,15 @@ async fn main() {
                 }
                 Decoded::Stopped => panic!("unexpected stop"),
             };
-            assert_eq!(line.as_ref().map(|v| v.as_str()), peer["expected"].as_str());
+            assert_eq!(
+                line.as_ref()
+                    .map(|v| serde_json::from_str::<serde_json::Value>(v.as_str()).unwrap()),
+                if peer["expected"].is_null() {
+                    None
+                } else {
+                    Some(peer["expected"].clone())
+                }
+            );
             if let Some(line) = line {
                 let size = line.as_str().len();
                 assert_eq!(line.enqueue_required(&mut queue).unwrap(), Enqueued::Queued);
@@ -150,7 +122,7 @@ async fn main() {
             .unwrap();
         match decoder.decode_line(done.item()) {
             Decoded::Request(r) => {
-                assert!(r.method().matches("compat.done"));
+                assert_eq!(r.method(), "fixture.done");
                 assert!(r.id().is_none());
             }
             _ => panic!("no completion"),
@@ -180,7 +152,7 @@ async fn main() {
         assert_eq!(report.code, Some(0));
     }
     println!(
-        "JSON boundary smoke: 2 explicit runtimes, 90 replies/notifications, budget failure, bad-line reset, LF and cleanup passed"
+        "JSON boundary smoke: 2 explicit runtimes, native replies/notifications, budget failure, bad-line reset, LF and cleanup passed"
     );
 }
 #[cfg(not(target_os = "linux"))]

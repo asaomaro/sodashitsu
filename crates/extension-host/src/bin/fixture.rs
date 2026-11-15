@@ -35,22 +35,23 @@ fn main() {
     io::stdout().flush().unwrap();
     eprintln!("fixture diagnostic");
     match mode.as_str() {
-        #[cfg(feature = "json-values")]
+        #[cfg(feature = "json")]
         "json-boundary" => {
-            let data: serde_json::Value = serde_json::from_str(include_str!(
-                "../../../../fixtures/extensions/json-values.json"
-            ))
-            .unwrap();
+            let data: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../fixtures/process/native-rpc.json"))
+                    .unwrap();
             let mut input = io::stdin().lock().lines();
             assert_eq!(input.next().unwrap().unwrap(), "go");
-            for peer in data["peers"].as_array().unwrap() {
-                println!("{}", peer["request"].as_str().unwrap());
+            for peer in data["cases"].as_array().unwrap() {
+                println!("{}", peer["line"].as_str().unwrap());
                 io::stdout().flush().unwrap();
-                if let Some(expected) = peer["expected"].as_str() {
-                    assert_eq!(input.next().unwrap().unwrap(), expected);
+                if !peer["expected"].is_null() {
+                    let received: serde_json::Value =
+                        serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+                    assert_eq!(received, peer["expected"]);
                 }
             }
-            println!("{{\"method\":\"compat.done\"}}");
+            println!("{{\"method\":\"fixture.done\"}}");
             io::stdout().flush().unwrap();
             assert!(input.next().is_none());
         }
@@ -126,7 +127,7 @@ fn main() {
             out.write_all(b"\xff\nx\n").unwrap();
             out.write_all(&vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap();
             out.write_all(b"\n").unwrap();
-            out.write_all(b"{\"method\":\"m\",\"id\":\"\\ud800\",\"params\":{\"x\":1e400}}\n")
+            out.write_all(b"{\"method\":\"m\",\"id\":\"native-request\",\"params\":{\"x\":1}}\n")
                 .unwrap();
             for _ in 0..19 {
                 out.write_all(b"x\n").unwrap();

@@ -186,7 +186,7 @@ pub fn parse(bytes: &[u8], limits: Limits) -> Result<Value> {
     deserializer.end().map_err(|_| Error::InvalidJson)?;
     Ok(value)
 }
-fn validate_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<()> {
+fn walk_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<()> {
     budget.enter(depth)?;
     match value {
         Value::String(s) if s.len() > budget.limits.output_bytes => return Err(Error::OutputLimit),
@@ -195,7 +195,7 @@ fn validate_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<()
                 return Err(Error::NodeLimit);
             }
             for value in values {
-                validate_value(value, budget, depth + 1)?;
+                walk_value(value, budget, depth + 1)?;
             }
         }
         Value::Object(values) => {
@@ -206,7 +206,7 @@ fn validate_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<()
                 if key.len() > budget.limits.output_bytes {
                     return Err(Error::OutputLimit);
                 }
-                validate_value(value, budget, depth + 1)?;
+                walk_value(value, budget, depth + 1)?;
             }
         }
         _ => (),
@@ -249,9 +249,18 @@ impl Write for Writer {
         Ok(())
     }
 }
+/// Checks structure and returns its node count. Actual serialized byte size
+/// (including escaping and punctuation) is enforced by encode.
+pub fn validate(value: &Value, limits: Limits) -> Result<usize> {
+    limits.validate()?;
+    let mut budget = Budget::new(limits);
+    walk_value(value, &mut budget, 1)?;
+    Ok(budget.nodes)
+}
+
 pub fn encode(value: &Value, limits: Limits) -> Result<String> {
     limits.validate()?;
-    validate_value(value, &mut Budget::new(limits), 1)?;
+    validate(value, limits)?;
     let mut writer = Writer {
         bytes: Vec::new(),
         limit: limits.output_bytes,

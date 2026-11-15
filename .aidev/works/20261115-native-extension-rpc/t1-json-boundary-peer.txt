@@ -1,0 +1,1 @@
+JSON boundary smoke: 2 explicit runtimes, native replies/notifications, budget failure, bad-line reset, LF and cleanup passed

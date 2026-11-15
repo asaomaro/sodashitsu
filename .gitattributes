@@ -75,3 +75,6 @@ tools/compat/auth/*.json -text
 # Native auth regression evidence retains raw cargo output.
 .aidev/works/20261115-native-state-auth/*.json -text
 .aidev/works/20261115-native-state-auth/positive-*.txt -text whitespace=-blank-at-eof
+
+# Native RPC identity negative-control raw output.
+.aidev/works/20261115-native-extension-rpc/t1-closed-*.txt -text whitespace=-blank-at-eof

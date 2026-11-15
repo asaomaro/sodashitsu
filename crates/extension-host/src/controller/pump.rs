@@ -11,11 +11,11 @@ use crate::{
     reply,
     request::{Decoded, RequestDecoder, RequestId},
 };
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use sodashitsu_persist::operation::Outcome;
-use sodashitsu_protocol::{
-    json_values::{self, Limits, NormalizedJson},
-    raw_json::parse_raw,
-};
+use sodashitsu_protocol::json::{self as native, Limits};
 use std::{
     collections::{BTreeMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -127,34 +127,19 @@ impl Mailbox {
         (item, drops, panes)
     }
 }
-fn panes(context: &RunContext) -> Result<(NormalizedJson, u64), BusinessError> {
+fn panes(context: &RunContext) -> Result<(Value, u64), BusinessError> {
     let (snapshot, indices, revision) = context
         .authority
         .panes()
         .map_err(|_| BusinessError::internal())?;
-    let mut bytes = 2usize;
-    for i in &indices {
-        bytes = bytes
-            .checked_add(snapshot.panes[*i].wire.as_str().len() + 1)
-            .filter(|n| *n < OUT_QUEUE_BYTES)
-            .ok_or_else(BusinessError::internal)?;
-    }
-    let mut text = String::new();
-    text.try_reserve_exact(bytes)
-        .map_err(|_| BusinessError::internal())?;
-    text.push('[');
-    for (i, n) in indices.into_iter().enumerate() {
-        if i != 0 {
-            text.push(',');
-        }
-        text.push_str(snapshot.panes[n].wire.as_str());
-    }
-    text.push(']');
-    json_values::normalize_text(&text, Limits::outbound())
-        .map(|value| (value, revision))
-        .map_err(|_| BusinessError::internal())
+    // Registry validates aggregate nodes/bytes before these bounded clones.
+    let values = indices
+        .into_iter()
+        .map(|i| snapshot.panes[i].value.clone())
+        .collect();
+    Ok((Value::Array(values), revision))
 }
-async fn build_panes(shared: &Shared, run: &Run) -> Result<(NormalizedJson, u64), ()> {
+async fn build_panes(shared: &Shared, run: &Run) -> Result<(Value, u64), ()> {
     loop {
         if !run.context.authority.is_current() {
             return Err(());
@@ -206,9 +191,9 @@ fn process(
         }),
         Decoded::Request(request) => {
             let mut metadata = None;
-            let result = if request.method().matches("ext.features") {
+            let result = if request.method() == "ext.features" {
                 ports.features(context).and_then(|f| f.result()).map(Some)
-            } else if request.method().matches("ext.panes") {
+            } else if request.method() == "ext.panes" {
                 let (value, revision) = panes(context).map_err(|_| ())?;
                 metadata = request
                     .id()
@@ -239,30 +224,18 @@ fn process(
                 && metadata.is_none()
                 && let (Some(id), Some(params)) = (request.id(), request.params())
             {
-                let mut pane = None;
-                params
-                    .visit_object_fields(|k, v| {
-                        if k.string_matches("paneId") {
-                            pane = v
-                                .string_utf16(36)
-                                .ok()
-                                .and_then(|s| s.to_string_strict().ok())
-                                .filter(|s| super::model::is_uuid(s));
-                        }
-                    })
-                    .map_err(|_| ())?;
+                let pane = params
+                    .get("paneId")
+                    .and_then(Value::as_str)
+                    .filter(|s| super::model::is_uuid(s))
+                    .map(str::to_owned);
                 metadata = pane.map(|pane| ScopeMeta::PaneReply {
                     pane,
                     id: id.clone(),
                 });
             }
             let line = match result {
-                Ok(value) => reply::success(
-                    request.id(),
-                    value
-                        .as_ref()
-                        .map(|v| parse_raw(v.as_str()).expect("NormalizedJson valid")),
-                ),
+                Ok(value) => reply::success(request.id(), value),
                 Err(e) => reply::failure(request.id(), &e.code, &e.message),
             }
             .map_err(|_| ())?;
@@ -284,11 +257,7 @@ enum SendStep {
     Stop,
 }
 fn stale_reply(outbox: &mut TaggedOutbox<ScopeMeta>, id: &RequestId) -> SendStep {
-    let line = match reply::failure(
-        Some(id),
-        &"not_found".into(),
-        &"the pane scope changed".into(),
-    ) {
+    let line = match reply::failure(Some(id), "not_found", "the pane scope changed") {
         Ok(Some(line)) => line,
         _ => return SendStep::Stop,
     };
@@ -357,16 +326,22 @@ fn send_front(
                 reason: Some(_),
             }) => {
                 let line = outbox.front().expect("same front");
-                let text = line.strip_suffix('}').expect("validated event object");
-                let rewritten = format!("{text},\"reason\":\"out_of_scope\"}}");
-                let value = match json_values::normalize_text(&rewritten, Limits::outbound()) {
+                let mut value = match native::parse(line.as_bytes(), Limits::default()) {
                     Ok(v) => v,
+                    Err(_) => return SendStep::Stop,
+                };
+                let Some(object) = value.as_object_mut() else {
+                    return SendStep::Stop;
+                };
+                object.insert("reason".into(), Value::String("out_of_scope".into()));
+                let text = match native::encode(&value, reply::outbound_limits()) {
+                    Ok(text) => text,
                     Err(_) => return SendStep::Stop,
                 };
                 outbox.discard_front();
                 if outbox
                     .enqueue_tagged(
-                        value.into_string(),
+                        text,
                         Delivery::Droppable,
                         Some(ScopeMeta::Owned {
                             pane: pane.clone(),
@@ -413,7 +388,9 @@ pub(super) fn attach(
             }
         };
         let mut outbox: TaggedOutbox<ScopeMeta> = TaggedOutbox::default();
-        let hello = match features.hello(&context) {
+        let hello = match features.hello(&context).and_then(|value| {
+            native::encode(&value, reply::outbound_limits()).map_err(|_| BusinessError::internal())
+        }) {
             Ok(h) => h,
             Err(_) => {
                 shared.fail_run(&run, ExitReason::NotReading);
@@ -422,8 +399,8 @@ pub(super) fn attach(
             }
         };
         outbox
-            .enqueue(hello.into_string(), Delivery::Required)
-            .expect("normalized payload");
+            .enqueue(hello, Delivery::Required)
+            .expect("encoded payload");
         let mut stdout_open = true;
         let mut last_panes = String::new();
         let mut update_panes = true;
@@ -436,10 +413,17 @@ pub(super) fn attach(
             if update_panes {
                 match build_panes(&shared, &run).await {
                     Ok((p, revision)) => {
-                        if p.as_str() != last_panes {
-                            last_panes = p.as_str().into();
+                        let encoded = match native::encode(&p, reply::outbound_limits()) {
+                            Ok(v) => v,
+                            Err(_) => {
+                                shared.fail_run(&run, ExitReason::NotReading);
+                                break;
+                            }
+                        };
+                        if encoded != last_panes {
+                            last_panes = encoded;
                             let line =
-                                format!("{{\"type\":\"ext.panes\",\"panes\":{}}}", p.as_str());
+                                format!("{{\"type\":\"ext.panes\",\"panes\":{}}}", last_panes);
                             if matches!(
                                 outbox.enqueue_tagged(
                                     line,
@@ -692,7 +676,7 @@ mod scope_send_tests {
             panes: vec![Pane {
                 id: PANE.into(),
                 workspace_id: WS.into(),
-                wire: json_values::normalize_text(&wire, Limits::default()).unwrap(),
+                value: native::parse(wire.as_bytes(), Limits::default()).unwrap(),
             }],
         }
     }
@@ -748,7 +732,10 @@ mod scope_send_tests {
         let (value, revision) = panes(&c).unwrap();
         let mut q = TaggedOutbox::default();
         q.enqueue_tagged(
-            format!("{{\"type\":\"ext.panes\",\"panes\":{}}}", value.as_str()),
+            format!(
+                "{{\"type\":\"ext.panes\",\"panes\":{}}}",
+                native::encode(&value, reply::outbound_limits()).unwrap()
+            ),
             Delivery::Panes,
             Some(ScopeMeta::Panes(revision)),
         )
@@ -768,9 +755,12 @@ mod scope_send_tests {
         ));
         assert!(sent.is_empty());
         let (value, revision) = panes(&c).unwrap();
-        assert_eq!(value.as_str(), "[]");
+        assert_eq!(value, json!([]));
         q.enqueue_tagged(
-            format!("{{\"type\":\"ext.panes\",\"panes\":{}}}", value.as_str()),
+            format!(
+                "{{\"type\":\"ext.panes\",\"panes\":{}}}",
+                native::encode(&value, reply::outbound_limits()).unwrap()
+            ),
             Delivery::Panes,
             Some(ScopeMeta::Panes(revision)),
         )
@@ -828,11 +818,9 @@ mod scope_send_tests {
     fn late_scope_change_returns_safe_correlated_error_for_queued_panes_reply() {
         let (r, c) = context();
         let (value, revision) = panes(&c).unwrap();
-        let request = parse_request(r#"{"method":"ext.panes","id":"\ud800"}"#).unwrap();
+        let request = parse_request(r#"{"method":"ext.panes","id":"native-id😀"}"#).unwrap();
         let id = request.id().unwrap().clone();
-        let line = reply::success(Some(&id), Some(parse_raw(value.as_str()).unwrap()))
-            .unwrap()
-            .unwrap();
+        let line = reply::success(Some(&id), Some(value)).unwrap().unwrap();
         let mut q = TaggedOutbox::default();
         q.enqueue_tagged(
             line.into_string(),
@@ -858,15 +846,8 @@ mod scope_send_tests {
             SendStep::Sent
         ));
         assert!(!sent[0].contains("old-sensitive"));
-        let raw = parse_raw(&sent[0]).unwrap();
-        let mut id = None;
-        raw.visit_object_fields(|k, v| {
-            if k.string_matches("id") {
-                id = Some(v.string_utf16(64).unwrap());
-            }
-        })
-        .unwrap();
-        assert_eq!(id.unwrap().units(), &[0xd800]);
+        let result = native::parse(sent[0].as_bytes(), Limits::default()).unwrap();
+        assert_eq!(result["id"], "native-id😀");
         assert!(sent[0].contains("not_found"));
     }
     #[test]

@@ -1,0 +1,37 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/de6d8bb0025c2974/out/sodashitsu_extension_host-de6d8bb0025c2974)
+
+running 30 tests
+test controller::model::revision_tests::exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_queued_panes_before_transport_acceptance ... ok
+test controller::pump::scope_send_tests::late_scope_change_discards_already_enqueued_action_and_rewrites_closed ... ok
+test controller::pump::scope_send_tests::non_scope_metadata_changes_do_not_invalidate_the_scope_stamp ... ok
+test controller::pump::scope_send_tests::late_scope_change_returns_safe_correlated_error_for_queued_panes_reply ... ok
+test controller::runtime::retained_log_tests::reading_a_retained_log_updates_lru_and_count_never_exceeds_32 ... ok
+test flow::outbox::metadata_tests::coalescing_and_eviction_drop_the_exact_owned_metadata ... ok
+test process::io::rate_tests::non_newline_stdout_is_charged_before_next_read_and_cancelled ... ok
+test controller::runtime::write_tracking_tests::dropping_caller_ticket_does_not_cancel_admitted_intent ... ok
+test process::io::rate_tests::line_budget_keeps_item_and_byte_permit_until_cancel ... ok
+test controller::runtime::write_tracking_tests::deadline_reports_uncertainty_and_retains_worker_until_cleanup ... ok
+test controller::pump::tests::mailbox_has_per_run_count_global_byte_limit_and_shared_drop_accounting ... ok
+test controller::runtime::write_tracking_tests::stop_captures_and_cancels_exact_write_but_retains_slot_until_worker_settles ... ok
+test process::io::rate_tests::shared_total_throttles_multiple_actual_readers ... ok
+test process::io::rate_tests::stdout_and_stderr_receiver_close_interrupt_rate_waits ... ok
+test process::io::tests::accepted_queue_is_bounded_and_close_rejects ... ok
+test process::limits::tests::minimum_charge_stderr_and_line_refill ... ok
+test process::io::tests::cleanup_handles_one_reader_finishing_before_the_other ... ok
+test process::io::tests::writer_stall_is_bounded_and_releases_permits ... ok
+test process::limits::tests::shared_epoch_total_and_processing_time ... ok
+test process::linux::tests::reap_deadline_reports_incomplete_instead_of_hanging ... ok
+test process::linux::tests::externally_reaped_leader_is_not_waited_or_signalled_again ... ok
+test process::io::tests::byte_budget_includes_lf_and_refuses_oversize ... ok
+test controller::runtime::retained_log_tests::retained_logs_obey_total_byte_budget_and_report_evicted_lines ... ok
+test process::io::tests::overlong_stdout_marker_fits_permit_and_recovers ... ok
+test process::linux::tests::registration_failure_stops_reaps_and_closes_pipes_in_isolation ... ok
+test config::unicode::tests::every_codepoint_matches_the_frozen_oracle ... ok
+test controller::runtime::maintenance_race_tests::reconcile_during_bad_line_cleanup_preserves_failure_reason_and_backoff ... ok
+test process::linux::tests::normal_stdio_close_waits_for_the_leader ... ok
+test controller::runtime::generation_tests::delayed_old_stop_cleanup_preserves_a_new_generation_child ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.01s
+

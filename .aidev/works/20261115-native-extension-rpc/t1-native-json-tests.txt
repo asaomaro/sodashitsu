@@ -1,0 +1,17 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
+     Running tests/native_json.rs (target/debug/build/sodashitsu-protocol/14d42b787872fc0d/out/native_json-14d42b787872fc0d)
+
+running 9 tests
+test decoded_duplicate_object_keys_are_rejected ... ok
+test f64_bits_including_negative_zero_survive_roundtrip ... ok
+test depth_and_nodes_apply_during_parse_and_to_existing_values ... ok
+test invalid_limits_are_explicit_for_parse_and_encode ... ok
+test pure_validation_reports_nodes_without_promising_serialized_size ... ok
+test malformed_and_nonstandard_json_is_rejected_without_input_leak ... ok
+test standard_values_unicode_escape_keys_and_integer_boundaries_roundtrip ... ok
+test hard_node_limit_stops_before_a_large_tail_is_parsed ... ok
+test input_and_output_exact_and_over_budgets ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+

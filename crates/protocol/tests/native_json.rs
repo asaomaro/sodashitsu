@@ -264,3 +264,16 @@ fn invalid_limits_are_explicit_for_parse_and_encode() {
         Err(Error::DepthLimit)
     );
 }
+
+#[test]
+fn pure_validation_reports_nodes_without_promising_serialized_size() {
+    let limits = Limits::default();
+    assert_eq!(native::validate(&json!({"a":[0,1]}), limits).unwrap(), 4);
+    let value = json!("\n\n");
+    let limits = Limits {
+        output_bytes: 3,
+        ..limits
+    };
+    assert_eq!(native::validate(&value, limits).unwrap(), 1);
+    assert_eq!(native::encode(&value, limits), Err(Error::OutputLimit));
+}
