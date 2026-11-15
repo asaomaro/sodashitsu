@@ -885,12 +885,24 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
     .unwrap();
     management_available(|| c.start()).await;
     assert!(matches!(
-        c.set_enabled("agent", "user:fixture", false),
+        c.set_enabled(
+            "agent",
+            "user:fixture",
+            c.registration("user:fixture").unwrap().digest,
+            false
+        ),
         Err(Error::ScreenRequired)
     ));
-    let ticket = action_available(|| c.set_enabled("screen", "user:fixture", false))
-        .await
-        .unwrap();
+    let ticket = action_available(|| {
+        c.set_enabled(
+            "screen",
+            "user:fixture",
+            c.registration("user:fixture").unwrap().digest,
+            false,
+        )
+    })
+    .await
+    .unwrap();
     assert!(matches!(
         ticket.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -961,9 +973,16 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
             .decision,
         Decision::Denied
     );
-    let enable = action_available(|| c.set_enabled("screen", "user:fixture", true))
-        .await
-        .unwrap();
+    let enable = action_available(|| {
+        c.set_enabled(
+            "screen",
+            "user:fixture",
+            c.registration("user:fixture").unwrap().digest,
+            true,
+        )
+    })
+    .await
+    .unwrap();
     assert!(matches!(
         enable.wait().await,
         WriteProgress::Finished(Ok(_))
@@ -1363,4 +1382,95 @@ where
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn current_metadata_digest_fence_and_completion_time_share_the_owned_write() {
+    use sodashitsu_extension_host::{
+        controller::{
+            actions::WriteProgress,
+            model::{Decision, SessionSnapshot},
+        },
+        registration::Scope,
+        store::StoreError,
+        trust::Digest,
+    };
+    let (temp, c, _) = action_harness();
+    write_action_config(&temp.0.join("state/extensions.json"));
+    c.publish_snapshot(SessionSnapshot::default()).unwrap();
+    management_available(|| c.start()).await;
+    let candidate = c.registration("user:fixture").unwrap();
+    let initial = c
+        .snapshot()
+        .into_iter()
+        .find(|v| v.key == candidate.key)
+        .unwrap();
+    assert_eq!(initial.id, "fixture");
+    assert_eq!(initial.scope, Scope::User);
+    assert!(initial.configured_enabled);
+    assert!(!initial.disabled_by_user);
+    assert!(!initial.group_writable);
+    assert_eq!(initial.digest, candidate.digest);
+    assert_eq!(initial.decision, candidate.decision);
+    assert!(candidate.root.is_none());
+    assert_eq!(candidate.entry.id(), "fixture");
+    assert_eq!(
+        candidate.entry.to_value()["execution"]["program"],
+        "/fixture"
+    );
+    assert!(c.registration("not-registered").is_none());
+    let wrong = Digest::from_hex(&"0".repeat(64)).unwrap();
+    assert_ne!(wrong, candidate.digest);
+    assert!(matches!(
+        action_available(|| c.set_enabled("screen", &candidate.key, wrong, false)).await,
+        Err(Error::StaleRegistration)
+    ));
+    assert!(!temp.0.join("state/extension-state.json").exists());
+    let unchanged = c
+        .snapshot()
+        .into_iter()
+        .find(|v| v.key == candidate.key)
+        .unwrap();
+    assert_eq!(unchanged.run_id, initial.run_id);
+    assert_eq!(unchanged.decision, Decision::Eligible);
+    let ticket =
+        action_available(|| c.set_enabled("screen", &candidate.key, candidate.digest, false))
+            .await
+            .unwrap();
+    let clone = ticket.clone();
+    assert!(matches!(
+        ticket.wait().await,
+        WriteProgress::Finished(Ok(_))
+    ));
+    let completed = ticket
+        .completed_at()
+        .expect("final progress requires a completion time");
+    assert!(completed <= std::time::Instant::now());
+    assert_eq!(clone.completed_at(), Some(completed));
+    settle_actions(&c).await;
+    assert_eq!(ticket.completed_at(), Some(completed));
+    let disabled = c
+        .snapshot()
+        .into_iter()
+        .find(|v| v.key == candidate.key)
+        .unwrap();
+    assert!(disabled.configured_enabled);
+    assert!(disabled.disabled_by_user);
+    assert_eq!(disabled.decision, Decision::Disabled);
+    // A terminal error also has a stable completion time; corrupt truth is not repaired.
+    let file = temp.0.join("state/extension-state.json");
+    fs::write(&file, b"invalid current state").unwrap();
+    mode(&file, 0o600);
+    let failed =
+        action_available(|| c.set_enabled("screen", &candidate.key, candidate.digest, true))
+            .await
+            .unwrap();
+    assert!(matches!(
+        failed.wait().await,
+        WriteProgress::Finished(Err(StoreError::StateInvalid))
+    ));
+    assert!(failed.completed_at().is_some());
+    assert_eq!(ticket.completed_at(), Some(completed));
+    assert_eq!(fs::read(&file).unwrap(), b"invalid current state");
+    assert!(c.stop().await.complete);
 }

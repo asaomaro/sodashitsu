@@ -9,7 +9,10 @@ use crate::{
     trust::Digest,
 };
 use sodashitsu_persist::operation::Settlement;
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 use tokio::sync::watch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +33,7 @@ impl WriteProgress {
 pub struct WriteTicket {
     id: RunId,
     changed: watch::Receiver<WriteProgress>,
+    completed_at: Arc<Mutex<Option<Instant>>>,
     pub(super) epoch: u64,
 }
 impl WriteTicket {
@@ -38,6 +42,11 @@ impl WriteTicket {
     }
     pub fn progress(&self) -> WriteProgress {
         *self.changed.borrow()
+    }
+    /// Monotonic completion time, set before the final progress is published.
+    /// Read after progress().is_final(); no additional observer task is needed.
+    pub fn completed_at(&self) -> Option<Instant> {
+        *self.completed_at.lock().unwrap_or_else(|p| p.into_inner())
     }
     /// This does not cancel the write if the caller drops the future.
     pub async fn wait(&self) -> WriteProgress {
@@ -66,6 +75,7 @@ impl Controller {
         &self,
         client: &str,
         key: &str,
+        expected: Digest,
         enabled: bool,
     ) -> Result<WriteTicket, Error> {
         self.screen(client)?;
@@ -78,8 +88,13 @@ impl Controller {
             .try_acquire()
             .map_err(|_| Error::Busy)?;
         let state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-        if !state.desired.iter().any(|d| d.key == key) {
-            return Err(Error::NotFound);
+        let current = state
+            .desired
+            .iter()
+            .find(|d| d.key == key)
+            .ok_or(Error::NotFound)?;
+        if current.digest != expected {
+            return Err(Error::StaleRegistration);
         }
         let known = state.desired.iter().map(|d| d.key.clone()).collect();
         drop(state);
@@ -196,6 +211,7 @@ impl Shared {
         let ticket = WriteTicket {
             id,
             changed: rx,
+            completed_at: Arc::new(Mutex::new(None)),
             epoch,
         };
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -244,6 +260,10 @@ impl Shared {
                     shared.files.release_write();
                 }
             }
+            *tracked
+                .completed_at
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
             tx.send_replace(result);
             // Maintenance reloads committed truth rather than guessing from the intent.
             shared.request_reconcile();

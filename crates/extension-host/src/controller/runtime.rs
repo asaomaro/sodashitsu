@@ -243,6 +243,11 @@ impl Drop for Controller {
 #[derive(Clone, Debug)]
 pub struct View {
     pub key: String,
+    pub id: String,
+    pub scope: crate::registration::Scope,
+    pub configured_enabled: bool,
+    pub disabled_by_user: bool,
+    pub group_writable: bool,
     pub decision: Decision,
     pub state: RunState,
     pub failures: u32,
@@ -332,6 +337,20 @@ impl Controller {
             .unwrap_or_else(|p| p.into_inner())
             .desired
             .clone()
+    }
+    /// One coherent current registration; does not reload or grant execution.
+    pub fn registration(&self, key: &str) -> Option<Desired> {
+        if key.len() > crate::state::KEY_BYTES_MAX {
+            return None;
+        }
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .desired
+            .iter()
+            .find(|d| d.key == key)
+            .cloned()
     }
     pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
         self.shared
@@ -432,6 +451,11 @@ impl Controller {
                 let run = s.active.get(&d.key).filter(|r| r.authority.is_current());
                 View {
                     key: d.key.clone(),
+                    id: d.entry.id().to_owned(),
+                    scope: d.scope,
+                    configured_enabled: d.entry.enabled(),
+                    disabled_by_user: d.disabled_by_user,
+                    group_writable: d.group_writable,
                     decision: d.decision,
                     state: if run.is_some() {
                         RunState::Running

@@ -146,3 +146,5 @@ web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
 .aidev/works/20261115-native-web-multipane/test-result.md whitespace=-blank-at-eof,-blank-at-eol
 
 .aidev/works/20261115-native-extension-runtime/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+
+.aidev/works/20261115-native-extension-controls/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

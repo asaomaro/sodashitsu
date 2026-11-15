@@ -107,8 +107,13 @@ mod linux {
         let original = c.snapshot();
         assert_eq!(original.len(), 2);
         assert_ne!(original[0].run_id, original[1].run_id);
+        let node_digest = original
+            .iter()
+            .find(|v| v.key == "user:node")
+            .unwrap()
+            .digest;
         assert!(matches!(
-            c.set_enabled("agent", "user:node", false),
+            c.set_enabled("agent", "user:node", node_digest, false),
             Err(Error::ScreenRequired)
         ));
         let native_before = original
@@ -139,7 +144,7 @@ mod linux {
         );
         let ticket = timeout(Duration::from_secs(5), async {
             loop {
-                match c.set_enabled("screen", "user:node", false) {
+                match c.set_enabled("screen", "user:node", node_digest, false) {
                     Ok(t) => break t,
                     Err(Error::Busy) => tokio::task::yield_now().await,
                     other => panic!("disable: {other:?}"),
