@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-clean-artifact-external-htl6xyi2/worktree",
+  "product_head": "cf2544a3905f91d858309dc7391c0fbd663009e4",
+  "config_original_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 14,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9dc24940200a8d87e5a0d7846fde151bf333479c227c118676e43cd856b03575"
+}

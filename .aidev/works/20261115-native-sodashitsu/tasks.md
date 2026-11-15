@@ -22,12 +22,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       AC: AC2, AC4, AC6, AC7, AC8, AC9, AC16, AC17
       点検: UTF16/ECMA/locale/Legacy adapter除去、current envelope/entry/承認・scope/limitsを重要点検
       進捗: native-terminal-framesでbinary frameをc6ca71cへ置換、12試験/外部auth+domain+frames smoke/fresh final通過。native-extension-streamsで行/ログを0d9a86cのnative UTF8/byteへ置換、35試験/外部5入口smoke/fresh final通過。native-json-valuesで標準Valueの有界coreをb56a08aに追加、8試験/外部6入口smoke/fresh final通過。request/reply/controllerは67ab0cdで標準Valueへ切替、native9/RPC-controller68試験とRust/Node隔離peer4種成功。RPC外部7入口smoke/fresh final通過、旧ECMA正規化module/feature/ryu-jsと専用oracleを5764003で撤去、native25試験/全consumer compile/外部7入口smoke/fresh final通過。stateも78681d1でString/current schemaへ切替、52試験/隔離peer/外部8入口smoke/fresh final通過。native registration coreをbfe2640に追加し10試験/compile-fail2件/静的検査/外部9入口smoke/fresh final通過。native trust coreを81eb849で追加し11試験/doc3/静的検査/外部10入口smoke/fresh final通過。3a00961でStore/controller/default Registered launchをnative登録/承認へ直接接続、107試験・Deny実子停止・strict非上書き負対照・production3入口成功。旧export/feature/implicit commandは解除、leaf外部13入口/fresh final通過。1ef065fで未使用旧source6fileと拡張専用fixture6file/generatorを削除、flow/envをnative試験へ置換。native56試験/compiler/clippy/fmt/taskcheck成功、外部13smoke/fresh final通過。N0b完了。端末/旧tools整理は親T3
-- [ ] T3: native terminalへ整理し旧互換検証基盤を全解除する（N0c）
+- [x] T3: native terminalへ整理し旧互換検証基盤を全解除する（N0c）
       対象: crates/terminal、owned alacritty/vte、tools/compatと全consumer、smoke/docs
       依存: T2
       AC: AC2, AC5, AC14, AC16, AC17
       点検: compact Cell保持、xterm profile/quirk除去、native byte/応答/状態、残存compat処理inventoryを独立点検
-      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。幅leaf外部14smoke/fresh final通過。d8fbec4でstate/query/parser/metadataの旧経路・aliasを削除しnative型へ直接接続。current34試験/Cell所有9/全consumer compile/clippyとpixel積/画面消去の負対照・復元、T1再点検成功。native engine leafも35試験/外部14入口+LNM修正端末再smoke/fresh final R2ゼロで完了。80151e9で性能toolの旧依存を解除。未使用旧tools/fixture/hashpatchは物理削除済み、cleanup leafの全consumer監査/外部smoke/fresh final後に親T3を閉じる
+      進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。幅leaf外部14smoke/fresh final通過。d8fbec4でstate/query/parser/metadataの旧経路・aliasを削除しnative型へ直接接続。current34試験/Cell所有9/全consumer compile/clippyとpixel積/画面消去の負対照・復元、T1再点検成功。native engine leafも35試験/外部14入口+LNM修正端末再smoke/fresh final R2ゼロで完了。80151e9で性能toolの旧依存を解除。未使用旧tools/fixture/hashpatchは物理削除済み、cf2544aの全consumer監査/外部14smoke/fresh finalゼロを確認。N0c/親T3完了、起動server T4へ継続
 - [ ] T4: 新規起動できるnative serverを実装する（N1）
       対象: server binary、domain/persist/auth、HTTP/WS、ready/CLI/bootstrap/current config
       依存: T1, T2, T3

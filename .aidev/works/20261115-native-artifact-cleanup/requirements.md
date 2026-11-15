@@ -20,9 +20,9 @@ converter、旧reader/alias、製品機能の変更、元repo/固定参照/実st
 full/autonomous/root直列実装、task別local commit、途中pushなし。重要な性能出力先ガード/consumer接続はtaskcheck、文書と旧artifact削除はcross、全体fresh final/外部committed smoke。数十fileを越す旧artifact群は変更機能で分ける: 性能依存解除をT1、純削除/資料をT2。新しい互換橋は作らない。
 
 ## 完了条件
-- [ ] AC1: current source/tool/scriptにtools/compat/旧fixture/hashpatchへの実行依存がなく、未使用artifactを物理撤去。current acceptanceに旧Node一致なし。履歴の保持と現在の削除を区別。
-- [ ] AC2: 性能生成toolの出力先隔離・既存file保護・frozen source検証/通常probeが機能し、参照repoを変更しない。compact Cell/Rowと通常native35試験は変更しない。
-- [ ] AC3: scope静的/適切な実起動/外部committed smoke/独立点検・最終review・local着地を完了し、親T3を閉じ起動serverへ継続。正式製品性能は未測定のまま。
+- [x] AC1: current source/tool/scriptにtools/compat/旧fixture/hashpatchへの実行依存がなく、未使用artifactを物理撤去。current acceptanceに旧Node一致なし。履歴の保持と現在の削除を区別。
+- [x] AC2: 性能生成toolの出力先隔離・既存file保護・frozen source検証/通常probeが機能し、参照repoを変更しない。compact Cell/Rowと通常native35試験は変更しない。
+- [x] AC3: scope静的/適切な実起動/外部committed smoke/独立点検・最終review・local着地を完了し、親T3を閉じ起動serverへ継続。正式製品性能は未測定のまま。
 
 ## 未確定事項
 なし。実consumer探索で通常機能を見つけた場合は直接current moduleへ移し、削除対象へ混ぜない。削除fileと維持fileの根拠をdesignに記す。
