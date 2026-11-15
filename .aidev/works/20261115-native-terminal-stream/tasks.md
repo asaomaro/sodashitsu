@@ -22,10 +22,12 @@ Rowの全mutable経路/clone/serdeとCell16byte維持、lazy cache/共有budget�
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck対象。atomic snapshot→latest watch、30fps/lazy cache、bounded pages/commit/sequence、domain/exit、accepted intent/lease、失効/停止/古いrun/connection/再接続をscoped実通信試験
       進捗: owner/Hub/WS/HTTP/current consumerを結線。server61unique、release HTTP/WS+TLS/WSS smoke、fix-only正負/復元2件、clippy/fmt成功。T2点検はdoc should1を修正し再点検0。
-- [ ] T3: 実WS/WSS/PTY・外部release検証と利用手順を整える
+- [x] T3: 実WS/WSS/PTY・外部release検証と利用手順を整える
       対象: server integration tests、scripts/smokeとserver release probe、docs current API/progressと親tasks（research A6）
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5
       点検: doc/test中心なのでtask単独は省きcrossへ。実processの連続出力/再接続/resize/EOF/stop-start/logout/slowreader/globalstop、全consumer static、committed外部smoke、fresh final。全体testは変更/失敗の理由なく二重実行しない
 
       進捗: T3の追加境界7試験/clippy/workspace static/cross0済み。committed外部smokeはtest工程、fresh finalはreview工程で消化するためT3のチェックはそれらの完了後に行う。
+
+      完了: afe9fb2のcommitted外部15smoke成功/config exact restore、fresh final R1ゼロ。T3後半をtest/review工程で受入済み。

@@ -23,3 +23,6 @@ TCP受信が速くJS描画だけ遅いclientも扱うため、paneごと最大1 
 
 ## D7: T3後半をtest/review工程で受入
 T3の実装/追加検証は完了しcross0。committed外部smokeはtest工程、fresh finalはreview工程の仕事なので、T3を未チェックのままcodingを承認して両工程へ進む。tasks_doneはその時点のチェック済み2。T3チェックは両方完了後にrootが更新する。未実装の置き去りではなく工程間の所有分担。leaf後は親T5同期→Vueへ継続する。
+
+## D8: leaf着地と親T5完了
+product commitsはbc067d3/b23dad3/afe9fb2。外部committed HEAD afe9fb2、15入口成功、config exact bytes/SHA復元、126unique成功、fresh final R1ゼロ。親T5を完了へ同期しT6へ進む。userの途中push/PR禁止がaidev通常終端に優先するためlocal branch履歴のまま着地し、全親task最後までpushしない。人間reviewは未実施、正式性能/OS/全Vue等は未受入。分岐feature/rust-migration-implementationを維持しsquash/rebaseなし。tracker noneのためissue照合は対象外。

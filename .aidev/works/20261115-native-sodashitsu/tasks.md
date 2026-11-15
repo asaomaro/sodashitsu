@@ -34,12 +34,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       AC: AC1, AC2, AC3, AC8, AC15, AC16, AC17
       点検: isolated state/portの実起動、token/session/Origin/TLS、current schema save/restore、read-only API
       進捗: 3a5c43fでprivate native state/auth actor/HTTP1/WS/lease/停止を接続、35server+10domain試験。60f6ff7でsoda起動/offline token reset/current CLIを追加、実processと境界試験・負対照・taskcheck成功。d5d96d6でrelease/committed外部15smoke/fresh finalゼロを確認、startup slice完了。最初はloopbackのみ、ea24fd7で有界TLS/Host-Origin/Secure、4e9e31dで起動設定/HTTPS CLIを実装。d1758d9でrelease plain/TLS・全consumer静的検査・server42/CLI12試験とcommitted外部15smoke成功、fresh finalゼロ。新規readonly server/CLIの親T4完了。実LAN/他OS/正式性能は親T11で検証する。PTY/Vueはその後に結線
-- [ ] T5: live PTY/terminalとdomain mutation/再接続を結線する（N2）
+- [x] T5: live PTY/terminalとdomain mutation/再接続を結線する（N2）
       対象: server、pty、terminal、イベント/保存/入力所有
       依存: T4
       AC: AC1, AC2, AC3, AC5, AC8, AC9, AC15, AC16
       点検: 実shell/Unicode/応答/resize/逆圧/close/cancel/FD/通常再起動を重要点検
-      進捗: 664eca9で非journal継続端末/byte分割/kernel結合文字上限を追加。実PTY query/resize/逆圧/idle同期期限/停止/FDのrelease probe成功、current引継ぎ能力宣言は削除済み。d733436のterminal42/Cell所有9/unsupported4・全consumer静的検査・committed外部15smoke/fresh finalゼロでcore slice完了。48e5594でserver workspace/PTY操作・保存・同UUID通常restart・dynamic HTTP/WS stateへ接続、T1独立点検EOF修正再点検ゼロ。6422bf1でserver53試験・全consumer静的検査・HTTP/TLS実shell・committed外部15smoke/fresh finalゼロを確認しこのslice完了。継続WS出力/sequence/再接続は次slice、親T5は未完了
+      進捗: 664eca9で非journal継続端末/byte分割/kernel結合文字上限を追加。実PTY query/resize/逆圧/idle同期期限/停止/FDのrelease probe成功、current引継ぎ能力宣言は削除済み。d733436のterminal42/Cell所有9/unsupported4・全consumer静的検査・committed外部15smoke/fresh finalゼロでcore slice完了。48e5594でserver workspace/PTY操作・保存・同UUID通常restart・dynamic HTTP/WS stateへ接続、T1独立点検EOF修正再点検ゼロ。6422bf1でserver53試験・全consumer静的検査・HTTP/TLS実shell・committed外部15smoke/fresh finalゼロを確認しこのslice完了。bc067d3でcompact native描画、b23dad3でWS/ACK/connection-run fence、afe9fb2で再接続/通常restart/容量・別session境界を接続。terminal50/server64/kernel12、release WS/WSS、committed外部15smoke、cross/fresh finalゼロで親T5完了。画像等の親AC5全体とVue adapterは後続T6以降で未受入
 - [ ] T6: Vueをcurrent APIへ接続し主要操作を成立させる（N3）
       対象: Vue/assets、typed API client、terminal/forms/display/設定/モバイル
       依存: T5
