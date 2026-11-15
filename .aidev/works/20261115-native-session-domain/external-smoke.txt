@@ -1,0 +1,6 @@
+smoke: 20261115-native-session-domain
+$ cd /tmp/soda-native-domain-external-shijvvep/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-domain-external-shijvvep/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+smoke: pass (exit 0, 2 本)

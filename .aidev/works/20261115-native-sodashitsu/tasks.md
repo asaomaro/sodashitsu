@@ -10,12 +10,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 旧runtime reader/JSON quirksを名前だけ変えて残さない。通常のUTF8/VT/JSON機能、missing state初期化、current configの既定値、セキュリティ/取消所有を誤って削らない。旧CLI/fixtureもconsumerとして直接更新し、一時互換shimを作らない。危険taskは各leafのtasksでtaskcheck対象を明記、doc/testだけはcrossへ。最後の独立review/修正再reviewは全leaf必須。旧gold一致ではなくnative正負試験と実結合/E2Eで受入。
 
 ## タスク
-- [ ] T1: native domain/authへ一本化し旧保存/認証互換を削除する（N0a）
+- [x] T1: native domain/authへ一本化し旧保存/認証互換を削除する（N0a）
       対象: crates/domain、crates/server/auth、旧auth/session oracle/入口/docs、workspace dependencies
       依存: なし
       AC: AC1, AC2, AC8, AC16, AC17
       点検: native schema/UUID/secret/epoch/失効所有、旧format拒否。担当leafでtaskcheck/fresh final
-      進捗: 認証本体のnative化は62d4868。20261115-native-state-authは24試験/production外部smoke/fresh final通過、domainは34cd7f9でnative coreへ置換し20261115-native-session-domainで受入中、T1全体は最終確認待ち
+      進捗: 認証本体のnative化は62d4868。20261115-native-state-authは24試験/production外部smoke/fresh final通過、domainは34cd7f9でnative coreへ置換し20261115-native-session-domainの10試験/auth+domain外部smoke/fresh final通過。T1完了、実IOとサービス固有状態は後続feature work
 - [ ] T2: native JSON/protocol/拡張設定へ一本化する（N0b）
       対象: crates/protocol、extension-host config/approval/state/request/reply/launch/controller、診断CLI/fixtures
       依存: T1

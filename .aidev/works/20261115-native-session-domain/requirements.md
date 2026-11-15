@@ -27,10 +27,10 @@
 root実装/一次確認、full/autonomous aidev、重要taskcheck/cross/fresh final、task別local commit、最後までpushしない。元repo・固定参照・稼働環境・実stateに手を触れない。約十数fileで独立検証し、製品全体の機能削減とは扱わない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: core native snapshotの新規生成・UUID発行・roundtripでID/配置/選択/group/focusが保持される。
-- [ ] AC2: unknown schema/項目/重複項目/不正型/重複ID/nil/切れた参照/不正split/上限超過を拒否する。通常UTF8/整数時刻と純粋な検証境界を持つ。
-- [ ] AC3: 旧SessionFile reader/normalizer/scalars/schema/専用oracle/capture/consumerが除去され、互換shim・自動変換を含まない。
-- [ ] AC4: scoped/static/default/release・auth+domainのcommitted外部smoke・cross/fresh finalが通りlocal着地。親T1を閉じ、次のprotocol/extension cleanupへ継続する。
+- [x] AC1: core native snapshotの新規生成・UUID発行・roundtripでID/配置/選択/group/focusが保持される。
+- [x] AC2: unknown schema/項目/重複項目/不正型/重複ID/nil/切れた参照/不正split/上限超過を拒否する。通常UTF8/整数時刻と純粋な検証境界を持つ。
+- [x] AC3: 旧SessionFile reader/normalizer/scalars/schema/専用oracle/capture/consumerが除去され、互換shim・自動変換を含まない。
+- [x] AC4: scoped/static/default/release・auth+domainのcommitted外部smoke・cross/fresh finalが通りlocal着地。親T1を閉じ、次のprotocol/extension cleanupへ継続する。
 
 ## 未確定事項 / 調査
 core構造と各サービス固有状態の境界、UUID/ID全体一意性/参照整合、layout/JSON上限、旧API consumerと依存除去を調査で確定する。

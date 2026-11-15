@@ -20,7 +20,7 @@ native新規/empty/UUID/複数workspace/group/split/zoom/focus/Unicode/整数時
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: root旧symbol/consumer不在audit、fmt/clippy/workspace check/release、cross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地を完了する（test/review/deliver工程）
+- [x] T3: 外部smoke・fresh final・local着地を完了する（test/review/deliver工程）
       対象: 現work test-result/review/state/metrics、外部committed worktree、親T1の完了記録
       依存: T2
       AC: AC1, AC2, AC3, AC4
