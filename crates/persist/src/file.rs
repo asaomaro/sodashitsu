@@ -286,6 +286,28 @@ impl<'op> BoundedFile<'op> {
         check_context(self.context, context)?;
         read_bounded(context, &mut self.file, self.policy.max_bytes)
     }
+    /// A coherent version of this opened file, rejecting changes since open.
+    /// This does not freeze its directory entry against a later external rename.
+    pub fn read_stable(self, context: &Context) -> Result<Vec<u8>> {
+        self.read_stable_inner(context, || {})
+    }
+    fn read_stable_inner(
+        mut self,
+        context: &Context,
+        after_read: impl FnOnce(),
+    ) -> Result<Vec<u8>> {
+        check_context(self.context, context)?;
+        if descriptor_metadata(&self.file)? != self.meta {
+            return Err(error(Kind::IdentityChanged, Stage::Read));
+        }
+        let bytes = read_bounded(context, &mut self.file, self.policy.max_bytes)?;
+        after_read();
+        context.ensure_live()?;
+        if descriptor_metadata(&self.file)? != self.meta {
+            return Err(error(Kind::IdentityChanged, Stage::Read));
+        }
+        Ok(bytes)
+    }
 }
 pub(crate) fn read_bounded(
     context: &Context,
@@ -352,6 +374,80 @@ impl<'op> ParentDir<'op> {
         parent.verify_current(context)?;
         Ok(parent)
     }
+    /// Open a literal child of this pinned directory, without following a link.
+    pub fn open_child(context: &'op Context, parent: &ParentDir<'op>, name: &Path) -> Result<Self> {
+        Self::child(context, parent, name, false).map(|(child, _)| child)
+    }
+    /// Initialize a normal private child directory; existing permissions are kept.
+    /// Returns whether this operation created it. The directory is persistent
+    /// initialization and may remain if a later file operation fails.
+    /// Missing-child publication currently requires the Linux GNU backend.
+    pub fn create_child_private(
+        context: &'op Context,
+        parent: &ParentDir<'op>,
+        name: &Path,
+    ) -> Result<(Self, bool)> {
+        Self::child(context, parent, name, true)
+    }
+    fn child(
+        context: &'op Context,
+        parent: &ParentDir<'op>,
+        name: &Path,
+        create: bool,
+    ) -> Result<(Self, bool)> {
+        Self::child_inner(context, parent, name, create, || {})
+    }
+    fn child_inner(
+        context: &'op Context,
+        parent: &ParentDir<'op>,
+        name: &Path,
+        create: bool,
+        after_create: impl FnOnce(),
+    ) -> Result<(Self, bool)> {
+        check_context(parent.context, context)?;
+        supported(context)?;
+        basename(name)?;
+        parent.verify_current(context)?;
+        #[cfg(target_os = "linux")]
+        let flags = {
+            use nix::fcntl::OFlag;
+            (OFlag::O_RDONLY
+                | OFlag::O_DIRECTORY
+                | OFlag::O_NOFOLLOW
+                | OFlag::O_NONBLOCK
+                | OFlag::O_CLOEXEC)
+                .bits()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let flags = 0;
+        let (file, created) = match open_relative(context, &parent.file, name, flags) {
+            Ok(file) => (file, false),
+            Err(e) if create && e.os_code == Some(2) => {
+                let (file, created) = initialize_child(context, parent, name, flags)?;
+                if created {
+                    after_create();
+                }
+                (file, created)
+            }
+            Err(e) => return Err(e),
+        };
+        context.ensure_live()?;
+        let meta = descriptor_metadata(&file)?;
+        if meta.file_type != FileType::Directory {
+            return Err(error(Kind::NotDirectory, Stage::Stat));
+        }
+        check_access(meta, Some(current_uid()?), 0o022)?;
+        parent.verify_current(context)?;
+        let child = Self {
+            file,
+            context,
+            logical: parent.logical.join(name),
+            canonical: parent.canonical.join(name),
+            identity: meta.identity,
+        };
+        child.verify_current(context)?;
+        Ok((child, created))
+    }
     pub fn create_private(context: &'op Context, path: &Path) -> Result<Self> {
         supported(context)?;
         absolute(path)?;
@@ -372,6 +468,11 @@ impl<'op> ParentDir<'op> {
     pub fn identity(&self) -> Identity {
         self.identity
     }
+    /// Metadata of the pinned descriptor; callers separately verify its name.
+    pub fn metadata(&self, context: &Context) -> Result<Metadata> {
+        check_context(self.context, context)?;
+        descriptor_metadata(&self.file)
+    }
     pub fn verify_current(&self, context: &Context) -> Result<()> {
         check_context(self.context, context)?;
         if canonicalize(context, &self.logical)? != self.canonical {
@@ -387,10 +488,230 @@ impl<'op> ParentDir<'op> {
     }
 }
 
+// Only the private staging namespace is temporary. A published child is normal
+// persistent initialization, and its original descriptor remains the owner.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn initialize_child(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    target: &Path,
+    flags: i32,
+) -> Result<(File, bool)> {
+    initialize_child_inner(context, parent, target, flags, || {})
+}
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn initialize_child_inner(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    target: &Path,
+    flags: i32,
+    before_publish: impl FnOnce(),
+) -> Result<(File, bool)> {
+    use crate::atomic::{identity_at, random_name};
+    use nix::{
+        fcntl::{RenameFlags, renameat2},
+        sys::stat::{Mode, mkdirat},
+        unistd::{UnlinkatFlags, unlinkat},
+    };
+    struct Pending<'a> {
+        context: &'a Context,
+        parent: &'a File,
+        name: PathBuf,
+        identity: Identity,
+        published: bool,
+    }
+    impl Pending<'_> {
+        fn cleanup(&mut self) -> Result<()> {
+            if self.published {
+                return Ok(());
+            }
+            if identity_at(self.parent, &self.name)? != self.identity {
+                return Err(error(Kind::IdentityChanged, Stage::Cleanup));
+            }
+            unlinkat(self.parent, &self.name, UnlinkatFlags::RemoveDir)
+                .map_err(|e| io(e.into(), Stage::Cleanup))?;
+            self.published = true; // Disarm after either publication or exact cleanup.
+            Ok(())
+        }
+    }
+    impl Drop for Pending<'_> {
+        fn drop(&mut self) {
+            if let Err(e) = self.cleanup() {
+                self.context.cleanup_failed(e.os_code);
+            }
+        }
+    }
+    let name = random_name(".soda-dir-")?;
+    context.ensure_live()?;
+    mkdirat(&parent.file, &name, Mode::S_IRWXU).map_err(|e| io(e.into(), Stage::Prepare))?;
+    let setup: Result<(File, Identity)> = (|| {
+        let directory = open_relative(context, &parent.file, &name, flags)?;
+        context.ensure_live()?;
+        let meta = descriptor_metadata(&directory)?;
+        check_access(meta, Some(current_uid()?), 0o077)?;
+        Ok((directory, meta.identity))
+    })();
+    let (directory, identity) = match setup {
+        Ok(value) => value,
+        Err(e) => {
+            context.cleanup_failed(e.os_code);
+            return Err(e);
+        }
+    };
+    let mut pending = Pending {
+        context,
+        parent: &parent.file,
+        name,
+        identity,
+        published: false,
+    };
+    before_publish();
+    parent.verify_current(context)?;
+    context.ensure_live()?;
+    if identity_at(&parent.file, &pending.name)? != identity {
+        return Err(error(Kind::IdentityChanged, Stage::Prepare));
+    }
+    context.ensure_live()?;
+    match renameat2(
+        &parent.file,
+        &pending.name,
+        &parent.file,
+        target,
+        RenameFlags::RENAME_NOREPLACE,
+    ) {
+        Ok(()) => {
+            pending.published = true;
+            Ok((directory, true))
+        }
+        Err(nix::errno::Errno::EEXIST) => {
+            // A competing creator owns the public name; never call it ours.
+            pending.cleanup()?;
+            open_relative(context, &parent.file, target, flags).map(|file| (file, false))
+        }
+        Err(e) => Err(io(e.into(), Stage::Prepare)),
+    }
+}
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn initialize_child(_: &Context, _: &ParentDir<'_>, _: &Path, _: i32) -> Result<(File, bool)> {
+    Err(error(Kind::Unsupported, Stage::Prepare))
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::operation::{OperationPool, Outcome};
+    #[tokio::test]
+    async fn stable_read_rejects_a_file_changed_after_its_bytes_were_read() {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        struct Directory(PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root =
+            std::env::temp_dir().join(crate::atomic::random_name("soda-stable-read-").unwrap());
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let directory = Directory(root.clone());
+        let result = OperationPool::new()
+            .start(std::time::Duration::from_secs(10), move |ctx| {
+                let path = root.join("value");
+                std::fs::write(&path, b"before").unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+                let opened = BoundedFile::open(ctx, &path, ReadPolicy::private(32)?)?;
+                let error = opened
+                    .read_stable_inner(ctx, || {
+                        std::fs::write(&path, b"changed-after-read").unwrap();
+                    })
+                    .unwrap_err();
+                assert_eq!(error.kind, Kind::IdentityChanged);
+                assert_eq!(error.stage, Stage::Read);
+                assert_eq!(std::fs::read(&path).unwrap(), b"changed-after-read");
+                Ok(())
+            })
+            .unwrap()
+            .wait()
+            .await;
+        assert!(matches!(result, Outcome::Finished(Ok(()))));
+        drop(directory);
+    }
+    #[cfg(target_env = "gnu")]
+    #[tokio::test]
+    async fn child_publication_keeps_its_original_descriptor_after_name_replacement() {
+        use std::os::unix::fs::DirBuilderExt;
+        let root =
+            std::env::temp_dir().join(crate::atomic::random_name("soda-child-race-").unwrap());
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let cleanup = root.clone();
+        let outcome = OperationPool::new()
+            .start(std::time::Duration::from_secs(10), move |ctx| {
+                let parent = ParentDir::open(ctx, &root)?;
+                let result = ParentDir::child_inner(ctx, &parent, Path::new(".soda"), true, || {
+                    std::fs::rename(root.join(".soda"), root.join("original")).unwrap();
+                    std::fs::DirBuilder::new()
+                        .mode(0o700)
+                        .create(root.join(".soda"))
+                        .unwrap();
+                });
+                assert_eq!(result.unwrap_err().kind, Kind::ParentChanged);
+                assert_ne!(
+                    metadata(ctx, &root.join(".soda"))?.identity,
+                    metadata(ctx, &root.join("original"))?.identity
+                );
+                assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+                Ok(())
+            })
+            .unwrap()
+            .wait()
+            .await;
+        std::fs::remove_dir_all(cleanup).unwrap();
+        assert!(matches!(outcome, Outcome::Finished(Ok(()))));
+    }
+    #[cfg(target_env = "gnu")]
+    #[tokio::test]
+    async fn child_publication_does_not_replace_a_competing_empty_directory() {
+        use nix::fcntl::OFlag;
+        use std::os::unix::fs::DirBuilderExt;
+        let root =
+            std::env::temp_dir().join(crate::atomic::random_name("soda-child-compete-").unwrap());
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let cleanup = root.clone();
+        let outcome = OperationPool::new()
+            .start(std::time::Duration::from_secs(10), move |ctx| {
+                let parent = ParentDir::open(ctx, &root)?;
+                let mut expected = None;
+                let flags =
+                    (OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC)
+                        .bits();
+                let (file, created) =
+                    initialize_child_inner(ctx, &parent, Path::new(".soda"), flags, || {
+                        std::fs::DirBuilder::new()
+                            .mode(0o700)
+                            .create(root.join(".soda"))
+                            .unwrap();
+                        expected = Some(metadata(ctx, &root.join(".soda")).unwrap().identity);
+                    })?;
+                assert!(!created);
+                assert_eq!(Some(descriptor_metadata(&file)?.identity), expected);
+                assert_eq!(Some(metadata(ctx, &root.join(".soda"))?.identity), expected);
+                assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+                Ok(())
+            })
+            .unwrap()
+            .wait()
+            .await;
+        std::fs::remove_dir_all(cleanup).unwrap();
+        assert!(matches!(outcome, Outcome::Finished(Ok(()))));
+    }
     #[tokio::test]
     async fn canceled_after_open_does_not_begin_stat() {
         let (ready, entered) = tokio::sync::oneshot::channel();

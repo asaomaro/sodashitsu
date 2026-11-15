@@ -1,0 +1,10 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/0a0775da048f3636/out/sodashitsu_persist-0a0775da048f3636)
+
+running 2 tests
+test file::tests::child_publication_keeps_its_original_descriptor_after_name_replacement ... ok
+test file::tests::child_publication_does_not_replace_a_competing_empty_directory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+

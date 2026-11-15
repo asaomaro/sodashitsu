@@ -54,3 +54,5 @@
 - 初期.soda directoryの作成、既存directoryのgroup-write拒否/診断、成功後0600、失敗時に残る正常な初期directoryとtemporary cleanupを区別する具体契約を定める。
 
 F15補足: 利用中のnix0.31.3のローカル一次source `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/nix-0.31.3/src/fcntl.rs:452–475`にRenameFlags::RENAME_NOREPLACEとrenameat2があり、persistのCargo.tomlはfs featureを有効化済み。実backendがこのflagを使えることは01-storeの実OS試験で検証し、現時点では未実装。
+
+F16補足（T2点検後）: 利用中nixのrenameat2/RenameFlagsは`target_os=linux,target_env=gnu`のcfg。別targetを検証済みとはしない。persist/operation.rs::Context::set_effectはfetch_maxによる単調更新で、Unknownを通常のset_effect(None)で取り消すことはできない。T3のCreateOnly/EEXIST分類ではこの前提を保って確実に効果なしと分かる専用経路が必要。

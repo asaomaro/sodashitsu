@@ -1,0 +1,30 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/0a0775da048f3636/out/sodashitsu_persist-0a0775da048f3636)
+
+running 2 tests
+
+thread 'tokio-rt-worker' (3604239) panicked at crates/persist/src/file.rs:705:17:
+assertion failed: !created
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'tokio-rt-worker' (3604240) panicked at crates/persist/src/file.rs:664:35:
+called `Result::unwrap_err()` on an `Ok` value: (ParentDir { identity: Identity { device: 2096, inode: 1862142 }, .. }, true)
+
+thread 'file::tests::child_publication_does_not_replace_a_competing_empty_directory' (3604237) panicked at crates/persist/src/file.rs:715:9:
+assertion failed: matches!(outcome, Outcome::Finished(Ok(())))
+
+thread 'file::tests::child_publication_keeps_its_original_descriptor_after_name_replacement' (3604238) panicked at crates/persist/src/file.rs:676:9:
+assertion failed: matches!(outcome, Outcome::Finished(Ok(())))
+test file::tests::child_publication_does_not_replace_a_competing_empty_directory ... FAILED
+test file::tests::child_publication_keeps_its_original_descriptor_after_name_replacement ... FAILED
+
+failures:
+
+failures:
+    file::tests::child_publication_does_not_replace_a_competing_empty_directory
+    file::tests::child_publication_keeps_its_original_descriptor_after_name_replacement
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

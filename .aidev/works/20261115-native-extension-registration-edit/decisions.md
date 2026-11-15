@@ -26,3 +26,9 @@
 - 背景: T1の公開Rust値の具体化。RemoveにもEntry variantの最大固定サイズを負わせる必要はない。
 - 決定: Add/ReplaceはBox<Entry>を所有し、add/replace constructorは検証済みEntryをそのまま受ける。public kind/id/entry getterを持ち、Debugはkindだけ。ID/scopeはplanで再検査する。
 - 影響: parent designの表現を具体化。機能/scope/JSON wireは不変更。future consumerはconstructorを使い、private Entryの検証を迂回しない。
+
+## D6: child作成のFDを保持してno-replaceで公開する
+- 背景: 子01 T2 taskcheck R1 must1。公開nameをmkdir後にopenするとその間の差替えを作成者と誤認した。
+- 決定: 非公開nonce名でprivate dirを作りFD/identityを保持、no-replaceで公開し、公開名を開き直して作成者扱いしない。既存/競合creatorはcreated=false。private stagingはexact cleanupし、失敗を落とさない。Linux GNU以外の新規公開はUnsupportedとして無条件renameへfallbackしない。
+- 理由・代替案: 作成成功と返すidentityを結び、公開後の差替えと競合empty dirを守る。read stable/既存openは維持する。
+- 影響: 実FSの差替え/競合2回帰、修正2点だけを外す負対照2件失敗・source SHA厳密復元・再build正対照成功。初回型推論compile失敗は原ログへ保存。T2で必要になったpublication/原始helperの再探索1件を記録。T3にはContextの単調effect更新を踏まえたEEXIST分類を引き継ぐ。

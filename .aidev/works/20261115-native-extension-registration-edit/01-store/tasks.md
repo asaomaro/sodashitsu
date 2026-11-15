@@ -15,7 +15,7 @@ model current/Unicode/合計/他Entry、実fileのstable read・pinned child・n
   依存: なし
   AC: AC2, AC3, AC5, AC8
   検証: 空Document/Add/Replace/Remove、ID一致/重複/不在、scope、他Entry/順、canonical64KiB/16件、Unicode/args/views、identical Replaceの同値。重要taskcheck後commit。
-- [ ] T2: 安定readとpinned parent直下のchild初期化を提供する
+- [x] T2: 安定readとpinned parent直下のchild初期化を提供する
   対象: 親research A1 `crates/persist/src/file.rs::{BoundedFile,ParentDir}`、`crates/persist/tests/files.rs`と必要な同module private試験
   依存: T1
   AC: AC1, AC3, AC5, AC7, AC8

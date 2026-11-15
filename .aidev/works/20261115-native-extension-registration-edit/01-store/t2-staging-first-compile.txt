@@ -1,0 +1,33 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+error[E0282]: type annotations needed for `std::result::Result<(File, Identity), _>`
+   --> crates/persist/src/file.rs:547:9
+    |
+547 |     let setup = (|| {
+    |         ^^^^^
+...
+557 |             context.cleanup_failed(e.os_code);
+    |                                    - type must be known at this point
+    |
+help: consider giving `setup` an explicit type, where the type for type parameter `E` is specified
+    |
+547 |     let setup: std::result::Result<_, E> = (|| {
+    |              +++++++++++++++++++++++++++
+
+For more information about this error, try `rustc --explain E0282`.
+error: could not compile `sodashitsu-persist` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error[E0282]: type annotations needed for `std::result::Result<(std::fs::File, file::Identity), _>`
+   --> crates/persist/src/file.rs:547:9
+    |
+547 |     let setup = (|| {
+    |         ^^^^^
+...
+557 |             context.cleanup_failed(e.os_code);
+    |                                    - type must be known at this point
+    |
+help: consider giving `setup` an explicit type, where the type for type parameter `E` is specified
+    |
+547 |     let setup: std::result::Result<_, E> = (|| {
+    |              +++++++++++++++++++++++++++
+
+error: could not compile `sodashitsu-persist` (lib test) due to 1 previous error
