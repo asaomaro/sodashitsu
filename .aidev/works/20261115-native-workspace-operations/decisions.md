@@ -14,3 +14,9 @@ rootがstorage::workを再確認し、保存失敗時のfaultを設計へ明記�
 
 ## D5: T2受入
 保存待ちでadd/close callerをabortしても完了し、保存前は旧構造/通知なし。fixtureだけCAS不一致を起こすsave障害でadd子をreapし、close構造未公開/faultを確認。shutdownは既存Persistence errorを正しく返すため、初回試験のcomplete期待を訂正した。実装の意味変更/回帰修正ではない。3unit/clippyとT2独立点検R1ゼロでlocal commit。
+
+## D6: test受入と記録
+domain15+server76=91unique、外部browser10追加で101unique。17入口のcommitted外部smoke成功、config eb7779f5のexact復元、external clean、frozen176b202 tracked clean。unplanned_lookups=1はstorage fault/shutdown試験のsetupをruntime mod.rsで追加照合した分。AC6の最終review/local deliverだけ後工程で閉じる。tasks coverage書式訂正はdelegate前に行ったがstart後のためreportにbytes差noteあり、点検自体は訂正済み文書を対象にしている。
+
+## D7: local deliverと継続
+最終独立レビューR1ゼロ。人間レビューなし、途中push/PRなし。規模はbase5b0ada6から最終stage済treeまでの累計product差分（.aidev除外）で測る。task commit分を0として扱わない。testメトリクスは最初のtests_passed等をcanonical passed/failed/skippedで再approveしCLI記録に残した。leaf後も止まらず親T6のVue操作へ進む。
