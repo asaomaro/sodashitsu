@@ -37,4 +37,20 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 
 この入口はproduction registration featureだけのメモリ内検証です。実ファイルの読込と承認は`./scripts/smoke --config`、実子の起動・要求/応答・停止は`./scripts/smoke --controller`、実行環境とargvは`./scripts/smoke --launch`で確認します。
 
-設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。実server/Vue/package/services・他OS/正式性能は後続です。
+設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。設定編集のHTTP/Vue・package/services・他OS/正式性能は後続です。
+
+## 現在文書の編集（Rust保存API）
+
+`store::edit::ConfigEditStore` は、現在形式の文書に一つのEntryを追加・置換・削除します。`ConfigLocation` は信頼したRust呼出し側がuserのprivate state directoryかprojectのcanonical rootから作り、任意の外部入力pathを直接渡すためのAPIではありません。HTTPと画面への結線は別工程です。
+
+`inspect(location)` は既存の有界IO poolで文書・exists・opaque `SourceVersion` を読み、ファイル・ディレクトリ・ロックを作りません。設定がない場合は現在の空文書を返します。不正な現在形式、読込不能、安全条件を満たさない場所は固定のエラーとなり、推測して空文書に置き換えません。versionはEntryの実行承認digestとは別の値です。
+
+`edit(location, version, RegistrationEdit)` に確認済みのversionを渡します。Addは重複ID、ReplaceとRemoveは不在IDを拒否し、IDの変更はAdd/Removeで明示します。他のEntryと配列順を保持し、全体16件・64KiBと各Entryの通常制限を適用します。全く同じReplaceは元のbytes・inode・modeを変えません。最後のEntryを削除すると、ファイルを消さずに現在形式の空文書を保存します。
+
+versionはscope・実OS path bytes・root/parentのidentityとuid/mode・ファイルの有無・identity/uid/mode/長さ/時刻/raw bytesから作ります。ディレクトリの長さや時刻は、自分のlock/tempで変わるため含めません。同じversionで別々のStoreが同時に保存しても、同じ協調ロックと保存直前の再検査で片方が競合します。競合時は読み直して内容を確認し、新しい意図として保存してください。
+
+projectの`.soda`がなければ、保存時だけpinned root直下に0700で初期化します。作成したFD/identityを保持し、先に別の作成者が置いたdirectoryを自分のものと扱いません。後続の保存に失敗した場合、新しい空`.soda`が残ることはあります。新規・変更保存する設定ファイルは0600です。既存modeは勝手に修復せず、同じ内容の保存では0644等も維持します。編集するroot/`.soda`/fileはサーバと同じ持ち主でgroup/other書込不可を要求し、projectの上位祖先は既存読取と同じowner/world-write/sticky条件を確認します。
+
+`WriteOperation` の取消・保留・実完了・file effect・cleanup情報を保持します。確定段階に入った保存は、呼出し元の取消を保存成功や取消成功と取り違えず、実IO完了まで所有します。missing fileはOSのno-replaceで別の新規ファイルを上書きしません。現在、この新規公開はLinux GNU backendで対応し、非対応backendは明示エラーです。既存ファイルについて、同じOSユーザーの非協調な操作まで原子的に封鎖するCASやfsync durabilityは保証しません。
+
+保存APIは承認・無効状態をまとめて書き換えず、拡張を起動しません。projectの新しい内容に対する実行承認は別に必要です。`./scripts/smoke --config` は隔離した実ファイルでuser/projectの追加・同値置換・競合・削除・再読込・missing project初期化と空文書を確認し、終了します。

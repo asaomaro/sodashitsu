@@ -2,12 +2,13 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use sodashitsu_extension_host::{
-        registration::Entry,
+        registration::{Entry, RegistrationEdit, Scope},
         state::StateLoad,
         store::{
             StoreError, StoreResult, WriteOperation, WriteOutcome, WriteReport,
             approval::ApprovalStore,
             config::{ConfigLoad, ConfigStore},
+            edit::{ConfigEditStore, ConfigLocation},
             root::resolve_project_root,
             state::StateStore,
         },
@@ -146,12 +147,101 @@ mod linux {
             std::fs::read(root.join("extension-approvals.json"))?,
             FUTURE
         );
+        // The public current edit API is exercised in both actual locations.
+        let edits = ConfigEditStore::new(pool.clone());
+        for location in [
+            ConfigLocation::User {
+                directory: root.clone(),
+            },
+            ConfigLocation::Project {
+                root: canonical.clone(),
+            },
+        ] {
+            let first = finish(edits.inspect(location.clone())).await??;
+            assert!(first.exists());
+            let hello = first.document().entries()[0].clone();
+            assert!(
+                !written(edits.edit(
+                    location.clone(),
+                    first.version().clone(),
+                    RegistrationEdit::replace("hello", hello)
+                ))
+                .await?
+                .changed
+            );
+            let additional = Entry::from_value(
+                serde_json::json!({"id":"added","execution":{"kind":"javascript","script":"/fixture.js"}}),
+                location.scope(),
+            )?;
+            written(edits.edit(
+                location.clone(),
+                first.version().clone(),
+                RegistrationEdit::add(additional),
+            ))
+            .await?;
+            assert_eq!(
+                written(edits.edit(
+                    location.clone(),
+                    first.version().clone(),
+                    RegistrationEdit::remove("hello")
+                ))
+                .await
+                .unwrap_err(),
+                StoreError::ConfigurationChanged
+            );
+            let next = finish(edits.inspect(location.clone())).await??;
+            assert_eq!(next.document().entries().len(), 2);
+            written(edits.edit(
+                location.clone(),
+                next.version().clone(),
+                RegistrationEdit::remove("added"),
+            ))
+            .await?;
+            let restored = finish(edits.inspect(location.clone())).await??;
+            assert_eq!(restored.document().entries().len(), 1);
+            let loaded = if location.scope() == Scope::User {
+                finish(config.load_user(location.path())).await?
+            } else {
+                finish(config.load_project(canonical.clone())).await?.config
+            };
+            assert_eq!(entry(loaded).id(), "hello");
+        }
+        // Reading a new project does not create .soda; explicit edit does.
+        let new_project = root.join("new-project");
+        std::fs::create_dir(&new_project)?;
+        let location = ConfigLocation::Project {
+            root: new_project.clone(),
+        };
+        let empty = finish(edits.inspect(location.clone())).await??;
+        assert!(!empty.exists());
+        assert!(!new_project.join(".soda").exists());
+        let native = Entry::from_value(
+            serde_json::json!({"id":"new","execution":{"kind":"native","program":"/fixture"}}),
+            Scope::Project,
+        )?;
+        written(edits.edit(
+            location.clone(),
+            empty.version().clone(),
+            RegistrationEdit::add(native),
+        ))
+        .await?;
+        let saved = finish(edits.inspect(location.clone())).await??;
+        written(edits.edit(
+            location.clone(),
+            saved.version().clone(),
+            RegistrationEdit::remove("new"),
+        ))
+        .await?;
+        let empty = finish(edits.inspect(location)).await??;
+        assert!(empty.exists());
+        assert!(empty.document().entries().is_empty());
+        assert!(!edits.is_writing());
         assert!(!approvals.is_writing());
         assert!(!state.is_writing());
         assert_eq!(pool.in_flight(), 0);
         assert!(!root.join("extension-approvals.json.lock").exists());
         println!(
-            "config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed"
+            "config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation; versioned add/replace/remove/conflict/no-op/missing-project/empty-document passed; no extension executed"
         );
         Ok(())
     }

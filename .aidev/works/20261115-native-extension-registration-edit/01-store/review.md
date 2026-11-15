@@ -6,3 +6,4 @@ T2 R1: must1。公開mkdirとopen間のdirectory差替えでcreated=trueを誤�
 T2 R2: 指摘0件。private stageのFD所有/no-replace公開・競合/cleanup/戻り先identityと2回帰を再点検。persist lib16+files9=25件、clippy/fmt成功。
 T3 R1: 指摘0件。条件付きcommit/CreateOnly、lease再検証、EEXISTの確実なno-effect分類、既存effectとcleanupの保持を独立点検。persist全47件（compile-fail doctest含む）、clippy/fmt成功。
 T4 R1: 指摘0件。opaque source version/無副作用read/pinned child adoption/cooperative同token競合/直前条件検査/WriteOperation effect・cleanupを独立点検。scoped70件+journal5件、all-target/all-feature clippy、store-only feature、fmt成功。symlink ENOTDIR分類のfix-only負対照失敗・source bytes/SHA復元・再build正対照成功。
+cross R1: 指摘0件。T1–T5間のmodel→store制約、source version/child identity、gate/pool/lease/条件commit/効果、public例と文書を独立点検。T5は例/文書/証跡のみなのでtask単独点検でなくcrossに含めた。

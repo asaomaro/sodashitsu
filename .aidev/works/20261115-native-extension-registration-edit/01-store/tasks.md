@@ -30,7 +30,7 @@ model current/Unicode/合計/他Entry、実fileのstable read・pinned child・n
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC5, AC7, AC8
   検証: user/project/missing・無副作用read、opaque version、手動bytes/identity/mode変更、lock/tempで自己競合しないこと、merge/最後empty/no-op、raw/unknown/scope/limit、nofollow/owner/mode/祖先、.soda初期作成と自分のidentity、同token別Store race、保留IO/cancel/commit-settlement/cleanup。現在consumerのcompile整合。重要taskcheck後commit。
-- [ ] T5: 保存coreの実例・契約証跡と文書を仕上げる
+- [x] T5: 保存coreの実例・契約証跡と文書を仕上げる
   対象: 親research A6 `crates/extension-host/examples/config_smoke.rs`と既存`./scripts/smoke --config`、`docs/extensions-registration.md`、子の証跡/終了smoke driver
   依存: T4
   AC: AC1, AC2, AC3, AC5, AC7, AC8
