@@ -14,3 +14,6 @@ host base paletteとnative cell/寸法limitsをcurrent snapshotへ直接追加�
 
 ## D5: host palette試験のterminator前提を訂正
 初回新render試験はRGB値自体は一致したが、BEL終端で送ったOSC queryに対してST終端を期待し1件失敗。現在native queryは受信terminatorを使うため、期待もBELへ直しqueryの画面色一致を検証する。productionの標準VT処理は変更しない。input_testsだけをfilterしたcargo実行ではintegration側が0件だったため、terminal_streamは別のunfiltered/scoped実行で実際の件数を確認する。
+
+## D6: T2入力所有と回帰検証
+T2独立点検1件を修正。選択変更でunsent queueだけ破棄し、同epochのactive入力予算はreplyまで維持する。初回回帰testは旧reply→再選択の順になり、再選択で負値も0へ戻してしまいfix-only negativeが成功したため無効と判断した。実際の競合順序（再選択完了→旧reply）へ訂正し、修正だけ外すと73728 bytesが通ってテスト失敗、exact bytes/SHA復元後には成功。生出力（無効試験も含む）とrestoration JSONはresearchに保管する。pnpm testへの余分な`--`で全48件が走った確認はscopedとは数えず、exec vitest run -tで1件の実行を確認した。

@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { cells, document, packet, parseJSON, ProtocolError, TerminalModel, type Begin, type Commit, type Packet } from '../src/protocol';
+import { commit, domain, header, nativeRow, P, R, rows, style } from './fixtures';
+const decode=(value:unknown)=>packet(JSON.stringify(value));
+const apply=(model:TerminalModel,value:unknown,now=0)=>{
+  const event=decode(value);if(!('event' in event)||!event.event.startsWith('terminal_'))throw Error('fixture');
+  return model.apply(event as Begin|Commit|Extract<Packet,{event:'terminal_rows'}>,JSON.stringify(value).length,now);
+};
+function complete(model:TerminalModel){apply(model,header());apply(model,rows());return apply(model,commit())!;}
+function model(){const value=new TerminalModel();value.expect(P,R);return value;}
+describe('current native transaction',()=>{
+  it('publishes only at commit and releases unreferenced rows while sharing unchanged objects',()=>{
+    const m=model();expect(apply(m,header())).toBeNull();expect(apply(m,rows())).toBeNull();expect(m.current).toBeNull();
+    const first=apply(m,commit())!;
+    const next=header('7','1');next.normal.lines=['new'];
+    apply(m,next);apply(m,rows([nativeRow('new',' b')],'7'));
+    expect(m.current).toBe(first);
+    const second=apply(m,commit('7'))!;
+    expect(second.reset).toBe(false);expect(second.rows.size).toBe(2);expect(second.rows.has('normal')).toBe(false);
+    expect(second.rows.get('alternate')).toBe(first.rows.get('alternate'));
+  });
+  it('retains exact UTF8 combining, wide and spacer column boundaries',()=>{
+    const m=model();apply(m,header());
+    const wide={...nativeRow('normal'),text:'界\u0301',cells:[22,0]};
+    apply(m,rows([wide,nativeRow('alternate')]));const result=apply(m,commit())!;
+    expect([...cells(result.rows.get('normal')!)]).toEqual([{text:'界́',width:2,column:0},{text:'',width:0,column:1}]);
+  });
+  it.each([
+    ['missing row', (m:TerminalModel)=>{apply(m,header());apply(m,rows([nativeRow('normal')]));apply(m,commit());}],
+    ['duplicate row', (m:TerminalModel)=>{apply(m,header());apply(m,rows([nativeRow('normal'),nativeRow('normal')]));}],
+    ['unreferenced row', (m:TerminalModel)=>{apply(m,header());apply(m,rows([nativeRow('alien')]));}],
+    ['commit without begin',(m:TerminalModel)=>apply(m,commit())],
+    ['wrong run',(m:TerminalModel)=>apply(m,{...header(),run_id:P})],
+    ['wrong pane',(m:TerminalModel)=>apply(m,{...header(),pane_id:R})],
+    ['overlapping begin',(m:TerminalModel)=>{apply(m,header());apply(m,header());}],
+    ['wrong base',(m:TerminalModel)=>{complete(m);apply(m,header('2','9'));}],
+    ['nonincreasing sequence',(m:TerminalModel)=>{complete(m);apply(m,header('1','1'));}],
+    ['initial nonnull base',(m:TerminalModel)=>apply(m,header('2','1'))],
+    ['mismatched rows sequence',(m:TerminalModel)=>{apply(m,header());apply(m,rows(undefined,'2'));}],
+    ['retransmitted existing key',(m:TerminalModel)=>{complete(m);apply(m,header('2','1'));apply(m,rows(undefined,'2'));}],
+    ['expired transaction',(m:TerminalModel)=>{apply(m,header());apply(m,rows(),5001);}],
+    ['UTF8 split',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'界 ',cells:[9,9]}]));}],
+    ['control injection',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'\x1ba'}]));}],
+    ['missing initial style',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),styles:[{column:1,style,hyperlink:null}]}]));}],
+    ['reused key with different column count',(m:TerminalModel)=>{complete(m);const next=header('2','1');next.cols=3;apply(m,next);apply(m,commit('2'));}],
+  ])('rejects %s',(_name,run)=>expect(()=>run(model())).toThrow(ProtocolError));
+  it('bounds cumulative transaction bytes even with valid small frames',()=>{
+    const m=model();const h=decode(header()) as Begin;m.apply(h,16*1024*1024,0);
+    expect(()=>m.apply(commit(),1,0)).toThrow(ProtocolError);
+  });
+  it.each(['0','01','18446744073709551616','-1','1.0'])('rejects sequence %s',sequence=>expect(()=>decode({...header(),sequence})).toThrow(ProtocolError));
+  it('checks exact fields, native limits, duplicate row order and malformed styles',()=>{
+    expect(()=>decode({...header(),legacy:true})).toThrow(ProtocolError);
+    const large=header();large.cols=4097;expect(()=>decode(large)).toThrow(ProtocolError);
+    const duplicate=header();duplicate.alternate.lines=['normal'];expect(()=>decode(duplicate)).toThrow(ProtocolError);
+    expect(()=>parseJSON('['.repeat(65)+'0'+']'.repeat(65))).toThrow(ProtocolError);
+    expect(()=>parseJSON('"\ud800"')).toThrow(ProtocolError);
+    expect(()=>decode({...header(),pane_id:'00000000-0000-0000-0000-000000000000'})).toThrow(ProtocolError);
+  });
+  it('starts a new subscription with a full snapshot, independently of the old sequence',()=>{
+    const m=model();complete(m);m.expect(P,R);expect(complete(m).reset).toBe(true);
+  });
+});
+describe('current domain',()=>{
+  it('accepts native 16KiB text and validates references/uniqueness',()=>{
+    const d=domain();d.snapshot.workspaces[0]!.label='a'.repeat(16384);expect(document(d)).toEqual(d);
+    d.snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id=R;expect(()=>document(d)).toThrow(ProtocolError);
+  });
+  it('rejects old schemas, missing nullable fields, aliases and duplicate IDs',()=>{
+    expect(()=>document({...domain(),schema_version:0})).toThrow(ProtocolError);
+    const missing=domain() as unknown as {snapshot:Record<string,unknown>};delete missing.snapshot.focus;expect(()=>document(missing)).toThrow(ProtocolError);
+    const duplicate=domain();duplicate.snapshot.groups=[{id:P,label:'',collapsed:false}];expect(()=>document(duplicate)).toThrow(ProtocolError);
+  });
+});

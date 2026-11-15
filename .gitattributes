@@ -107,3 +107,4 @@ third_party/vte/** -text
 .aidev/works/20261115-native-terminal-stream/research/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 
 .aidev/works/20261115-native-terminal-stream/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261115-native-web-shell/research/*input-budget*.txt -diff -text

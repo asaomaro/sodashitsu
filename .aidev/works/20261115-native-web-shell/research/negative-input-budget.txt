@@ -1,0 +1,26 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (19 tests | 1 failed | 18 skipped) 31ms
+   × keeps the active input budget through a same-connection selection change 30ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > keeps the active input budget through a same-connection selection change
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/client.test.ts:165:48
+    163|   await f.c.select(null);await f.c.select(P);
+    164|   s.reply(pending.id,{accepted_bytes:8192});await tick();
+    165|   expect(()=>f.c.input(new Uint8Array(73728))).toThrow(new OperationEr…
+       |                                                ^
+    166|   expect(()=>f.c.input(new Uint8Array(65536))).not.toThrow();
+    167| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 skipped (2)
+      Tests  1 failed | 47 skipped (48)
+   Start at  20:45:01
+   Duration  199ms (transform 69%, tests 15%, import 13%, worker 3%)
+

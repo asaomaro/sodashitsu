@@ -16,11 +16,12 @@ Native palette/limitsのdrift、raw input chunk/queue/accepted結果不明、con
       AC: AC1, AC3, AC4, AC5
       点検: taskcheck対象。現QueryContext palette/Config limits、same_display、canonical raw bytes8KiB/16KiB wire・rate/queue、same-session connection/run/失効/accepted outcome_unknown、current consumer直接更新、scoped正負と全consumer compile
       進捗: current host palette/limits、WS raw入力・rate/limitとaccepted outcome_unknownを実装。scoped20成功、workspace static/clippy/fmt、release HTTP/WS+HTTPS/WSS、T1独立点検0件。
-- [ ] T2: browserのcurrent typed model/clientを実装する
+- [x] T2: browserのcurrent typed model/clientを実装する
       対象: web/package.json/pnpm-lock/tsconfig/Vite、web/src/protocol.ts/client.tsとunit、node_modulesはignore（research A6,A7）
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck対象。strict envelope/UUID/run/base/sequence/row layout/style/UTF8/transaction bounds、pending→commit辞書、request/epoch/input queue・unknown/no replay/auth/reconnect/旧run破棄の有意なunit、Node build/testだけ
+      進捗: current strict model/client、bounded/epoch/run入力所有とatomic renderer ACK、unit48/typecheck成功。T2独立点検R1 1件修正→R2 0件、fix-only正負/SHA復元を保管。
 - [ ] T3: Vue画面・端末widgetとRust固定assets配信を結線する
       対象: web/src/main.ts/App.vue/terminal.ts/keyboard.ts/style.css/components、public logo/font/license、dist HTML/JS/CSS、server runtime/assets.rs/http.rs・配信試験（research A3,A4,A5）
       依存: T2
