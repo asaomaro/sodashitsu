@@ -23,10 +23,10 @@ Store config/approvalとroot検証、controller全consumer/launch selection、na
 - F5: full/autonomous aidev、root実装、重要taskcheck/cross/fresh final/外部committed smoke、task別local commit、途中pushなし、実repo/state/稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: Store/controllerの設定/承認/launchがnative coreへ直接接続し、旧reader/日時/Legacy resolver/型bridgeへの実行依存がない。
-- [ ] AC2: isolated stateでnative/Nodeの明示設定から実子起動・hello/panes/要求/応答・再起動・無効化・終了と、承認/設定変更時の再確認が通る。
-- [ ] AC3: strict IO正負/不正非上書き/有限root/permissions/保存・失効・取消の必要試験と負対照を通し、旧変換・互換oracleを受入に使わない。
-- [ ] AC4: 全consumer compiler/static、実IO/実子production導線、外部smoke、独立review/local着地を通し、未使用旧artifactの物理削除へ継続する。
+- [x] AC1: Store/controllerの設定/承認/launchがnative coreへ直接接続し、旧reader/日時/Legacy resolver/型bridgeへの実行依存がない。
+- [x] AC2: isolated stateでnative/Nodeの明示設定から実子起動・hello/panes/要求/応答・再起動・無効化・終了と、承認/設定変更時の再確認が通る。
+- [x] AC3: strict IO正負/不正非上書き/有限root/permissions/保存・失効・取消の必要試験と負対照を通し、旧変換・互換oracleを受入に使わない。
+- [x] AC4: 全consumer compiler/static、実IO/実子production導線、外部smoke、独立review/local着地を通し、未使用旧artifactの物理削除へ継続する。
 
 ## 調査事項
 全producer/consumer型、保存lease/actorと失効の順、current root/Git metadata実装、旧oracle試験の通常機能の置換、source差分の不可分範囲をroot確認し、design/architectureで境界を確定する。

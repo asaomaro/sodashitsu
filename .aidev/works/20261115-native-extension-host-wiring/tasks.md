@@ -16,7 +16,7 @@ root直列、native登録/承認coreは独立leafで完了済み。残るproduce
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: root旧実行依存/featureなしaudit、static/release production --config/--controller/--launch、cross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現worktest-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3, AC4

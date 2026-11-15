@@ -41,3 +41,45 @@ production release --config/--controller/--launch（override検証含む）、cl
 
 ## T2
 production3入口はT1で実行済み、現T2ではsource変更なく二重実行せず。compiler/fmtとroot export/consumer/feature/lock監査成功。smokeCommandsは10から13入口へ追加。cross R1資料不整合1件修正/R2ゼロ。
+
+## 起動確認（smoke）
+committed7879371の外部detached worktree、native13入口成功。config完全bytes/SHA復元（external-smoke-env.json）。
+
+```text
+smoke: 20261115-native-extension-host-wiring
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-host-external-rc7tujtg/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+smoke: pass (exit 0, 13 本)
+```
+
+## 受け入れ基準ごとの判定
+- AC1: pass — native型への直接接続、strict IO/単一schema、旧export/feature解除、root audit。
+- AC2: pass — default RegisteredによるRust/Node実子、全field再check、外部Denyによる実子失効。
+- AC3: pass — 既存IO/権限/所有/race試験保持、corrupt非上書き負対照/復元成功。
+- AC4: pass — static/production3入口/外部13入口/taskcheck/cross成功。fresh finalへ進む。
