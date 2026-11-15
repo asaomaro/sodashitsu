@@ -77,7 +77,7 @@ smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送
 
 ## 契約台帳と性能入力
 
-[契約台帳](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。`./scripts/smoke --contracts`は台帳の構造/証跡hashと固定perf入力の一致を検査し、source再実行やformal性能合格とは区別する。
+[旧台帳の廃止](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。旧contracts smokeは削除しました。性能採取の通常toolは維持します。
 
 ## 拡張要求・応答
 
@@ -145,7 +145,7 @@ cargo test -p sodashitsu-extension-host --features controller
 
 rootはworkspace.cwdから探索し、canonical UTF8/現在OS absolute/4096bytes/controlなしを確認します。.git/HEAD・gitdir pointer・bareのHEAD/objects/refs/configを走査し、gitは実行しません。pointerは固定prefixと末尾CR/LF除去だけでpath spaceを保持します。metadata read上限64KiB、bareはgix-configのno-includes parserだけを使います。取消/Unsupportedは空設定や非repositoryへ変換しません。
 
-保存はlease後の最新read→native plan→有界encode→atomic commitです。Changed=falseなら保存しません。Finished/Cancelled/TimedOut/CommitInProgressとworker settlementを区別し、effect/cleanupを上位へ保持します。signatureはmtime/ctime/size/dev+ino/mode/uid/typeの内部観測値です。未使用旧source/fixture/toolの物理削除は次cleanupで継続します。
+保存はlease後の最新read→native plan→有界encode→atomic commitです。Changed=falseなら保存しません。Finished/Cancelled/TimedOut/CommitInProgressとworker settlementを区別し、effect/cleanupを上位へ保持します。signatureはmtime/ctime/size/dev+ino/mode/uid/typeの内部観測値です。未使用旧config/approval/raw_json sourceと拡張専用fixture/generatorは削除済みです。端末の互換profile/quirkと旧tools/台帳の整理は親T3で継続します。
 
 ### JSON値と応答の境界
 

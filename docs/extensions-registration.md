@@ -37,4 +37,4 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 
 この入口はproduction registration featureだけのメモリ内検証です。実ファイルの読込と承認は`./scripts/smoke --config`、実子の起動・要求/応答・停止は`./scripts/smoke --controller`、実行環境とargvは`./scripts/smoke --launch`で確認します。
 
-設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/featureとimplicit command起動は解除済みですが、未使用source/fixture/toolの物理削除は次cleanupです。実server/Vue/package/services・他OS/正式性能は後続です。
+設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsの整理は親T3へ続きます。実server/Vue/package/services・他OS/正式性能は後続です。

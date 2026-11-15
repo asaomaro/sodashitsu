@@ -1,6 +1,6 @@
 # native JSON値
 
-`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controllerは[native RPC](extensions-rpc.md)へ切替済みです。旧ECMAScript正規化のjson_values module・feature・ryu-js依存・専用oracleは撤去済みです。config/approvalもnative登録/承認へ直接切替済みで、raw_jsonのexport/featureは解除しました。未使用sourceの物理削除は次cleanupです。無効化状態も[native state](extensions-state.md)へ切替済みです。
+`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controllerは[native RPC](extensions-rpc.md)へ切替済みです。旧ECMAScript正規化のjson_values module・feature・ryu-js依存・専用oracleは撤去済みです。config/approvalもnative登録/承認へ直接切替済みで、raw_jsonのexport/featureと未使用sourceも削除しました。無効化状態も[native state](extensions-state.md)へ切替済みです。
 
 ```rust
 use sodashitsu_protocol::json::{parse, encode, Limits};
@@ -35,4 +35,4 @@ encoderも既存Valueのdepth/nodeを検証し、出力byte上限は有界writer
 ./scripts/smoke --json
 ```
 
-production json featureだけで通常のValue・UTF8・整数/f64・roundtripと重複/node/出力上限の拒否を確認します。実state・ファイル・ネットワーク・プロセスを使いません。JSON成功はメソッド別のschemaや操作の認可を意味しません。未使用raw_jsonファイルの物理削除と製品全体の完成は後続のタスクです。
+production json featureだけで通常のValue・UTF8・整数/f64・roundtripと重複/node/出力上限の拒否を確認します。実state・ファイル・ネットワーク・プロセスを使いません。JSON成功はメソッド別のschemaや操作の認可を意味しません。旧raw_jsonファイルは削除済みです。端末/旧tools整理と製品全体の完成は後続のタスクです。

@@ -39,4 +39,4 @@ recordsは最大256、input/output512KiB、depth12/node65536です。入力生�
 
 Controllerはscreen権限・現在digest・Pending/Deniedを確認してdecideを受け付け、承認済みの解除はrevokeを使います。外部Storeが同digestをDenyへ更新した場合もpoll/reloadが実子の権限を失効して停止します。起動直前とblocking準備後に現在設定・承認・disabledを再読込します。
 
-`./scripts/smoke --config`と`--controller`でLinuxの実IO/実子を確認します。未使用の旧source/fixture/toolの物理削除、製品統合/他OS/正式性能は未完了です。
+`./scripts/smoke --config`と`--controller`でLinuxの実IO/実子を確認します。未使用の旧config/approval/raw_json sourceと拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsの整理、製品統合/他OS/正式性能は未完了です。
