@@ -16,7 +16,7 @@ root直列、task別local commit。未使用moduleと専用試験の削除は単
       依存: T1
       AC: AC1, AC2
       点検: current残存範囲/root auditとcross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現worktest-result/review/state/metrics、committed外部worktree、native親T2状態
       依存: T2
       AC: AC1, AC2

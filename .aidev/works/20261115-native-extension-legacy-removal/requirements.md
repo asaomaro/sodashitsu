@@ -20,8 +20,8 @@
 - F3: full/autonomous aidev、root実装、重要点検/cross/fresh final/committed外部13smoke、task別local commit、途中pushなし、稼働環境と実state不変更。
 
 ## 完了条件
-- [ ] AC1: 対象旧file/fixture/generatorが存在せず、製品sourceと現在の受入が参照しない。残るT3範囲を明記。
-- [ ] AC2: native流量/環境/host試験と全consumer静的検査、外部13smoke、独立review/local着地が成功し、親T2を完了して端末整理へ継続する。
+- [x] AC1: 対象旧file/fixture/generatorが存在せず、製品sourceと現在の受入が参照しない。残るT3範囲を明記。
+- [x] AC2: native流量/環境/host試験と全consumer静的検査、外部13smoke、独立review/local着地が成功し、親T2を完了して端末整理へ継続する。
 
 ## 調査事項
 rootが全source/consumer/fixture/toolを照合し、現行権限/OS/path/queue通常機能を削除しない境界を確定する。

@@ -1,0 +1,9 @@
+# レビューガイド
+
+base602fcbdから本work最終HEADが対象。先行workで全consumerは恒久的native登録/承認/標準JSONへ直接接続済み。本workは未使用source6file、拡張専用oracle6fileとgeneratorを物理削除した。動作する製品codeのロジック変更はない。
+
+flow_rate/flow_outbox/launch_environmentの旧oracle読み取り関数を外し、手製nativeのburst/refill/refund/debt/FIFO/環境cap除去と明示context・PATHを検査する。既存queue上限/coalesce/drop/sticky stop/非UTF8 OS値の通常試験を保持した。credential keyの除去は旧データreaderではないため残す。
+
+旧contracts smoke入口を削除し、docs/migration/contractsで旧tools/台帳が実行非推奨・現在受入ではないと明記。tools/compat/端末profile/quirkは親T3で撤去する範囲で、ここで消したとは主張しない。aidev/Git履歴は保持する。
+
+native56試験、全consumer compiler/host clippy/fmt/shell syntax/root audit、重要taskcheck/cross、committed外部13smokeを根拠とする。現行新規仕様のsourceを直していないためfix-only負対照なし。削除行数を製品RAM改善や全製品完成とは扱わない。

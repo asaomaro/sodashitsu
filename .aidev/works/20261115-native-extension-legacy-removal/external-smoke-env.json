@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-cleanup-external-bi1t3fgd/worktree",
+  "product_head": "4d3fd248d19ad4b7939c5a6f526ce6aec9f14471",
+  "config_original_sha256": "eb26e4fb02ed6accba7d56fc326f4225adcf113990f7c19721ace877f922040e",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 13,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "eb26e4fb02ed6accba7d56fc326f4225adcf113990f7c19721ace877f922040e"
+}
