@@ -5,6 +5,7 @@ mod context;
 mod events;
 mod live;
 mod metadata;
+pub mod render;
 pub use live::{LiveConfig, LiveSession};
 mod view;
 pub use context::{Appearance, CellPixels, InvalidCellPixels, Palette, QueryContext, Rgb};
@@ -250,6 +251,7 @@ impl Session {
         let term = Term::new(
             NativeConfig {
                 scrolling_history: config.scrollback,
+                kitty_keyboard: true,
                 ..NativeConfig::default()
             },
             &size,

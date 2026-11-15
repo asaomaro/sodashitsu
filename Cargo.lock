@@ -1889,6 +1889,7 @@ name = "sodashitsu-terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "serde",
  "serde_json",
  "sodashitsu-pty",
  "tokio",

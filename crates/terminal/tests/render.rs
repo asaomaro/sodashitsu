@@ -1,0 +1,296 @@
+use sodashitsu_terminal::{
+    Error, LiveConfig, LiveSession, QueryContext, ResponseRole,
+    render::{
+        Cursor, InputModes, PANE_BYTES, RenderBudget, RenderCache, RenderColor, RenderSnapshot,
+        Shape, Underline,
+    },
+};
+use std::{sync::Arc, time::Duration};
+fn live() -> LiveSession {
+    LiveSession::new(
+        LiveConfig {
+            cols: 12,
+            rows: 3,
+            scrollback: 8,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap()
+}
+fn verify(session: &LiveSession, snapshot: &RenderSnapshot) {
+    assert_eq!((snapshot.cols, snapshot.rows), session.dimensions());
+    let view = session.view();
+    for (source, target) in [
+        (view.normal(), &snapshot.normal),
+        (view.alternate(), &snapshot.alternate),
+    ] {
+        assert_eq!(source.cursor(), target.cursor);
+        assert_eq!(source.history_lines(), target.history);
+        assert_eq!(source.line_range().len(), target.lines.len());
+        for (y, row) in source.line_range().zip(&target.lines) {
+            let mut offset = 0;
+            assert_eq!(row.cells.len(), source.columns());
+            for (x, &packed) in row.cells.iter().enumerate() {
+                let expected = source.cell(y, x).unwrap();
+                let n = (packed >> 2) as usize;
+                assert_eq!(packed & 3, u16::from(expected.width()), "{y}:{x}");
+                assert_eq!(&row.text[offset..offset + n], expected.text(), "{y}:{x}");
+                offset += n;
+            }
+            assert_eq!(offset, row.text.len());
+            assert_eq!(row.wrapped, source.wrapped(y).unwrap());
+            assert_eq!(row.styles[0].column, 0);
+        }
+    }
+}
+#[test]
+fn current_rows_cover_utf8_history_alt_resize_scroll_and_reset_without_a_journal() {
+    let mut session = live();
+    let mut cache = RenderCache::default();
+    let input =
+        "あe\u{301}🦀\r\n\x1b[31mred\x1b[0m\r\n3\r\n4\r\n5\x1b[?1049hALT\x1b[?1049l".as_bytes();
+    for &byte in input {
+        session.feed(&[byte]).unwrap();
+        verify(&session, &cache.capture(&session).unwrap());
+    }
+    for (cols, rows) in [(6, 2), (19, 5), (4, 1), (12, 3)] {
+        session.resize(cols, rows).unwrap();
+        verify(&session, &cache.capture(&session).unwrap());
+    }
+    session
+        .feed(b"\x1b[2;3r\x1b[2;1H\x1b[L\x1b[M\x1b[2J\x1b[3J")
+        .unwrap();
+    verify(&session, &cache.capture(&session).unwrap());
+    session.reset();
+    verify(&session, &cache.capture(&session).unwrap());
+}
+#[test]
+fn unchanged_rows_share_arcs_palette_metadata_and_cursor_do_not_recopy_cells() {
+    let mut session = live();
+    let mut cache = RenderCache::default();
+    let before = cache.capture(&session).unwrap();
+    let same = cache.capture(&session).unwrap();
+    assert!(before.same_display(&same));
+    session
+        .feed(b"\x1b]2;title\x07\x1b]4;1;rgb:11/22/33\x07\x1b[2;3H")
+        .unwrap();
+    let changed = cache.capture(&session).unwrap();
+    assert!(!before.same_display(&changed));
+    assert_eq!(changed.metadata.title, "title");
+    assert_eq!(
+        changed.palette,
+        vec![(RenderColor::Indexed(1), [0x11, 0x22, 0x33])]
+    );
+    for (a, b) in before.normal.lines.iter().zip(&changed.normal.lines) {
+        assert!(Arc::ptr_eq(a, b));
+    }
+    session.feed(b"Z").unwrap();
+    let next = cache.capture(&session).unwrap();
+    assert!(Arc::ptr_eq(&changed.normal.lines[0], &next.normal.lines[0]));
+    assert!(!Arc::ptr_eq(
+        &changed.normal.lines[1],
+        &next.normal.lines[1]
+    ));
+    assert_eq!(before.normal.lines[1].text, "            ");
+    assert_eq!(next.normal.lines[1].text, "  Z         ");
+}
+#[test]
+fn styles_are_semantic_and_links_are_shared_per_span_not_per_cell() {
+    let mut session = live();
+    let mut cache = RenderCache::default();
+    session.feed(b"\x1b[1;2;3;5;7;8;9;53;38;2;1;2;3;48;5;42;58;2;9;8;7;4:3m\x1b]8;;https://example.test/\x07abc\x1b]8;;\x07\x1b[0m").unwrap();
+    let snap = cache.capture(&session).unwrap();
+    let row = &snap.normal.lines[0];
+    let span = &row.styles[0];
+    let style = span.style;
+    assert!(
+        style.bold
+            && style.dim
+            && style.italic
+            && style.blink
+            && style.inverse
+            && style.hidden
+            && style.strikethrough
+            && style.overline
+    );
+    assert_eq!(style.foreground, RenderColor::Rgb([1, 2, 3]));
+    assert_eq!(style.background, RenderColor::Indexed(42));
+    assert_eq!(style.underline_color, Some(RenderColor::Rgb([9, 8, 7])));
+    assert_eq!(style.underline, Underline::Curly);
+    assert_eq!(span.hyperlink.as_deref(), Some("https://example.test/"));
+    assert_eq!(row.styles.len(), 2);
+    assert_eq!(row.styles[1].column, 3);
+    let json = serde_json::to_string(&snap).unwrap();
+    assert!(
+        !json.contains("native_flags") && !json.contains("charge") && !json.contains("maximum")
+    );
+    for (sequence, expected) in [
+        ("4", Underline::Single),
+        ("4:2", Underline::Double),
+        ("4:4", Underline::Dotted),
+        ("4:5", Underline::Dashed),
+    ] {
+        session
+            .feed(format!("\x1b[H\x1b[{sequence}mX").as_bytes())
+            .unwrap();
+        assert_eq!(
+            cache.capture(&session).unwrap().normal.lines[0].styles[0]
+                .style
+                .underline,
+            expected
+        );
+    }
+}
+#[test]
+fn native_cursor_input_modes_and_display_hints_are_complete_current_values() {
+    let mut session = live();
+    let mut cache = RenderCache::default();
+    session.feed(b"\x1b[?1;1000;1002;1003;1004;1005;1006;2004h\x1b=\x1b[20h\x1b[6 q\x1b[?25l\x1b[>31u\x1b]7;file://localhost/tmp/render\x07\x1b]9;4;1;42\x07").unwrap();
+    let snap = cache.capture(&session).unwrap();
+    let i: &InputModes = &snap.input;
+    assert!(i.application_cursor && i.application_keypad && i.bracketed_paste && i.focus_reporting);
+    // Native mouse tracking modes are mutually exclusive; the last mode wins.
+    assert!(i.mouse_motion && i.mouse_sgr && !i.mouse_utf8 && i.line_feed_new_line);
+    assert!(
+        i.disambiguate_escape_codes
+            && i.report_event_types
+            && i.report_alternate_keys
+            && i.report_all_keys_as_escape
+            && i.report_associated_text
+    );
+    assert_eq!(
+        snap.cursor,
+        Cursor {
+            visible: false,
+            shape: Shape::Beam,
+            blinking: false
+        }
+    );
+    assert_eq!(snap.metadata.cwd_uri.as_deref(), Some("file:///tmp/render"));
+    assert_eq!(snap.metadata.progress.as_ref().unwrap().1, Some(42));
+}
+#[test]
+fn snapshot_does_not_reset_pending_utf8_rep_or_synchronized_input() {
+    let mut session = live();
+    let mut cache = RenderCache::default();
+    session.feed(b"X\x1b[2J\x1b[H").unwrap();
+    let blank = cache.capture(&session).unwrap();
+    assert_eq!(
+        blank.normal.lines[blank.normal.history].text,
+        "            "
+    );
+    session.feed(b"\x1b[3b\xe7\x95").unwrap();
+    let middle = cache.capture(&session).unwrap();
+    assert!(
+        middle.normal.lines[middle.normal.history]
+            .text
+            .starts_with("XXX ")
+    );
+    session.feed(b"\x8c\x1b[?2026hFINAL").unwrap();
+    let synchronized = cache.capture(&session).unwrap();
+    assert!(
+        synchronized.normal.lines[synchronized.normal.history]
+            .text
+            .starts_with("XXX界")
+    );
+    assert!(
+        !synchronized.normal.lines[synchronized.normal.history]
+            .text
+            .contains("FINAL")
+    );
+    session
+        .flush_expired(session.next_deadline().unwrap() + Duration::from_millis(1))
+        .unwrap();
+    let final_view = cache.capture(&session).unwrap();
+    assert!(
+        final_view.normal.lines[final_view.normal.history]
+            .text
+            .contains("FINAL")
+    );
+    session.feed(b"\x1b[?2026hEOF").unwrap();
+    session.finish_input().unwrap();
+    verify(&session, &cache.capture(&session).unwrap());
+    assert!(
+        blank.normal.lines[blank.normal.history]
+            .text
+            .chars()
+            .all(|c| c == ' ')
+    );
+}
+#[test]
+fn global_budget_survives_cache_drop_until_last_snapshot_and_is_reusable_after_drop() {
+    let session = live();
+    let global = RenderBudget::new(PANE_BYTES);
+    let mut cache = RenderCache::new(PANE_BYTES, global.clone());
+    let snapshot = cache.capture(&session).unwrap();
+    let bytes = snapshot.copied_bytes();
+    assert_eq!(global.used(), bytes);
+    let repeated = cache.capture(&session).unwrap();
+    assert_eq!(global.used(), bytes);
+    drop(repeated);
+    drop(cache);
+    assert_eq!(global.used(), bytes);
+    drop(snapshot);
+    assert_eq!(global.used(), 0);
+    let limited = RenderBudget::new(bytes + 256);
+    let mut first = RenderCache::new(PANE_BYTES, limited.clone());
+    let held = first.capture(&session).unwrap();
+    drop(first);
+    let other = live();
+    let mut second = RenderCache::new(PANE_BYTES, limited.clone());
+    assert!(matches!(
+        second.capture(&other),
+        Err(Error::ObservationBudget)
+    ));
+    assert_eq!(limited.used(), bytes);
+    drop(held);
+    assert_eq!(limited.used(), 0);
+    let next = second.capture(&other).unwrap();
+    verify(&other, &next);
+}
+#[test]
+fn observation_admission_is_independent_of_terminal_health_and_query_ownership() {
+    let mut session = live();
+    let global = RenderBudget::new(1);
+    let mut cache = RenderCache::new(PANE_BYTES, global.clone());
+    assert!(matches!(
+        cache.capture(&session),
+        Err(Error::ObservationBudget)
+    ));
+    assert_eq!(global.used(), 0);
+    assert_eq!(cache.cached_rows(), 0);
+    session.feed(b"OK\x1b[6n").unwrap();
+    assert!(!session.is_poisoned());
+    assert_eq!(session.take_responses(), vec!["\x1b[1;3R"]);
+    let mut cache = RenderCache::new(1, RenderBudget::default());
+    assert!(matches!(
+        cache.capture(&session),
+        Err(Error::ObservationBudget)
+    ));
+    assert!(!session.is_poisoned());
+}
+#[test]
+fn cache_is_bounded_by_current_rows_and_does_not_retain_scrolled_output() {
+    let mut session = live();
+    let global = RenderBudget::default();
+    let mut cache = RenderCache::new(PANE_BYTES, global.clone());
+    for n in 0..1000 {
+        session.feed(format!("\r\nrow {n}").as_bytes()).unwrap();
+        let snapshot = cache.capture(&session).unwrap();
+        verify(&session, &snapshot);
+        assert_eq!(
+            cache.cached_rows(),
+            snapshot.normal.lines.len() + snapshot.alternate.lines.len()
+        );
+        assert!(cache.cached_rows() <= 14);
+        assert_eq!(global.used(), snapshot.copied_bytes());
+    }
+    drop(cache);
+    assert_eq!(global.used(), 0);
+    assert_eq!(
+        std::mem::size_of::<alacritty_terminal::term::cell::Cell>(),
+        16
+    );
+}

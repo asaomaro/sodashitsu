@@ -48,7 +48,7 @@ pub struct Attributes {
     pub native_flags: u32,
 }
 #[derive(Clone, Copy)]
-pub struct CellRef<'a>(&'a NativeCell);
+pub struct CellRef<'a>(pub(crate) &'a NativeCell);
 impl<'a> CellRef<'a> {
     pub fn character(self) -> char {
         self.0.c
@@ -114,7 +114,7 @@ pub struct CellData {
 }
 #[derive(Clone, Copy)]
 pub struct BufferView<'a> {
-    grid: &'a Grid<NativeCell>,
+    pub(crate) grid: &'a Grid<NativeCell>,
 }
 impl<'a> BufferView<'a> {
     /// Native history is indexed with negative rows; visible rows start at zero.
@@ -150,7 +150,7 @@ impl<'a> BufferView<'a> {
 }
 #[derive(Clone, Copy)]
 pub struct View<'a> {
-    session: &'a Session,
+    pub(crate) session: &'a Session,
 }
 impl Session {
     pub fn view(&self) -> View<'_> {

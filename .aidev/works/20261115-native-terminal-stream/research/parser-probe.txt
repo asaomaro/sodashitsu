@@ -1,0 +1,2 @@
+equal visible snapshots before REP; unequal after identical CSI 3 b: confirmed
+partial UTF8 lives in server parser; continuation completes glyph: confirmed

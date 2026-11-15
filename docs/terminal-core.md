@@ -30,3 +30,7 @@ ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、�
 所有kernelはalacritty_terminal0.26.0/VTE0.15.0、license/manifestsはthird_partyに保持します。使わない旧oracle/tools/fixture/hashpatch台帳は削除しました。出所はnative-engine workのupstream hash記録とGit差分に残します。通常VTの対応は全ANSI/画像/clipboard/IME対応の保証ではありません。
 
 [メモリ比較](migration/terminal-engine-memory.md)の数値は過去の有限engine測定です。製品live結線/保存/他OS/正式server+TUI性能は未完了。[PTY](pty.md)も参照してください。整形はcargo fmt -- --check（--allなし）です。
+
+RenderCacheはcurrent描画観測のlibraryです。両buffer/historyの行をUTF8文字列1本・columnごとのpacked長/幅・semantic style/link spansで表し、palette/cursor/input modes/title/cwd/progressも観測します。native flag数値やparser実行状態はwireへ出しません。途中UTF8/VT/REP/syncはserverの唯一のparserに残り、確定描画状態だけが更新されます。kitty keyboardはcurrent native機能として有効です。
+
+変更のない行は内部stampでArcを再利用し、cacheは現在の両bufferの行だけを持ちます。RenderCache自体はtimer/PTY/購読を起動せず、呼び出し側が購読期間だけ所有します。既定のcopied row payloadはpane16MiB、複数cacheでRenderBudgetを共有すると全体128MiB。古いsnapshotが行を保持している間もchargeを保持し、最後のArcがdropされた時だけ枠を戻します。これはallocator/RSSの上限ではありません。観測予算の超過はObservationBudgetで、端末解析/query所有のhealthとは独立です。WSへの接続はnative-terminal-streamの次taskで実装中です。
