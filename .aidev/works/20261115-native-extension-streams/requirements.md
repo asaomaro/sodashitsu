@@ -27,10 +27,10 @@ JSON/UTF16 raw value・request/reply・config/approval/state/launch旧登録adap
 root実装/一次確認、full/autonomous aidev、重要taskcheck/cross/fresh final、各task local commit、途中push無し。実state・稼働process・元repoは不変更。十数〜二十fileに限定、親T2全体や製品性能を完了扱いにしない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: UTF8/CRLF/空白/BOM/invalid/partial/上限exact・over/recoveryの行結果がchunk分割に依存せず、旧Node再現を含まない。
-- [ ] AC2: Unicode/invalid/制御文字/長行/保持件数/EOF/finish/拒否のログ試験が通り、UTF8文字境界・バイト上限・非漏洩を満たす。
-- [ ] AC3: controller retention/LRUとprocess IOの所有/逆圧/停止の必要なscoped試験が通り、全consumerコンパイル整合を維持する。
-- [ ] AC4: 旧専用比較をnativeテスト/release smokeへ置換し、committed外部smoke/cross/fresh final/local着地後、残るJSON/config等へ継続する。
+- [x] AC1: UTF8/CRLF/空白/BOM/invalid/partial/上限exact・over/recoveryの行結果がchunk分割に依存せず、旧Node再現を含まない。
+- [x] AC2: Unicode/invalid/制御文字/長行/保持件数/EOF/finish/拒否のログ試験が通り、UTF8文字境界・バイト上限・非漏洩を満たす。
+- [x] AC3: controller retention/LRUとprocess IOの所有/逆圧/停止の必要なscoped試験が通り、全consumerコンパイル整合を維持する。
+- [x] AC4: 旧専用比較をnativeテスト/release smokeへ置換し、committed外部smoke/cross/fresh final/local着地後、残るJSON/config等へ継続する。
 
 ## 未確定事項 / 調査
 行overflow通知のbyte意味/queue責務、decoder/UTF8境界、ログ実容量の全consumer、process試験とrelease入口を調査で確定する。

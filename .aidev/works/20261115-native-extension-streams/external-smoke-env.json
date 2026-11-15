@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-streams-external-a8yholnu/worktree",
+  "product_head": "6f9f68b2934386de6793c6346afa473218213bd3",
+  "config_original_sha256": "b7dc449b9bf3d2a18b0903a50da7a94816a7995de31b97b0a5812821e25118a0",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 5,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "b7dc449b9bf3d2a18b0903a50da7a94816a7995de31b97b0a5812821e25118a0"
+}
