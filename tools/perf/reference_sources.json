@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "kind": "frozen-terminal-performance-source",
+  "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "files": {
+    "packages/server/src/terminal/Mirror.ts": "bc85a3de7cc04ab15b07125c2ac40b7f48c6e5468952f4f606bea62fbdad82bc",
+    "packages/server/src/terminal/cellPixels.ts": "7c7da65ecc5c70c977b01af91651884bff562fb6f888dee65a01f5cc7296bf42",
+    "packages/protocol/src/theme.ts": "01c0f1dda869c656bf6e7af8b2c5db0ac886958c8029e855b0d95c844578f63f"
+  },
+  "bundle_sha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed",
+  "map_sha256": "780e782badc8189491a469c9277b783e01911882ea84417b31e71294ea927d98"
+}

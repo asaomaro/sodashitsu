@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { checkOutputBoundary } from '../compat/output.mjs';
+import { checkOutputBoundary } from './output_boundary.mjs';
 import { moduleImports } from './engine_module_imports.mjs';
 
 const [reference, childPath, manifestPath] = process.argv.slice(2);
@@ -18,7 +18,7 @@ for (const path of [out, manifest]) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
-const expected = JSON.parse(await readFile(new URL('../compat/terminal/query-metadata-sources.json', import.meta.url)));
+const expected = JSON.parse(await readFile(new URL('./reference_sources.json', import.meta.url)));
 const git = (...args) => execFileSync('git', ['-C', ref, ...args], { encoding: 'utf8' }).trim();
 assert.equal(git('rev-parse', 'HEAD'), expected.head);
 assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');

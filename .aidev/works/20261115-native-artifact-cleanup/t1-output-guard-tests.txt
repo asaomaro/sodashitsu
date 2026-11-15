@@ -1,0 +1,10 @@
+✔ output isolation rejects the checkout and symlink ancestors without writes (14.870924ms)
+✔ performance generator rejects unsafe, existing and colliding outputs before loading sources (114.583897ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 189.989862
