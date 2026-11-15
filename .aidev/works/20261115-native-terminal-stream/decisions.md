@@ -11,3 +11,12 @@ research F2の実測によりvisible ANSI+raw followupは不採用。native pars
 
 ## D3: current描画試験で確認したnative前提
 初回render試験8件中3件が失敗。CSI 2 Jのnormal.lines[0]は保存されたhistoryでありvisible rowではないためhistory offsetを明示した。mouse UTF8/SGRはkernelで相互排他なので最後のSGRのみを期待する。row token長は内部idの桁数で変わるためglobal budget解放再試行には256bytes余裕を与え、旧snapshot保持中のadmission拒否と最終drop後の成功を検証する。これらは試験の誤前提を修正しproductionを緩めない。追加照合でNativeConfig::kitty_keyboardが既定falseと判明したためcurrent frontendへ報告できる通常機能として明示trueへ設定し実入力の31flagsを試験する。旧版quirk/互換readerではない。
+
+## D4: 大きな可視textとは独立のcurrent status照会
+HTTP text観測は512KiB超で413となるため、その場合もrunを取得して再接続できるようGET /api/v1/panes/{id}/statusを追加する。同じSlot ownerを照会する有界status/run/exitでterminal textをコピーしない。通常current APIであり旧schema fallbackではない。T2既存large-screen試験に413後のstatus/run成功を追加する。
+
+## D5: application commit ACKで遅いclientも有界化
+TCP受信が速くJS描画だけ遅いclientも扱うため、paneごと最大1 transactionを送信しcommit後のpane_ackを待つ。ACKは同pane/run/sequenceの完全一致のみ、3秒で1013切断、duplicate/stale/futureは1008。ACK待ちはwatchの最新1個へcoalesceし、次の解析・他のclientを止めない。ACKは通常20 query/秒とは別で、最大8購読×30fpsの送信済transactionによって有限。consumer2種を同時更新する。
+
+## D6: peer Closeの応答はlibrary queueをflush
+最初のrelease TLS smokeでclose待機がEOFとなった。新しい独立実通信試験でもResetWithoutClosingHandshakeを再現した。rootが固定依存tungstenite 0.29.0 protocol::do_close/writeとaxum 0.8.9 Sink::poll_flushを直読し、peer Close後に2個目のCloseをsendするとSendAfterClosingとなり、libraryがqueuedしたreplyをflushすべきと確認。close専用1秒flushで修正、fix-only枝削除→再build101→exact bytes/SHA復元→再build0のrawをresearch/negative-close-flush.txt等に記録。idle sync配信hookも同じfix-only正負/復元をresearch/negative-idle-sync.txt等に記録。稼働processや実stateは未使用。

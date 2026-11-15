@@ -102,3 +102,6 @@ third_party/vte/** -text
 
 # Native server PTY raw compiler/test/negative-control evidence.
 .aidev/works/20261115-native-server-pty/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+
+# Current terminal-stream raw compiler/test/negative-control evidence.
+.aidev/works/20261115-native-terminal-stream/research/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

@@ -314,6 +314,30 @@ async fn pane_info(
     )
     .await
 }
+async fn pane_status(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    let id = match target(&id) {
+        Ok(id) => id,
+        Err(error) => return operation_error(error),
+    };
+    operate(
+        &shared,
+        &headers,
+        super::panes::Operation::Status(id),
+        StatusCode::OK,
+    )
+    .await
+}
 async fn pane_action(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -328,14 +352,39 @@ async fn pane_action(
         Ok(id) => id,
         Err(error) => return operation_error(error),
     };
+    let fence = || -> super::Result<(uuid::Uuid, super::lifecycle::ConnectionGrant)> {
+        let run = target(single(&headers, "soda-run-id").ok_or(super::Error::InvalidInput)?)?;
+        let connection =
+            target(single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?)?;
+        let secret = session(&headers, &shared).ok_or(super::Error::Unauthorized)?;
+        let grant = shared
+            .clients
+            .connection(&shared.auth, secret, connection)?;
+        Ok((run, grant))
+    };
+    let fenced = if matches!(action.as_str(), "input" | "resize" | "stop") {
+        match fence() {
+            Ok(value) => Some(value),
+            Err(error) => return operation_error(error),
+        }
+    } else {
+        None
+    };
     let (operation, status) = match action.as_str() {
         "start" if body.is_empty() => (Operation::Start(id), StatusCode::OK),
-        "stop" if body.is_empty() => (Operation::Stop(id), StatusCode::OK),
+        "stop" if body.is_empty() => {
+            let (run, grant) = fenced.unwrap();
+            (Operation::Stop(id, run, grant), StatusCode::OK)
+        }
         "input"
             if single(&headers, "content-type") == Some("application/octet-stream")
                 && !body.is_empty() =>
         {
-            (Operation::Input(id, body.to_vec()), StatusCode::ACCEPTED)
+            let (run, grant) = fenced.unwrap();
+            (
+                Operation::Input(id, run, grant, body.to_vec()),
+                StatusCode::ACCEPTED,
+            )
         }
         "resize"
             if single(&headers, "content-type").and_then(|value| value.split(';').next())
@@ -352,9 +401,12 @@ async fn pane_action(
             let Ok(value) = serde_json::from_slice::<Resize>(&body) else {
                 return failure(StatusCode::BAD_REQUEST);
             };
+            let (run, grant) = fenced.unwrap();
             (
                 Operation::Resize(
                     id,
+                    run,
+                    grant,
                     sodashitsu_pty::Geometry {
                         cols: value.cols,
                         rows: value.rows,
@@ -412,6 +464,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
             axum::routing::delete(remove_workspace),
         )
         .route("/api/v1/panes/{id}", get(pane_info))
+        .route("/api/v1/panes/{id}/status", get(pane_status))
         .route("/api/v1/panes/{id}/{action}", post(pane_action))
         .layer(middleware::from_fn_with_state(shared.clone(), admit))
         .with_state(shared)

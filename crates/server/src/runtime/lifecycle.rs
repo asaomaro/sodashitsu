@@ -124,6 +124,21 @@ impl Clients {
             receiver,
         })
     }
+    pub fn connection(
+        self: &Arc<Self>,
+        auth: &AuthService,
+        secret: Secret,
+        id: Uuid,
+    ) -> Result<ConnectionGrant> {
+        let grant = ConnectionGrant {
+            clients: self.clone(),
+            auth: auth.clone(),
+            secret,
+            id,
+        };
+        grant.check()?;
+        Ok(grant)
+    }
     pub fn count(&self) -> usize {
         self.state
             .lock()
@@ -162,7 +177,39 @@ pub(super) struct ClientLease {
     secret: Secret,
     receiver: watch::Receiver<bool>,
 }
+/// Capability bound to one live websocket lease and the same authenticated session.
+#[derive(Clone)]
+pub(super) struct ConnectionGrant {
+    clients: Arc<Clients>,
+    auth: AuthService,
+    secret: Secret,
+    id: Uuid,
+}
+impl ConnectionGrant {
+    pub fn check(&self) -> Result<()> {
+        let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
+        if state.status != Status::Running
+            || !state.clients.get(&self.id).is_some_and(|entry| {
+                entry.verifier == verifier(&self.secret) && !*entry.cancelled.borrow()
+            })
+            || !self.auth.verify_session(Some(&self.secret))
+        {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+}
 impl ClientLease {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+    pub fn grant(&self, auth: &AuthService) -> Result<ConnectionGrant> {
+        self.clients.connection(auth, self.secret.clone(), self.id)
+    }
+    pub fn secret(&self) -> Secret {
+        self.secret.clone()
+    }
+
     pub fn authorized(&self, auth: &AuthService) -> bool {
         let state = self.clients.state.lock().unwrap_or_else(|e| e.into_inner());
         state.status == Status::Running

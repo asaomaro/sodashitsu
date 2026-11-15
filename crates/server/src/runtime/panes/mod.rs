@@ -1,9 +1,10 @@
 mod hub;
 mod owner;
+pub(crate) mod render;
 mod snapshot;
 use super::{
     Error, Result,
-    lifecycle::{Clients, Status},
+    lifecycle::{Clients, ConnectionGrant, Status},
     storage::StateFiles,
 };
 use crate::auth::{AuthService, Secret};
@@ -14,19 +15,29 @@ use std::{
     sync::{Arc, RwLock},
 };
 use tokio::{
-    sync::{Mutex, mpsc, oneshot},
+    sync::{Mutex, mpsc, oneshot, watch},
     task::JoinHandle,
 };
 use uuid::Uuid;
 
 pub(super) enum Operation {
-    Create { cwd: String, shell: String },
+    Create {
+        cwd: String,
+        shell: String,
+    },
     Remove(Uuid),
     Info(Uuid),
+    Status(Uuid),
     Start(Uuid),
-    Stop(Uuid),
-    Input(Uuid, Vec<u8>),
-    Resize(Uuid, Geometry),
+    Stop(Uuid, Uuid, ConnectionGrant),
+    Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
+    Resize(Uuid, Uuid, ConnectionGrant, Geometry),
+    Observe(
+        Uuid,
+        Uuid,
+        ConnectionGrant,
+        oneshot::Sender<Result<render::Receiver>>,
+    ),
 }
 struct Job {
     secret: Secret,
@@ -36,6 +47,7 @@ struct Job {
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
     document: Arc<RwLock<Arc<SessionDocument>>>,
+    changed: watch::Sender<Arc<SessionDocument>>,
     auth: AuthService,
     clients: Arc<Clients>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
@@ -66,17 +78,28 @@ impl Hub {
         clients: Arc<Clients>,
     ) -> Result<Self> {
         preflight(&document)?;
+        let (changed, _) = watch::channel(document.clone());
         let document = Arc::new(RwLock::new(document));
         let (send, receive) = mpsc::channel(32);
-        let state = hub::State::new(document.clone(), files, auth.clone(), clients.clone())?;
+        let state = hub::State::new(
+            document.clone(),
+            changed.clone(),
+            files,
+            auth.clone(),
+            clients.clone(),
+        )?;
         let future = hub::run(state, receive);
         Ok(Self {
             send,
             document,
+            changed,
             auth,
             clients,
             join: Mutex::new(Some(tokio::spawn(future))),
         })
+    }
+    pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
+        self.changed.subscribe()
     }
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
         self.document
@@ -103,6 +126,18 @@ impl Hub {
                 mpsc::error::TrySendError::Closed(_) => Error::Closed,
             })?;
         receive.await.map_err(|_| Error::Internal)?
+    }
+    pub async fn observe(
+        &self,
+        secret: Secret,
+        pane: Uuid,
+        run: Uuid,
+        grant: ConnectionGrant,
+    ) -> Result<render::Receiver> {
+        let (send, receive) = oneshot::channel();
+        self.call(secret, Operation::Observe(pane, run, grant, send))
+            .await?;
+        receive.await.map_err(|_| Error::Closed)?
     }
     pub async fn wait_stopped(&self) -> Result<()> {
         let mut join = self.join.lock().await;

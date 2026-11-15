@@ -9,9 +9,10 @@ publish.workspace = true
 default = ["runtime"]
 auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
 test-support = ["auth"]
-runtime = ["auth", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal"]
+runtime = ["auth", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
 
 [dependencies]
+futures-util = { version = "=0.3.34", features = ["sink"], optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time"], optional = true }

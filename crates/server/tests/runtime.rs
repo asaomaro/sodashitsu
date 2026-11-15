@@ -105,8 +105,13 @@ async fn websocket(
     request
         .headers_mut()
         .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
-    let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let (mut socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
     assert_eq!(response.headers()["sec-websocket-protocol"], "soda.v1");
+    let welcome = socket.next().await.unwrap().unwrap().into_text().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&welcome).unwrap()["event"],
+        "welcome"
+    );
     socket
 }
 

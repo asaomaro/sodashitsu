@@ -1,6 +1,6 @@
 # Rust版の端末フレーム
 
-端末のbinary frameは単一のnative形式です。旧Node形式の読取・判別・切替を含みません。WebSocket/Vue/PTYとの実結線は後続タスクです。
+端末のbinary frameは単一のnative形式です。旧Node形式の読取・判別・切替を含みません。このbinary形式は現在の診断CLI/libraryで使います。製品の継続PTY描画は[serverのsemantic JSON購読](server-runtime.md)を使い、clientへapp VTを再解析させません。Vueのcurrent adapterは後続です。
 
 headerは20byteで、順にmagic `SD`（2byte）、version `1`（1byte）、type（1byte）、pane UUID（16byte、network順）です。nil UUIDを拒否します。対象paneの実在と操作権限はserver側で検査する責務が残ります。
 
@@ -22,4 +22,4 @@ headerは20byteで、順にmagic `SD`（2byte）、version `1`（1byte）、type
 
 診断CLIは成功時にversion/type/paneIdとbodyをJSONでstdoutへ返します。失敗はstderrのJSON、終了コードはIO1、引数・容量・frame2、成功0。frame失敗のnameはFrameErrorです。開発診断のfile/hex入力は共有16MiB上限ですが、frame decoderは4MiBを超えた時点で拒否します。旧`compat`コマンド別名はありません。
 
-`debug line-inspect`も通常のNDJSON行の診断に使えます。hostのline codec、JSON/拡張の旧処理の撤去は別leafで継続中です。現行smokeはauth/domain/frameのnative入口を使い、旧source比較用fixtureを読みません。
+`debug line-inspect`も通常のNDJSON行の診断に使えます。hostのline codec、JSON/拡張もnative coreへ一本化しています。現行smokeはauth/domain/frameのnative入口を使い、旧source比較用fixtureを読みません。

@@ -1,86 +1,559 @@
 use super::{
-    Shared,
+    Error, Shared,
     lifecycle::{ClientLease, Window},
+    panes::render::{Observation, Receiver},
 };
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use futures_util::{SinkExt, future::select_all};
 use serde::{Deserialize, Serialize};
-use sodashitsu_domain::SessionDocument;
-use std::{sync::Arc, time::Duration};
+use serde_json::json;
+use sodashitsu_terminal::render::RenderBuffer;
+use std::{
+    collections::HashSet,
+    io::Write,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
 
+const FRAME_BYTES: usize = 1024 * 1024;
+const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     id: u32,
     method: Method,
+    params: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum Method {
-    #[serde(rename = "state_read")]
     StateRead,
+    PaneSubscribe,
+    PaneUnsubscribe,
+    Ping,
+    PaneAck,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Subscribe {
+    pane_id: Uuid,
+    run_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ack {
+    pane_id: Uuid,
+    run_id: Uuid,
+    sequence: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unsubscribe {
+    pane_id: Uuid,
+}
+struct Subscription {
+    pane: Uuid,
+    run: Uuid,
+    receiver: Receiver,
+    last: Option<Arc<Observation>>,
+    in_flight: bool,
+    ack_deadline: Instant,
+}
+struct Limited {
+    bytes: Vec<u8>,
+    maximum: usize,
+}
+impl Write for Limited {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.maximum - self.bytes.len() {
+            return Err(std::io::Error::other("frame limit"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn encode(value: &impl Serialize, maximum: usize) -> Result<String, ()> {
+    let mut writer = Limited {
+        bytes: Vec::new(),
+        maximum,
+    };
+    serde_json::to_writer(&mut writer, value).map_err(|_| ())?;
+    String::from_utf8(writer.bytes).map_err(|_| ())
+}
+async fn send(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+    message: Message,
+) -> Result<(), ()> {
+    if !lease.authorized(&shared.auth) {
+        return Err(());
+    }
+    tokio::select! {biased;
+        _=lease.cancelled()=>Err(()),
+        result=tokio::time::timeout(Duration::from_secs(3),socket.send(message))=>result.map_err(|_|())?.map_err(|_|()),
+    }
+}
+async fn json_send(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+    value: &impl Serialize,
+    maximum: usize,
+) -> Result<(), ()> {
+    send(
+        socket,
+        shared,
+        lease,
+        Message::Text(encode(value, maximum)?.into()),
+    )
+    .await
 }
 #[derive(Serialize)]
-struct Reply<'a> {
-    id: u32,
-    result: &'a SessionDocument,
+struct BufferOrder<'a> {
+    history: usize,
+    cursor: (usize, usize),
+    lines: Vec<&'a str>,
+}
+fn order(buffer: &RenderBuffer) -> BufferOrder<'_> {
+    BufferOrder {
+        history: buffer.history,
+        cursor: buffer.cursor,
+        lines: buffer.lines.iter().map(|row| row.key.as_str()).collect(),
+    }
+}
+async fn display(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+    sub: &Subscription,
+    current: &Observation,
+) -> Result<(), ()> {
+    let Some(view) = &current.display else {
+        return Err(());
+    };
+    let base = sub.last.as_ref().map(|last| last.sequence.to_string());
+    let sequence = current.sequence.to_string();
+    #[derive(Serialize)]
+    struct Begin<'a> {
+        event: &'static str,
+        pane_id: Uuid,
+        run_id: Uuid,
+        base_sequence: Option<String>,
+        sequence: &'a str,
+        cols: usize,
+        rows: usize,
+        normal: BufferOrder<'a>,
+        alternate: BufferOrder<'a>,
+        alternate_active: bool,
+        cursor: &'a sodashitsu_terminal::render::Cursor,
+        input: &'a sodashitsu_terminal::render::InputModes,
+        palette: &'a [(sodashitsu_terminal::render::RenderColor, [u8; 3])],
+        metadata: &'a sodashitsu_terminal::render::RenderMetadata,
+    }
+    let begin = Begin {
+        event: "terminal_begin",
+        pane_id: sub.pane,
+        run_id: sub.run,
+        base_sequence: base,
+        sequence: &sequence,
+        cols: view.cols,
+        rows: view.rows,
+        normal: order(&view.normal),
+        alternate: order(&view.alternate),
+        alternate_active: view.alternate_active,
+        cursor: &view.cursor,
+        input: &view.input,
+        palette: &view.palette,
+        metadata: &view.metadata,
+    };
+    let begin = encode(&begin, FRAME_BYTES)?;
+    let mut sent = begin.len();
+    send(socket, shared, lease, Message::Text(begin.into())).await?;
+    let known: HashSet<&str> = sub
+        .last
+        .as_ref()
+        .and_then(|last| last.display.as_ref())
+        .map(|old| {
+            old.normal
+                .lines
+                .iter()
+                .chain(&old.alternate.lines)
+                .map(|row| row.key.as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut prefix = encode(
+        &json!({"event":"terminal_rows","pane_id":sub.pane,"run_id":sub.run,"sequence":sequence}),
+        FRAME_BYTES,
+    )?;
+    prefix.pop();
+    prefix.push_str(",\"rows\":[");
+    let mut page = prefix.clone();
+    let mut count = 0;
+    for row in view.normal.lines.iter().chain(&view.alternate.lines) {
+        if known.contains(row.key.as_str()) {
+            continue;
+        }
+        let encoded = encode(row.as_ref(), FRAME_BYTES)?;
+        if prefix.len() + encoded.len() + 2 > FRAME_BYTES {
+            return Err(());
+        }
+        if page.len() + encoded.len() + 3 > FRAME_BYTES {
+            page.push_str("]}");
+            sent = sent.checked_add(page.len()).ok_or(())?;
+            if sent > TRANSACTION_BYTES {
+                return Err(());
+            }
+            send(socket, shared, lease, Message::Text(page.into())).await?;
+            page = prefix.clone();
+            count = 0;
+        }
+        if count != 0 {
+            page.push(',');
+        }
+        page.push_str(&encoded);
+        count += 1;
+    }
+    if count != 0 {
+        page.push_str("]}");
+        sent = sent.checked_add(page.len()).ok_or(())?;
+        if sent > TRANSACTION_BYTES {
+            return Err(());
+        }
+        send(socket, shared, lease, Message::Text(page.into())).await?;
+    }
+    let commit = encode(
+        &json!({"event":"terminal_commit","pane_id":sub.pane,"run_id":sub.run,"sequence":sequence,"exit":current.exit,"error":current.error}),
+        FRAME_BYTES,
+    )?;
+    if sent
+        .checked_add(commit.len())
+        .is_none_or(|n| n > TRANSACTION_BYTES)
+    {
+        return Err(());
+    }
+    send(socket, shared, lease, Message::Text(commit.into())).await
+}
+async fn transmit(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+    sub: &mut Subscription,
+) -> Result<(), ()> {
+    let current = sub.receiver.borrow_and_update().clone();
+    if sub
+        .last
+        .as_ref()
+        .is_some_and(|last| last.sequence == current.sequence)
+    {
+        return Ok(());
+    }
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        display(socket, shared, lease, sub, &current),
+    )
+    .await
+    .map_err(|_| ())??;
+    sub.last = Some(current);
+    sub.in_flight = true;
+    sub.ack_deadline = Instant::now() + Duration::from_secs(3);
+    Ok(())
+}
+async fn changed(subscriptions: &mut [Subscription]) -> (usize, bool) {
+    let mut futures = Vec::new();
+    let mut indexes = Vec::new();
+    for (index, sub) in subscriptions.iter_mut().enumerate() {
+        if !sub.in_flight {
+            indexes.push(index);
+            futures.push(Box::pin(sub.receiver.changed()));
+        }
+    }
+    if futures.is_empty() {
+        return std::future::pending().await;
+    }
+    let (result, index, _) = select_all(futures).await;
+    (indexes[index], result.is_ok())
+}
+
+fn category(error: Error) -> &'static str {
+    match error {
+        Error::InvalidInput => "invalid_request",
+        Error::Unauthorized => "authentication_required",
+        Error::NotFound => "not_found",
+        Error::Conflict => "run_changed",
+        Error::Busy => "capacity",
+        Error::ObservationLimit => "observation_limit",
+        _ => "unavailable",
+    }
 }
 pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: ClientLease) {
     let mut rate = Window::new();
+    let mut subscriptions: Vec<Subscription> = Vec::new();
+    let mut domain = shared.panes.changed();
+    domain.borrow_and_update();
+    let welcome = json!({"event":"welcome","connection_id":lease.id().to_string()});
+    if json_send(&mut socket, &shared, &mut lease, &welcome, FRAME_BYTES)
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut idle = Instant::now() + Duration::from_secs(60);
+    let mut code = 1000;
+    enum Event {
+        Incoming(Option<Result<Message, axum::Error>>),
+        Pane(usize, bool),
+        Domain(bool),
+        Idle,
+        AckTimeout,
+    }
     loop {
         if !lease.authorized(&shared.auth) {
             break;
         }
-        let incoming = tokio::select! { biased;
+        let ack_deadline = subscriptions
+            .iter()
+            .filter(|sub| sub.in_flight)
+            .map(|sub| sub.ack_deadline)
+            .min()
+            .unwrap_or(idle);
+        let event = tokio::select! {
+            biased;
             _=lease.cancelled()=>break,
-            incoming=tokio::time::timeout(Duration::from_secs(60), socket.recv())=>incoming,
+            _=tokio::time::sleep_until(idle.into())=>Event::Idle,
+            _=tokio::time::sleep_until(ack_deadline.into()),if subscriptions.iter().any(|sub|sub.in_flight)=>Event::AckTimeout,
+            event=async {tokio::select! {
+                incoming=socket.recv()=>Event::Incoming(incoming),
+                (index,changed)=changed(&mut subscriptions)=>Event::Pane(index,changed),
+                value=domain.changed()=>Event::Domain(value.is_ok()),
+            }}=>event,
         };
-        let message = match incoming {
-            Ok(Some(Ok(message))) => message,
-            _ => break,
-        };
-        let reply = match message {
-            Message::Text(text) => {
-                if !rate.take(20) || !lease.authorized(&shared.auth) {
-                    break;
-                }
-                let Ok(request) = serde_json::from_str::<Request>(&text) else {
-                    break;
-                };
-                let result = match request.method {
-                    Method::StateRead => match shared.panes.current() {
-                        Ok(document) => document,
-                        Err(_) => break,
-                    },
-                };
-                let Ok(text) = serde_json::to_string(&Reply {
-                    id: request.id,
-                    result: result.as_ref(),
-                }) else {
-                    break;
-                };
-                if text.len() > sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192 {
-                    break;
-                }
-                Message::Text(text.into())
+        match event {
+            Event::AckTimeout => {
+                code = 1013;
+                break;
             }
-            Message::Ping(data) => Message::Pong(data),
-            Message::Pong(_) => continue,
-            Message::Close(_) | Message::Binary(_) => break,
-        };
-        let sent = tokio::select! { biased;
-            _=lease.cancelled()=>break,
-            result=tokio::time::timeout(Duration::from_secs(3), socket.send(reply))=>result,
-        };
-        if !matches!(sent, Ok(Ok(()))) {
-            break;
+            Event::Idle | Event::Incoming(None) | Event::Incoming(Some(Err(_))) => break,
+            Event::Domain(false) => break,
+            Event::Domain(true) => {
+                let document = domain.borrow_and_update().clone();
+                if json_send(
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &json!({"event":"state_changed","state":document.as_ref()}),
+                    sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192,
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
+            }
+            Event::Pane(index, false) => {
+                if subscriptions[index]
+                    .last
+                    .as_ref()
+                    .is_none_or(|last| last.exit.is_none())
+                {
+                    code = 1013;
+                    break;
+                }
+                subscriptions.remove(index);
+            }
+            Event::Pane(index, true) => {
+                if transmit(&mut socket, &shared, &mut lease, &mut subscriptions[index])
+                    .await
+                    .is_err()
+                {
+                    code = 1013;
+                    break;
+                }
+            }
+            Event::Incoming(Some(Ok(message))) => {
+                idle = Instant::now() + Duration::from_secs(60);
+                let request = match message {
+                    Message::Ping(data) => {
+                        if send(&mut socket, &shared, &mut lease, Message::Pong(data))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    Message::Pong(_) => continue,
+                    Message::Close(_) => {
+                        // Tungstenite queued the peer's close reply; flush it instead of sending a second close.
+                        let _ = tokio::time::timeout(Duration::from_secs(1), socket.flush()).await;
+                        return;
+                    }
+                    Message::Text(text) => match serde_json::from_str::<Request>(&text) {
+                        Ok(request) => request,
+                        Err(_) => {
+                            code = 1008;
+                            break;
+                        }
+                    },
+                    _ => break,
+                };
+                if matches!(request.method, Method::PaneAck) {
+                    if request.id != 0 {
+                        code = 1008;
+                        break;
+                    }
+                    let ack = request
+                        .params
+                        .and_then(|params| serde_json::from_value::<Ack>(params).ok());
+                    let accepted = ack.and_then(|ack| {
+                        subscriptions
+                            .iter_mut()
+                            .find(|sub| sub.pane == ack.pane_id && sub.run == ack.run_id)
+                            .filter(|sub| {
+                                sub.in_flight
+                                    && sub.last.as_ref().is_some_and(|last| {
+                                        last.sequence.to_string() == ack.sequence
+                                    })
+                            })
+                    });
+                    if let Some(sub) = accepted {
+                        sub.in_flight = false;
+                        continue;
+                    } else {
+                        code = 1008;
+                        break;
+                    }
+                }
+                if !rate.take(20) {
+                    code = 1008;
+                    break;
+                }
+                let result: Result<serde_json::Value, Error> = match request.method {
+                    Method::StateRead if request.params.is_none() => {
+                        shared.panes.current().map(|value| json!(value.as_ref()))
+                    }
+                    Method::Ping if request.params.is_none() => Ok(json!({"pong":true})),
+                    Method::PaneUnsubscribe => {
+                        match request
+                            .params
+                            .and_then(|value| serde_json::from_value::<Unsubscribe>(value).ok())
+                        {
+                            Some(value) if !value.pane_id.is_nil() => {
+                                subscriptions.retain(|sub| sub.pane != value.pane_id);
+                                Ok(json!({"unsubscribed":true}))
+                            }
+                            _ => Err(Error::InvalidInput),
+                        }
+                    }
+                    Method::PaneSubscribe => {
+                        let value = request
+                            .params
+                            .and_then(|value| serde_json::from_value::<Subscribe>(value).ok());
+                        match value {
+                            Some(value) if !value.pane_id.is_nil() && !value.run_id.is_nil() => {
+                                if subscriptions.len() >= 8
+                                    && !subscriptions.iter().any(|sub| sub.pane == value.pane_id)
+                                {
+                                    Err(Error::Busy)
+                                } else {
+                                    let grant = lease.grant(&shared.auth);
+                                    match grant {
+                                        Err(error) => Err(error),
+                                        Ok(grant) => {
+                                            let secret = lease.secret();
+                                            let observed = tokio::select! {biased;
+                                                _=lease.cancelled()=>Err(Error::Unauthorized),
+                                                result=tokio::time::timeout(Duration::from_secs(3),shared.panes.observe(secret,value.pane_id,value.run_id,grant))=>result.unwrap_or(Err(Error::Busy)),
+                                            };
+                                            match observed {
+                                                Err(error) => Err(error),
+                                                Ok(receiver) => {
+                                                    subscriptions
+                                                        .retain(|sub| sub.pane != value.pane_id);
+                                                    let mut sub = Subscription {
+                                                        pane: value.pane_id,
+                                                        run: value.run_id,
+                                                        receiver,
+                                                        last: None,
+                                                        in_flight: false,
+                                                        ack_deadline: Instant::now(),
+                                                    };
+                                                    if transmit(
+                                                        &mut socket,
+                                                        &shared,
+                                                        &mut lease,
+                                                        &mut sub,
+                                                    )
+                                                    .await
+                                                    .is_err()
+                                                    {
+                                                        code = 1013;
+                                                        break;
+                                                    }
+                                                    subscriptions.push(sub);
+                                                    Ok(json!({"subscribed":true}))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => Err(Error::InvalidInput),
+                        }
+                    }
+                    _ => Err(Error::InvalidInput),
+                };
+                let reply = match result {
+                    Ok(value) => json!({"id":request.id,"result":value}),
+                    Err(error) => json!({"id":request.id,"error":{"code":category(error)}}),
+                };
+                if json_send(
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &reply,
+                    sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192,
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
+            }
         }
     }
-    // The close handshake itself cannot hold the process or its connection slot forever.
     let _ = tokio::time::timeout(
         Duration::from_secs(1),
         socket.send(Message::Close(Some(CloseFrame {
-            code: 1000,
-            reason: "closed".into(),
+            code,
+            reason: if code == 1013 {
+                "resubscribe required"
+            } else {
+                "closed"
+            }
+            .into(),
         }))),
     )
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn json_writer_rejects_expansion_before_retaining_an_oversized_frame() {
+        let mut writer = Limited {
+            bytes: Vec::new(),
+            maximum: 32,
+        };
+        assert!(serde_json::to_writer(&mut writer, &"\u{1}".repeat(64)).is_err());
+        assert!(writer.bytes.len() <= 32);
+        assert!(encode(&"too long", 3).is_err());
+        assert_eq!(encode(&json!({"ok":true}), 32).unwrap(), "{\"ok\":true}");
+    }
 }

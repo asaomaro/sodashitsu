@@ -28,42 +28,7 @@ def cli(action,url,token=None,session=None,expected=0):
  return p.stdout.strip()
 def stop(p):
  p.terminate();out,err=p.communicate(timeout=12);assert p.returncode==0,(p.returncode,err);return out,err
-class WebSocket:
- def __init__(self,url,session):
-  endpoint=urllib.parse.urlsplit(url);self.socket=socket.create_connection((endpoint.hostname,endpoint.port),timeout=3)
-  key=base64.b64encode(secrets.token_bytes(16)).decode();authority=endpoint.netloc
-  request=(f'GET /api/v1/ws HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: soda.v1\r\nOrigin: {url}\r\nCookie: soda_rust_session={session}\r\n\r\n')
-  self.socket.sendall(request.encode());headers=b''
-  while not headers.endswith(b'\r\n\r\n'):
-   assert len(headers)<16384;headers+=self.exact(1)
-  lines=headers.decode().split('\r\n');assert lines[0].startswith('HTTP/1.1 101 ')
-  fields={k.lower():v.strip() for k,v in (line.split(':',1) for line in lines[1:] if ':' in line)}
-  expected=base64.b64encode(hashlib.sha1((key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
-  assert fields['sec-websocket-accept']==expected and fields['sec-websocket-protocol']=='soda.v1'
- def exact(self,count):
-  result=b''
-  while len(result)<count:
-   part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
-  return result
- def send(self,opcode,payload):
-  assert len(payload)<126;mask=secrets.token_bytes(4)
-  self.socket.sendall(bytes([0x80|opcode,0x80|len(payload)])+mask+bytes(b^mask[i%4] for i,b in enumerate(payload)))
- def frame(self):
-  header=self.exact(2);assert header[0]&0x80 and not header[1]&0x80
-  length=header[1]&127
-  if length==126:length=struct.unpack('!H',self.exact(2))[0]
-  elif length==127:length=struct.unpack('!Q',self.exact(8))[0]
-  assert length<=4*1024*1024+8192
-  return header[0]&15,self.exact(length)
- def state(self):
-  self.send(1,json.dumps({'id':1,'method':'state_read'}).encode());opcode,data=self.frame();assert opcode==1
-  reply=json.loads(data);assert reply['id']==1;return reply['result']
- def closed(self):
-  try:
-   opcode,data=self.frame();assert opcode==8
-   try:self.send(8,data)
-   except OSError:pass
-  finally:self.socket.close()
+from native_ws import WebSocket
 
 try:
  with tempfile.TemporaryDirectory(prefix='soda-native-cli-') as directory:

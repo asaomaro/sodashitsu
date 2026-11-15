@@ -1,0 +1,521 @@
+#![cfg(all(feature = "runtime", target_os = "linux"))]
+use futures_util::{SinkExt, StreamExt};
+use reqwest::Client;
+use serde_json::{Value, json};
+use sodashitsu_server::runtime::{Config, Server, ServerHandle};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream,
+    tungstenite::{Message, client::IntoClientRequest},
+};
+type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+struct Fixture {
+    root: Temp,
+    server: ServerHandle,
+    cookie: String,
+    client: Client,
+}
+impl Fixture {
+    async fn new() -> Self {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let root = std::env::temp_dir().join(format!(
+            "soda-current-stream-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let program = root.join("child.py");
+        std::fs::write(
+            &program,
+            r#"#!/usr/bin/python3
+import os,tty
+tty.setraw(0)
+os.write(1,b'\x1b[31mRED\x1b[0m\x1b]2;stream-ready\x07\xe7\x95')
+while True:
+ c=os.read(0,1)
+ if c==b'C':os.write(1,b'\x8c\r\nCOMPLETE')
+ elif c==b'S':os.write(1,b'\x1b[?2026h\r\nSYNC_IDLE')
+ elif c==b'A':os.write(1,b'\x1b[?1049h\x1b[38;2;1;2;3mALT\x1b[?2004h')
+ elif c==b'N':os.write(1,b'\x1b[?1049l\r\nNORMAL_AGAIN')
+ elif c==b'R':os.write(1,b'\x1b[6n')
+ elif c==b'E':os.write(1,b'\x1b[?2026h\r\nFINAL_STREAM_EOF');break
+ else:os.write(1,b'\r\nINPUT_'+c)
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut server = Server::start(Config {
+            state_dir: root.join("state"),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        })
+        .await
+        .unwrap();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(6))
+            .build()
+            .unwrap();
+        let response = client
+            .post(format!("{}/api/v1/login", server.url()))
+            .json(&json!({"token":server.take_initial_token().unwrap().expose()}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let cookie = response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .into();
+        Self {
+            root: Temp(root),
+            server,
+            cookie,
+            client,
+        }
+    }
+    async fn create(&self) -> (String, String, String) {
+        let response=self.client.post(format!("{}/api/v1/workspaces",self.server.url())).header("cookie",&self.cookie)
+            .json(&json!({"cwd":self.root.to_str().unwrap(),"shell":self.root.join("child.py").to_str().unwrap()})).send().await.unwrap();
+        assert_eq!(response.status(), 201);
+        let ids: Value = response.json().await.unwrap();
+        let pane = ids["pane_id"].as_str().unwrap().to_owned();
+        let info: Value = self
+            .client
+            .get(format!("{}/api/v1/panes/{pane}", self.server.url()))
+            .header("cookie", &self.cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        (
+            pane,
+            ids["workspace_id"].as_str().unwrap().into(),
+            info["run_id"].as_str().unwrap().into(),
+        )
+    }
+    async fn post(
+        &self,
+        connection: &str,
+        run: &str,
+        pane: &str,
+        action: &str,
+        body: Vec<u8>,
+        kind: Option<&str>,
+    ) -> reqwest::Response {
+        let mut request = self
+            .client
+            .post(format!(
+                "{}/api/v1/panes/{pane}/{action}",
+                self.server.url()
+            ))
+            .header("cookie", &self.cookie)
+            .header("soda-connection-id", connection)
+            .header("soda-run-id", run)
+            .body(body);
+        if let Some(kind) = kind {
+            request = request.header("content-type", kind);
+        }
+        request.send().await.unwrap()
+    }
+    async fn input(&self, client: &Stream, run: &str, pane: &str, bytes: &[u8]) {
+        assert_eq!(
+            self.post(
+                &client.connection,
+                run,
+                pane,
+                "input",
+                bytes.into(),
+                Some("application/octet-stream")
+            )
+            .await
+            .status(),
+            202
+        );
+    }
+}
+struct Temp(PathBuf);
+impl std::ops::Deref for Temp {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Stream {
+    socket: Socket,
+    connection: String,
+    header: Option<Value>,
+    pending: HashMap<String, Value>,
+    rows: HashMap<String, Value>,
+    state: Option<Value>,
+    sequence: Option<String>,
+}
+impl Stream {
+    async fn connect(f: &Fixture) -> Self {
+        let mut request = format!("ws://{}/api/v1/ws", f.server.address())
+            .into_client_request()
+            .unwrap();
+        for (key, value) in [
+            ("cookie", f.cookie.clone()),
+            ("origin", f.server.url()),
+            ("sec-websocket-protocol", "soda.v1".into()),
+        ] {
+            request.headers_mut().insert(key, value.parse().unwrap());
+        }
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let welcome: Value =
+            serde_json::from_str(&socket.next().await.unwrap().unwrap().into_text().unwrap())
+                .unwrap();
+        assert_eq!(welcome["event"], "welcome");
+        let connection = welcome["connection_id"].as_str().unwrap().into();
+        Self {
+            socket,
+            connection,
+            header: None,
+            pending: HashMap::new(),
+            rows: HashMap::new(),
+            state: None,
+            sequence: None,
+        }
+    }
+    async fn next(&mut self) -> Value {
+        let message = tokio::time::timeout(Duration::from_secs(6), self.socket.next())
+            .await
+            .expect("stream event timeout")
+            .unwrap()
+            .unwrap();
+        let value: Value = serde_json::from_str(&message.into_text().unwrap()).unwrap();
+        match value["event"].as_str() {
+            Some("terminal_begin") => {
+                assert!(self.header.is_none());
+                assert_eq!(value["base_sequence"].as_str(), self.sequence.as_deref());
+                self.pending.clear();
+                self.header = Some(value.clone());
+            }
+            Some("terminal_rows") => {
+                assert_eq!(self.header.as_ref().unwrap()["sequence"], value["sequence"]);
+                for row in value["rows"].as_array().unwrap() {
+                    self.pending
+                        .insert(row["key"].as_str().unwrap().into(), row.clone());
+                }
+            }
+            Some("terminal_commit") => {
+                let header = self.header.take().unwrap();
+                assert_eq!(header["sequence"], value["sequence"]);
+                let mut keep = HashSet::new();
+                for name in ["normal", "alternate"] {
+                    for key in header[name]["lines"].as_array().unwrap() {
+                        keep.insert(key.as_str().unwrap().to_owned());
+                    }
+                }
+                self.rows.retain(|key, _| keep.contains(key));
+                self.rows.extend(self.pending.drain());
+                for key in keep {
+                    assert!(self.rows.contains_key(&key), "missing snapshot row");
+                }
+                self.sequence = Some(value["sequence"].as_str().unwrap().into());
+                self.state = Some(header);
+                self.socket.send(Message::Text(json!({"id":0,"method":"pane_ack","params":{"pane_id":value["pane_id"],"run_id":value["run_id"],"sequence":value["sequence"]}}).to_string().into())).await.unwrap();
+            }
+            _ => {}
+        }
+        value
+    }
+    async fn request(&mut self, id: u32, method: &str, params: Option<Value>) -> Value {
+        let mut request = json!({"id":id,"method":method});
+        if let Some(params) = params {
+            request["params"] = params;
+        }
+        self.socket
+            .send(Message::Text(request.to_string().into()))
+            .await
+            .unwrap();
+        loop {
+            let event = self.next().await;
+            if event["id"] == id {
+                return event;
+            }
+        }
+    }
+    async fn subscribe(&mut self, pane: &str, run: &str) {
+        let response = self
+            .request(
+                1,
+                "pane_subscribe",
+                Some(json!({"pane_id":pane,"run_id":run})),
+            )
+            .await;
+        assert_eq!(response["result"]["subscribed"], true);
+    }
+    fn text(&self, buffer: &str) -> String {
+        let Some(state) = &self.state else {
+            return String::new();
+        };
+        state[buffer]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| self.rows[key.as_str().unwrap()]["text"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    async fn until(&mut self, buffer: &str, marker: &str) {
+        while !self.text(buffer).contains(marker) {
+            self.next().await;
+        }
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof() {
+    let f = Fixture::new().await;
+    let mut a = Stream::connect(&f).await;
+    let (pane, _workspace, run) = f.create().await;
+    a.subscribe(&pane, &run).await;
+    a.until("normal", "RED").await;
+    let row = a
+        .rows
+        .values()
+        .find(|row| row["text"].as_str().unwrap().contains("RED"))
+        .unwrap();
+    assert_eq!(
+        row["styles"][0]["style"]["foreground"],
+        json!({"indexed":1})
+    );
+    f.input(&a, &run, &pane, b"C").await;
+    a.until("normal", "RED界").await;
+    a.until("normal", "COMPLETE").await;
+    let mut b = Stream::connect(&f).await;
+    b.subscribe(&pane, &run).await;
+    b.until("normal", "RED界").await;
+    f.input(&a, &run, &pane, b"S").await;
+    a.until("normal", "SYNC_IDLE").await;
+    b.until("normal", "SYNC_IDLE").await;
+    f.input(&a, &run, &pane, b"A").await;
+    a.until("alternate", "ALT").await;
+    assert_eq!(a.state.as_ref().unwrap()["alternate_active"], true);
+    assert_eq!(a.state.as_ref().unwrap()["input"]["bracketed_paste"], true);
+    let geometry = json!({"cols":23,"rows":6,"pixel_width":207,"pixel_height":102});
+    assert_eq!(
+        f.post(
+            &a.connection,
+            &run,
+            &pane,
+            "resize",
+            serde_json::to_vec(&geometry).unwrap(),
+            Some("application/json")
+        )
+        .await
+        .status(),
+        200
+    );
+    while a.state.as_ref().unwrap()["cols"] != 23 {
+        a.next().await;
+    }
+    f.input(&a, &run, &pane, b"N").await;
+    a.until("normal", "NORMAL_AGAIN").await;
+    f.input(&a, &run, &pane, b"E").await;
+    loop {
+        let event = a.next().await;
+        if event["event"] == "terminal_commit" && !event["exit"].is_null() {
+            assert_eq!(event["exit"]["leader_reaped"], true);
+            break;
+        }
+    }
+    assert!(a.text("normal").contains("FINAL_STREAM_EOF"));
+    a.socket.close(None).await.unwrap();
+    b.socket.close(None).await.unwrap();
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs() {
+    let f = Fixture::new().await;
+    let mut old = Stream::connect(&f).await;
+    let (pane, _workspace, run) = f.create().await;
+    old.subscribe(&pane, &run).await;
+    f.input(&old, &run, &pane, b"C").await;
+    old.until("normal", "COMPLETE").await;
+    let old_connection = old.connection.clone();
+    old.socket.close(None).await.unwrap();
+    let mut current = Stream::connect(&f).await;
+    assert_ne!(current.connection, old_connection);
+    current.subscribe(&pane, &run).await;
+    current.until("normal", "COMPLETE").await;
+    let response = f
+        .client
+        .post(format!("{}/api/v1/panes/{pane}/input", f.server.url()))
+        .header("cookie", &f.cookie)
+        .header("content-type", "application/octet-stream")
+        .body("X")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 400);
+    // Process the close handshake before testing the old connection capability.
+    let _ = tokio::time::timeout(Duration::from_secs(2), old.socket.next()).await;
+    assert_eq!(
+        f.post(
+            &old_connection,
+            &run,
+            &pane,
+            "input",
+            b"X".to_vec(),
+            Some("application/octet-stream")
+        )
+        .await
+        .status(),
+        401
+    );
+    let unrelated = sodashitsu_domain::new_id().unwrap().to_string();
+    assert_eq!(
+        f.post(
+            &current.connection,
+            &unrelated,
+            &pane,
+            "input",
+            b"X".to_vec(),
+            Some("application/octet-stream")
+        )
+        .await
+        .status(),
+        409
+    );
+    assert_eq!(
+        f.post(&current.connection, &run, &pane, "stop", vec![], None)
+            .await
+            .status(),
+        200
+    );
+    let response = f
+        .client
+        .post(format!("{}/api/v1/panes/{pane}/start", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        f.post(
+            &current.connection,
+            &run,
+            &pane,
+            "input",
+            b"X".to_vec(),
+            Some("application/octet-stream")
+        )
+        .await
+        .status(),
+        409
+    );
+    let reply = current
+        .request(
+            2,
+            "pane_subscribe",
+            Some(json!({"pane_id":pane,"run_id":run})),
+        )
+        .await;
+    assert_eq!(reply["error"]["code"], "run_changed");
+    let response = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let closed = tokio::time::timeout(Duration::from_secs(3), current.socket.next())
+        .await
+        .unwrap();
+    assert!(matches!(closed, None | Some(Ok(Message::Close(_)))));
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_close_handshake_is_completed_before_connection_capability_is_released() {
+    let f = Fixture::new().await;
+    let mut client = Stream::connect(&f).await;
+    client.socket.close(None).await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(2), client.socket.next()).await;
+    let complete = matches!(closed, Ok(Some(Ok(Message::Close(_)))));
+    let shutdown = f.server.shutdown().await.unwrap();
+    assert!(shutdown.complete);
+    assert!(
+        complete,
+        "server did not complete websocket close handshake: {closed:?}"
+    );
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unacknowledged_display_is_bounded_and_closed_while_another_client_and_pty_continue() {
+    let f = Fixture::new().await;
+    let (pane, _workspace, run) = f.create().await;
+    let mut fast = Stream::connect(&f).await;
+    fast.subscribe(&pane, &run).await;
+    let mut slow = Stream::connect(&f).await;
+    slow.socket
+        .send(Message::Text(
+            json!({"id":1,"method":"pane_subscribe","params":{"pane_id":pane,"run_id":run}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let mut commits = 0;
+    loop {
+        let frame = slow
+            .socket
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        let event: Value = serde_json::from_str(&frame).unwrap();
+        if event["event"] == "terminal_commit" {
+            commits += 1;
+        }
+        if event["id"] == 1 {
+            break;
+        }
+    }
+    // This client receives TCP data but deliberately does not acknowledge display application.
+    f.input(&fast, &run, &pane, b"C").await;
+    fast.until("normal", "COMPLETE").await;
+    let closed = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            match slow.socket.next().await {
+                Some(Ok(Message::Close(close))) => break close.unwrap().code,
+                Some(Ok(Message::Text(text))) => {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    if event["event"] == "terminal_commit" {
+                        commits += 1;
+                    }
+                }
+                value => panic!("unexpected slow stream result: {value:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(u16::from(closed), 1013);
+    assert_eq!(commits, 1);
+    f.input(&fast, &run, &pane, b"Q").await;
+    fast.until("normal", "INPUT_Q").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+}

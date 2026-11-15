@@ -16,11 +16,12 @@ Rowの全mutable経路/clone/serdeとCell16byte維持、lazy cache/共有budget�
       AC: AC2, AC4, AC5
       点検: taskcheck対象。全mutable path/clone/reset/resize/scroll、同一rowのArc再利用、UTF8/REP/sync/alt/色/mode、per-pane/global budget/last-drop、Cell16byte、scoped terminal/kernel tests
       進捗: terminal50試験、kernel stamp3/Cell所有9、terminal clippy/fmt、workspace全target compile成功。T1独立点検0件。WS接続はT2。
-- [ ] T2: owner/Hub/WS購読とcurrent connection/run fenceを結線する
+- [x] T2: owner/Hub/WS購読とcurrent connection/run fenceを結線する
       対象: server runtime/panes owner/hub/mod、ws.rs/lifecycle.rs/http.rs、必要なruntime settings、current API consumers/tests（research A3,A4,A5,A6）
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
       点検: taskcheck対象。atomic snapshot→latest watch、30fps/lazy cache、bounded pages/commit/sequence、domain/exit、accepted intent/lease、失効/停止/古いrun/connection/再接続をscoped実通信試験
+      進捗: owner/Hub/WS/HTTP/current consumerを結線。server61unique、release HTTP/WS+TLS/WSS smoke、fix-only正負/復元2件、clippy/fmt成功。T2点検はdoc should1を修正し再点検0。
 - [ ] T3: 実WS/WSS/PTY・外部release検証と利用手順を整える
       対象: server integration tests、scripts/smokeとserver release probe、docs current API/progressと親tasks（research A6）
       依存: T2

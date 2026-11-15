@@ -90,10 +90,48 @@ async fn wait_title(server: &ServerHandle, cookie: &str, pane: &str, title: &str
     .await
     .unwrap()
 }
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+async fn connect(server: &ServerHandle, cookie: &str) -> (Socket, String) {
+    let mut request = format!("ws://{}/api/v1/ws", server.address())
+        .into_client_request()
+        .unwrap();
+    for (key, value) in [
+        ("cookie", cookie.to_owned()),
+        ("origin", server.url()),
+        ("sec-websocket-protocol", "soda.v1".into()),
+    ] {
+        request.headers_mut().insert(key, value.parse().unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let welcome = socket.next().await.unwrap().unwrap().into_text().unwrap();
+    let welcome: Value = serde_json::from_str(&welcome).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    (socket, welcome["connection_id"].as_str().unwrap().into())
+}
+async fn reply(socket: &mut Socket, id: u32) -> Value {
+    loop {
+        let text = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        if value["id"] == id {
+            return value;
+        }
+    }
+}
+async fn active_run(server: &ServerHandle, cookie: &str, pane: &str) -> String {
+    get(server, cookie, &format!("/api/v1/panes/{pane}")).await["run_id"]
+        .as_str()
+        .unwrap()
+        .into()
+}
 async fn input(server: &ServerHandle, cookie: &str, pane: &str, bytes: &[u8]) {
+    let (mut connection_socket, connection) = connect(server, cookie).await;
+    let run = active_run(server, cookie, pane).await;
     let response = client()
         .post(format!("{}/api/v1/panes/{pane}/input", server.url()))
         .header("cookie", cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .header("content-type", "application/octet-stream")
         .body(bytes.to_vec())
         .send()
@@ -104,25 +142,14 @@ async fn input(server: &ServerHandle, cookie: &str, pane: &str, bytes: &[u8]) {
         response.json::<Value>().await.unwrap()["accepted_bytes"],
         bytes.len()
     );
+    connection_socket.close(None).await.unwrap();
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state() {
     let temp = Temp::new();
     let mut server = Server::start(temp.config()).await.unwrap();
     let cookie = login(&mut server).await;
-    let mut request = format!("ws://{}/api/v1/ws", server.address())
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("cookie", cookie.parse().unwrap());
-    request
-        .headers_mut()
-        .insert("origin", server.url().parse().unwrap());
-    request
-        .headers_mut()
-        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
-    let (mut websocket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let (mut websocket, connection) = connect(&server, &cookie).await;
     let response = client()
         .post(format!("{}/api/v1/workspaces", server.url()))
         .header("cookie", &cookie)
@@ -133,6 +160,7 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
     assert_eq!(response.status(), StatusCode::CREATED);
     let ids: Value = response.json().await.unwrap();
     let pane = ids["pane_id"].as_str().unwrap();
+    let run = active_run(&server, &cookie, pane).await;
     let workspace = ids["workspace_id"].as_str().unwrap();
     let state = get(&server, &cookie, "/api/v1/state").await;
     assert_eq!(state["snapshot"]["workspaces"][0]["id"], workspace);
@@ -141,21 +169,13 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
         .send(Message::Text(r#"{"id":1,"method":"state_read"}"#.into()))
         .await
         .unwrap();
-    let reply = websocket
-        .next()
-        .await
-        .unwrap()
-        .unwrap()
-        .into_text()
-        .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&reply).unwrap()["result"],
-        state
-    );
+    assert_eq!(reply(&mut websocket, 1).await["result"], state);
     wait_title(&server, &cookie, pane, "ready-resize").await;
     let response = client()
         .post(format!("{}/api/v1/panes/{pane}/resize", server.url()))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .json(&json!({"cols":17,"rows":5,"pixel_width":153,"pixel_height":85}))
         .send()
         .await
@@ -174,6 +194,8 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
     let response = client()
         .post(format!("{}/api/v1/panes/{pane}/stop", server.url()))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .send()
         .await
         .unwrap();
@@ -188,6 +210,8 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
     let response = client()
         .post(format!("{}/api/v1/panes/{pane}/start", server.url()))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .send()
         .await
         .unwrap();
@@ -196,6 +220,8 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
     let response = client()
         .delete(format!("{}/api/v1/workspaces/{workspace}", server.url()))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .send()
         .await
         .unwrap();
@@ -208,15 +234,8 @@ async fn real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_s
         .send(Message::Text(r#"{"id":2,"method":"state_read"}"#.into()))
         .await
         .unwrap();
-    let reply = websocket
-        .next()
-        .await
-        .unwrap()
-        .unwrap()
-        .into_text()
-        .unwrap();
     assert_eq!(
-        serde_json::from_str::<Value>(&reply).unwrap()["result"]["snapshot"]["workspaces"],
+        reply(&mut websocket, 2).await["result"]["snapshot"]["workspaces"],
         json!([])
     );
     websocket.close(None).await.unwrap();
@@ -401,10 +420,14 @@ async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current
     assert_eq!(response.status(), 201);
     let ids: Value = response.json().await.unwrap();
     let pane = ids["pane_id"].as_str().unwrap();
+    let run = active_run(&server, &cookie, pane).await;
+    let (_connection_socket, connection) = connect(&server, &cookie).await;
     assert_eq!(
         client()
             .post(format!("{base}/api/v1/panes/{pane}/start"))
             .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .header("soda-run-id", &run)
             .send()
             .await
             .unwrap()
@@ -415,6 +438,8 @@ async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current
         client()
             .post(format!("{base}/api/v1/panes/{pane}/input"))
             .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .header("soda-run-id", &run)
             .body("missing type")
             .send()
             .await
@@ -426,6 +451,8 @@ async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current
         client()
             .post(format!("{base}/api/v1/panes/{pane}/input"))
             .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .header("soda-run-id", &run)
             .header("content-type", "application/octet-stream")
             .body(vec![b'x'; 8193])
             .send()
@@ -444,6 +471,8 @@ async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current
             client()
                 .post(format!("{base}/api/v1/panes/{pane}/resize"))
                 .header("cookie", &cookie)
+                .header("soda-connection-id", &connection)
+                .header("soda-run-id", &run)
                 .json(&geometry)
                 .send()
                 .await
@@ -455,6 +484,8 @@ async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current
     let response = client()
         .post(format!("{base}/api/v1/panes/{pane}/resize"))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .json(&json!({"cols":20,"rows":5,"pixel_width":180,"pixel_height":85}))
         .send()
         .await
@@ -494,10 +525,14 @@ os.read(0,1)
     assert_eq!(response.status(), 201);
     let ids: Value = response.json().await.unwrap();
     let pane = ids["pane_id"].as_str().unwrap();
+    let run = active_run(&server, &cookie, pane).await;
+    let (_connection_socket, connection) = connect(&server, &cookie).await;
     wait_title(&server, &cookie, pane, "waiting").await;
     let response = client()
         .post(format!("{}/api/v1/panes/{pane}/resize", server.url()))
         .header("cookie", &cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", &run)
         .json(&json!({"cols":200,"rows":1000,"pixel_width":0,"pixel_height":0}))
         .send()
         .await
@@ -509,6 +544,8 @@ os.read(0,1)
             let response = client()
                 .get(format!("{}/api/v1/panes/{pane}", server.url()))
                 .header("cookie", &cookie)
+                .header("soda-connection-id", &connection)
+                .header("soda-run-id", &run)
                 .send()
                 .await
                 .unwrap();
@@ -522,6 +559,10 @@ os.read(0,1)
     .await
     .unwrap();
     assert!(limited);
+    let status = get(&server, &cookie, &format!("/api/v1/panes/{pane}/status")).await;
+    assert_eq!(status["run_id"], run);
+    assert_eq!(status["status"], "running");
+    assert!(status["terminal"].is_null());
     assert_eq!(
         get(&server, &cookie, "/api/v1/session").await["authenticated"],
         true
@@ -530,6 +571,8 @@ os.read(0,1)
         client()
             .post(format!("{}/api/v1/panes/{pane}/stop", server.url()))
             .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .header("soda-run-id", &run)
             .send()
             .await
             .unwrap()

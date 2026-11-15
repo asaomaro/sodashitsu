@@ -1,6 +1,6 @@
 # Rust端末状態コア
 
-`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、Web/TUIの継続配信は後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
+`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、current WSのsemantic描画配信へ接続済みで、Web/TUIの描画adapterは後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
 
 ```sh
 cargo test --locked -p sodashitsu-terminal
@@ -33,4 +33,4 @@ ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、�
 
 RenderCacheはcurrent描画観測のlibraryです。両buffer/historyの行をUTF8文字列1本・columnごとのpacked長/幅・semantic style/link spansで表し、palette/cursor/input modes/title/cwd/progressも観測します。native flag数値やparser実行状態はwireへ出しません。途中UTF8/VT/REP/syncはserverの唯一のparserに残り、確定描画状態だけが更新されます。kitty keyboardはcurrent native機能として有効です。
 
-変更のない行は内部stampでArcを再利用し、cacheは現在の両bufferの行だけを持ちます。RenderCache自体はtimer/PTY/購読を起動せず、呼び出し側が購読期間だけ所有します。既定のcopied row payloadはpane16MiB、複数cacheでRenderBudgetを共有すると全体128MiB。古いsnapshotが行を保持している間もchargeを保持し、最後のArcがdropされた時だけ枠を戻します。これはallocator/RSSの上限ではありません。観測予算の超過はObservationBudgetで、端末解析/query所有のhealthとは独立です。WSへの接続はnative-terminal-streamの次taskで実装中です。
+変更のない行は内部stampでArcを再利用し、cacheは現在の両bufferの行だけを持ちます。RenderCache自体はtimer/PTY/購読を起動せず、呼び出し側が購読期間だけ所有します。既定のcopied row payloadはpane16MiB、複数cacheでRenderBudgetを共有すると全体128MiB。古いsnapshotが行を保持している間もchargeを保持し、最後のArcがdropされた時だけ枠を戻します。これはallocator/RSSの上限ではありません。観測予算の超過はObservationBudgetで、端末解析/query所有のhealthとは独立です。server ownerがcurrent WS購読期間だけcacheを所有し、同じparserからsnapshot/差分を配信します。

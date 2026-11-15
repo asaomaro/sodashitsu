@@ -15,17 +15,18 @@ use crate::{
 use serde_json::{Value, json};
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
-use sodashitsu_terminal::LiveSession;
+use sodashitsu_terminal::{LiveSession, render::RenderBudget};
 use std::{
     collections::BTreeMap,
     sync::{Arc, RwLock},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, watch};
 use uuid::Uuid;
 struct Slot {
     pane: Pane,
     run_id: Option<Uuid>,
+    render_sequence: u64,
     handle: Option<Handle>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
@@ -36,6 +37,7 @@ impl Slot {
         Self {
             pane,
             run_id: None,
+            render_sequence: 0,
             handle: None,
             terminal: None,
             exit: None,
@@ -53,6 +55,7 @@ impl Slot {
                 return Err(error);
             }
         };
+        self.render_sequence = final_pane.render_sequence;
         self.handle.take();
         self.terminal = final_pane.terminal;
         self.exit = Some(final_pane.exit);
@@ -68,9 +71,11 @@ impl Slot {
         }
         Ok(())
     }
-    async fn info(&mut self) -> Result<Value> {
+    async fn info(&mut self, with_text: bool) -> Result<Value> {
         self.refresh().await?;
-        let terminal = if let Some(handle) = &self.handle {
+        let terminal = if !with_text {
+            None
+        } else if let Some(handle) = &self.handle {
             match handle.info().await {
                 Ok(snapshot) => Some(snapshot),
                 Err(Error::Closed) => {
@@ -113,10 +118,12 @@ impl Slot {
 pub(super) struct State {
     document: Arc<RwLock<Arc<SessionDocument>>>,
     files: Arc<StateFiles>,
+    changed: watch::Sender<Arc<SessionDocument>>,
     auth: AuthService,
     clients: Arc<Clients>,
     slots: BTreeMap<Uuid, Slot>,
     spawns: Arc<Semaphore>,
+    render_budget: RenderBudget,
     guard: Guard,
 }
 struct Guard {
@@ -133,6 +140,7 @@ impl Drop for Guard {
 impl State {
     pub fn new(
         document: Arc<RwLock<Arc<SessionDocument>>>,
+        changed: watch::Sender<Arc<SessionDocument>>,
         files: Arc<StateFiles>,
         auth: AuthService,
         clients: Arc<Clients>,
@@ -152,11 +160,13 @@ impl State {
         }
         Ok(Self {
             document,
+            changed,
             files,
             auth,
             clients: clients.clone(),
             slots,
             spawns: Arc::new(Semaphore::new(2)),
+            render_budget: RenderBudget::default(),
             guard: Guard {
                 clients,
                 complete: false,
@@ -176,7 +186,8 @@ impl State {
     ) -> Result<()> {
         let document = Arc::new(document);
         self.files.save_domain(expected, document.clone()).await?;
-        *self.document.write().map_err(|_| Error::Internal)? = document;
+        *self.document.write().map_err(|_| Error::Internal)? = document.clone();
+        self.changed.send_replace(document);
         Ok(())
     }
     async fn launch(&self, pane: &Pane) -> Result<Handle> {
@@ -193,6 +204,7 @@ impl State {
             },
             self.files.clone(),
             self.spawns.clone(),
+            self.render_budget.clone(),
         )
         .await
     }
@@ -278,7 +290,20 @@ impl State {
                 }
                 Ok(json!({"removed":true}))
             }
-            Operation::Info(id) => self.slots.get_mut(&id).ok_or(Error::NotFound)?.info().await,
+            Operation::Info(id) => {
+                self.slots
+                    .get_mut(&id)
+                    .ok_or(Error::NotFound)?
+                    .info(true)
+                    .await
+            }
+            Operation::Status(id) => {
+                self.slots
+                    .get_mut(&id)
+                    .ok_or(Error::NotFound)?
+                    .info(false)
+                    .await
+            }
             Operation::Start(id) => {
                 {
                     let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
@@ -298,7 +323,45 @@ impl State {
                 slot.error = None;
                 Ok(json!({"started":true}))
             }
-            Operation::Stop(id) => {
+            Operation::Observe(id, run, grant, reply) => {
+                grant.check()?;
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                slot.refresh().await?;
+                if slot.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
+                let mut observed = None;
+                if let Some(handle) = &slot.handle {
+                    match handle.observe().await {
+                        Err(Error::Closed) => slot.retire().await?,
+                        value => observed = Some(value),
+                    }
+                }
+                let observed = match observed {
+                    Some(value) => value,
+                    None => {
+                        if let Some(terminal) = &slot.terminal {
+                            let mut publisher = super::render::Publisher::resume(
+                                self.render_budget.clone(),
+                                slot.render_sequence,
+                            );
+                            let receiver = publisher.observe(terminal)?;
+                            publisher.publish(terminal, true, slot.exit.as_ref(), slot.error);
+                            slot.render_sequence = publisher.sequence();
+                            Ok(receiver)
+                        } else {
+                            Err(Error::Conflict)
+                        }
+                    }
+                };
+                let _ = reply.send(observed);
+                Ok(json!({"subscribed":true}))
+            }
+            Operation::Stop(id, run, grant) => {
+                grant.check()?;
+                if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.retire().await?;
                 let report = slot.exit.as_ref().ok_or(Error::Conflict)?;
@@ -307,18 +370,26 @@ impl State {
                 }
                 Ok(json!({"stopped":true,"exit":ExitInfo::from(report)}))
             }
-            Operation::Input(id, bytes) => {
+            Operation::Input(id, run, grant, bytes) => {
+                grant.check()?;
+                if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
-                let accepted = handle.input(bytes).await?;
+                let accepted = handle.input(grant, bytes).await?;
                 Ok(json!({"accepted_bytes":accepted}))
             }
-            Operation::Resize(id, geometry) => {
+            Operation::Resize(id, run, grant, geometry) => {
+                grant.check()?;
+                if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
-                handle.resize(geometry).await?;
+                handle.resize(grant, geometry).await?;
                 Ok(json!({"resized":true}))
             }
         }

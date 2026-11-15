@@ -1,6 +1,6 @@
 # Nativeサーバーの起動とCLI
 
-Linuxで、新規状態のRustサーバーを起動できます。現在は認証、ワークスペース作成/保存、実PTYの起動・入出力・resize・停止、HTTPによる表示文字列の読取り、通常停止・再起動を提供します。Vue/TUI、継続WS出力配信、デスクトップは後続です。HTTPS/WSSは明示証明書で提供します。保存されたpaneはnot_runningとして読み戻し、明示startで同じUUIDの新規processを起こします。
+Linuxで、新規状態のRustサーバーを起動できます。現在は認証、ワークスペース作成/保存、実PTYの起動・入出力・resize・停止、HTTPによる表示文字列の読取り、通常停止・再起動を提供します。継続WSのsemantic描画snapshot/差分と再接続も提供します。Vue/TUIの画面接続、デスクトップは後続です。HTTPS/WSSは明示証明書で提供します。保存されたpaneはnot_runningとして読み戻し、明示startで同じUUIDの新規processを起こします。
 
 ## 起動
 
@@ -80,7 +80,7 @@ Ctrl-C/SIGTERMで新規受付を止め、接続と受理済み認証保存の完
 
 login bodyは`{"token":"現在のtoken"}`だけ、logout bodyは空です。Cookieは`HttpOnly; SameSite=Strict; Path=/`です。HTTPSではset/clearの両方にSecureを付け、平文loopbackでは付けません。平文のHostは実bind authority、Originがある場合は同じhttp originだけを認めます。HTTPSでは明示した公開hostと実portの集合をHost/Originに許可し、bind IPを暗黙追加しません。native clientのOrigin省略で認証が省略されることはありません。複数Cookie header、同名Cookie重複、queryによるcredentialは受理しません。
 
-WSのJSON text要求は`{"id":1,"method":"state_read"}`、応答は`{"id":1,"result":SessionDocument}`です。未知field/method、不正message、binary入力には操作を割り当てません。logout/失効/停止でpending/active接続を閉じ、後続操作を認めません。すでにOSへ渡した送信bytesの撤回はできません。
+接続直後に`{"event":"welcome","connection_id":"UUID"}`が届きます。WSのJSON text要求は`{"id":1,"method":"state_read"}`、応答は`{"id":1,"result":SessionDocument}`です。未知field/method、不正message、binary入力には操作を割り当てません。logout/失効/停止でpending/active接続を閉じ、後続操作を認めません。すでにOSへ渡した送信bytesの撤回はできません。
 
 TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、body8KiB、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame各1KiB/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
 
@@ -93,10 +93,13 @@ TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を�
 | POST `/api/v1/workspaces` | JSON `{cwd,shell}` | 201 `{workspace_id,tab_id,pane_id}` |
 | DELETE `/api/v1/workspaces/{id}` | 空body | 200 `{removed:true}` |
 | GET `/api/v1/panes/{id}` | 空body | 200 現在の状態と表示文字列 |
+| GET `/api/v1/panes/{id}/status` | 空body | 200 textをコピーしない状態・run_id・exit |
 | POST `/api/v1/panes/{id}/start` | 空body | 200 `{started:true}` |
 | POST `/api/v1/panes/{id}/stop` | 空body | 200 `{stopped:true,exit:...}` |
 | POST `/api/v1/panes/{id}/input` | `application/octet-stream`、1〜8192bytes | 202 `{accepted_bytes:N}` |
 | POST `/api/v1/panes/{id}/resize` | JSON `{cols,rows,pixel_width,pixel_height}` | 200 `{resized:true}` |
+
+input/resize/stopには、現在のWSから受け取った`Soda-Connection-Id`とstatus照会の`Soda-Run-Id`をheaderに指定します。同じsession Cookieに属する生存中の接続だけを認め、切断・失効後は401、同UUIDのstop/start後など別runへの操作は409です。queue/owner実行前にも再確認します。start/createは新runを起こす通常操作です。
 
 JSONは`application/json`で送り、未知fieldを拒否します。inputの202はPTY queueへの受理で、プログラムが実際に読んだことを保証しません。Full/容量不足は429で未受理です。resizeはcols2以上、rows1以上のnative geometry/cell予算内にし、pixelは両0（不明）か両方正で指定します。片方だけ0やcell sizeが0になる値は拒否します。
 
@@ -120,7 +123,7 @@ with opener.open(request, timeout=10) as response:
     print(json.load(response))
 ```
 
-paneの取得結果はpane_id/run_id/status/pid/exit/terminal/errorです。run_idは起動ごとに新しいUUID、statusはnot_running/running/exited/failedです。terminalはcols/rows/cursor/screen/titleとalternate/bracketed_paste/application_cursorを持ちます。screenは現在表示されている行の文字列で、色・全履歴を復元するstream snapshotではありません。screen合計512KiB、JSON応答2MiBを超えた場合は413で取得を拒否し、PTY自体は動作を継続します。継続WS配信と描画用snapshotは次工程です。
+paneの取得結果はpane_id/run_id/status/pid/exit/terminal/errorです。run_idは起動ごとに新しいUUID、statusはnot_running/running/exited/failedです。terminalはcols/rows/cursor/screen/titleとalternate/bracketed_paste/application_cursorを持ちます。screenは現在表示されている行の文字列で、色・全履歴を復元するstream snapshotではありません。screen合計512KiB、JSON応答2MiBを超えた場合は413で取得を拒否し、PTY自体は動作を継続します。色・全履歴を含む描画snapshotは下記のWS購読で取得します。
 
 最大64pane slot（保存済み未起動も含む）、操作queue32件、起動処理枠2です。起動済みpaneのstartは409、存在しないUUIDは404、不正入力400、起動/保存/回収失敗は503です。停止は直接の子の回収とIO終了を確認し、終了不明を成功扱いしません。同期描画はidle期限とEOFで確定し、終了前の最後の文字列を保持します。
 
@@ -136,4 +139,20 @@ state-dirはowner private、`auth.json`/`session.json`/`server.lock`はgroup/oth
 ./scripts/smoke --server
 ```
 
-この確認はrelease binary/CLIを独立tempとportで起動し、HTTP/WS/失効、通常再起動、offline更新、所有競合、SIGTERM、試験processのcrash後再起動、不正非上書き、平文LAN拒否に加え、独立CAでのHTTPS/WSS・CLI検証・Secure・CA/hostname拒否・TLS停止を検証します。opensslコマンドは試験素材の生成だけに必要です。実資格情報や稼働環境を使いません。実workspace/PTY lifecycleもHTTPSから確認します。正式製品性能・他OS・実LAN環境・継続WS/Vueは未検証/未接続で、親計画を継続します。
+この確認はrelease binary/CLIを独立tempとportで起動し、HTTP/WS/失効、通常再起動、offline更新、所有競合、SIGTERM、試験processのcrash後再起動、不正非上書き、平文LAN拒否に加え、独立CAでのHTTPS/WSS・CLI検証・Secure・CA/hostname拒否・TLS停止を検証します。opensslコマンドは試験素材の生成だけに必要です。実資格情報や稼働環境を使いません。実workspace/PTY lifecycleもHTTPSから確認します。継続WSのcurrent契約は下記。Vue画面・正式製品性能・他OS・実LAN環境は未検証/未接続で、親計画を継続します。
+
+## 端末の継続配信と再接続
+
+WSで`{"id":2,"method":"pane_subscribe","params":{"pane_id":"UUID","run_id":"UUID"}}`を送り購読します。接続あたり8paneまでです。最初のsnapshot送信後にrequestのresultが届きます。解除は`pane_unsubscribe`と`params:{pane_id}`、keepaliveはparamsなしの`ping`です。通常の要求は20件/秒、入力message/frameは各1KiBです。
+
+端末更新は`terminal_begin`→0個以上の`terminal_rows`→`terminal_commit`のtransactionです。すべてにpane_id/run_id/sequenceを含み、beginのbase_sequenceがnullなら新しい全snapshot、そうでなければ直前commitとの一致を検証します。sequenceはrun内u64の10進文字列です。beginは寸法・両bufferのhistory/cursor/行key順・active buffer・cursor形/表示/blink・input modes・palette overrides・title/cwd/progressを含みます。rowsは新しい行keyだけを渡し、commitで画面全体を一度に切り替え、参照外の行を捨てます。途中transactionを表示したり次のbaseとして使ったりしません。
+
+行はtext（UTF8文字列1本）、cells（columnごとの`byte_length << 2 | width`、widthは0/1/2）、styles（開始column/style/hyperlink）、wrappedです。default/256色/RGB/意味付き色、下線5種、通常SGR属性をnative flag数値から独立に表します。keyはopaqueな描画cache参照であり、workspace/pane等のUUIDではありません。native parserはserverの1個だけで、clientはapp VTを再解析しません。途中UTF8/VT/REP/syncは同じserver parserで続行し、確定描画状態だけを送ります。
+
+commit適用後、`{"id":0,"method":"pane_ack","params":{"pane_id":"UUID","run_id":"UUID","sequence":"受信sequence"}}`を返します。ACKにreplyはありません。paneごと未ACKのtransactionは1個だけで、待機中は最新状態へまとめます。ACKは同じpane/run/sequenceだけを認め、重複・古い/未来のACKは1008で閉じます。ACKは通常query rateの対象外で、送信済transaction数により有界です。ACK3秒超過や送信/観測限界は1013で閉じ、再接続してsnapshotから開始します。clientのアプリ処理が遅くても無限の出力queueを作りません。
+
+配信は最大約30fps、terminal frame1MiB、transaction16MiB、送信transaction3秒。copied row payloadはpane16MiB/server共有128MiBで、行はArc共有し最後の参照までchargeを保ちます。購読なしでは描画cacheを保持しません。これはallocator/RSSのhard capではありません。観測失敗はPTYを停止しません。domain変更は保存成功後の`state_changed`として現在のSessionDocumentを配信します。終了時は最後の画面commitにexit/errorを含みます。
+
+切断はPTYの停止・削除を意味しません。再接続は新しいconnection UUIDと現在のrunを照会して購読し直します。旧接続の入力を自動再送しません。text観測が413でも`/status`でrunを取得できます。通常server再起動では保存UUID/configを維持し、明示startで新しいrunを作ります。旧Nodeのprocess/stateを引き継ぐ経路はありません。clientからのCloseはlibraryが用意した応答を期限付きでflushします。
+
+Vue/TUIのcurrent描画adapter、画像/IME/clipboardの全機能、正式OS/製品性能は後続の受入です。診断用binary frameとは別の通常JSON購読契約で、旧wireの別名ではありません。

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.73s
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/9e6711bfb7bb1626/out/terminal_stream-9e6711bfb7bb1626)
+
+running 1 test
+test continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof ... FAILED
+
+failures:
+
+---- continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof stdout ----
+
+thread 'continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof' (1667558) panicked at crates/server/tests/terminal_stream.rs:202:14:
+stream event timeout: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.13s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test terminal_stream`

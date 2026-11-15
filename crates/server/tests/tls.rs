@@ -177,6 +177,11 @@ async fn https_wss_current_auth_revocation_and_normal_restart() {
         request.headers_mut().insert(key, value.parse().unwrap());
     }
     let (mut ws, _) = tokio_tungstenite::client_async(request, tls).await.unwrap();
+    let welcome = ws.next().await.unwrap().unwrap().into_text().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&welcome).unwrap()["event"],
+        "welcome"
+    );
     ws.send(Message::Text(r#"{"id":1,"method":"state_read"}"#.into()))
         .await
         .unwrap();

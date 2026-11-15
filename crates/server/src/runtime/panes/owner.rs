@@ -1,9 +1,13 @@
+use super::super::lifecycle::ConnectionGrant;
 use super::{
     super::{Error, Result, storage::StateFiles},
+    render::{Publisher, Receiver},
     snapshot::{TextSnapshot, complete},
 };
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
-use sodashitsu_terminal::{CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole};
+use sodashitsu_terminal::{
+    CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole, render::RenderBudget,
+};
 use std::{
     collections::VecDeque,
     sync::Arc,
@@ -19,11 +23,13 @@ pub(super) struct FinalPane {
     pub exit: ExitReport,
     pub error: Option<&'static str>,
     pub owner_joined: bool,
+    pub render_sequence: u64,
 }
 enum Control {
     Info(oneshot::Sender<Result<TextSnapshot>>),
-    Input(Vec<u8>, oneshot::Sender<Result<usize>>),
-    Resize(Geometry, oneshot::Sender<Result<()>>),
+    Observe(oneshot::Sender<Result<Receiver>>),
+    Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
+    Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
 }
 pub(super) struct Handle {
     pid: u32,
@@ -50,17 +56,24 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    pub async fn input(&self, bytes: Vec<u8>) -> Result<usize> {
+    pub async fn observe(&self) -> Result<Receiver> {
         let (send, receive) = oneshot::channel();
         self.send
-            .try_send(Control::Input(bytes, send))
+            .try_send(Control::Observe(send))
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    pub async fn resize(&self, geometry: Geometry) -> Result<()> {
+    pub async fn input(&self, grant: ConnectionGrant, bytes: Vec<u8>) -> Result<usize> {
         let (send, receive) = oneshot::channel();
         self.send
-            .try_send(Control::Resize(geometry, send))
+            .try_send(Control::Input(grant, bytes, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Resize(grant, geometry, send))
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
@@ -90,6 +103,7 @@ impl Handle {
                 exit: report,
                 error: Some("owner_lost"),
                 owner_joined: false,
+                render_sequence: 0,
             }),
         }
     }
@@ -114,6 +128,7 @@ pub(super) async fn start(
     spec: SpawnSpec,
     files: Arc<StateFiles>,
     slots: Arc<Semaphore>,
+    budget: RenderBudget,
 ) -> Result<Handle> {
     let terminal = LiveSession::new(
         LiveConfig::default(),
@@ -130,7 +145,14 @@ pub(super) async fn start(
     let (stop, stopping) = watch::channel(false);
     let observer = started.observer;
     let owned_observer = observer.clone();
-    let future = run(started.pty, terminal, owned_observer, receive, stopping);
+    let future = run(
+        started.pty,
+        terminal,
+        owned_observer,
+        receive,
+        stopping,
+        budget,
+    );
     Ok(Handle {
         pid,
         send,
@@ -198,7 +220,9 @@ async fn run(
     mut observer: ExitObserver,
     mut controls: mpsc::Receiver<Control>,
     mut stop: watch::Receiver<bool>,
+    budget: RenderBudget,
 ) -> Result<FinalPane> {
+    let mut publisher = Publisher::new(budget);
     let mut pending = VecDeque::<String>::new();
     let mut pending_bytes = 0usize;
     let mut pending_since = None;
@@ -220,7 +244,15 @@ async fn run(
             controls.close();
         }
         if !closing {
-            if terminal.flush_expired(now).is_err() {
+            if terminal
+                .flush_expired(now)
+                .inspect(|applied| {
+                    if *applied {
+                        publisher.dirty();
+                    }
+                })
+                .is_err()
+            {
                 error = Some("terminal_resource_limit");
                 closing = true;
                 pty.stop();
@@ -264,17 +296,19 @@ async fn run(
                 pending_since = Some(now);
             }
         }
+        publisher.publish(&terminal, false, None, None);
         let deadline = if closing {
             now + Duration::from_secs(5)
         } else {
             let retry = (!pending.is_empty()).then_some(now + Duration::from_millis(1));
-            [terminal.next_deadline(), retry]
+            [terminal.next_deadline(), retry, publisher.deadline()]
                 .into_iter()
                 .flatten()
                 .min()
                 .unwrap_or(now + Duration::from_secs(300))
         };
         tokio::select! {
+            _=publisher.unobserved()=>{publisher.reap();},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
             chunk=pty.read()=>{
@@ -284,20 +318,22 @@ async fn run(
                     }
                     break;
                 };
+                publisher.dirty();
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;pty.stop();controls.close();}
                 if closing { terminal.take_responses(); }
             },
             request=controls.recv(),if !closing=>{
                 match request {
                     None=>{closing=true;pty.stop();},
+                    Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
-                    Some(Control::Input(bytes,reply))=>{
-                        let result=if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
+                    Some(Control::Input(grant,bytes,reply))=>{
+                        let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
                             pty.try_write(&bytes).map(|_|bytes.len()).map_err(|err|match err {InputError::Full=>Error::Busy,InputError::TooLarge=>Error::InvalidInput,InputError::Closed=>Error::Conflict})
                         };let _=reply.send(result);
                     },
-                    Some(Control::Resize(geometry,reply))=>{
-                        let prepared=if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
+                    Some(Control::Resize(grant,geometry,reply))=>{
+                        let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
                             .and_then(|_|terminal.validate_resize(geometry.cols as usize,geometry.rows as usize).map_err(|_|Error::InvalidInput))
                             .and_then(|_|geometry_context(geometry))};
                         let result=match prepared {
@@ -306,7 +342,7 @@ async fn run(
                                 if pty.resize(geometry).is_err() {Err(Error::Conflict)}
                                 else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
                                     error=Some("resize_incomplete");closing=true;pty.stop();controls.close();Err(Error::Internal)
-                                }else{Ok(())}
+                                }else{publisher.dirty();Ok(())}
                             }
                         };let _=reply.send(result);
                     },
@@ -317,13 +353,16 @@ async fn run(
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
+            Control::Observe(reply) => {
+                let _ = reply.send(Err(Error::Closed));
+            }
             Control::Info(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
-            Control::Input(_, reply) => {
+            Control::Input(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
-            Control::Resize(_, reply) => {
+            Control::Resize(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
         }
@@ -335,11 +374,13 @@ async fn run(
     if !complete(&exit) {
         return Err(Error::ShutdownIncomplete);
     }
+    publisher.publish(&terminal, true, Some(&exit), error);
     Ok(FinalPane {
         terminal: Some(terminal),
         exit,
         error,
         owner_joined: true,
+        render_sequence: publisher.sequence(),
     })
 }
 
@@ -447,9 +488,14 @@ mod tests {
         let (files, _) = StateFiles::open(path.clone(), Clients::new())
             .await
             .unwrap();
-        let mut handle = start(spec(), files, Arc::new(Semaphore::new(2)))
-            .await
-            .unwrap();
+        let mut handle = start(
+            spec(),
+            files,
+            Arc::new(Semaphore::new(2)),
+            RenderBudget::default(),
+        )
+        .await
+        .unwrap();
         handle.task.as_ref().unwrap().abort();
         let opened = StateFiles::open(path.clone(), Clients::new()).await;
         let held = matches!(opened, Err(Error::StateInUse));

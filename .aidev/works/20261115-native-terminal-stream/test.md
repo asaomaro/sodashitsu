@@ -11,3 +11,12 @@
 
 ## 未実施
 T2/T3、cross/fresh final、実WS/WSS/PTY/release/外部smokeは後続。画像/各OS/正式製品性能の合格を主張しない。
+
+## T2 scoped/実通信検証
+- server default全体と最終WS変更後の関連targetsを合わせ44unique、auth_lifecycle feature test-support17、計61unique成功（同じ試験の再実行を重複計上しない）。default内lib17/auth_values6/binary1/panes6/runtime6/terminal_stream4/tls4。
+- terminal_stream: 二接続/途中UTF8/色/idle sync/alt/resize/EOF、snapshot再接続/current run/old connection/入力header/logout、peer close正常handshake、未ACK client最大1 transaction→1013と別client/PTY継続。
+- publisherのcurrent Arc共有/last observer wake/reap/last snapshot budget保持、budget失敗のobserverだけ閉鎖、sequence保持と同一view no-op、bounded JSON writerをlibで確認。
+- cargo clippy --locked -p sodashitsu-server --all-targets -- -D warnings、cargo fmt -- --check、全target compile成功。
+- sync期限のpublisher dirty hookとpeer Close reply flushはfix-only negative→exact source SHA/bytes restore→再buildpositiveをresearch/に記録。稼働環境不使用。
+- ./scripts/smoke --server: 最新sourceで再buildしたrelease HTTP/WS+HTTPS/WSSの両process smoke成功。最初のTLS close失敗と修正はD6。
+- T2 taskcheck R1 should1は文書の古い未実装表現。修正後のR2は0件。T3は追加境界/再起動とcommitted外部smoke/fresh final。

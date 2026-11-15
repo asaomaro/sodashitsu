@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Current TLS binaries against an owned CA, files, processes and loopback ports."""
 from pathlib import Path
+from native_ws import WebSocket
 import base64,json,os,selectors,socket,ssl,subprocess,sys,tempfile,time,urllib.request,urllib.parse
 assert len(sys.argv)==3,'expected soda and sodactl binaries'
 soda,ctl=(str(Path(p).resolve()) for p in sys.argv[1:]);processes=[]
@@ -64,22 +65,19 @@ try:
   with opener.open(request,timeout=3) as response:
    assert response.status==200 and '; Secure' in response.headers['Set-Cookie']
   # A verified WSS upgrade remains connected until the current session is revoked.
-  with context.wrap_socket(socket.create_connection(('127.0.0.1',endpoint.port),timeout=3),server_hostname='localhost') as ws:
-   key=base64.b64encode(os.urandom(16)).decode()
-   ws.sendall((f'GET /api/v1/ws HTTP/1.1\r\nHost: {endpoint.netloc}\r\nOrigin: {url}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: soda.v1\r\nCookie: soda_rust_session={session}\r\n\r\n').encode())
-   headers=b''
-   while not headers.endswith(b'\r\n\r\n'):
-    part=ws.recv(1);assert part;headers+=part;assert len(headers)<=16384
-   assert headers.startswith(b'HTTP/1.1 101 ') and b'soda.v1' in headers
-   assert json.loads(cli('logout',url,ca,session=session))=={'authenticated':False}
-   closed=ws.recv(2);assert not closed or closed[0]&15==8
+  ws=WebSocket(url,session,context)
+  assert json.loads(cli('logout',url,ca,session=session))=={'authenticated':False}
+  ws.closed()
   cli('session',url,ca,session=session,expected=3)
   before=(state/'session.json').read_bytes();stop(process)
   process,url,args=start(root,state)
   # Normal restart keeps the current token, instead of importing or rotating credentials.
   session=cli('login',url,ca,token=token);assert before==(state/'session.json').read_bytes()
+  live=WebSocket(url,session,context);run=None
   def operation(method,path,payload=None,raw=None,expected=200):
    headers={'Cookie':'soda_rust_session='+session}
+   if path.rsplit('/',1)[-1] in ('input','resize','stop'):
+    headers['Soda-Connection-Id']=live.connection;headers['Soda-Run-Id']=run
    if payload is not None:headers['Content-Type']='application/json';data=json.dumps(payload).encode()
    elif raw is not None:headers['Content-Type']='application/octet-stream';data=raw
    else:data=None
@@ -89,6 +87,8 @@ try:
     return json.load(response)
   created=operation('POST','/api/v1/workspaces',{'cwd':str(root),'shell':'/bin/sh'},expected=201)
   pane=created['pane_id'];workspace=created['workspace_id']
+  run=operation('GET','/api/v1/panes/'+pane)['run_id']
+  live.subscribe(pane,run)
   current=json.loads(cli('state',url,ca,session=session))
   assert current['snapshot']['workspaces'][0]['id']==workspace
   operation('POST','/api/v1/panes/'+pane+'/resize',{'cols':40,'rows':5,'pixel_width':360,'pixel_height':85})
@@ -102,12 +102,15 @@ try:
    assert time.monotonic()<deadline,'native shell did not execute the split output marker'
    time.sleep(.01)
   assert info['terminal']['cols']==40 and info['terminal']['rows']==5
+  while 'TLS_EXECUTED' not in live.text():live.event()
+  assert live.view['cols']==40 and live.view['rows']==5
   stopped=operation('POST','/api/v1/panes/'+pane+'/stop')
   assert stopped['stopped'] and stopped['exit']['leader_reaped'] and stopped['exit']['io_drained']
   operation('POST','/api/v1/panes/'+pane+'/start')
   assert operation('GET','/api/v1/panes/'+pane)['status']=='running'
   operation('DELETE','/api/v1/workspaces/'+workspace)
   assert not json.loads(cli('state',url,ca,session=session))['snapshot']['workspaces']
+  live.close()
   # Partial handshakes are interrupted during normal process shutdown.
   pending=[socket.create_connection(('127.0.0.1',urllib.parse.urlsplit(url).port),timeout=3) for _ in range(3)]
   try:stop(process)
