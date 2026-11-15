@@ -25,11 +25,11 @@ WSの継続output配信/再接続用sequence・terminal snapshot protocol・Vue�
 - F6: root実装/一次照合、重要taskcheck/cross/fresh final、committed外部smoke、task毎localcommit、最後までpush無し。数十file内のsliceで進め、WS/Vue結線を次へ残して親T5全体の完了と混同しない。
 
 ## 完了条件
-- [ ] AC1: release serverの隔離HTTP/TLSから認証・workspace作成・実shell入出力/現在の端末状態読取り・resize・stop/start/deleteを完了し、read-only HTTP/WS stateが動的domainを返す。
-- [ ] AC2: native Unicode/VT/query唯一owner/idle同期期限、閉じた接続から再読取り、入力/resize/不正UUID・形・権限/容量超過の正負を確認。
-- [ ] AC3: UUID/configの保存→通常restart→同一IDで明示startを確認。不正current保存の非上書き、保存/起動/削除失敗を成功扱いしない。旧reader/移送なし。
-- [ ] AC4: active/queue/chunk/snapshot/時間の予算、client disconnect中のaccepted保存/起動/停止、Full/child終了/FD/停止/worker settlementとlease回収を確認。
-- [ ] AC5: scoped回帰/必要な負対照/allconsumerstatic/release+committed外部smoke/独立review/local着地と利用手順・親T5の残範囲を記録し、WS配信/Vueへ継続。正式OS/性能を未完了で残す。
+- [x] AC1: release serverの隔離HTTP/TLSから認証・workspace作成・実shell入出力/現在の端末状態読取り・resize・stop/start/deleteを完了し、read-only HTTP/WS stateが動的domainを返す。
+- [x] AC2: native Unicode/VT/query唯一owner/idle同期期限、閉じた接続から再読取り、入力/resize/不正UUID・形・権限/容量超過の正負を確認。
+- [x] AC3: UUID/configの保存→通常restart→同一IDで明示startを確認。不正current保存の非上書き、保存/起動/削除失敗を成功扱いしない。旧reader/移送なし。
+- [x] AC4: active/queue/chunk/snapshot/時間の予算、client disconnect中のaccepted保存/起動/停止、Full/child終了/FD/停止/worker settlementとlease回収を確認。
+- [x] AC5: scoped回帰/必要な負対照/allconsumerstatic/release+committed外部smoke/独立review/local着地と利用手順・親T5の残範囲を記録し、WS配信/Vueへ継続。正式OS/性能を未完了で残す。
 
 ## 調査へ送る事項
 current immutable Shared.documentから動的domain所有者へ、StateFiles writer/IO/lease、auth/Clients/shutdown連携、PTY spawn/queue/終了とLiveSessionの同期deadline、現在のdomain model/validationと全HTTP/WS/CLI consumer、snapshotの有界表現。research/architecture必須。

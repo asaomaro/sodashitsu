@@ -39,7 +39,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T4
       AC: AC1, AC2, AC3, AC5, AC8, AC9, AC15, AC16
       点検: 実shell/Unicode/応答/resize/逆圧/close/cancel/FD/通常再起動を重要点検
-      進捗: 664eca9で非journal継続端末/byte分割/kernel結合文字上限を追加。実PTY query/resize/逆圧/idle同期期限/停止/FDのrelease probe成功、current引継ぎ能力宣言は削除済み。d733436のterminal42/Cell所有9/unsupported4・全consumer静的検査・committed外部15smoke/fresh finalゼロでcore slice完了。48e5594でserver workspace/PTY操作・保存・同UUID通常restart・dynamic HTTP/WS stateへ接続、T1独立点検EOF修正再点検ゼロ。HTTP/TLS実shell操作は成功。継続WS出力/sequence/再接続は次slice、親T5は未完了
+      進捗: 664eca9で非journal継続端末/byte分割/kernel結合文字上限を追加。実PTY query/resize/逆圧/idle同期期限/停止/FDのrelease probe成功、current引継ぎ能力宣言は削除済み。d733436のterminal42/Cell所有9/unsupported4・全consumer静的検査・committed外部15smoke/fresh finalゼロでcore slice完了。48e5594でserver workspace/PTY操作・保存・同UUID通常restart・dynamic HTTP/WS stateへ接続、T1独立点検EOF修正再点検ゼロ。6422bf1でserver53試験・全consumer静的検査・HTTP/TLS実shell・committed外部15smoke/fresh finalゼロを確認しこのslice完了。継続WS出力/sequence/再接続は次slice、親T5は未完了
 - [ ] T6: Vueをcurrent APIへ接続し主要操作を成立させる（N3）
       対象: Vue/assets、typed API client、terminal/forms/display/設定/モバイル
       依存: T5

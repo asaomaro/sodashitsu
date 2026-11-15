@@ -1,0 +1,13 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "6422bf1158432ea1dd20852a762d673efa02258e",
+  "config_original_sha256": "9d5d92c3446788d16dc211de894fa99d294b2cddbc2846da8636e2ecfde65f46",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 15,
+  "reused_clean_worktree": true,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9d5d92c3446788d16dc211de894fa99d294b2cddbc2846da8636e2ecfde65f46"
+}
