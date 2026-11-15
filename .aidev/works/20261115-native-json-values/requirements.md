@@ -26,10 +26,10 @@ protocolの独立したnative JSON parser/encoder、標準serde_json::Value、UT
 root実装/一次確認、full/autonomous aidev、重要taskcheck/cross/fresh final、task別local commit、pushは最後。小規模な独立coreで検証し、直後のconsumer切替へ進む。稼働環境/元repo/実state不変更。旧moduleの除去がまだであることを明記し、親T2完了とは扱わない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 通常UTF8/Unicode/BOM文字/escape/整数境界/f64のparse/encode/roundtripでValueが保持される。
-- [ ] AC2: 不正UTF8/JSON/surrogate/非有限/重複keyとinput/output/depth/node/limits境界の正負が通り、解析中に値の生成を止める。
-- [ ] AC3: 既存Valueの出力も同じ深さ/node/byte上限を満たし、部分出力・入力内容を失敗時に公開しない。
-- [ ] AC4: scoped/static/production release、committed外部native smoke/cross/fresh final/local着地を通し、request/reply/controllerのnative切替へ続ける。
+- [x] AC1: 通常UTF8/Unicode/BOM文字/escape/整数境界/f64のparse/encode/roundtripでValueが保持される。
+- [x] AC2: 不正UTF8/JSON/surrogate/非有限/重複keyとinput/output/depth/node/limits境界の正負が通り、解析中に値の生成を止める。
+- [x] AC3: 既存Valueの出力も同じ深さ/node/byte上限を満たし、部分出力・入力内容を失敗時に公開しない。
+- [x] AC4: scoped/static/production release、committed外部native smoke/cross/fresh final/local着地を通し、request/reply/controllerのnative切替へ続ける。
 
 ## 未確定事項 / 調査
 既存serde feature/allocator・streaming deserialize seed、上限定義・数え方・fixed error、既存Valueの検証とwriter、後続consumerの境界を調査で確定する。

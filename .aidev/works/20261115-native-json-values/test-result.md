@@ -11,13 +11,30 @@
 - AC1: pass — 標準key/escape/Unicode/BOM文字、i64/u64境界とf64 bit/negative zeroがroundtripで保持される。
 - AC2: pass — syntax/UTF8/surrogate/非有限/重複とlimitsの正負。NodeLimit超過後に不正tailを置いた入力で、全tree生成前の拒否を確認。
 - AC3: pass — typed Valueのdepth/node/output上限、有界writerのexact/over、固定errorの内容非漏洩と成功時だけStringを返すAPIを点検。
-- AC4: pending — cross指摘0、committed外部6入口smokeとfresh finalをT3で実施。
+- AC4: pass — cross/fresh final指摘0、committed9824734の外部native6入口smoke成功、task別local commit済み。次request/reply/controllerへ継続。
 
 ## 失敗の証跡
 このラウンドで試験失敗や不具合指摘は発生していない。T1/cross独立点検の指摘0。
 
 ## 起動確認（smoke）
-committed外部worktreeで実施予定。
+```text
+smoke: 20261115-native-json-values
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-json-external-6m2djyjr/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+smoke: pass (exit 0, 6 本)
+```
+
+HEAD/worktree/config exact bytes復旧hashはexternal-smoke-env.json。
 
 ## 未検証の穴
 新coreの受入だけであり、旧raw_json/json_values/UTF16/ryu-jsはまだ後続consumerが使用している。次request/reply/controller、続いてconfig/approval/state/launchを直接切替えてから旧moduleを除去する。旧moduleの不在や親T2完了を主張しない。実server/Vue/service/正式性能は親の未完了作業。
