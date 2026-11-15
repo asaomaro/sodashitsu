@@ -8,3 +8,6 @@
 - T1 R1のclosed identity試験補強: 入力data/token/secretが出力へ漏れない完全5項目比較。新たな実装修正はなく、既存の絞り込みを一時撤去してcargo testで再build。負対照101 (t1-closed-negative.txt)、元bytes完全restore SHA256 2a29e95fd4b35cf7f965cc1516bace25a6b5a963fb0826a401f45e4ca4cd8049、正対照0 (t1-closed-positive.txt)。生出力を両ファイルに保存。
 
 旧config/approval/state/launchとprotocol旧共通moduleは後続。全製品は未完成、正式性能未測定。
+
+## T2
+workspace --all-features --all-targets check、host/protocol all-feature all-target clippy -D warnings、cargo fmt -- --checkとproduction --rpcのrelease起動は成功。生出力t2-workspace-check.txt/t2-clippy.txt/t2-fmt.txt/t2-production-rpc.txt。root audit t2-audit.txt: RPC対象旧型/normalize参照なし、固定参照HEADとtracked clean確認。

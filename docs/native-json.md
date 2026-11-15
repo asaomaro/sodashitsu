@@ -1,6 +1,6 @@
 # native JSON値
 
-`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controller/configの切替と旧moduleの撤去は、続くタスクで実施します。
+`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controllerは[native RPC](extensions-rpc.md)へ切替済みです。configの切替と旧共通moduleの撤去は続くタスクで実施します。
 
 ```rust
 use sodashitsu_protocol::json::{parse, encode, Limits};
@@ -26,6 +26,8 @@ assert_eq!(parse(text.as_bytes(), limits)?, value);
 すべて1以上の値を指定します。rootはdepth1・node1で、array/objectの子Valueへ進むたびdepthとnodeを加算します。key自体はnodeではありませんが、そのbytesと各entryの子Valueは上限対象です。
 
 parserはserdeのDeserializeSeedで各Valueの生成前にdepth/node予算を消費し、巨大treeを作り終えてから判定する方式にしません。入力byte数を最初に制限し、通常のsyntax/UTF8の検査はserdeに任せます。解析途中で上限に達した場合は、残りを解釈せず止まります。
+
+`validate(&Value, Limits)`は構造制限と単独文字列の明白なbyte超過を検査し、使用node数を返します。escapeや句読点を含む完全な出力byte数はencodeで検査します。複数paneの合計node予算をclone前に検査するために利用します。
 
 encoderも既存Valueのdepth/nodeを検証し、出力byte上限は有界writerで追加前に確認します。成功した場合だけ完成Stringを返し、部分出力は公開しません。エラーはInvalidLimits / InvalidJson / DuplicateKey / InputLimit / OutputLimit / DepthLimit / NodeLimit / Allocationの固定分類で、内容やkeyを含めません。Allocationは出力writerのtry_reserve失敗を表し、通常のparser割当失敗からの回復を保証するものではありません。
 

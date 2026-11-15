@@ -15,7 +15,7 @@ native request/reply正負/整数Unicode/queue/counter/limit、controller lifecy
       依存: なし
       AC: AC1, AC2, AC3
       点検: scope/所有/公開型/予算/転送のtaskcheck、native unit/controller/隔離peer/取消試験、local commit。全Rust consumerと必要なpeerを同時更新
-- [ ] T2: production RPC入口と資料を同期する
+- [x] T2: production RPC入口と資料を同期する
       対象: extension-host/examples/rpc_smoke.rs（新規）とCargo宣言、scripts/smoke/.aidev/config.yml、docs/extensions-rpc.md（新規）/compat.md関連節、docs/migration/progress.md、native親tasks、現work証跡 / research A6–A8
       依存: T1
       AC: AC1, AC2, AC3, AC4

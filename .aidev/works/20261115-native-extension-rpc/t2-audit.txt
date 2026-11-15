@@ -1,0 +1,17 @@
+RPC targeted old-type/normalizer audit: no matches; rg exit1
+crates/extension-host/src/request.rs
+crates/extension-host/src/reply.rs
+crates/extension-host/src/controller/ports.rs
+crates/extension-host/src/controller/pump.rs
+crates/extension-host/src/controller/model.rs
+crates/extension-host/examples/request_smoke.rs
+crates/extension-host/examples/json_boundary_smoke.rs
+crates/extension-host/examples/input_smoke.rs
+crates/extension-host/examples/controller_smoke.rs
+fixtures/process/json-boundary.mjs
+fixtures/process/requests.mjs
+
+Known deferred config/approval/state/launch uses and protocol modules still exist, not claimed removed.
+/workspaces/sodashitsu-main-live-assistant-agents ['git', 'status', '--porcelain', '--untracked-files=no']:
+/workspaces/sodashitsu-main-live-assistant-agents ['git', 'rev-parse', 'HEAD']:
+176b20258b2082fa92b70abebc07e08e3023caef

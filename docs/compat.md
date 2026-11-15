@@ -81,18 +81,9 @@ smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送
 
 [契約台帳](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。`./scripts/smoke --contracts`は台帳の構造/証跡hashと固定perf入力の一致を検査し、source再実行やformal性能合格とは区別する。
 
-## 拡張要求のJSON header
+## 拡張要求・応答
 
-optional `json` featureはprotocolのserde/serde_json RawValueを使い、method/id/paramsの外枠を検証します。既定featureはstdのみです。`test-support`は`json`も含みます。method/id文字列は1–64 UTF16 code units、数値idは有限f64。孤立surrogate、重複propertyの最後の値、-0/Number丸めを原典85ケースと比較しています。
-
-```sh
-cargo test -p sodashitsu-extension-host --features json --test requests
-./scripts/smoke --requests
-```
-
-`RequestDecoder`は連続不正行を20まで数え、停止要求をstickyにします。有効headerを解析した時点で0へ戻し、その後の内部handler障害だけを1加算します。通常の未知methodや業務エラーで加算するAPIではありません。4つの旧実装traceの全stepを比較しています。実Node/native fixtureもinvalid UTF8/4MiB超/不正JSON/reset/停止後の無視を通します。停止実行は上位controllerの責任で、smokeは判定後の子のEOFと回収を確認します。
-
-paramsは元の行を借用したraw JSONです。overflow→null等のJS stringify正規化や重複fieldの除去は行いません。forward/replyへの直結は未実装です。RawJsonの構文検証はtreeを展開せず、32,768階層を検証します。直接APIの入力上限は呼出側の責任です。processでは既存4MiB LineReaderを通し、借用中はpacket/byte予算を保持します。request部品の追加をhost全体のrouting/承認/scope/pump/restart完成とは扱いません。
+[native RPC](extensions-rpc.md)へ置換しました。旧UTF16/RawJson/JS値正規化と原典比較による受入は廃止しました。
 
 ## 明示policyの受信rateとstderrログ
 
@@ -171,11 +162,7 @@ writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認�
 
 ### JSON値と応答の境界
 
-`protocol/json-values` はNodeのJSON.parse後の値を送信する場合の表現を再現します。有限f64はryu-js、非有限値はnull、負のゼロは0、文字列はUTF16の孤立surrogateもescapeします。objectは重複keyの最後の値と最初の位置を保ち、array index keyを先頭へ数値順に置きます。反復索引とwalkerを使い、入力・出力・所有scratch容量・workを制限します。allocatorの管理費まで含むRSS上限ではありません。native handlerでの数値検証は`number_semantic`で行い、Infinityをnullに変える送信処理と分けます。
-
-`extension-host/json-values`のreplyはidなしの要求には応答せず、欠落resultと明示nullを区別します。完成した行だけをOutboxへ渡し、LFはqueue/transportで一度だけ加算します。business errorや生成予算の失敗はbad-lineを増やしません。既定incomingは4MiB、outbound値は8MiB、最終応答はLF込み8MiBです。scratch既定64MiB、work既定512Mi単位。予算超過時のhost判断は後続controllerで扱います。
-
-`./scripts/smoke --json-boundary`は独立tempのNode/native子プロセスに90ケースの要求を出させ、原典の応答bytesとの一致、生成上限超過後の応答、不正行通知とreset、LFと子の終了まで確認します。このfixture dispatcherはサービスrouting/認可を実装していません。原典比較は数値4119・文字列47・container143・deep10・応答90・通知9。Rust追加の深さ500000は資源/stack試験で、原典互換の主張とは分けます。
+[native JSON](native-json.md)と[native RPC](extensions-rpc.md)を参照してください。旧json_values共通moduleの物理撤去とconfig/承認/保存/起動は後続整理です。
 
 ### 拡張ホストのcontroller（opt-in / Linux）
 
@@ -189,6 +176,6 @@ writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認�
 
 監視はworkspace/panes変更を100ms（最長500ms）でまとめ、2秒で所有pane範囲、5秒で承認signature、timeoutの5秒再試行は3回、異常終了は1秒から倍増して5回でfailedへ移します。正常終了は自動再起動しません。停止中は通知待ちで定期起床せず、最後のuser handleを落とすと失効・子停止を要求します。同期spawn/信頼adapterの同期処理はstopのfence取得を遅らせ得ます。3秒は同期失効後のprocess manager待機部分の上限です。
 
-追加上限は実子active+closing32、workspace1024/pane8192/snapshot4MiB、IO worker2/要求worker2、run mailbox32/全体8MiB、終了log32件/全体8MiB、各log200行×4096 UTF16 unitsです。上限やdeadlineに達した処理は拒否/待機/失効し、部分JSONを応答しません。完全なOS sandboxや全RSSの保証ではありません。単一controller/session writerが前提です。
+追加上限は実子active+closing32、workspace1024/pane8192/snapshot4MiB、IO worker2/要求worker2、run mailbox32/全体8MiB、終了log32件/全体8MiB、各log200行×4096 UTF8 bytesです。上限やdeadlineに達した処理は拒否/待機/失効し、部分JSONを応答しません。完全なOS sandboxや全RSSの保証ではありません。単一controller/session writerが前提です。
 
 `./scripts/smoke --controller`は独立tempで実Node/nativeを同時起動し、hello/filtered panes/features/error、UUID/runIdと環境、再起動、screen限定の無効化と保存、終了を通します。製品server/Vue/TUIや実サービスrouting、配布package、Linux以外、formal資源比較はこの確認の対象外であり、親移行タスクは未完了です。

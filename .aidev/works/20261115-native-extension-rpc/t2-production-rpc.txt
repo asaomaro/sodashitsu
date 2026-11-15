@@ -1,0 +1,1 @@
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
