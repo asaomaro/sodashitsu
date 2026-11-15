@@ -71,3 +71,7 @@ tools/compat/auth/*.json -text
 .aidev/works/20261115-server-auth-service/t3-*.txt -text whitespace=-blank-at-eof
 .aidev/works/20261115-server-auth-service/negative-*.txt -text whitespace=-blank-at-eof
 .aidev/works/20261115-server-auth-service/positive-*.txt -text whitespace=-blank-at-eof
+
+# Native auth regression evidence retains raw cargo output.
+.aidev/works/20261115-native-state-auth/*.json -text
+.aidev/works/20261115-native-state-auth/positive-*.txt -text whitespace=-blank-at-eof

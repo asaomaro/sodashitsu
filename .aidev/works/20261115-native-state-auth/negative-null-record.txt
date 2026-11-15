@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/30d8168f4fae5eda/out/auth_values-30d8168f4fae5eda)
+
+running 1 test
+test uninitialized_credential_rejects_record_even_null_in_either_key_order ... FAILED
+
+failures:
+
+---- uninitialized_credential_rejects_record_even_null_in_either_key_order stdout ----
+
+thread 'uninitialized_credential_rejects_record_even_null_in_either_key_order' (15963) panicked at crates/server/tests/auth_values.rs:193:9:
+unexpected nullable record accepted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uninitialized_credential_rejects_record_even_null_in_either_key_order
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test auth_values`

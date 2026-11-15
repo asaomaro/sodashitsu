@@ -7,16 +7,15 @@ publish.workspace = true
 
 [features]
 default = []
-auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:scrypt", "dep:subtle", "dep:chrono"]
+auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
 test-support = ["auth"]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"], optional = true }
-serde_json = { workspace = true, features = ["float_roundtrip"], optional = true }
+serde_json = { workspace = true, optional = true }
 tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time"], optional = true }
 base64 = { version = "=0.22.1", optional = true }
 sha2 = { version = "=0.11.1", optional = true }
 getrandom = { version = "=0.4.3", optional = true }
-scrypt = { version = "=0.12.0", default-features = false, optional = true }
 subtle = { version = "=2.6.1", default-features = false, optional = true }
-chrono = { version = "=0.4.45", default-features = false, features = ["std"], optional = true }
+uuid = { workspace = true, optional = true }

@@ -1,0 +1,28 @@
+[
+  {
+    "command": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "test",
+      "-p",
+      "sodashitsu-server",
+      "--features",
+      "auth",
+      "--test",
+      "auth_values"
+    ],
+    "exit": 0,
+    "stdout": "\nrunning 5 tests\ntest canonical_secret_verifier_and_redaction ... ok\ntest cookies_use_only_canonical_current_credentials ... ok\ntest invalid_schema_version_unknown_fields_and_records_are_rejected ... ok\ntest native_schema_roundtrip_and_required_fields ... ok\ntest storage_limits_and_exact_verifier_width ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n",
+    "stderr": "   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s\n     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/30d8168f4fae5eda/out/auth_values-30d8168f4fae5eda)\n"
+  },
+  {
+    "command": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "fmt",
+      "--",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+]

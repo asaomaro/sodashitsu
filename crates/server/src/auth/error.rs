@@ -2,11 +2,10 @@
 pub enum Error {
     InvalidData,
     LimitExceeded,
-    UnsupportedTimestamp,
+    InvalidCredential,
     InvalidCookieName,
     Busy,
     NoRuntime,
-    Crypto,
     Entropy,
     Clock,
     Storage,

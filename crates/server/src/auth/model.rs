@@ -1,46 +1,46 @@
-use super::{AuthData, Error, Result, Secret};
+use super::{AuthData, Error, MAX_SESSIONS, Result, Secret, Verifier};
 use std::{
     collections::{HashMap, HashSet},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
+use uuid::Uuid;
 pub(crate) trait Environment: Send + Sync + 'static {
-    fn now_ms(&self) -> Result<i64>;
+    fn now_ms(&self) -> Result<u64>;
     fn bytes(&self, len: usize) -> Result<Vec<u8>>;
 }
 pub(crate) struct SystemEnvironment;
 impl Environment for SystemEnvironment {
-    fn now_ms(&self) -> Result<i64> {
-        match SystemTime::now().duration_since(UNIX_EPOCH) {
-            Ok(d) => i64::try_from(d.as_millis()).map_err(|_| Error::Clock),
-            Err(e) => i64::try_from(e.duration().as_millis())
-                .ok()
-                .and_then(i64::checked_neg)
-                .ok_or(Error::Clock),
-        }
+    fn now_ms(&self) -> Result<u64> {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::Clock)?
+            .as_millis()
+            .try_into()
+            .map_err(|_| Error::Clock)
     }
     fn bytes(&self, len: usize) -> Result<Vec<u8>> {
-        let mut bytes = vec![0; len];
-        getrandom::fill(&mut bytes).map_err(|_| Error::Entropy)?;
-        Ok(bytes)
+        let mut out = vec![0; len];
+        getrandom::fill(&mut out).map_err(|_| Error::Entropy)?;
+        Ok(out)
     }
 }
 #[cfg(feature = "test-support")]
 pub struct TestEnvironment {
-    now: std::sync::atomic::AtomicI64,
-    counter: Mutex<u8>,
+    now: std::sync::atomic::AtomicU64,
+    counter: Mutex<u64>,
     entropy_failed: std::sync::atomic::AtomicBool,
 }
 #[cfg(feature = "test-support")]
 impl TestEnvironment {
-    pub fn new(now: i64) -> Self {
+    pub fn new(now: u64) -> Self {
         Self {
-            now: std::sync::atomic::AtomicI64::new(now),
+            now: std::sync::atomic::AtomicU64::new(now),
             counter: Mutex::new(0),
             entropy_failed: std::sync::atomic::AtomicBool::new(false),
         }
     }
-    pub fn set_now(&self, now: i64) {
+    pub fn set_now(&self, now: u64) {
         self.now.store(now, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn fail_entropy(&self, failed: bool) {
@@ -50,28 +50,33 @@ impl TestEnvironment {
 }
 #[cfg(feature = "test-support")]
 impl Environment for TestEnvironment {
-    fn now_ms(&self) -> Result<i64> {
+    fn now_ms(&self) -> Result<u64> {
         Ok(self.now.load(std::sync::atomic::Ordering::SeqCst))
     }
     fn bytes(&self, len: usize) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
         if self
             .entropy_failed
             .load(std::sync::atomic::Ordering::SeqCst)
         {
             return Err(Error::Entropy);
         }
-        let mut next = self.counter.lock().map_err(|_| Error::Internal)?;
+        let mut counter = self.counter.lock().map_err(|_| Error::Internal)?;
         let mut out = Vec::with_capacity(len);
-        for _ in 0..len {
-            out.push(*next);
-            *next = next.wrapping_add(1);
+        while out.len() < len {
+            let mut h = Sha256::new();
+            h.update(b"native-auth-test");
+            h.update(counter.to_be_bytes());
+            let bytes = h.finalize();
+            out.extend_from_slice(&bytes[..(len - out.len()).min(32)]);
+            *counter = counter.wrapping_add(1);
         }
         Ok(out)
     }
 }
 pub(crate) struct Memo {
-    pub last_seen: i64,
-    pub last_persisted: i64,
+    pub last_seen: u64,
+    pub last_persisted: u64,
 }
 pub(crate) struct State {
     pub loaded: bool,
@@ -80,10 +85,9 @@ pub(crate) struct State {
     pub failed: bool,
     pub rotations: usize,
     pub data: AuthData,
-    pub memo: HashMap<String, Memo>,
-    pub live: Vec<(Secret, String)>,
+    pub memo: HashMap<Verifier, Memo>,
+    pub live: Vec<(Secret, Verifier)>,
     pub live_index: HashSet<Secret>,
-    pub live_bytes: usize,
 }
 impl State {
     pub fn new() -> Self {
@@ -97,26 +101,20 @@ impl State {
             memo: HashMap::new(),
             live: vec![],
             live_index: HashSet::new(),
-            live_bytes: 0,
         }
     }
     pub fn blocked(&self) -> bool {
         self.closing || self.stopped || self.failed || self.rotations != 0
     }
-    pub fn version(&self) -> Secret {
-        Secret::new(if self.blocked() {
-            String::new()
+    pub fn version(&self) -> Option<Uuid> {
+        if self.blocked() {
+            None
         } else {
-            self.data
-                .token
-                .as_ref()
-                .map(|t| t.hash.clone())
-                .unwrap_or_default()
-        })
+            self.data.token().map(|t| t.generation)
+        }
     }
     pub fn take_live(&mut self) -> Vec<Secret> {
         self.live_index.clear();
-        self.live_bytes = 0;
         std::mem::take(&mut self.live)
             .into_iter()
             .map(|(id, _)| id)
@@ -130,21 +128,17 @@ impl State {
     pub fn remove_live(&mut self, id: &Secret) {
         if self.live_index.remove(id) {
             self.live.retain(|(raw, _)| raw != id);
-            self.live_bytes -= id.expose().len();
         }
     }
-    pub fn track(&mut self, id: Secret, hash: String) -> Result<()> {
+    pub fn track(&mut self, id: Secret, hash: Verifier) -> Result<()> {
         if self.live_index.contains(&id) {
             return Ok(());
         }
-        let bytes = self
-            .live_bytes
-            .checked_add(id.expose().len())
-            .filter(|&n| n <= super::MAX_LIVE_ID_BYTES)
-            .ok_or(Error::LimitExceeded)?;
+        if self.live.len() >= MAX_SESSIONS {
+            return Err(Error::LimitExceeded);
+        }
         self.live_index.insert(id.clone());
         self.live.push((id, hash));
-        self.live_bytes = bytes;
         Ok(())
     }
 }

@@ -4,6 +4,7 @@ use super::{
 };
 use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+use uuid::Uuid;
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub cookie_name: CookieName,
@@ -12,7 +13,7 @@ pub enum Command {
     Initialize,
     EnsureToken,
     Login { token: Secret },
-    IssueSession { expected_version: Option<Secret> },
+    IssueSession { expected_version: Option<Uuid> },
     Logout { session_id: Secret },
     PersistTouched,
     ResetToken,
@@ -78,25 +79,22 @@ impl AuthService {
     pub fn start(
         storage: Arc<dyn AuthStorage>,
         options: Options,
-        crypto: CryptoPool,
         sink: Arc<dyn RevocationSink>,
     ) -> Result<Self> {
-        Self::start_inner(storage, options, crypto, sink, Arc::new(SystemEnvironment))
+        Self::start_inner(storage, options, sink, Arc::new(SystemEnvironment))
     }
     #[cfg(feature = "test-support")]
     pub fn start_for_test(
         storage: Arc<dyn AuthStorage>,
         options: Options,
-        crypto: CryptoPool,
         sink: Arc<dyn RevocationSink>,
         env: Arc<TestEnvironment>,
     ) -> Result<Self> {
-        Self::start_inner(storage, options, crypto, sink, env)
+        Self::start_inner(storage, options, sink, env)
     }
     fn start_inner(
         storage: Arc<dyn AuthStorage>,
         options: Options,
-        crypto: CryptoPool,
         sink: Arc<dyn RevocationSink>,
         env: Arc<dyn Environment>,
     ) -> Result<Self> {
@@ -114,21 +112,10 @@ impl AuthService {
             cookies: options.cookie_name,
             sink: sink.clone(),
         }));
-        runtime.spawn(worker::run(receiver, shared, storage, crypto, sink, env));
+        runtime.spawn(worker::run(receiver, shared, storage, sink, env));
         Ok(handle)
     }
     pub fn submit(&self, command: Command) -> Result<Operation> {
-        let bytes = match &command {
-            Command::Login { token } => token.expose().len(),
-            Command::IssueSession { expected_version } => {
-                expected_version.as_ref().map_or(0, |s| s.expose().len())
-            }
-            Command::Logout { session_id } => session_id.expose().len(),
-            _ => 0,
-        };
-        if bytes > MAX_AUTH_INPUT_BYTES {
-            return Err(Error::LimitExceeded);
-        }
         let permit = self
             .0
             .slots
@@ -174,46 +161,37 @@ impl AuthService {
             complete: false,
         })
     }
-    pub fn verify_session(&self, id: Option<&str>) -> bool {
-        let Some(id) = id.filter(|id| !id.is_empty() && id.len() <= MAX_AUTH_INPUT_BYTES) else {
+    pub fn verify_session(&self, id: Option<&Secret>) -> bool {
+        let Some(id) = id else {
             return false;
         };
         let Ok(now) = self.0.env.now_ms() else {
             return false;
         };
-        let id = Secret::new(id.into());
-        let hash = session_hash(&id);
+        let hash = verifier(id);
         let Ok(mut state) = self.0.shared.state.lock() else {
             return false;
         };
         if !state.loaded || state.blocked() {
             return false;
         }
-        let Some(memo) = state.memo.get(hash.expose()) else {
+        let Some(memo) = state.memo.get(&hash) else {
             return false;
         };
-        if i128::from(now) - i128::from(memo.last_seen) > i128::from(SESSION_TTL_MS) {
-            state.memo.remove(hash.expose());
-            state.remove_live(&id);
+        if now.saturating_sub(memo.last_seen) > SESSION_TTL_MS {
+            state.memo.remove(&hash);
+            state.remove_live(id);
             return false;
         }
-        if state.track(id, hash.expose().into()).is_err() {
+        if state.track(id.clone(), hash).is_err() {
             return false;
         }
-        state
-            .memo
-            .get_mut(hash.expose())
-            .expect("retained memo")
-            .last_seen = now;
+        let memo = state.memo.get_mut(&hash).expect("retained memo");
+        memo.last_seen = memo.last_seen.max(now);
         true
     }
-    pub fn credential_version(&self) -> Secret {
-        self.0
-            .shared
-            .state
-            .lock()
-            .map(|s| s.version())
-            .unwrap_or_else(|_| Secret::new(String::new()))
+    pub fn credential_version(&self) -> Option<Uuid> {
+        self.0.shared.state.lock().ok().and_then(|s| s.version())
     }
     pub fn health(&self) -> Health {
         let Ok(s) = self.0.shared.state.lock() else {

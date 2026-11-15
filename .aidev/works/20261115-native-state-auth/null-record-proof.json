@@ -1,0 +1,22 @@
+{
+  "command": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "-p",
+    "sodashitsu-server",
+    "--features",
+    "auth",
+    "--test",
+    "auth_values",
+    "uninitialized_credential_rejects_record_even_null_in_either_key_order",
+    "--",
+    "--exact"
+  ],
+  "negative_exit": 101,
+  "positive_exit": 0,
+  "exact_bytes_restored": true,
+  "fixed_sha256": {
+    "crates/server/src/auth/data.rs": "de320b6e0271304ac3ef2b7ad1090779692f1b2aebc78f7eff3f8dfb488c93a0",
+    "crates/server/src/auth/worker.rs": "75745af8f45b758bb771f0ef108ddd9ea9b4b1fa61663f17f7de0749f9514821"
+  }
+}
