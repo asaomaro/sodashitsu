@@ -1,0 +1,9 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/18da2bb428b9e5c9/out/sodashitsu_terminal-18da2bb428b9e5c9)
+
+running 1 test
+test tests::event_byte_and_count_caps_are_sticky ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+

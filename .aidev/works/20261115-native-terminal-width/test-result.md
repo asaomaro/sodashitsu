@@ -66,3 +66,6 @@ warning: build failed, waiting for other jobs to finish...
 
 ## 未検証の穴
 残るxterm state/query/parser/metadata quirksと旧alias/他oracle/tools全体は親T3の次leafで撤去。本leafの8+13試験・native起動だけでそれらの完了や製品live/他OS/正式性能合格を主張しない。旧oracle一致は受入に使わない。
+
+## T2
+root current幅API/table/hook不存在とprobe/Cell/役割/残存範囲を監査（t2-root-audit.txt）。既存正常lib3件をexact指定で実行し、応答count/byte/Replica native Event抑制/admission不変を確認、旧metadata oracle等は実行しない。current資料と14smoke入口を同期、cross R1ゼロ。

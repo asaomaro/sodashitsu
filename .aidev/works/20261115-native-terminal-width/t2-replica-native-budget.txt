@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/18da2bb428b9e5c9/out/sodashitsu_terminal-18da2bb428b9e5c9)
+
+running 1 test
+test tests::replica_native_events_never_enter_or_overflow_the_response_queue ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+

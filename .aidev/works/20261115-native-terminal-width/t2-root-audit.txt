@@ -1,0 +1,9 @@
+crates/terminal/src/widths.rs: removed
+crates/terminal/tests/compat.rs: removed
+tools/compat/terminal/widths.json: removed
+tools/compat/terminal/width-license.json: removed
+tools/compat/terminal/capture-widths.mjs: removed
+current Rust source: no old width API/table/hook
+probe candidate: native2 argv/schema2/widthSource; actual empty/history/rich release ready validated; old argv rejected
+Cell16-byte storage implementation unchanged; Owner/Replica are response roles
+Remaining terminal quirks/old aliases/oracles/tools/hash-patch cleanup deferred to next parent T3 leaves, not claimed complete

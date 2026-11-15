@@ -1,5 +1,12 @@
 # 端末エンジンの早期メモリ比較
 
+現在のRust probeは単一native幅です。`cargo run --release --locked -p sodashitsu-terminal --example engine_memory -- 1 empty`のようにpanes/stateだけを渡し、readyはschemaVersion2/widthSource:unicode-width、profileなしです。history/richも同じ2引数です。旧幅指定argvやschema1 readyの受理fallbackはありません。
+
+Node参考測定のterminal_engine_memory.pyだけが比較先Nodeのprofile6/11を選び、Rustの挙動へ渡しません。reference readyもversion2へ直接更新済みなので、生成し直した参考childを使います。compare_cells.pyは両方ともcurrent native2引数/schema2のRust artifactを要求し、profiles:[native]はtrial分類だけです。過去の幅指定binaryを現在toolへ渡さないでください。
+
+以下の表と数値は幅整理前の実行記録です。新native幅で測り直した製品値ではなく、今回も正式性能を判定していません。再測定時は独立した新しい結果ファイルへ保存します。
+
+
 初期比較では、32端末で履歴5000行ずつを保持するRust有限Sessionが旧Nodeエンジンより約24〜26%大きかった。その後16byte Cellへ切り替え、旧Rust約525MiBから新Rust約361MiBへ約31%削減した。以下に初期結果を残し、後半に改善後の反復比較を記録する。正式製品性能は未判定。
 
 ## 条件と対象

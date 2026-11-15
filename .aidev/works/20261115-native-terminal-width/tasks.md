@@ -11,7 +11,7 @@ compactCell/正常Unicode/OwnerReplica/予算を維持。旧幅enumを別名へ�
       依存: なし
       AC: AC1, AC2, AC3
       点検: 公開API/標準幅/測定producer-consumer重要taskcheck、native試験/allconsumer compile/static/release2入口/root監査、local commit
-- [ ] T2: current資料とproduction起動確認を同期
+- [x] T2: current資料とproduction起動確認を同期
       対象: research A4/A5、third_party/alacritty_terminal/SODASHITSU.md、docs terminal-core.md/migration terminal-engine-memory.md/progress.md、native親tasks、.aidev/config.yml（14本目terminal）、現work証跡
       依存: T1
       AC: AC1, AC2, AC3

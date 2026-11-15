@@ -87,3 +87,6 @@ tools/compat/auth/*.json -text
 
 # Native host cutover compiler/test/negative-control raw diagnostics.
 .aidev/works/20261115-native-extension-host-wiring/t1-*.txt -text whitespace=-blank-at-eof
+
+# Native terminal budget checks preserve raw cargo output.
+.aidev/works/20261115-native-terminal-width/t2-*-budget.txt -text whitespace=-blank-at-eof
