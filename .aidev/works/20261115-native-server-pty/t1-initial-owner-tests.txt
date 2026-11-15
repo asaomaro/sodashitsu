@@ -1,0 +1,38 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0909f8977c698cc9/out/sodashitsu_server-0909f8977c698cc9)
+
+running 11 tests
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test runtime::lifecycle::tests::login_window_and_fault_remain_bounded_and_sticky ... ok
+test runtime::tls::tests::public_names_are_canonical_and_default_https_port_is_allowed ... ok
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... ok
+test runtime::storage::tests::cancelled_io_keeps_process_lease_until_worker_settles ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+test runtime::tests::disconnected_http_login_and_shutdown_keep_accepted_save_and_lease ... ok
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... FAILED
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... FAILED
+
+failures:
+
+---- runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner stdout ----
+
+thread 'runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner' (1345963) panicked at crates/server/src/runtime/panes/owner.rs:414:14:
+called `Result::unwrap()` on an `Err` value: ShutdownIncomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles stdout ----
+
+thread 'runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles' (1345964) panicked at crates/server/src/runtime/panes/owner.rs:393:9:
+assertion failed: complete(&report)
+
+
+failures:
+    runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner
+    runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles
+
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

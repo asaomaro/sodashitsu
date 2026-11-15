@@ -3,7 +3,7 @@ use crate::auth::{Command, Reply, Secret};
 use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{Request, State, WebSocketUpgrade},
+    extract::{Path, Request, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -194,7 +194,181 @@ async fn state(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Respons
     if !authenticated(&headers, &shared) {
         return failure(StatusCode::UNAUTHORIZED);
     }
-    Json(shared.document.as_ref()).into_response()
+    match shared.panes.current() {
+        Ok(document) => Json(document.as_ref()).into_response(),
+        Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+fn operation_error(error: super::Error) -> Response {
+    use super::Error;
+    failure(match error {
+        Error::InvalidInput => StatusCode::BAD_REQUEST,
+        Error::NotFound => StatusCode::NOT_FOUND,
+        Error::Conflict => StatusCode::CONFLICT,
+        Error::Unauthorized => StatusCode::UNAUTHORIZED,
+        Error::Busy => StatusCode::TOO_MANY_REQUESTS,
+        Error::ObservationLimit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    })
+}
+fn target(value: &str) -> super::Result<uuid::Uuid> {
+    let id = uuid::Uuid::parse_str(value).map_err(|_| super::Error::InvalidInput)?;
+    if id.is_nil() || id.to_string() != value {
+        return Err(super::Error::InvalidInput);
+    }
+    Ok(id)
+}
+async fn operate(
+    shared: &Shared,
+    headers: &HeaderMap,
+    operation: super::panes::Operation,
+    status: StatusCode,
+) -> Response {
+    let Some(secret) = session(headers, shared) else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    match shared.panes.call(secret, operation).await {
+        Ok(result) => (status, Json(result)).into_response(),
+        Err(error) => operation_error(error),
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceInput {
+    cwd: String,
+    shell: String,
+}
+async fn create_workspace(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if single(&headers, "content-type").and_then(|value| value.split(';').next())
+        != Some("application/json")
+    {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    let Ok(input) = serde_json::from_slice::<WorkspaceInput>(&body) else {
+        return failure(StatusCode::BAD_REQUEST);
+    };
+    operate(
+        &shared,
+        &headers,
+        super::panes::Operation::Create {
+            cwd: input.cwd,
+            shell: input.shell,
+        },
+        StatusCode::CREATED,
+    )
+    .await
+}
+async fn remove_workspace(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    let id = match target(&id) {
+        Ok(id) => id,
+        Err(error) => return operation_error(error),
+    };
+    operate(
+        &shared,
+        &headers,
+        super::panes::Operation::Remove(id),
+        StatusCode::OK,
+    )
+    .await
+}
+async fn pane_info(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    let id = match target(&id) {
+        Ok(id) => id,
+        Err(error) => return operation_error(error),
+    };
+    operate(
+        &shared,
+        &headers,
+        super::panes::Operation::Info(id),
+        StatusCode::OK,
+    )
+    .await
+}
+async fn pane_action(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path((id, action)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    use super::panes::Operation;
+    let id = match target(&id) {
+        Ok(id) => id,
+        Err(error) => return operation_error(error),
+    };
+    let (operation, status) = match action.as_str() {
+        "start" if body.is_empty() => (Operation::Start(id), StatusCode::OK),
+        "stop" if body.is_empty() => (Operation::Stop(id), StatusCode::OK),
+        "input"
+            if single(&headers, "content-type") == Some("application/octet-stream")
+                && !body.is_empty() =>
+        {
+            (Operation::Input(id, body.to_vec()), StatusCode::ACCEPTED)
+        }
+        "resize"
+            if single(&headers, "content-type").and_then(|value| value.split(';').next())
+                == Some("application/json") =>
+        {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Resize {
+                cols: u16,
+                rows: u16,
+                pixel_width: u16,
+                pixel_height: u16,
+            }
+            let Ok(value) = serde_json::from_slice::<Resize>(&body) else {
+                return failure(StatusCode::BAD_REQUEST);
+            };
+            (
+                Operation::Resize(
+                    id,
+                    sodashitsu_pty::Geometry {
+                        cols: value.cols,
+                        rows: value.rows,
+                        pixel_width: value.pixel_width,
+                        pixel_height: value.pixel_height,
+                    },
+                ),
+                StatusCode::OK,
+            )
+        }
+        "start" | "stop" | "input" | "resize" => return failure(StatusCode::BAD_REQUEST),
+        _ => return failure(StatusCode::NOT_FOUND),
+    };
+    operate(&shared, &headers, operation, status).await
 }
 async fn websocket(
     State(shared): State<Arc<Shared>>,
@@ -232,6 +406,13 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/session", get(get_session))
         .route("/api/v1/state", get(state))
         .route("/api/v1/ws", get(websocket))
+        .route("/api/v1/workspaces", post(create_workspace))
+        .route(
+            "/api/v1/workspaces/{id}",
+            axum::routing::delete(remove_workspace),
+        )
+        .route("/api/v1/panes/{id}", get(pane_info))
+        .route("/api/v1/panes/{id}/{action}", post(pane_action))
         .layer(middleware::from_fn_with_state(shared.clone(), admit))
         .with_state(shared)
 }

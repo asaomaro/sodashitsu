@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.56s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0909f8977c698cc9/out/sodashitsu_server-0909f8977c698cc9)
+
+running 1 test
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... FAILED
+
+failures:
+
+---- runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion stdout ----
+
+thread 'runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion' (1393986) panicked at crates/server/src/runtime/storage.rs:393:9:
+normal concurrent writers must wait, including after started caller cancellation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

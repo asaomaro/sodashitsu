@@ -1,0 +1,30 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0909f8977c698cc9/out/sodashitsu_server-0909f8977c698cc9)
+
+running 13 tests
+test runtime::lifecycle::tests::login_window_and_fault_remain_bounded_and_sticky ... ok
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test runtime::tls::tests::public_names_are_canonical_and_default_https_port_is_allowed ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+test runtime::panes::owner::tests::unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends ... ok
+test runtime::storage::tests::cancelled_io_keeps_process_lease_until_worker_settles ... ok
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... ok
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... ok
+test runtime::tests::disconnected_http_login_and_shutdown_keep_accepted_save_and_lease ... ok
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... ok
+test runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/c06d2d6d984cac51/out/panes-c06d2d6d984cac51)
+
+running 3 tests
+test immediate_child_eof_flushes_pending_synchronized_output_into_final_screen ... ok
+test native_domain_restart_preserves_uuid_and_explicit_start_without_importing_processes ... ok
+test real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+

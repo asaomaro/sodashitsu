@@ -1,0 +1,27 @@
+    Updating crates.io index
+     Locking 24 packages to highest Rust 1.100.0 compatible versions
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg_aliases v0.2.2
+   Compiling bitflags v2.13.2
+   Compiling rustix v1.1.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling pin-project-lite v0.2.17
+   Compiling cfg-if v1.0.5
+   Compiling bytes v1.12.1
+   Compiling nix v0.31.3
+   Compiling syn v3.0.10
+   Compiling errno v0.3.15
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling rustix-openpty v0.2.0
+   Compiling tokio-macros v2.7.2
+   Compiling tokio v1.54.1
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+   Compiling soda-server-pty-probe v0.0.0 (/tmp/soda-native-server-pty-probe-2xlgepnk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.37s
+     Running `soda-native-server-pty-probe-2xlgepnk/target/debug/soda-server-pty-probe`
+blocking-started native PTY keeps Tokio context, Send ownership, output and complete exit

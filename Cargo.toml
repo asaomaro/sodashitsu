@@ -17,6 +17,8 @@ sodashitsu-protocol = { path = "crates/protocol" }
 sodashitsu-extension-host = { path = "crates/extension-host" }
 sodashitsu-persist = { path = "crates/persist" }
 sodashitsu-domain = { path = "crates/domain" }
+sodashitsu-pty = { path = "crates/pty" }
+sodashitsu-terminal = { path = "crates/terminal" }
 
 [profile.release]
 lto = "thin"

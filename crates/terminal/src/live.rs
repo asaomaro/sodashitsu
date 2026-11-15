@@ -64,6 +64,20 @@ impl LiveSession {
         self.session.advance_input(bytes);
         self.session.healthy()
     }
+    /// End the byte stream, applying a synchronized update even before its deadline.
+    /// Unterminated OSC/DCS are not committed by ending synchronized rendering.
+    pub fn finish_input(&mut self) -> Result<(), Error> {
+        self.session.healthy()?;
+        if self.next_deadline().is_some() {
+            self.session.parser.stop_sync(&mut self.session.term);
+        }
+        self.session.healthy()
+    }
+    /// Validate a paired host resize before changing the real PTY.
+    pub fn validate_resize(&self, cols: usize, rows: usize) -> Result<(), Error> {
+        self.session.healthy()?;
+        self.session.config.size(cols, rows).map(|_| ())
+    }
     pub fn resize(&mut self, cols: usize, rows: usize) -> Result<(), Error> {
         self.session.healthy()?;
         let size = self.session.config.size(cols, rows)?;

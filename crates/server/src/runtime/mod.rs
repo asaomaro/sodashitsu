@@ -1,6 +1,7 @@
 //! One native owner of current state, authentication and bounded native transport.
 mod http;
 mod lifecycle;
+mod panes;
 mod storage;
 mod tls;
 mod transport;
@@ -9,7 +10,6 @@ mod ws;
 
 use crate::auth::{AuthService, Command, Health, Options, Reply, Secret};
 use lifecycle::{Clients, Status};
-use sodashitsu_domain::SessionDocument;
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use storage::StateFiles;
 use tokio::{net::TcpListener, task::JoinHandle};
@@ -18,6 +18,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     InvalidConfig,
+    InvalidInput,
+    NotFound,
+    Conflict,
+    SpawnFailed,
+    ObservationLimit,
     Unsupported,
     StateInUse,
     InvalidState,
@@ -33,6 +38,11 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::InvalidConfig => "invalid server configuration",
+            Self::InvalidInput => "invalid operation input",
+            Self::NotFound => "target not found",
+            Self::Conflict => "operation conflicts with current state",
+            Self::SpawnFailed => "cannot start process",
+            Self::ObservationLimit => "observation exceeds budget",
             Self::Unsupported => "native server runtime is not supported on this OS yet",
             Self::StateInUse => "state directory is already owned by another server",
             Self::InvalidState => "invalid or unsafe current state; files were not repaired",
@@ -72,7 +82,7 @@ struct Shared {
     auth: AuthService,
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
-    document: Arc<SessionDocument>,
+    panes: panes::Hub,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -127,6 +137,9 @@ impl Server {
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
+        if let Some(document) = &existing {
+            panes::preflight(document)?;
+        }
         let listener = TcpListener::bind(config.listen)
             .await
             .map_err(|_| Error::Bind)?;
@@ -142,12 +155,13 @@ impl Server {
         if clients.status() != Status::Running || auth.health() != Health::Ready {
             return Err(Error::Persistence);
         }
+        let panes = panes::Hub::start(document, files.clone(), auth.clone(), clients.clone())?;
         let access = tls::Access::new(address, tls.as_ref());
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),
             files,
-            document,
+            panes,
             access,
         });
         let guard = ManagerGuard(clients);
@@ -217,6 +231,88 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease() {
+        let directory = std::env::temp_dir().join(format!(
+            "soda-domain-http-owner-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let config = Config {
+            state_dir: directory.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        };
+        let mut server = Server::start(config.clone()).await.unwrap();
+        let token = server.take_initial_token().unwrap();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(4))
+            .build()
+            .unwrap();
+        let response = client
+            .post(format!("{}/api/v1/login", server.url()))
+            .json(&serde_json::json!({"token":token.expose()}))
+            .send()
+            .await
+            .unwrap();
+        let cookie = response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let (entered, release) = server.shared.files.pause_next_domain_save();
+        let clients = server.shared.clients.clone();
+        let url = server.url();
+        let request = tokio::spawn(async move {
+            client
+                .post(format!("{url}/api/v1/workspaces"))
+                .header("cookie", cookie)
+                .json(&serde_json::json!({"cwd":"/tmp","shell":"/bin/sh"}))
+                .send()
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        request.abort();
+        let _ = request.await;
+        let mut shutdown = tokio::spawn(server.shutdown());
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while clients.status() == Status::Running {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let waited = tokio::time::timeout(Duration::from_millis(30), &mut shutdown)
+            .await
+            .is_err();
+        let locked = matches!(Server::start(config.clone()).await, Err(Error::StateInUse));
+        let before = sodashitsu_domain::SessionDocument::parse(
+            &std::fs::read(directory.join("session.json")).unwrap(),
+        )
+        .unwrap();
+        drop(release);
+        let report = tokio::time::timeout(Duration::from_secs(4), shutdown)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let after = sodashitsu_domain::SessionDocument::parse(
+            &std::fs::read(directory.join("session.json")).unwrap(),
+        )
+        .unwrap();
+        let server = Server::start(config).await.unwrap();
+        server.shutdown().await.unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+        assert!(waited && locked && report.complete);
+        assert!(before.snapshot().workspaces.is_empty());
+        assert_eq!(after.snapshot().workspaces.len(), 1);
+    }
     #[tokio::test]
     async fn failed_manager_join_is_consumed_before_another_wait() {
         let directory = std::env::temp_dir().join(format!(

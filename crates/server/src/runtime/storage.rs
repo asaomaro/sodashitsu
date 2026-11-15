@@ -5,7 +5,7 @@ use sodashitsu_persist::{
     Kind,
     atomic::PreparedWrite,
     file::{self, BoundedFile, Identity, ParentDir, ReadPolicy},
-    operation::{Context, Operation, OperationPool, Outcome, WriterGate},
+    operation::{Context, Operation, OperationPool, Outcome},
 };
 use std::{
     path::{Path, PathBuf},
@@ -122,10 +122,12 @@ async fn settle<T>(operation: Operation<Result<T>>) -> Result<T> {
 pub(super) struct StateFiles {
     lease: Arc<ServerLease>,
     pub pool: OperationPool,
-    writer: WriterGate,
+    writer: Arc<tokio::sync::Mutex<()>>,
     clients: Arc<Clients>,
     #[cfg(test)]
     pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(test)]
+    domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
 }
 impl StateFiles {
     pub async fn open(
@@ -140,10 +142,12 @@ impl StateFiles {
         let files = Arc::new(Self {
             lease,
             pool,
-            writer: WriterGate::new(),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
             clients,
             #[cfg(test)]
             pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            domain_pause: Arc::new(std::sync::Mutex::new(None)),
         });
         let document = files
             .work(false, |ctx, files| {
@@ -178,6 +182,27 @@ impl StateFiles {
         (receiver, release)
     }
     #[cfg(test)]
+    pub(super) fn pause_next_domain_save(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, receive) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        assert!(
+            self.domain_pause
+                .lock()
+                .unwrap()
+                .replace(PausedSave {
+                    entered,
+                    release: blocked
+                })
+                .is_none()
+        );
+        (receive, release)
+    }
+    #[cfg(test)]
     fn paused_save(&self, ctx: &Context) -> Result<()> {
         let gate = self.pause.lock().unwrap().take();
         if let Some(gate) = gate {
@@ -192,13 +217,18 @@ impl StateFiles {
         writing: bool,
         work: impl FnOnce(&Context, &Self) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let owned = self.clone();
-        let job = move |ctx: &Context| Ok(work(ctx, &owned));
-        let operation = if writing {
-            self.writer.start(&self.pool, IO_TIMEOUT, job)
+        // The worker owns exclusion even after its caller is cancelled.
+        let serial = if writing {
+            Some(self.writer.clone().lock_owned().await)
         } else {
-            self.pool.start(IO_TIMEOUT, job)
+            None
         };
+        let owned = self.clone();
+        let job = move |ctx: &Context| {
+            let _serial = serial;
+            Ok(work(ctx, &owned))
+        };
+        let operation = self.pool.start(IO_TIMEOUT, job);
         let result = match operation {
             Ok(op) => settle(op).await,
             Err(_) => Err(Error::Persistence),
@@ -264,6 +294,30 @@ impl StateFiles {
         .await?;
         Ok(Arc::new(doc))
     }
+    pub async fn save_domain(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+    ) -> Result<()> {
+        let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
+        self.work(true, move |ctx, files| {
+            #[cfg(test)]
+            if let Some(gate) = files.domain_pause.lock().unwrap().take() {
+                let _ = gate.entered.send(());
+                let _ = gate.release.recv();
+                ctx.ensure_live().map_err(|_| Error::Persistence)?;
+            }
+
+            let current = files
+                .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
+                .ok_or(Error::InvalidState)?;
+            if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)? != *expected {
+                return Err(Error::InvalidState);
+            }
+            files.replace(ctx, "session.json", &bytes)
+        })
+        .await
+    }
 }
 impl AuthStorage for StateFiles {
     fn load(&self) -> StorageFuture<'_, Option<AuthData>> {
@@ -291,6 +345,61 @@ impl AuthStorage for StateFiles {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion() {
+        let path = std::env::temp_dir().join(format!(
+            "soda-writer-owner-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let clients = Clients::new();
+        let (files, _) = StateFiles::open(path.clone(), clients.clone())
+            .await
+            .unwrap();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let first = files.clone();
+        let first = tokio::spawn(async move {
+            first
+                .work(true, move |ctx, _| {
+                    let _ = entered.send(());
+                    let _ = blocked.recv();
+                    ctx.ensure_live().map_err(|_| Error::Persistence)?;
+                    Ok(())
+                })
+                .await
+        });
+        started.await.unwrap();
+        let second = files.clone();
+        let mut second = tokio::spawn(async move { second.work(true, |_, _| Ok(())).await });
+        let initially_waited = tokio::time::timeout(Duration::from_millis(30), &mut second)
+            .await
+            .is_err();
+        first.abort();
+        let _ = first.await;
+        let still_waited = if initially_waited {
+            tokio::time::timeout(Duration::from_millis(30), &mut second)
+                .await
+                .is_err()
+        } else {
+            false
+        };
+        drop(release);
+        let completed = if still_waited {
+            second.await.unwrap().is_ok()
+        } else {
+            false
+        };
+        while files.pool.in_flight() != 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let running = clients.status() == super::super::lifecycle::Status::Running;
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(
+            initially_waited && still_waited && completed && running,
+            "normal concurrent writers must wait, including after started caller cancellation"
+        );
+    }
     #[tokio::test]
     async fn cancelled_io_keeps_process_lease_until_worker_settles() {
         let path = std::env::temp_dir().join(format!(

@@ -1874,6 +1874,8 @@ dependencies = [
  "sha2",
  "sodashitsu-domain",
  "sodashitsu-persist",
+ "sodashitsu-pty",
+ "sodashitsu-terminal",
  "subtle",
  "tokio",
  "tokio-rustls",

@@ -1,0 +1,18 @@
+    Checking parking_lot_core v0.9.12
+    Checking tokio v1.54.1
+    Checking parking_lot v0.12.5
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Checking hyper v1.12.0
+    Checking tower v0.5.3
+    Checking tokio-rustls v0.26.6
+    Checking tokio-tungstenite v0.29.0
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Checking tower-http v0.6.11
+    Checking hyper-util v0.1.21
+    Checking axum v0.8.9
+    Checking hyper-rustls v0.27.10
+    Checking reqwest v0.13.5
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.28s

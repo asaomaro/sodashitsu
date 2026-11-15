@@ -1,0 +1,29 @@
+   Compiling parking_lot_core v0.9.12
+   Compiling tokio v1.54.1
+   Compiling aho-corasick v1.1.5
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling parking_lot v0.12.5
+   Compiling regex-automata v0.4.18
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.6
+   Compiling tokio-tungstenite v0.29.0
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.21
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling axum v0.8.9
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.45s
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/c06d2d6d984cac51/out/panes-c06d2d6d984cac51)
+
+running 2 tests
+test native_domain_restart_preserves_uuid_and_explicit_start_without_importing_processes ... ok
+test real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+

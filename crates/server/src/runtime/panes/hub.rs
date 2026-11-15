@@ -1,0 +1,374 @@
+use super::{
+    Job, Operation,
+    owner::{self, Handle},
+    snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
+    valid_path,
+};
+use crate::{
+    auth::AuthService,
+    runtime::{
+        Error, Result,
+        lifecycle::{Clients, Status},
+        storage::StateFiles,
+    },
+};
+use serde_json::{Value, json};
+use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
+use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
+use sodashitsu_terminal::LiveSession;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, RwLock},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::{Semaphore, mpsc};
+use uuid::Uuid;
+struct Slot {
+    pane: Pane,
+    run_id: Option<Uuid>,
+    handle: Option<Handle>,
+    terminal: Option<LiveSession>,
+    exit: Option<ExitReport>,
+    error: Option<&'static str>,
+}
+impl Slot {
+    fn new(pane: Pane) -> Self {
+        Self {
+            pane,
+            run_id: None,
+            handle: None,
+            terminal: None,
+            exit: None,
+            error: None,
+        }
+    }
+    async fn retire(&mut self) -> Result<()> {
+        let Some(handle) = self.handle.as_mut() else {
+            return Ok(());
+        };
+        let final_pane = match handle.finish().await {
+            Ok(final_pane) => final_pane,
+            Err(error) => {
+                self.error = Some("cleanup_incomplete");
+                return Err(error);
+            }
+        };
+        self.handle.take();
+        self.terminal = final_pane.terminal;
+        self.exit = Some(final_pane.exit);
+        self.error = final_pane.error;
+        if !final_pane.owner_joined {
+            return Err(Error::ShutdownIncomplete);
+        }
+        Ok(())
+    }
+    async fn refresh(&mut self) -> Result<()> {
+        if self.handle.as_ref().is_some_and(Handle::finished) {
+            self.retire().await?;
+        }
+        Ok(())
+    }
+    async fn info(&mut self) -> Result<Value> {
+        self.refresh().await?;
+        let terminal = if let Some(handle) = &self.handle {
+            match handle.info().await {
+                Ok(snapshot) => Some(snapshot),
+                Err(Error::Closed) => {
+                    self.retire().await?;
+                    self.terminal.as_ref().map(TextSnapshot::read).transpose()?
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            self.terminal.as_ref().map(TextSnapshot::read).transpose()?
+        };
+        let info = PaneInfo {
+            pane_id: self.pane.id,
+            run_id: self.run_id,
+            status: if self.handle.is_some() {
+                "running"
+            } else if self.error.is_some() {
+                "failed"
+            } else if self.exit.is_some() {
+                "exited"
+            } else {
+                "not_running"
+            },
+            pid: self.handle.as_ref().map(Handle::pid),
+            exit: self.exit.as_ref().map(ExitInfo::from),
+            terminal,
+            error: self.error,
+        };
+        let value = serde_json::to_value(info).map_err(|_| Error::Internal)?;
+        if serde_json::to_vec(&value)
+            .map_err(|_| Error::Internal)?
+            .len()
+            > 2 * 1024 * 1024
+        {
+            return Err(Error::ObservationLimit);
+        }
+        Ok(value)
+    }
+}
+pub(super) struct State {
+    document: Arc<RwLock<Arc<SessionDocument>>>,
+    files: Arc<StateFiles>,
+    auth: AuthService,
+    clients: Arc<Clients>,
+    slots: BTreeMap<Uuid, Slot>,
+    spawns: Arc<Semaphore>,
+    guard: Guard,
+}
+struct Guard {
+    clients: Arc<Clients>,
+    complete: bool,
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if !self.complete {
+            self.clients.fault();
+        }
+    }
+}
+impl State {
+    pub fn new(
+        document: Arc<RwLock<Arc<SessionDocument>>>,
+        files: Arc<StateFiles>,
+        auth: AuthService,
+        clients: Arc<Clients>,
+    ) -> Result<Self> {
+        let mut slots = BTreeMap::new();
+        for workspace in &document
+            .read()
+            .map_err(|_| Error::Internal)?
+            .snapshot()
+            .workspaces
+        {
+            for tab in &workspace.tabs {
+                for pane in &tab.panes {
+                    slots.insert(pane.id, Slot::new(pane.clone()));
+                }
+            }
+        }
+        Ok(Self {
+            document,
+            files,
+            auth,
+            clients: clients.clone(),
+            slots,
+            spawns: Arc::new(Semaphore::new(2)),
+            guard: Guard {
+                clients,
+                complete: false,
+            },
+        })
+    }
+    fn current(&self) -> Result<Arc<SessionDocument>> {
+        self.document
+            .read()
+            .map(|document| document.clone())
+            .map_err(|_| Error::Internal)
+    }
+    async fn publish(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: SessionDocument,
+    ) -> Result<()> {
+        let document = Arc::new(document);
+        self.files.save_domain(expected, document.clone()).await?;
+        *self.document.write().map_err(|_| Error::Internal)? = document;
+        Ok(())
+    }
+    async fn launch(&self, pane: &Pane) -> Result<Handle> {
+        owner::start(
+            SpawnSpec {
+                program: pane.shell.clone().into(),
+                args: vec![],
+                cwd: pane.cwd.clone().into(),
+                env: std::env::vars_os()
+                    .filter(|(key, _)| !matches!(key.to_str(), Some("SODA_TOKEN" | "SODA_SESSION")))
+                    .chain([("TERM".into(), "xterm-256color".into())])
+                    .collect(),
+                geometry: Geometry::default(),
+            },
+            self.files.clone(),
+            self.spawns.clone(),
+        )
+        .await
+    }
+    async fn execute(&mut self, operation: Operation) -> Result<Value> {
+        match operation {
+            Operation::Create { cwd, shell } => {
+                if !valid_path(&cwd) || !valid_path(&shell) {
+                    return Err(Error::InvalidInput);
+                }
+                if self.slots.len() >= 64 {
+                    return Err(Error::Busy);
+                }
+                let expected = self.current()?;
+                let workspace = Workspace::single(cwd, shell).map_err(|_| Error::Internal)?;
+                let pane = workspace.tabs[0].panes[0].clone();
+                let tab_id = workspace.tabs[0].id;
+                let workspace_id = workspace.id;
+                let mut candidate = expected.snapshot().clone();
+                candidate.saved_ms = now()?;
+                candidate.focus = Some(Focus {
+                    workspace_id,
+                    tab_id,
+                    pane_id: pane.id,
+                });
+                candidate.workspaces.push(workspace);
+                let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
+                let run_id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+                let mut handle = self.launch(&pane).await?;
+                if let Err(error) = self.publish(expected, candidate).await {
+                    handle.stop();
+                    let _ = handle.finish().await;
+                    return Err(error);
+                }
+                let pane_id = pane.id;
+                let mut slot = Slot::new(pane);
+                slot.run_id = Some(run_id);
+                slot.handle = Some(handle);
+                self.slots.insert(pane_id, slot);
+                Ok(json!({"workspace_id":workspace_id,"tab_id":tab_id,"pane_id":pane_id}))
+            }
+            Operation::Remove(id) => {
+                let expected = self.current()?;
+                let workspace = expected
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == id)
+                    .ok_or(Error::NotFound)?;
+                let ids: Vec<_> = workspace
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
+                    .collect();
+                for id in &ids {
+                    if let Some(handle) = self.slots.get(id).and_then(|slot| slot.handle.as_ref()) {
+                        handle.stop();
+                    }
+                }
+                for id in &ids {
+                    self.slots
+                        .get_mut(id)
+                        .ok_or(Error::Internal)?
+                        .retire()
+                        .await?;
+                }
+                let mut candidate = expected.snapshot().clone();
+                candidate.saved_ms = now()?;
+                candidate.workspaces.retain(|workspace| workspace.id != id);
+                if candidate
+                    .focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.workspace_id == id)
+                {
+                    candidate.focus = None;
+                }
+                self.publish(
+                    expected,
+                    SessionDocument::new(candidate).map_err(|_| Error::Internal)?,
+                )
+                .await?;
+                for id in ids {
+                    self.slots.remove(&id);
+                }
+                Ok(json!({"removed":true}))
+            }
+            Operation::Info(id) => self.slots.get_mut(&id).ok_or(Error::NotFound)?.info().await,
+            Operation::Start(id) => {
+                {
+                    let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                    slot.refresh().await?;
+                    if slot.handle.is_some() {
+                        return Err(Error::Conflict);
+                    }
+                }
+                let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
+                let run_id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+                let handle = self.launch(&pane).await?;
+                let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
+                slot.run_id = Some(run_id);
+                slot.handle = Some(handle);
+                slot.terminal = None;
+                slot.exit = None;
+                slot.error = None;
+                Ok(json!({"started":true}))
+            }
+            Operation::Stop(id) => {
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                slot.retire().await?;
+                let report = slot.exit.as_ref().ok_or(Error::Conflict)?;
+                if !snapshot::complete(report) {
+                    return Err(Error::ShutdownIncomplete);
+                }
+                Ok(json!({"stopped":true,"exit":ExitInfo::from(report)}))
+            }
+            Operation::Input(id, bytes) => {
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                slot.refresh().await?;
+                let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let accepted = handle.input(bytes).await?;
+                Ok(json!({"accepted_bytes":accepted}))
+            }
+            Operation::Resize(id, geometry) => {
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                slot.refresh().await?;
+                let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                handle.resize(geometry).await?;
+                Ok(json!({"resized":true}))
+            }
+        }
+    }
+    async fn job(&mut self, job: Job) {
+        let result = if self.clients.status() == Status::Fault {
+            Err(Error::Persistence)
+        } else if self.auth.verify_session(Some(&job.secret)) {
+            self.execute(job.operation).await
+        } else {
+            Err(Error::Unauthorized)
+        };
+        if matches!(result, Err(Error::ShutdownIncomplete)) {
+            self.clients.fault();
+        }
+        let _ = job.reply.send(result);
+    }
+}
+fn now() -> Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Error::Internal)?
+        .as_millis()
+        .try_into()
+        .map_err(|_| Error::Internal)
+}
+pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> Result<()> {
+    let mut status = state.clients.subscribe();
+    while state.clients.status() == Status::Running {
+        tokio::select! {biased;_ = status.changed()=>{},job=receive.recv()=>{if let Some(job)=job {state.job(job).await;}else{break;}}}
+    }
+    receive.close();
+    while let Some(job) = receive.recv().await {
+        state.job(job).await;
+    }
+    for slot in state.slots.values() {
+        if let Some(handle) = &slot.handle {
+            handle.stop();
+        }
+    }
+    let mut complete = true;
+    for slot in state.slots.values_mut() {
+        if slot.retire().await.is_err() {
+            complete = false;
+        }
+    }
+    state.guard.complete = complete;
+    if complete {
+        Ok(())
+    } else {
+        Err(Error::ShutdownIncomplete)
+    }
+}

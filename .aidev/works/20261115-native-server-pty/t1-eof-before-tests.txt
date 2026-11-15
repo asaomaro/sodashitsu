@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.17s
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/c06d2d6d984cac51/out/panes-c06d2d6d984cac51)
+
+running 1 test
+test immediate_child_eof_flushes_pending_synchronized_output_into_final_screen ... FAILED
+
+failures:
+
+---- immediate_child_eof_flushes_pending_synchronized_output_into_final_screen stdout ----
+
+thread 'immediate_child_eof_flushes_pending_synchronized_output_into_final_screen' (1399942) panicked at crates/server/tests/panes.rs:309:5:
+completed child lost pending synchronized output: "                                                                                                                                    "
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    immediate_child_eof_flushes_pending_synchronized_output_into_final_screen
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test panes`

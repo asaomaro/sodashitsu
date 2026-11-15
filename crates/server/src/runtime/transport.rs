@@ -161,6 +161,7 @@ pub(super) async fn run(
             }
         }
         shared.clients.drained().await;
+        shared.panes.wait_stopped().await?;
         super::finish_auth(&shared.auth, &shared.files).await?;
         if slots.available_permits() != CONNECTIONS || handshakes.available_permits() != HANDSHAKES
         {

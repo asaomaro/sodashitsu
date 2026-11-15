@@ -46,11 +46,14 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     break;
                 };
                 let result = match request.method {
-                    Method::StateRead => shared.document.as_ref(),
+                    Method::StateRead => match shared.panes.current() {
+                        Ok(document) => document,
+                        Err(_) => break,
+                    },
                 };
                 let Ok(text) = serde_json::to_string(&Reply {
                     id: request.id,
-                    result,
+                    result: result.as_ref(),
                 }) else {
                     break;
                 };

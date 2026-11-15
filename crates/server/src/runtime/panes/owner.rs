@@ -1,0 +1,480 @@
+use super::{
+    super::{Error, Result, storage::StateFiles},
+    snapshot::{TextSnapshot, complete},
+};
+use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
+use sodashitsu_terminal::{CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole};
+use std::{
+    collections::VecDeque,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{
+    sync::{Semaphore, mpsc, oneshot, watch},
+    task::JoinHandle,
+};
+
+pub(super) struct FinalPane {
+    pub terminal: Option<LiveSession>,
+    pub exit: ExitReport,
+    pub error: Option<&'static str>,
+    pub owner_joined: bool,
+}
+enum Control {
+    Info(oneshot::Sender<Result<TextSnapshot>>),
+    Input(Vec<u8>, oneshot::Sender<Result<usize>>),
+    Resize(Geometry, oneshot::Sender<Result<()>>),
+}
+pub(super) struct Handle {
+    pid: u32,
+    send: mpsc::Sender<Control>,
+    stop: watch::Sender<bool>,
+    task: Option<JoinHandle<Result<FinalPane>>>,
+    lease: Option<JoinHandle<Result<ExitReport>>>,
+    observer: ExitObserver,
+}
+impl Handle {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+    pub fn finished(&self) -> bool {
+        self.task.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+    pub fn stop(&self) {
+        self.stop.send_replace(true);
+    }
+    pub async fn info(&self) -> Result<TextSnapshot> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Info(send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub async fn input(&self, bytes: Vec<u8>) -> Result<usize> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Input(bytes, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub async fn resize(&self, geometry: Geometry) -> Result<()> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Resize(geometry, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub async fn finish(&mut self) -> Result<FinalPane> {
+        self.stop();
+        let result = self.task.as_mut().ok_or(Error::Closed)?.await;
+        self.task.take();
+        // A lost owner is not proof that its child or IO were reaped.
+        let report = self
+            .observer
+            .wait()
+            .await
+            .map_err(|_| Error::ShutdownIncomplete)?;
+        if !report.leader_reaped {
+            return Err(Error::ShutdownIncomplete);
+        }
+        let leased = self.lease.as_mut().ok_or(Error::ShutdownIncomplete)?.await;
+        self.lease.take();
+        let leased = leased.map_err(|_| Error::ShutdownIncomplete)??;
+        if !complete(&report) || !complete(&leased) {
+            return Err(Error::ShutdownIncomplete);
+        }
+        match result {
+            Ok(Ok(final_pane)) => Ok(final_pane),
+            _ => Ok(FinalPane {
+                terminal: None,
+                exit: report,
+                error: Some("owner_lost"),
+                owner_joined: false,
+            }),
+        }
+    }
+}
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+fn control_error<T>(error: mpsc::error::TrySendError<T>) -> Error {
+    match error {
+        mpsc::error::TrySendError::Full(_) => Error::Busy,
+        mpsc::error::TrySendError::Closed(_) => Error::Closed,
+    }
+}
+struct Started {
+    pty: Pty,
+    observer: ExitObserver,
+    lease: JoinHandle<Result<ExitReport>>,
+}
+pub(super) async fn start(
+    spec: SpawnSpec,
+    files: Arc<StateFiles>,
+    slots: Arc<Semaphore>,
+) -> Result<Handle> {
+    let terminal = LiveSession::new(
+        LiveConfig::default(),
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .map_err(|_| Error::Internal)?;
+    let permit = slots.acquire_owned().await.map_err(|_| Error::Closed)?;
+    let started = tokio::task::spawn_blocking(move || spawn_owned(spec, files, permit))
+        .await
+        .map_err(|_| Error::SpawnFailed)??;
+    let pid = started.pty.pid();
+    let (send, receive) = mpsc::channel(32);
+    let (stop, stopping) = watch::channel(false);
+    let observer = started.observer;
+    let owned_observer = observer.clone();
+    let future = run(started.pty, terminal, owned_observer, receive, stopping);
+    Ok(Handle {
+        pid,
+        send,
+        stop,
+        task: Some(tokio::spawn(future)),
+        lease: Some(started.lease),
+        observer,
+    })
+}
+fn spawn_owned(
+    spec: SpawnSpec,
+    files: Arc<StateFiles>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<Started> {
+    let _permit = permit;
+    let pty = Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?;
+    let observer = pty.exit_observer();
+    let mut independent = observer.clone();
+    // Create the independent lease owner before returning or exposing the new process.
+    let guard = files;
+    let lease = tokio::spawn(async move {
+        let report = independent.wait().await.ok();
+        retain_until_reaped(guard, report).await
+    });
+    Ok(Started {
+        pty,
+        observer,
+        lease,
+    })
+}
+async fn retain_until_reaped(
+    guard: Arc<StateFiles>,
+    report: Option<ExitReport>,
+) -> Result<ExitReport> {
+    let _guard = guard;
+    match report {
+        Some(report) if report.leader_reaped => Ok(report),
+        // An unknown child outcome must keep the namespace closed until this runtime ends.
+        _ => std::future::pending().await,
+    }
+}
+fn geometry_context(geometry: Geometry) -> Result<QueryContext> {
+    if (geometry.pixel_width == 0) != (geometry.pixel_height == 0) {
+        return Err(Error::InvalidInput);
+    }
+    let cell_pixels = if geometry.pixel_width == 0 {
+        None
+    } else {
+        Some(
+            CellPixels::new(
+                geometry.pixel_width / geometry.cols,
+                geometry.pixel_height / geometry.rows,
+            )
+            .map_err(|_| Error::InvalidInput)?,
+        )
+    };
+    Ok(QueryContext {
+        cell_pixels,
+        ..QueryContext::default()
+    })
+}
+async fn run(
+    mut pty: Pty,
+    mut terminal: LiveSession,
+    mut observer: ExitObserver,
+    mut controls: mpsc::Receiver<Control>,
+    mut stop: watch::Receiver<bool>,
+) -> Result<FinalPane> {
+    let mut pending = VecDeque::<String>::new();
+    let mut pending_bytes = 0usize;
+    let mut pending_since = None;
+    let mut closing = false;
+    let mut error = None;
+    loop {
+        if *stop.borrow_and_update() && !closing {
+            closing = true;
+            pty.stop();
+            controls.close();
+        }
+        let now = Instant::now();
+        if pending_since.is_some_and(|since| now.duration_since(since) >= Duration::from_secs(2))
+            && !closing
+        {
+            error = Some("query_delivery_timeout");
+            closing = true;
+            pty.stop();
+            controls.close();
+        }
+        if !closing {
+            if terminal.flush_expired(now).is_err() {
+                error = Some("terminal_resource_limit");
+                closing = true;
+                pty.stop();
+                controls.close();
+            }
+            for response in terminal.take_responses() {
+                if pending.len() >= 1024 || response.len() > 65536 - pending_bytes {
+                    error = Some("query_capacity");
+                    closing = true;
+                    pty.stop();
+                    controls.close();
+                    break;
+                }
+                pending_bytes += response.len();
+                pending.push_back(response);
+            }
+            while let Some(response) = pending.front() {
+                match pty.try_write(response.as_bytes()) {
+                    Ok(()) => {
+                        pending_bytes -= response.len();
+                        pending.pop_front();
+                    }
+                    Err(InputError::Full) => break,
+                    Err(InputError::Closed) => {
+                        pending.clear();
+                        pending_bytes = 0;
+                        break;
+                    }
+                    Err(_) => {
+                        error = Some("query_delivery_failed");
+                        closing = true;
+                        pty.stop();
+                        controls.close();
+                        break;
+                    }
+                }
+            }
+            if pending.is_empty() {
+                pending_since = None;
+            } else if pending_since.is_none() {
+                pending_since = Some(now);
+            }
+        }
+        let deadline = if closing {
+            now + Duration::from_secs(5)
+        } else {
+            let retry = (!pending.is_empty()).then_some(now + Duration::from_millis(1));
+            [terminal.next_deadline(), retry]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(now + Duration::from_secs(300))
+        };
+        tokio::select! {
+            changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
+            _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
+            chunk=pty.read()=>{
+                let Some(chunk)=chunk else {
+                    if !terminal.is_poisoned() && terminal.finish_input().is_err() {
+                        error=Some("terminal_resource_limit");
+                    }
+                    break;
+                };
+                if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;pty.stop();controls.close();}
+                if closing { terminal.take_responses(); }
+            },
+            request=controls.recv(),if !closing=>{
+                match request {
+                    None=>{closing=true;pty.stop();},
+                    Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
+                    Some(Control::Input(bytes,reply))=>{
+                        let result=if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
+                            pty.try_write(&bytes).map(|_|bytes.len()).map_err(|err|match err {InputError::Full=>Error::Busy,InputError::TooLarge=>Error::InvalidInput,InputError::Closed=>Error::Conflict})
+                        };let _=reply.send(result);
+                    },
+                    Some(Control::Resize(geometry,reply))=>{
+                        let prepared=if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
+                            .and_then(|_|terminal.validate_resize(geometry.cols as usize,geometry.rows as usize).map_err(|_|Error::InvalidInput))
+                            .and_then(|_|geometry_context(geometry))};
+                        let result=match prepared {
+                            Err(error)=>Err(error),
+                            Ok(context)=>{
+                                if pty.resize(geometry).is_err() {Err(Error::Conflict)}
+                                else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
+                                    error=Some("resize_incomplete");closing=true;pty.stop();controls.close();Err(Error::Internal)
+                                }else{Ok(())}
+                            }
+                        };let _=reply.send(result);
+                    },
+                }
+            },
+        }
+    }
+    controls.close();
+    while let Some(control) = controls.recv().await {
+        match control {
+            Control::Info(reply) => {
+                let _ = reply.send(Err(Error::Closed));
+            }
+            Control::Input(_, reply) => {
+                let _ = reply.send(Err(Error::Conflict));
+            }
+            Control::Resize(_, reply) => {
+                let _ = reply.send(Err(Error::Conflict));
+            }
+        }
+    }
+    let exit = observer
+        .wait()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    if !complete(&exit) {
+        return Err(Error::ShutdownIncomplete);
+    }
+    Ok(FinalPane {
+        terminal: Some(terminal),
+        exit,
+        error,
+        owner_joined: true,
+    })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::runtime::lifecycle::Clients;
+    fn spec() -> SpawnSpec {
+        SpawnSpec {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "sleep 60".into()],
+            cwd: "/tmp".into(),
+            env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+            geometry: Geometry::default(),
+        }
+    }
+    async fn reopen(path: &std::path::Path) -> Arc<StateFiles> {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match StateFiles::open(path.to_owned(), Clients::new()).await {
+                    Ok((files, _)) => return files,
+                    Err(Error::StateInUse) => tokio::time::sleep(Duration::from_millis(1)).await,
+                    Err(error) => panic!("unexpected reopen category {error:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends() {
+        let path = std::env::temp_dir().join(format!(
+            "soda-unknown-child-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let (files, _) = StateFiles::open(path.clone(), Clients::new())
+            .await
+            .unwrap();
+        let mut lease = tokio::spawn(retain_until_reaped(files, None));
+        let held = matches!(
+            StateFiles::open(path.clone(), Clients::new()).await,
+            Err(Error::StateInUse)
+        );
+        let pending = tokio::time::timeout(Duration::from_millis(30), &mut lease)
+            .await
+            .is_err();
+        // Only this test simulates runtime teardown. No product caller can abort the lease observer.
+        lease.abort();
+        let _ = lease.await;
+        let files = reopen(&path).await;
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(held && pending);
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cold_result_drop_keeps_new_process_lease_until_independent_observer_settles() {
+        let path = std::env::temp_dir().join(format!(
+            "soda-spawn-result-owner-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let (files, _) = StateFiles::open(path.clone(), Clients::new())
+            .await
+            .unwrap();
+        let permit = Arc::new(Semaphore::new(2)).acquire_owned().await.unwrap();
+        let (entered, started) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let callback = tokio::task::spawn_blocking(move || {
+            let started = spawn_owned(spec(), files, permit).unwrap();
+            let _ = entered.send(started.observer.clone());
+            let _ = blocked.recv();
+            started
+        });
+        let requester = tokio::spawn(callback);
+        let mut observer = started.await.unwrap();
+        requester.abort();
+        let _ = requester.await;
+        // Record the assertion, but always clean up the owned process before failing a negative control.
+        let opened = StateFiles::open(path.clone(), Clients::new()).await;
+        let held = matches!(opened, Err(Error::StateInUse));
+        drop(opened);
+        drop(release);
+        let report = tokio::time::timeout(Duration::from_secs(4), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        let files = reopen(&path).await;
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(
+            held,
+            "new-process lease was released before result delivery and child cleanup"
+        );
+        assert!(
+            report.leader_reaped && !report.timed_out && !report.group_signal_error,
+            "{report:?}"
+        );
+        // Dropping the output consumer can leave io_drained=false; this is not a successful drain.
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn aborted_pane_owner_stops_child_and_joins_independent_lease_owner() {
+        let path = std::env::temp_dir().join(format!(
+            "soda-pane-abort-owner-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let (files, _) = StateFiles::open(path.clone(), Clients::new())
+            .await
+            .unwrap();
+        let mut handle = start(spec(), files, Arc::new(Semaphore::new(2)))
+            .await
+            .unwrap();
+        handle.task.as_ref().unwrap().abort();
+        let opened = StateFiles::open(path.clone(), Clients::new()).await;
+        let held = matches!(opened, Err(Error::StateInUse));
+        drop(opened);
+        let outcome = tokio::time::timeout(Duration::from_secs(4), handle.finish())
+            .await
+            .unwrap();
+        let failed = match &outcome {
+            Err(Error::ShutdownIncomplete) => true,
+            Ok(final_pane) => !final_pane.owner_joined && final_pane.error == Some("owner_lost"),
+            _ => false,
+        };
+        let report = handle.observer.wait().await.unwrap();
+        assert!(
+            report.leader_reaped && !report.timed_out && !report.group_signal_error,
+            "{report:?}"
+        );
+        assert!(
+            failed,
+            "a lost owner must not be reported as completed cleanup"
+        );
+        drop(handle);
+        let files = reopen(&path).await;
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(held);
+    }
+}
