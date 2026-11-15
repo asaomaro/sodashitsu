@@ -35,7 +35,9 @@ impl Fixture {
         std::fs::write(
             &program,
             r#"#!/usr/bin/python3
-import os,tty
+import os,tty,time
+gate=os.path.join(os.path.dirname(__file__),"hold-start")
+while os.path.exists(gate):time.sleep(0.01)
 tty.setraw(0)
 os.write(1,b'\x1b[31mRED\x1b[0m\x1b]2;stream-ready\x07\xe7\x95')
 while True:
@@ -354,11 +356,21 @@ async fn continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_re
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs() {
     let f = Fixture::new().await;
+    let gate = f.root.join("hold-start");
+    std::fs::write(&gate, b"hold").unwrap();
     let mut old = Stream::connect(&f).await;
     let (pane, _workspace, run) = f.create().await;
     old.subscribe(&pane, &run).await;
+    // Registration and an empty initial snapshot do not mean the program has
+    // switched the PTY to raw mode. Deliberately hold startup to exercise that gap.
+    let release_start = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        std::fs::remove_file(gate).unwrap();
+    });
+    old.until("normal", "RED").await;
     f.input(&old, &run, &pane, b"C").await;
     old.until("normal", "COMPLETE").await;
+    release_start.await.unwrap();
     let old_connection = old.connection.clone();
     old.socket.close(None).await.unwrap();
     let mut current = Stream::connect(&f).await;
@@ -474,6 +486,7 @@ async fn unacknowledged_display_is_bounded_and_closed_while_another_client_and_p
     let (pane, _workspace, run) = f.create().await;
     let mut fast = Stream::connect(&f).await;
     fast.subscribe(&pane, &run).await;
+    fast.until("normal", "RED").await;
     let mut slow = Stream::connect(&f).await;
     slow.socket
         .send(Message::Text(
@@ -533,6 +546,7 @@ async fn native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_ad
     let (pane, _workspace, run) = f.create().await;
     let mut old = Stream::connect(&f).await;
     old.subscribe(&pane, &run).await;
+    old.until("normal", "RED").await;
     f.input(&old, &run, &pane, b"C").await;
     old.until("normal", "COMPLETE").await;
     assert!(f.server.shutdown().await.unwrap().complete);
@@ -773,6 +787,7 @@ async fn current_ws_input_uses_the_live_connection_and_native_run_and_rejects_ba
     let (pane, _workspace, run) = f.create().await;
     let mut client = Stream::connect(&f).await;
     client.subscribe(&pane, &run).await;
+    client.until("normal", "RED").await;
     let reply = client
         .request(
             4,

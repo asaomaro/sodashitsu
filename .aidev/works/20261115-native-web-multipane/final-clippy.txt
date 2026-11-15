@@ -1,0 +1,11 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking axum v0.8.9
+    Checking reqwest v0.13.5
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.06s

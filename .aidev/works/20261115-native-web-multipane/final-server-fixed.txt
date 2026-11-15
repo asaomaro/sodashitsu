@@ -1,0 +1,130 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1a4d9732631a80d5/out/sodashitsu_server-1a4d9732631a80d5)
+
+running 25 tests
+test runtime::assets::tests::fixed_build_and_public_asset_whitelist ... ok
+test runtime::lifecycle::tests::login_window_and_fault_remain_bounded_and_sticky ... ok
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test runtime::panes::render::tests::observation_budget_failure_closes_only_observers_and_parser_keeps_query_ownership ... ok
+test runtime::panes::render::tests::observers_share_latest_rows_and_last_unsubscribe_releases_cache_without_pty_activity ... ok
+test runtime::panes::render::tests::unchanged_ticks_have_no_sequence_increment_and_resume_never_rewinds_a_run ... ok
+test runtime::ws::tests::json_writer_rejects_expansion_before_retaining_an_oversized_frame ... ok
+test runtime::tls::tests::public_names_are_canonical_and_default_https_port_is_allowed ... ok
+test runtime::ws::input_tests::native_input_is_bounded_canonical_base64url_and_opaque_bytes ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... ok
+test runtime::storage::tests::cancelled_io_keeps_process_lease_until_worker_settles ... ok
+test runtime::ws::tests::one_unacknowledged_pane_blocks_display_only_and_ready_watches_rotate ... ok
+test runtime::panes::owner::tests::unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends ... ok
+test runtime::tests::disconnected_http_login_and_shutdown_keep_accepted_save_and_lease ... ok
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... ok
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... ok
+test runtime::panes::hub::topology::tests::queued_close_checks_latest_pane_set_before_any_process_cleanup ... ok
+test runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease ... ok
+test runtime::panes::hub::topology::tests::failed_add_save_reaps_spawn_without_publishing_candidate ... ok
+test runtime::panes::hub::topology::tests::accepted_add_and_close_survive_callers_cancelled_while_saving ... ok
+test runtime::panes::hub::topology::tests::failed_close_save_does_not_publish_deleted_structure ... ok
+test runtime::tests::ws_input_wait_timeout_is_unknown_and_accepted_job_still_settles_once ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.31s
+
+     Running unittests src/bin/soda.rs (target/debug/build/sodashitsu-server/a05b8bf09c1cf491/out/soda-a05b8bf09c1cf491)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/3c6de10562fc5446/out/auth_lifecycle-3c6de10562fc5446)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/7b04b66c6c0d5218/out/auth_values-7b04b66c6c0d5218)
+
+running 6 tests
+test cookies_use_only_canonical_current_credentials ... ok
+test canonical_secret_verifier_and_redaction ... ok
+test uninitialized_credential_rejects_record_even_null_in_either_key_order ... ok
+test invalid_schema_version_unknown_fields_and_records_are_rejected ... ok
+test native_schema_roundtrip_and_required_fields ... ok
+test storage_limits_and_exact_verifier_width ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/binary_args.rs (target/debug/build/sodashitsu-server/9ab0fae5a09f2c27/out/binary_args-9ab0fae5a09f2c27)
+
+running 1 test
+test invalid_flags_and_nonloopback_listeners_fail_before_creating_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/690c733c82671b9c/out/panes-690c733c82671b9c)
+
+running 6 tests
+test configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting ... ok
+test immediate_child_eof_flushes_pending_synchronized_output_into_final_screen ... ok
+test native_domain_restart_preserves_uuid_and_explicit_start_without_importing_processes ... ok
+test operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current_domain ... ok
+test oversized_text_observation_is_bounded_without_faulting_the_pane_or_runtime ... ok
+test real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/6ff1f1767f778bd3/out/runtime-6ff1f1767f778bd3)
+
+running 7 tests
+test invalid_current_files_permissions_and_symlinks_are_never_repaired ... ok
+test duplicate_owner_and_drop_keep_normal_process_ownership ... ok
+test host_origin_method_body_and_schema_are_rejected ... ok
+test pending_and_active_websockets_share_the_finite_client_limit ... ok
+test real_http_ws_logout_and_private_native_state ... ok
+test native_uuid_restart_and_offline_credential_rotation ... ok
+test embedded_web_assets_are_public_fixed_paths_with_browser_boundaries ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/9e6711bfb7bb1626/out/terminal_stream-9e6711bfb7bb1626)
+
+running 9 tests
+test client_close_handshake_is_completed_before_connection_capability_is_released ... ok
+test current_ws_controls_keep_their_small_limit_when_raw_input_has_a_larger_frame_budget ... ok
+test a_valid_session_cannot_use_another_sessions_live_connection_capability ... ok
+test current_ws_input_uses_the_live_connection_and_native_run_and_rejects_bad_payloads ... ok
+test native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_adopting_a_child ... ok
+test continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof ... ok
+test reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs ... ok
+test unacknowledged_display_is_bounded_and_closed_while_another_client_and_pty_continue ... ok
+test subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_not_stop_children ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.06s
+
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/33053e01e8ba7da4/out/tls-33053e01e8ba7da4)
+
+running 4 tests
+test invalid_material_and_public_names_do_not_create_or_repair_state ... ok
+test tls_host_origin_chain_hostname_and_plaintext_are_checked ... ok
+test https_wss_current_auth_revocation_and_normal_restart ... ok
+test stalled_handshakes_are_bounded_timeout_and_shutdown_releases_them ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.08s
+
+     Running tests/topology.rs (target/debug/build/sodashitsu-server/c0d9f5248b88a0bc/out/topology-c0d9f5248b88a0bc)
+
+running 4 tests
+test conditional_tab_close_rejects_changed_set_without_stopping_any_pane ... ok
+test full_configured_capacity_rejects_new_process_before_spawn ... ok
+test strict_authenticated_intents_fail_before_topology_or_process_changes ... ok
+test actual_topology_io_notifications_reap_and_current_restart ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+   Doc-tests sodashitsu_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

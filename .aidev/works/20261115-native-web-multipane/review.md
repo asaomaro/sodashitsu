@@ -11,3 +11,5 @@ T1 R1: CHECK: ok / FINDINGS: 0（multipane_ws_check）。
 - [must][conv:-] T3 R1 PaneLayout.vue:44/64: 別splitterからpointer focusへ移る際、旧splitter blur cancelが新drag所有を消してsetPointerCaptureがTypeError。対応: focus後にdrag所有を設定するよう修正。別splitter focus→drag/取消とPTY非送信の実browser回帰を追加。fixだけ外してVue/Rust実再build→失敗→source/assets SHA exact復元→再build positive成功。
 
 T3 R2: CHECK: ok / FINDINGS: 0（multipane_ui_check）。
+
+T4 R1/R2: CHECK: ok / FINDINGS: 0（multipane_evidence_check）。R2はD10 program readiness fixtureとD11 observation reason修正を含む。

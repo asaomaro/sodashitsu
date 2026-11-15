@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/9e6711bfb7bb1626/out/terminal_stream-9e6711bfb7bb1626)
+
+running 1 test
+test reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.54s
+

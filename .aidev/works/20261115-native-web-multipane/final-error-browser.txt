@@ -1,0 +1,12 @@
+$ playwright test --grep 'malformed current frames|pane mouse and paste|delayed zoom reply'
+
+Running 3 tests using 1 worker
+
+(node:2871487) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/browser.spec.ts:87:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[2/3] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[3/3] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+  3 passed (9.8s)

@@ -20,3 +20,18 @@
 
 ## D7: T3点検のpointer所有順序を修正
 背景: R1 must1を修正前にreport。別splitterのblurが新drag所有を消し、setPointerCaptureがTypeErrorになった。決定: 旧gesture cancel→新target.focus（旧blur完了）→新drag所有設定→captureの順にする。理由: blurによる取消を旧所有に閉じる。影響: 他splitterからdragして比率を保存、再dragをEscapeで戻す、UIキーがPTYへ出ないことを実browserへ追加。fix-only baselineへ戻しVue/Rustを再buildすると同試験が失敗、sourceとcompiled asset SHA exact復元→再build→positive成功。script/生ログ/SHAを保持。全20browserは19成功/1旧Tab順失敗後、拡大button追加に試験を追随しtargeted成功。最初のpartial20runはrequestedView重複抑止を調整したためexit130で中断し、合格数へ計上しない。
+
+## D8: T4のmobile試験でzoom操作後のUI focusを修正
+背景: 実9/32/64paneと63unsubscribe/HTTP取消/late focusは成功したが、mobileのzoom解除後にkeyboardで戻れなかった。拡大button自身のfocus assertionでも失敗し、pendingによるnative button無効化でbodyへ落ちることを確認。決定: zoomのtrigger/selection/focus revisionを捕捉し、完了後同じ意図・対象のままusableなtriggerへだけfocusを戻す。理由: UI操作をキーボードで継続でき、遅いreplyは別focusを奪わない。影響: App::zoomをT4対象へ追加（追加lookup1、累計2）、test/docのみの分類を重要taskcheckへ変更する。T3上限を再設定せず、T4が新たに発見した回帰修正差分を点検する。修正単独の負対照も実buildで行う。
+
+## D9: T4 zoomのUI focusとattentionの負対照
+背景: D8のpositive2caseを実browserで確認。決定: 復帰処理全体とfocus revision guardを別々に外す2負対照を実施。理由: button復帰だけでなく遅いreplyで別focusを奪わないことも捕まえる。影響: 各baselineでVue/Rustを実buildし対応test失敗、source/assets SHA exact復元→positive再build→2case成功。script/生ログ/zoom-restoration.jsonを保持。新しい64pane/races/inputの5caseは現行実PTY/DOM/ブラウザframeで検証し、3OS/正式PSS比較へは流用しない。
+
+## D10: プログラム準備前にraw入力を送る試験競合を解消
+背景: final serverのreconnect試験が一度stream timeoutとなり、単独再実行は成功した。旧試験はsubscribe登録/初期snapshotをraw program準備完了と扱い、tty.setraw前にCを送っていた。決定: fixtureに起動gateを設け、reconnect試験では1秒意図的にprogram開始を遅らせてRED準備markerを待つ。他のcold raw入力試験もmarkerを待つ。理由: PTY受理とアプリがraw入力を受けられる状態は別の契約。影響: marker待ちだけを外す負対照で同timeoutが確実に発生し、source SHA exact復元後server62全成功。Rust fixtureをT4対象へ追加、追加調査1件（累計3）。製品の入力処理や期限を緩和していない。
+
+## D11: 観測上限の通知理由を保持
+背景: shared budget超過でobservation_limit通知の直後にprotocol_error通知が上書きし、Vueには具体的な理由が残らなかった。決定: protocolの終了処理へOperationError(observation_limit)を渡し、最後の通知を観測上限として保持する。理由: 入力停止を維持しながら利用者が表示量超過を判別できるようにする。影響: Client/unitをT4対象へ追加し、最終通知のassertionを強化。T4 R2とcross/fresh finalでこの修正も点検する。
+
+## D12: T4 local検証と点検の完了
+背景: T4 R1/R2は指摘0件。決定: 追加lookupはD6/D8/D10の累計3とし、4task local commit後にcross→test外部smoke→fresh finalへ進む。理由: 製品の受入はtask単体の成功で完了しない。影響: 現server62/frontend91/browser25の178uniqueを確認。browser全25はD11前、D11後は関連3browserを再buildして確認し、current全25はcommitted外部web smokeでも検証する。clippy全workspace/all-targets/all-featuresとfmt成功。外部17smoke/fresh final/親T6全体・性能はまだ受入済みとしない。

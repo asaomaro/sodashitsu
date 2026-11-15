@@ -143,7 +143,7 @@ state-dirはowner private、`auth.json`/`session.json`/`server.lock`はgroup/oth
 
 ## 端末の継続配信と再接続
 
-WSで`{"id":2,"method":"pane_subscribe","params":{"pane_id":"UUID","run_id":"UUID"}}`を送り購読します。接続あたり8paneまでです。最初のsnapshot送信後にrequestのresultが届きます。解除は`pane_unsubscribe`と`params:{pane_id}`、keepaliveはparamsなしの`ping`です。通常の要求は20件/秒、pane_inputは別枠240件/秒です。入力message/frameは最大16KiBで、pane_input以外はJSON text1KiBまでです。
+WSで`{"id":2,"method":"pane_subscribe","params":{"pane_id":"UUID","run_id":"UUID"}}`を送り購読します。接続あたり64paneまでです。subscribe成功のresultが先に届き、初回snapshotは通常の配信順で届きます。端末transactionは接続全体で1件だけACK待ちとし、ACK後に次のpaneを巡回します。遅い描画がペイン数分積み重なる送信queueを作りません。unsubscribeは該当paneのACK待ちも解除します。解除は`pane_unsubscribe`と`params:{pane_id}`、keepaliveはparamsなしの`ping`です。通常の要求は20件/秒、pane_inputは別枠240件/秒です。入力message/frameは最大16KiBで、pane_input以外はJSON text1KiBまでです。
 
 端末更新は`terminal_begin`→0個以上の`terminal_rows`→`terminal_commit`のtransactionです。すべてにpane_id/run_id/sequenceを含み、beginのbase_sequenceがnullなら新しい全snapshot、そうでなければ直前commitとの一致を検証します。sequenceはrun内u64の10進文字列です。beginは寸法・両bufferのhistory/cursor/行key順・active buffer・cursor形/表示/blink・input modes・host_palette（基準RGB/256色）・palette overrides・limits（現在の寸法/cell/履歴上限）・title/cwd/progressを含みます。rowsは新しい行keyだけを渡し、commitで画面全体を一度に切り替え、参照外の行を捨てます。途中transactionを表示したり次のbaseとして使ったりしません。
 

@@ -330,3 +330,123 @@ test('nested panes retain their own output, splitter preview cancels, and zoom r
  await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(2);
  await expect(pane(third!).locator('.xterm-accessibility-tree')).toContainText('PANE_DOWN');expect(await downElement!.evaluate(element=>element.isConnected)).toBe(true);
 });
+
+test('real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions',async({page,soda},info)=>{
+ test.setTimeout(180000);await page.setViewportSize({width:2560,height:1800});
+ const wire=frames(page),queue:(string|Buffer)[]=[];let holdPane='',holding=false,heldSequence='',release=()=>{};
+ await page.routeWebSocket('**/api/v1/ws',route=>{
+  const server=route.connectToServer();route.onMessage(message=>server.send(message));
+  server.onMessage(message=>{const value=JSON.parse(String(message));if(holdPane&&value.event==='terminal_commit'&&value.pane_id===holdPane){holding=true;heldSequence=String(value.sequence);}if(holding)queue.push(message);else route.send(message);});
+  release=()=>{holdPane='';holding=false;for(const message of queue.splice(0))route.send(message);};
+ });
+ const programs:string[]=[];
+ for(let index=0;index<65;index++){
+  const marker=`PANE_${String(index).padStart(2,'0')}`,program=join(soda.project,`terminal-${index}.py`);
+  await writeFile(program,`#!/usr/bin/python3\nimport os,tty\ntty.setraw(0)\nmarker=b'${marker}'\nos.write(1,marker+b'_READY\\r\\n')\nwhile True:\n value=os.read(0,8192)\n if not value:break\n os.write(1,b'\\r\\n'+marker+b'_INPUT_'+value+b'\\r\\n')\n`,{mode:0o700});programs.push(program);
+ }
+ await login(page,soda);await create(page,soda,programs[0]!);
+ const first=(await state(page,soda)).snapshot.workspaces[0]!,tab=first.tabs[0]!,panes=[{id:tab.panes[0]!.id,index:0}],leaves=[{id:panes[0]!.id,depth:0}];
+ async function edit(body:unknown){const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:body});expect(response.status()).toBe(200);return response.json();}
+ const pane=(id:string)=>page.locator(`.pane-surface[data-pane-id="${id}"]`);
+ async function observed(count:number){
+  await expect(page.locator('.pane-surface')).toHaveCount(count);await expect(page.locator('.pane-surface .terminal-host[aria-busy=false]')).toHaveCount(count,{timeout:15000});
+  for(const item of panes)await expect(pane(item.id).locator('.xterm-accessibility-tree')).toContainText(`PANE_${String(item.index).padStart(2,'0')}_READY`);
+  const visible=await page.locator('.pane-surface').evaluateAll(elements=>elements.every(element=>{const box=element.getBoundingClientRect();return box.width>=179&&box.height>=119&&box.left>=0&&box.top>=0&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1;}));expect(visible).toBe(true);
+  expect(new Set(wire.received.filter(frame=>frame.event==='terminal_commit').map(frame=>frame.pane_id)).size).toBe(count);await expect(page.getByRole('status')).toHaveText('接続済み');
+ }
+ for(let index=1;index<64;index++){
+  const leaf=leaves.shift()!;
+  const result=await edit({op:'split_pane',pane_id:leaf.id,direction:leaf.depth%2===0?'right':'down',ratio:0.5,cwd:soda.project,shell:programs[index]});
+  panes.push({id:result.pane_id,index});leaves.push({id:leaf.id,depth:leaf.depth+1},{id:result.pane_id,depth:leaf.depth+1});
+  if([9,32,64].includes(panes.length)){await observed(panes.length);await page.screenshot({path:info.outputPath(`panes-${panes.length}.png`)});}
+ }
+ // The native limit includes every tab. After exercising one 64-pane layout,
+ // reserve one of those slots for another tab and retain 63 observed panes.
+ const removed=panes[1]!;await edit({op:'close_pane',pane_id:removed.id});await expect(pane(removed.id)).toHaveCount(0);panes.splice(1,1);
+ const other=await edit({op:'add_tab',workspace_id:first.id,cwd:soda.project,shell:programs[64]});
+ const otherTab=page.locator(`#tab-${other.tab_id}`);await expect(otherTab).toBeVisible();await expect(page.locator('.pane-surface')).toHaveCount(63);
+ const tail=panes.at(-1)!,tailStatus=await status(page,soda,tail.id),connection=String(wire.received.find(frame=>frame.event==='welcome')!.connection_id);
+ const oldRun=(await status(page,soda,panes[0]!.id)).run_id,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+ holdPane=tail.id;
+ const response=await page.request.post(soda.url+`/api/v1/panes/${tail.id}/input`,{data:Buffer.from('X'),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':tailStatus.run_id!}});expect(response.status()).toBe(202);
+ await expect.poll(()=>holding).toBe(true);await expect.poll(()=>wire.received.some(frame=>frame.event==='terminal_begin'&&frame.pane_id===tail.id&&frame.sequence===heldSequence)).toBe(true);
+ const before=wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length;
+ await otherTab.click();await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length).toBeGreaterThan(before);
+ expect((wire.sent.filter(frame=>frame.method==='pane_unsubscribe')[before]!.params as {pane_id:string}).pane_id).toBe(tail.id);
+ release();
+ await expect(output(page)).toContainText('PANE_64_READY',{timeout:15000});await expect(page.locator('.pane-surface')).toHaveCount(1);await expect(page.getByRole('status')).toHaveText('接続済み');
+ expect(wire.sent.filter(frame=>frame.method==='pane_unsubscribe').slice(before)).toHaveLength(63);expect(wire.received.filter(frame=>frame.event==='welcome')).toHaveLength(welcomes);
+ expect((await status(page,soda,tail.id)).status).toBe('running');expect((await status(page,soda,panes[0]!.id)).run_id).toBe(oldRun);
+ await input(page).click();await input(page).press('q');await expect(output(page)).toContainText('PANE_64_INPUT_q');expect((wire.sent.filter(frame=>frame.method==='pane_input').at(-1)!.params as {pane_id:string}).pane_id).toBe(other.pane_id);
+});
+
+test('a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);const old=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();
+ const fresh=(await state(page,soda)).snapshot.workspaces[0]!.tabs[1]!,pane=fresh.panes[0]!.id,oldTab=page.locator(`#tab-${old.id}`),freshTab=page.locator(`#tab-${fresh.id}`);
+ await oldTab.click();await expect(activePane(page)).toHaveAttribute('data-pane-id',old.panes[0]!.id);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');
+ let release=()=>{},held=false;
+ await page.route(`**/api/v1/panes/${pane}/status`,async route=>{const response=await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({response}).catch(()=>{});});
+ await page.locator('.workspace-group button').filter({hasText:pane.slice(0,8)}).click();await expect.poll(()=>held).toBe(true);
+ await tabTo(page,freshTab);await page.keyboard.press('Home');await expect(oldTab).toBeFocused();
+ release();await expect(activePane(page)).toHaveAttribute('data-pane-id',pane);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');await expect(oldTab).toBeFocused();
+ await activePane(page).getByRole('button',{name:`端末 ${pane.slice(0,8)} を選択`,exact:true}).click();await expect(input(page)).toBeFocused();await command(page,"printf 'FOCUS_INTENT_OK\\n'",'FOCUS_INTENT_OK');
+});
+
+test('a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe',async({page,soda})=>{
+ const wire=frames(page),queue:(string|Buffer)[]=[];let holdPane='',holding=false,releaseWS=()=>{};
+ await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{const value=JSON.parse(String(message));if(value.event==='terminal_commit'&&value.pane_id===holdPane)holding=true;if(holding)queue.push(message);else route.send(message);});releaseWS=()=>{holding=false;holdPane='';for(const message of queue.splice(0))route.send(message);};});
+ await login(page,soda);await create(page,soda);const first=(await state(page,soda)).snapshot.workspaces[0]!,pane=first.tabs[0]!.panes[0]!.id;
+ async function edit(data:unknown){const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data});expect(response.status()).toBe(200);return response.json();}
+ const other=await edit({op:'add_tab',workspace_id:first.id,cwd:soda.project,shell:'/bin/sh'}),otherTab=page.locator(`#tab-${other.tab_id}`);await expect(otherTab).toBeVisible();
+ let statusHeld=false,aborted=false,releaseStatus=()=>{};
+ const isAdded=(url:string)=>url.includes('/api/v1/panes/')&&url.endsWith('/status')&&!url.includes(pane)&&!url.includes(other.pane_id);
+ page.on('requestfailed',request=>{if(isAdded(request.url()))aborted=true;});
+ await page.route('**/api/v1/panes/*/status',async route=>{if(!isAdded(route.request().url())){await route.continue();return;}const response=await route.fetch();statusHeld=true;await new Promise<void>(resolve=>{releaseStatus=resolve;});await route.fulfill({response}).catch(()=>{});});
+ await edit({op:'split_pane',pane_id:pane,direction:'right',ratio:0.5,cwd:soda.project,shell:'/bin/sh'});await expect.poll(()=>statusHeld).toBe(true);await expect(page.locator('.pane-surface')).toHaveCount(2);
+ holdPane=pane;const current=await status(page,soda,pane),connection=String(wire.received.find(frame=>frame.event==='welcome')!.connection_id);
+ const response=await page.request.post(soda.url+`/api/v1/panes/${pane}/input`,{data:Buffer.from("printf 'STATUS_CANCEL\\n'\n"),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':current.run_id!}});expect(response.status()).toBe(202);await expect.poll(()=>holding).toBe(true);
+ const count=wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+ try{
+  await otherTab.click();await expect.poll(()=>aborted).toBe(true);await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length).toBeGreaterThan(count);
+  expect((wire.sent.filter(frame=>frame.method==='pane_unsubscribe')[count]!.params as {pane_id:string}).pane_id).toBe(pane);releaseWS();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id',other.pane_id);await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy','false');
+  expect(wire.received.filter(frame=>frame.event==='welcome')).toHaveLength(welcomes);await input(page).click();await command(page,"printf 'UNBLOCKED_OTHER\\n'",'UNBLOCKED_OTHER');
+ }finally{releaseStatus();releaseWS();}
+});
+
+test('pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection',async({page,soda},info)=>{
+ const programs:string[]=[];
+ for(let index=0;index<2;index++){const program=join(soda.project,`input-${index}.py`);await writeFile(program,`#!/usr/bin/python3\nimport os,tty\ntty.setraw(0)\nos.write(1,b'\\x1b[?2004h\\x1b[?1000h\\x1b[?1006hINPUT_${index}_READY\\r\\n')\nwhile True:\n value=os.read(0,8192)\n if not value:break\n os.write(1,b'\\r\\nOUT_'+value.hex().encode()+b'\\r\\n')\n`,{mode:0o700});programs.push(program);}
+ const wire=frames(page);await login(page,soda);await create(page,soda,programs[0]!);const first=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id;
+ await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByLabel('起動するプログラム').fill(programs[1]!);await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();await expect(output(page)).toContainText('INPUT_1_READY');
+ const second=(await activePane(page).getAttribute('data-pane-id'))!,one=page.locator(`.pane-surface[data-pane-id="${first}"]`),screen=(await one.locator('.xterm-screen').boundingBox())!,before=wire.sent.filter(frame=>frame.method==='pane_input').length;
+ await page.mouse.click(screen.x+25,screen.y+18);await expect(activePane(page)).toHaveAttribute('data-pane-id',first);await expect(input(page)).toBeFocused();
+ await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_input').length).toBeGreaterThan(before);
+ const mouse=wire.sent.filter(frame=>frame.method==='pane_input').slice(before);expect(mouse.every(frame=>(frame.params as {pane_id:string}).pane_id===first)).toBe(true);expect(Buffer.concat(mouse.map(frame=>Buffer.from((frame.params as {data_base64:string}).data_base64,'base64url'))).toString('utf8')).toMatch(/\x1b\[<0;\d+;\d+M/);
+ const paste=async(text:string)=>input(page).evaluate((element,text)=>{const data=new DataTransfer();data.setData('text/plain',text);element.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);
+ await paste('FIRST_PASTE');await expect(output(page)).toContainText(Buffer.from('\x1b[200~FIRST_PASTE\x1b[201~').toString('hex'));
+ async function edit(data:unknown){const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data});expect(response.status()).toBe(200);}
+ await edit({op:'focus_pane',pane_id:second});await expect.poll(()=>wire.received.some(frame=>frame.event==='state_changed'&&(frame.state as Document).snapshot.focus?.pane_id===second)).toBe(true);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await expect(activePane(page)).toHaveAttribute('data-pane-id',first);await expect(input(page)).toBeFocused();
+ await edit({op:'zoom_pane',pane_id:second,enabled:true});await expect(page.locator('.pane-surface')).toHaveCount(1);await expect(activePane(page)).toHaveAttribute('data-pane-id',second);await expect(page.getByRole('alert')).toContainText('入力先を確認');expect(await input(page).evaluate(element=>element===document.activeElement)).toBe(false);
+ const noInput=wire.sent.filter(frame=>frame.method==='pane_input').length;await page.keyboard.type('MUST_NOT_ENTER');expect(wire.sent.filter(frame=>frame.method==='pane_input')).toHaveLength(noInput);
+ await input(page).click();await paste('SECOND');await expect(output(page)).toContainText(Buffer.from('\x1b[200~SECOND\x1b[201~').toString('hex'));expect((wire.sent.filter(frame=>frame.method==='pane_input').at(-1)!.params as {pane_id:string}).pane_id).toBe(second);
+ await page.setViewportSize({width:390,height:728});await page.getByRole('button',{name:'分割表示に戻す',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(2);await expect(page.locator('.terminal-host[aria-busy=false]')).toHaveCount(2);
+ await expect(page.getByRole('button',{name:'拡大',exact:true})).toBeFocused();
+ const keyboardBefore=wire.sent.filter(frame=>frame.method==='pane_input').length;
+ await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');const selector=page.getByLabel('このタブの入力先');await expect(selector).toBeFocused();await page.keyboard.press('Home');await expect(activePane(page)).toHaveAttribute('data-pane-id',first);await expect(selector).toBeFocused();await page.keyboard.press('End');await expect(activePane(page)).toHaveAttribute('data-pane-id',second);await expect(selector).toBeFocused();expect(wire.sent.filter(frame=>frame.method==='pane_input')).toHaveLength(keyboardBefore);
+ await expect.poll(()=>page.locator('.pane-surface').evaluateAll(panes=>panes.every(pane=>{const host=pane.querySelector('.terminal-host')!.getBoundingClientRect(),screen=pane.querySelector('.xterm-screen')!.getBoundingClientRect();return screen.right<=host.right+1&&screen.bottom<=host.bottom+1;}))).toBe(true);expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('multipane-narrow.png')});
+});
+
+test('a delayed zoom reply keeps a later keyboard focus on an inactive tab',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);const original=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();
+ const selected=(await state(page,soda)).snapshot.workspaces[0]!.tabs[1]!;
+ await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動'}).click();await expect(input(page)).toBeFocused();
+ let held=false,release=()=>{};
+ await page.route('**/api/v1/workspace-operations',async route=>{if((route.request().postDataJSON() as {op:string}).op!=='zoom_pane'){await route.continue();return;}const response=await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({response});});
+ await page.getByRole('button',{name:'拡大',exact:true}).click();await expect.poll(()=>held).toBe(true);await expect(page.locator('.pane-surface')).toHaveCount(1);
+ const selectedTab=page.locator(`#tab-${selected.id}`),originalTab=page.locator(`#tab-${original.id}`);
+ await tabTo(page,selectedTab);await page.keyboard.press('Home');await expect(originalTab).toBeFocused();release();await expect(page.getByRole('button',{name:'分割表示に戻す',exact:true})).toBeEnabled();await expect(originalTab).toBeFocused();await expect(selectedTab).toHaveAttribute('aria-selected','true');
+});

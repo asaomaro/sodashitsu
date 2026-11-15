@@ -168,8 +168,9 @@ export class Client {
       } else this.lost(epoch);
     }
   }
-  private protocol(_error: unknown): void {
-    this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('protocol_error'); this.hooks.notice('protocol_error');
+  private protocol(error: unknown): void {
+    this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('protocol_error');
+    this.hooks.notice(error instanceof OperationError && error.code === 'observation_limit' ? 'observation_limit' : 'protocol_error');
   }
   private lost(epoch: number): void {
     if (epoch !== this.epoch || this.stopped) return;
@@ -213,7 +214,7 @@ export class Client {
     // A logical retained-payload budget; not a claim about the JS engine's heap.
     let retained = 0; for (const item of this.entries.values()) retained += item.model.retainedBytes;
     if (retained > 64 * 1024 * 1024) {
-      this.hooks.notice('observation_limit'); throw new ProtocolError();
+      throw new OperationError('observation_limit');
     }
     if (snapshot) {
       let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean;

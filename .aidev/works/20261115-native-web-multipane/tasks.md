@@ -1,7 +1,7 @@
 # タスク: 複数ペイン
 
 ## 方針 / 順序
-4task直列、T1→T2→T3→T4。serverとfrontendの共同結線が必要で30product files未満、subtask化しない。root実装、T1–T3重要taskcheck、test/doc主体T4はcrossへ。全体fresh finalは省略しない。各taskをlocal commit、pushは親全task後のみ。正式性能/3OSを本leafで完了扱いしない。
+4task直列、T1→T2→T3→T4。serverとfrontendの共同結線が必要で30product files未満、subtask化しない。root実装、T1–T3重要taskcheck。T4は当初test/doc主体だったがzoom focus回帰修正を含むため重要taskcheckも実施する（D8）。全体fresh finalは省略しない。各taskをlocal commit、pushは親全task後のみ。正式性能/3OSを本leafで完了扱いしない。
 
 ## チェックリスト
 - [x] T1: 64購読・接続全体1transaction・round-robinをserverへ実装
@@ -19,11 +19,11 @@
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: type/unit/build/既存19browser、DOM枠/active/key、status/paint待ちfocus、preview取消/保存、close確認race維持。重要taskcheck後local commit。
-- [ ] T4: 実多数pane/相互作用検証と利用者文書
-  対象: `web/tests/browser.spec.ts` とfixture helper、必要なら新規multipane browser spec、`docs/` current Web利用文書、本work test-result/evidence
+- [x] T4: 実多数pane/相互作用検証と利用者文書
+  対象: `web/tests/browser.spec.ts` とfixture helper、必要なら新規multipane browser spec、`web/src/App.vue::zoom`の完了後UI focus復帰、`web/src/client.ts::protocol`の観測上限理由保持、`web/tests/client.test.ts`と`crates/server/tests/terminal_stream.rs`のreadiness条件、`docs/` current Web利用文書、本work test-result/evidence
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-  検証: 1/9/32実PTY DOM、64boundary実結線、keyboard/mouse/paste/IME/size/zoom/tab/reconnect/focus races、390px/desktop screenshotをroot目視。修正を生んだcaseはfix-only負対照/実build/厳密復元。test/docのみcrossで点検、local commit。
+  検証: 1/9/32実PTY DOM、64boundary実結線、keyboard/mouse/paste/IME/size/zoom/tab/reconnect/focus races、390px/desktop screenshotをroot目視。修正を生んだcaseはfix-only負対照/実build/厳密復元。zoom focus回帰修正が必要になったためT4も重要taskcheck、続いてcross、local commit。
 
 ## 全体ゲート
 crossはorigin pane/run・render-before-ACK・hidden解放・focus intent・budgetを横断点検。scoped final unit/build/browserを重複計上せず記録、committed外部worktreeの独立targetで17smokes（config exact復元）、fresh context finalと必要な再review、verify strict、親T6の残scope更新。leaf deliver後も次taskへ継続。

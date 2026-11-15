@@ -26,7 +26,7 @@ server runtime/ws.rsとlive test、web client/protocol/App/TerminalPane、新規
 - PaneLayoutはnative treeを再帰的に座標へ射影し、同じDOM親のUUID keyed leafとseparatorで描画する。rightは左右、downは上下。各leaf PaneViewに見出しbutton・状態・入力先印。mouse/focusinはそのpaneをactiveにし、背景出力は無関係。selectorは入力先選択のまま全paneを表示。
 - 最小leaf幅180px/高120px、深いtreeは外側scrollで到達可。390pxで操作欄を失わずzoomで1paneを使える。pane幅/高さから各terminalをfit。比率は各branchの割当寸法へ反映しmin-size時の実寸拘束を許す。
 - separatorはfocusable role separator、orientation/value/name/controls（first subtree DOM ID）。pointerdownでcapture、moveはpreview、pointerupで1回resize_split保存。Escape/pointercancelはpreview取消。矢印は2%刻みpreview、Home/Endは5/95%、Enterで1回確定、Escape/blurで取消。保存pending中は二重操作禁止。remote ratio変更/対象消失はpreview取消、replyはfocusを動かさない。既存ratioが5–95外でも表示を勝手に保存し直さず、編集時のみ5–95へ制限。
-- 選択paneの専用「拡大」「分割表示に戻す」buttonでzoom_pane保存、対象UUID固定。操作結果からのfocus強制なし。既存create/rename/close modalと確認集合照合は維持する。
+- 選択paneの専用「拡大」「分割表示に戻す」buttonでzoom_pane保存、対象UUID固定。操作結果で端末へfocusを強制しない。native zoom buttonはpendingでfocusが外れた場合、同selection/focus intentのままなら元buttonへ戻す。別UI focusや選択は奪わない（D8）。既存create/rename/close modalと確認集合照合は維持する。
 - ローカル選択をdomainのfocus-only変更で更新しない。remote zoomでactiveがhiddenなら、visible zoom paneを選択し通知しautoFocus false、未送信旧入力を破棄。新しい端末に勝手にキーを流さずexplicit textarea focusが必要。local選択hidden paneは必要ならzoom解除を単発要求し成功/反映後選ぶ（失敗時は元可視状態）。
 
 ## フォーカス / 異常系

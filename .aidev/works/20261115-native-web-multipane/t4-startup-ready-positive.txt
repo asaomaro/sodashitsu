@@ -1,0 +1,17 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.58s
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/9e6711bfb7bb1626/out/terminal_stream-9e6711bfb7bb1626)
+
+running 9 tests
+test client_close_handshake_is_completed_before_connection_capability_is_released ... ok
+test current_ws_controls_keep_their_small_limit_when_raw_input_has_a_larger_frame_budget ... ok
+test a_valid_session_cannot_use_another_sessions_live_connection_capability ... ok
+test current_ws_input_uses_the_live_connection_and_native_run_and_rejects_bad_payloads ... ok
+test native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_adopting_a_child ... ok
+test continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof ... ok
+test reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs ... ok
+test unacknowledged_display_is_bounded_and_closed_while_another_client_and_pty_continue ... ok
+test subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_not_stop_children ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.14s
+

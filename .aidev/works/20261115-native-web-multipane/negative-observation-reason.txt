@@ -1,0 +1,25 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (38 tests | 1 failed | 37 skipped) 30ms
+   × enforces the aggregate model budget and inhibits input before acknowledging more data 29ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > enforces the aggregate model budget and inhibits input before acknowledging more data
+AssertionError: expected 'protocol_error' to be 'observation_limit' // Object.is equality
+
+Expected: "observation_limit"
+Received: "protocol_error"
+
+ ❯ tests/client.test.ts:286:121
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 37 skipped (38)
+   Start at  01:38:19
+   Duration  321ms (transform 68%, tests 20%, import 10%, worker 2%)
+

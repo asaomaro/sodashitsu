@@ -1,0 +1,43 @@
+$ playwright test --grep 'delayed zoom reply'
+
+Running 1 test using 1 worker
+
+(node:2835429) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+  1) tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('#tab-fd66c3c9-2de2-44d0-8ea9-354a8acad874')
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('#tab-fd66c3c9-2de2-44d0-8ea9-354a8acad874') with timeout 8000ms
+      - waiting for locator('#tab-fd66c3c9-2de2-44d0-8ea9-354a8acad874')
+        20 × locator resolved to <button role="tab" type="button" tabindex="-1" aria-selected="false" id="tab-fd66c3c9-2de2-44d0-8ea9-354a8acad874" aria-controls="panel-fd66c3c9-2de2-44d0-8ea9-354a8acad874">…</button>
+           - unexpected value "inactive"
+
+
+      449 |  await page.getByRole('button',{name:'拡大',exact:true}).click();await expect.poll(()=>held).toBe(true);await expect(page.locator('.pane-surface')).toHaveCount(1);
+      450 |  const selectedTab=page.locator(`#tab-${selected.id}`),originalTab=page.locator(`#tab-${original.id}`);
+    > 451 |  await tabTo(page,selectedTab);await page.keyboard.press('Home');await expect(originalTab).toBeFocused();release();await expect(page.getByRole('button',{name:'分割表示に戻す',exact:true})).toBeEnabled();await expect(originalTab).toBeFocused();await expect(selectedTab).toHaveAttribute('aria-selected','true');
+          |                                                                                                                                                                                                                               ^
+      452 | });
+      453 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:451:223
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-a-delayed-zoom-rep-41f58-rd-focus-on-an-inactive-tab/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-a-delayed-zoom-rep-41f58-rd-focus-on-an-inactive-tab/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab 
+[ELIFECYCLE] Command failed with exit code 1.

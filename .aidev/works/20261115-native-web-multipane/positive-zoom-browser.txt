@@ -1,0 +1,11 @@
+$ playwright test --grep 'pane mouse and paste|delayed zoom reply'
+
+Running 2 tests using 1 worker
+
+(node:2851613) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[2/2] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+  2 passed (6.4s)

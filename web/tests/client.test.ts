@@ -283,7 +283,7 @@ it('fails closed when a visible renderer disappears instead of ACKing a nonexist
 it('enforces the aggregate model budget and inhibits input before acknowledging more data',async()=>{
  const f=fixture();await f.ready();const socket=multi(f);
  const budget=vi.spyOn(TerminalModel.prototype,'retainedBytes','get').mockReturnValue(65*1024*1024);
- try{await f.c.view([P],P).catch(()=>{});await tick();expect(f.c.phase).toBe('protocol_error');expect(f.notices).toContain('observation_limit');expect(()=>f.c.input(P,new Uint8Array([1]))).toThrow(OperationError);expect(socket.sent.some(v=>v.method==='pane_ack')).toBe(false);}finally{budget.mockRestore();}
+ try{await f.c.view([P],P).catch(()=>{});await tick();expect(f.c.phase).toBe('protocol_error');expect(f.notices.at(-1)).toBe('observation_limit');expect(()=>f.c.input(P,new Uint8Array([1]))).toThrow(OperationError);expect(socket.sent.some(v=>v.method==='pane_ack')).toBe(false);}finally{budget.mockRestore();}
 });
 it('times out a stalled visible paint without an ACK or accepting input',async()=>{
  vi.useFakeTimers();const f=fixture();await f.ready();const socket=multi(f);

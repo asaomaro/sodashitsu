@@ -1,0 +1,44 @@
+$ playwright test --grep 'pane mouse and paste'
+
+Running 1 test using 1 worker
+
+(node:2820006) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+  1) tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: '拡大', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: '拡大', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '拡大', exact: true })
+        20 × locator resolved to <button class="quiet">拡大</button>
+           - unexpected value "inactive"
+
+
+      434 |  await input(page).click();await paste('SECOND');await expect(output(page)).toContainText(Buffer.from('\x1b[200~SECOND\x1b[201~').toString('hex'));expect((wire.sent.filter(frame=>frame.method==='pane_input').at(-1)!.params as {pane_id:string}).pane_id).toBe(second);
+      435 |  await page.setViewportSize({width:390,height:728});await page.getByRole('button',{name:'分割表示に戻す',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(2);await expect(page.locator('.terminal-host[aria-busy=false]')).toHaveCount(2);
+    > 436 |  await expect(page.getByRole('button',{name:'拡大',exact:true})).toBeFocused();
+          |                                                                ^
+      437 |  const keyboardBefore=wire.sent.filter(frame=>frame.method==='pane_input').length;
+      438 |  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');const selector=page.getByLabel('このタブの入力先');await expect(selector).toBeFocused();await page.keyboard.press('Home');await expect(activePane(page)).toHaveAttribute('data-pane-id',first);await expect(selector).toBeFocused();await page.keyboard.press('End');await expect(activePane(page)).toHaveAttribute('data-pane-id',second);await expect(selector).toBeFocused();expect(wire.sent.filter(frame=>frame.method==='pane_input')).toHaveLength(keyboardBefore);
+      439 |  expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('multipane-narrow.png')});
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:436:64
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-pane-mouse-and-pas-53cd5-d-narrow-keyboard-selection/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-pane-mouse-and-pas-53cd5-d-narrow-keyboard-selection/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection 
+[ELIFECYCLE] Command failed with exit code 1.

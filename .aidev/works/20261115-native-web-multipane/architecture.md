@@ -51,4 +51,4 @@ view変更時entryをdrainするので受信済み古frameを新modelへ渡さ�
 one connection/transactionはqueue増殖と64×paint期限累積を防ぐ。1個の遅いpaneが接続を期限切れにする制約は明示し、timeoutで全入力を止める。perPane WSはconnection上限と常駐資源、全64controlenqueueはqueue上限のため不採用。state保存/認証/close集合は既存ownerが唯一の正典。
 
 ## tasksへの申し送り
-T1 server配信+integration、T2 Client/model/budget/resize+unit、T3 Vue/layout/focus+unit/既存browser追随、T4 9/32/64実結線・keyboard/mouse/race/docs。T1–T3重要taskcheck、T4 test/docはcross。全体fresh final/external committed smokeを別途必須。入力のorigin pane/run、hidden解放、render-before-ACK、focus intentをcrossで横断点検する。
+T1 server配信+integration、T2 Client/model/budget/resize+unit、T3 Vue/layout/focus+unit/既存browser追随、T4 9/32/64実結線・keyboard/mouse/race/docs。T1–T3重要taskcheck。T4もzoom focus回帰修正を含むため重要taskcheckへ変更（D8）、続いてcross。全体fresh final/external committed smokeを別途必須。入力のorigin pane/run、hidden解放、render-before-ACK、focus intentをcrossで横断点検する。

@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {
+      "case": "zoom-restore",
+      "negative_exit": 1,
+      "fixed_sha256": "3348c9128e15f6a697258212e7ccda22337c30c53ee62145fc239d0b0e10b6e5",
+      "baseline_sha256": "810434bc68ee8f10bab3196b33ab1404aaa9a241daa8983f55aba7a26c0bbc7b",
+      "restored_sha256": "3348c9128e15f6a697258212e7ccda22337c30c53ee62145fc239d0b0e10b6e5"
+    },
+    {
+      "case": "zoom-attention",
+      "negative_exit": 1,
+      "fixed_sha256": "3348c9128e15f6a697258212e7ccda22337c30c53ee62145fc239d0b0e10b6e5",
+      "baseline_sha256": "8805fe0281b2c3d0147b0e139e60d97dc27d9c18d6336dafa9603607897507ab",
+      "restored_sha256": "3348c9128e15f6a697258212e7ccda22337c30c53ee62145fc239d0b0e10b6e5"
+    }
+  ],
+  "assets_before": {
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.js": "964a7b55fd499b5383ee9d33769bb5d83b1beb108017ddb08e9239357f3d6578",
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.css": "dadf23426ded257347054d07b7aba16d01d82f2a54016e65831bb229354728ba",
+    "/workspaces/sodashiitsu-rust/web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+  },
+  "assets_restored": {
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.js": "964a7b55fd499b5383ee9d33769bb5d83b1beb108017ddb08e9239357f3d6578",
+    "/workspaces/sodashiitsu-rust/web/dist/assets/app.css": "dadf23426ded257347054d07b7aba16d01d82f2a54016e65831bb229354728ba",
+    "/workspaces/sodashiitsu-rust/web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+  }
+}

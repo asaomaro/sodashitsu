@@ -1,0 +1,11 @@
+$ playwright test --grep 'delayed pane status|hidden status HTTP'
+
+Running 2 tests using 1 worker
+
+(node:2814840) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:383:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[2/2] tests/browser.spec.ts:396:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+  2 passed (6.9s)

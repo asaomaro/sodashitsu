@@ -1,0 +1,34 @@
+$ playwright test
+
+Running 25 tests using 1 worker
+
+(node:2854971) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/25] tests/browser.spec.ts:40:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/25] tests/browser.spec.ts:66:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/25] tests/browser.spec.ts:78:1 › network reconnect gets a new connection and never replays an old input batch
+[4/25] tests/browser.spec.ts:87:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/25] tests/browser.spec.ts:96:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/25] tests/browser.spec.ts:103:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/25] tests/browser.spec.ts:142:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/25] tests/browser.spec.ts:149:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/25] tests/browser.spec.ts:159:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/25] tests/browser.spec.ts:168:1 › malformed native wide-cell layout closes without rendering or ACK
+[11/25] tests/browser.spec.ts:177:1 › workspace tabs add, split, name, reorder and close real panes
+[12/25] tests/browser.spec.ts:199:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[13/25] tests/browser.spec.ts:212:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[14/25] tests/browser.spec.ts:223:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[15/25] tests/browser.spec.ts:237:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[16/25] tests/browser.spec.ts:250:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[17/25] tests/browser.spec.ts:259:1 › closing a tab rechecks a changed confirmation set before sending any close
+[18/25] tests/browser.spec.ts:270:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[19/25] tests/browser.spec.ts:284:1 › a delayed native close event cannot clear a newly reopened confirmation
+[20/25] tests/browser.spec.ts:292:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[21/25] tests/browser.spec.ts:334:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[22/25] tests/browser.spec.ts:383:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[23/25] tests/browser.spec.ts:396:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[24/25] tests/browser.spec.ts:418:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[25/25] tests/browser.spec.ts:442:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+  25 passed (2.0m)
