@@ -1,0 +1,4 @@
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.93s

@@ -130,3 +130,5 @@ web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
 .aidev/works/20261115-native-web-shell/research/external-smoke.txt -text whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261115-native-web-shell/test-result.md whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261115-native-web-shell/research/*wide*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+
+.aidev/works/20261115-native-workspace-operations/research/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

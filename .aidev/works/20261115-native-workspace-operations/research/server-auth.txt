@@ -1,0 +1,105 @@
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling getrandom v0.3.4
+   Compiling tokio v1.54.1
+   Compiling rand_core v0.9.5
+   Compiling rand_chacha v0.9.0
+   Compiling rand v0.9.5
+   Compiling tungstenite v0.29.0
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tokio-tungstenite v0.29.0
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.21
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/00d1db0246daa476/out/sodashitsu_server-00d1db0246daa476)
+
+running 3 tests
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/f6f09f9f5c512232/out/auth_lifecycle-f6f09f9f5c512232)
+
+running 17 tests
+test failed_logout_still_notifies_invalidated_session ... ok
+test invalid_storage_never_creates_fresh_auth ... ok
+test failed_rotation_stays_closed_until_a_successful_rotation ... ok
+test queue_bound_rejects_without_revoking_and_shutdown_drains ... ok
+test reset_accepted_before_load_cannot_restore_old_authority ... ok
+test queued_rotations_never_reactivate_between_saves ... ok
+test reply_consumption_and_input_rejection_are_explicit ... ok
+test native_restart_touch_expiry_and_secret_non_disclosure ... ok
+test runtime_abort_active_reset_notifies ... ok
+test runtime_abort_active_logout_notifies ... ok
+test runtime_abort_queued_reset_notifies ... ok
+test accepted_work_drains_after_all_callers_drop ... ok
+test dropped_reset_ticket_still_saves_and_revokes ... ok
+test runtime_shutdown_invalidates_loaded_authority ... ok
+test sink_panic_fails_service_closed ... ok
+test reset_admission_revokes_during_older_save_and_keeps_write_order ... ok
+test native_session_limit_and_generation_fence ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/7936521ef37bbd21/out/auth_values-7936521ef37bbd21)
+
+running 6 tests
+test canonical_secret_verifier_and_redaction ... ok
+test cookies_use_only_canonical_current_credentials ... ok
+test uninitialized_credential_rejects_record_even_null_in_either_key_order ... ok
+test invalid_schema_version_unknown_fields_and_records_are_rejected ... ok
+test native_schema_roundtrip_and_required_fields ... ok
+test storage_limits_and_exact_verifier_width ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/binary_args.rs (target/debug/build/sodashitsu-server/0d904a38e2023d04/out/binary_args-0d904a38e2023d04)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/449ec817f9a9406b/out/panes-449ec817f9a9406b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/7b7124c0fa3f2d18/out/runtime-7b7124c0fa3f2d18)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/0db222f4d81815b4/out/terminal_stream-0db222f4d81815b4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/25deb3d45324494d/out/tls-25deb3d45324494d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/topology.rs (target/debug/build/sodashitsu-server/bd44f26df8315b39/out/topology-bd44f26df8315b39)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

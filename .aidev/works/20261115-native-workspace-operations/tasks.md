@@ -13,7 +13,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6
   点検: taskcheck。process/保存/認証/取消。検証後local commit。
-- [ ] T3: 実HTTP/WS/PTY/再起動受入、current API文書とsmoke/進捗同期
+- [x] T3: 実HTTP/WS/PTY/再起動受入、current API文書とsmoke/進捗同期
   対象: `crates/server/tests/topology.rs`（追加）, `tests/common/mod.rs`, `scripts/smoke`, `docs/server-runtime.md`, `docs/migration/progress.md`, 親tasks; research A4（実在はtests/panes.rs/terminal_stream.rsと確認済）
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6

@@ -162,3 +162,33 @@ Vue/TUIのcurrent描画adapter、画像/IME/clipboardの全機能、正式OS/製
 ## ブラウザ画面
 
 readyのURLからRustに埋め込まれたVue画面を利用できる。現在の対応範囲、ログイン、ワークスペースと端末の操作、入力・再接続、ビルド・試験は[ブラウザ画面](web.md)を参照する。配信は固定のpublic asset whitelistのみで、任意パスのファイルを公開しない。
+
+
+## タブとペイン構造の操作
+
+認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。
+
+| op | 必須field（op以外） | 成功body |
+|---|---|---|
+| add_tab | workspace_id, cwd, shell | {tab_id,pane_id} |
+| split_pane | pane_id, direction, ratio, cwd, shell | {pane_id,split_id} |
+| close_pane | pane_id | {closed:true} |
+| close_tab | tab_id | {closed:true} |
+| focus_pane | pane_id | {updated:true} |
+| rename_tab | tab_id, label | {updated:true} |
+| rename_pane | pane_id, label（stringかnull） | {updated:true} |
+| move_tab | tab_id, before_id（UUIDかnull） | {updated:true} |
+| resize_split | split_id, ratio | {updated:true} |
+| zoom_pane | pane_id, enabled（bool） | {updated:true} |
+
+追加のcwd/shellは4KiB以下の絶対パスを明示する。新タブは末尾、新分割は元paneがfirst・新paneがsecond。directionはright/down、ratioはfirstの割合（0より大きく1より小さい有限数）。新paneへ焦点が移り、分割では拡大を解除する。起動失敗では構造を保存せず、保存失敗では生成した子を回収する。現在64paneまで（設定済みで未起動のpaneを含む）。木の深さ16/文書4MiB等のdomain予算も適用する。
+
+closeは対象PTYを回収してから構造削除を保存する。最後のpane→tab→workspaceは連鎖して閉じ、空sessionから暗黙に端末を再生成しない。splitが不要になったら兄弟を昇格し残存UUIDを保つ。focused paneを消したら同tabの木の先頭、active tabを消したら同workspaceの先頭tabへ。背景操作で他workspaceのglobal focusは移さず、focused workspaceが消えたらglobal focusはnull。
+
+move_tabは同workspaceの現行before_id直前へ移動、nullなら末尾。自身/他workspace/消えたanchorは拒否し、古い一括tab配列で他操作を上書きしない。labelはNUL禁止、domain上限16KiB（HTTP bodyは8KiB）。focus_paneはworkspace/tab/paneの焦点を揃え、別paneの拡大を解除。zoom_paneを有効にすると対象へ焦点、無効は対象自身が拡大中のときだけ解除する。
+
+構造操作はworkspace削除同様に認証済みの明示intentで、run/CIDを要求しない。個別PTYの入力・resize・stopは従来のconnection/run fenceを維持する。受理後の呼び出し側切断は操作を取り消さない。timeout等で結果が不明なら再接続後state/statusを確認し、自動再送しない。
+
+不正shape/UUID/比率/名前は400、対象/anchor不存在404、容量429、起動/保存失敗503。保存失敗は既存のfault停止へ移り、新mutationを拒否する。削除の保存に失敗した場合は旧構造を公開したまま、対象PTYは既に停止している場合がある。成功を偽らずshutdownで回収を完了する。通常再起動は保存された同UUID/構造を読み、paneはnot_running、明示startで新runを起こす。Node版の設定や実行中プロセスは取り込まない。
+
+検証は `cargo test --locked -p sodashitsu-domain`、`cargo test --locked -p sodashitsu-server`、`./scripts/smoke --topology`。Vueのタブバー/空間分割表示への接続は後続工程。

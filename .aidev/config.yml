@@ -16,6 +16,7 @@ smokeCommands:
   - ./scripts/smoke --terminal
   - ./scripts/smoke --server
   - ./scripts/smoke --web
+  - ./scripts/smoke --topology
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

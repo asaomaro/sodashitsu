@@ -76,3 +76,5 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16, AC17
       点検: leaf証跡/未検証穴/producer-consumer全体整合、外部smoke/必要E2E、最後にlocal履歴をそのままpush
+
+T6補足: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。親T6は未完了のまま実HTTP/WS/再起動・独立全体点検を進める。
