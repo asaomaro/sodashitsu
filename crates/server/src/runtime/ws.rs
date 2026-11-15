@@ -292,14 +292,33 @@ async fn transmit(
     sub.ack_deadline = Instant::now() + Duration::from_secs(3);
     Ok(())
 }
-async fn changed(subscriptions: &mut [Subscription]) -> (usize, bool) {
+async fn changed(subscriptions: &mut [Subscription], cursor: usize) -> (usize, bool) {
+    // One transaction per connection bounds the consumer's paint/ACK backlog,
+    // regardless of how many panes have produced a newer latest value.
+    if subscriptions.iter().any(|sub| sub.in_flight) {
+        return std::future::pending().await;
+    }
+    let length = subscriptions.len();
+    for offset in 0..length {
+        let index = (cursor + offset) % length;
+        if subscriptions[index].last.is_none() {
+            return (index, true);
+        }
+    }
     let mut futures = Vec::new();
     let mut indexes = Vec::new();
-    for (index, sub) in subscriptions.iter_mut().enumerate() {
-        if !sub.in_flight {
-            indexes.push(index);
-            futures.push(Box::pin(sub.receiver.changed()));
-        }
+    // Poll ready watches starting after the last transmitted pane. select_all
+    // otherwise always prefers the first continuously changing receiver.
+    let start = cursor.min(length);
+    let (before, after) = subscriptions.split_at_mut(start);
+    for (index, sub) in after
+        .iter_mut()
+        .enumerate()
+        .map(|(i, s)| (i + start, s))
+        .chain(before.iter_mut().enumerate())
+    {
+        indexes.push(index);
+        futures.push(Box::pin(sub.receiver.changed()));
     }
     if futures.is_empty() {
         return std::future::pending().await;
@@ -324,6 +343,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut rate = Window::new();
     let mut input_rate = Window::new();
     let mut subscriptions: Vec<Subscription> = Vec::new();
+    let mut cursor = 0;
     let mut domain = shared.panes.changed();
     domain.borrow_and_update();
     let welcome = json!({"event":"welcome","connection_id":lease.id().to_string()});
@@ -359,7 +379,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             _=tokio::time::sleep_until(ack_deadline.into()),if subscriptions.iter().any(|sub|sub.in_flight)=>Event::AckTimeout,
             event=async {tokio::select! {
                 incoming=socket.recv()=>Event::Incoming(incoming),
-                (index,changed)=changed(&mut subscriptions)=>Event::Pane(index,changed),
+                (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
             }}=>event,
         };
@@ -404,6 +424,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     code = 1013;
                     break;
                 }
+                cursor = (index + 1) % subscriptions.len();
             }
             Event::Incoming(Some(Ok(message))) => {
                 idle = Instant::now() + Duration::from_secs(60);
@@ -510,7 +531,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                             .and_then(|value| serde_json::from_value::<Subscribe>(value).ok());
                         match value {
                             Some(value) if !value.pane_id.is_nil() && !value.run_id.is_nil() => {
-                                if subscriptions.len() >= 8
+                                if subscriptions.len() >= 64
                                     && !subscriptions.iter().any(|sub| sub.pane == value.pane_id)
                                 {
                                     Err(Error::Busy)
@@ -529,7 +550,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                                                 Ok(receiver) => {
                                                     subscriptions
                                                         .retain(|sub| sub.pane != value.pane_id);
-                                                    let mut sub = Subscription {
+                                                    let sub = Subscription {
                                                         pane: value.pane_id,
                                                         run: value.run_id,
                                                         receiver,
@@ -537,18 +558,6 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                                                         in_flight: false,
                                                         ack_deadline: Instant::now(),
                                                     };
-                                                    if transmit(
-                                                        &mut socket,
-                                                        &shared,
-                                                        &mut lease,
-                                                        &mut sub,
-                                                    )
-                                                    .await
-                                                    .is_err()
-                                                    {
-                                                        code = 1013;
-                                                        break;
-                                                    }
                                                     subscriptions.push(sub);
                                                     Ok(json!({"subscribed":true}))
                                                 }
@@ -599,6 +608,48 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn one_unacknowledged_pane_blocks_display_only_and_ready_watches_rotate() {
+        let mut senders = Vec::new();
+        let mut subscriptions = Vec::new();
+        for index in 0..3 {
+            let observation = Arc::new(Observation {
+                sequence: 1,
+                display: None,
+                exit: None,
+                error: None,
+            });
+            let (sender, receiver) = tokio::sync::watch::channel(observation.clone());
+            senders.push(sender);
+            subscriptions.push(Subscription {
+                pane: Uuid::from_u128(index + 1),
+                run: Uuid::from_u128(index + 10),
+                receiver,
+                last: Some(observation),
+                in_flight: false,
+                ack_deadline: Instant::now(),
+            });
+        }
+        subscriptions[0].in_flight = true;
+        subscriptions[1].last = None;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), changed(&mut subscriptions, 1))
+                .await
+                .is_err()
+        );
+        subscriptions[0].in_flight = false;
+        assert_eq!(changed(&mut subscriptions, 1).await, (1, true));
+        let observed = subscriptions[1].receiver.borrow().clone();
+        subscriptions[1].last = Some(observed);
+        // Every watch is ready. A continuously ready first pane cannot take the
+        // next turn ahead of the supplied cursor, including wrap-around.
+        for sender in &senders {
+            sender.send_modify(|_| {});
+        }
+        assert_eq!(changed(&mut subscriptions, 2).await, (2, true));
+        assert_eq!(changed(&mut subscriptions, 1).await, (1, true));
+        assert_eq!(changed(&mut subscriptions, 0).await, (0, true));
+    }
     #[test]
     fn json_writer_rejects_expansion_before_retaining_an_oversized_frame() {
         let mut writer = Limited {

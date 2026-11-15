@@ -1,0 +1,14 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0502]: cannot borrow `subscriptions` as mutable because it is also borrowed as immutable
+   --> crates/server/src/runtime/ws.rs:642:9
+    |
+642 |         subscriptions[1].last = Some(subscriptions[1].receiver.borrow().clone());
+    |         ^^^^^^^^^^^^^                ----------------------------------         - ... and the immutable borrow might be used here, when that temporary is dropped and runs the destructor for type `tokio::sync::watch::Ref<'_, std::sync::Arc<runtime::panes::render::Observation>>`
+    |         |                            |
+    |         |                            immutable borrow occurs here
+    |         |                            a temporary with access to the immutable borrow is created here ...
+    |         mutable borrow occurs here
+
+For more information about this error, try `rustc --explain E0502`.
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

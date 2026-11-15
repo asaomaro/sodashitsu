@@ -664,6 +664,15 @@ async fn a_valid_session_cannot_use_another_sessions_live_connection_capability(
     assert!(f.server.shutdown().await.unwrap().complete);
 }
 async fn raw_request(socket: &mut Socket, id: u32, method: &str, params: Value) -> Value {
+    raw_request_observing(socket, id, method, params, &mut HashSet::new()).await
+}
+async fn raw_request_observing(
+    socket: &mut Socket,
+    id: u32,
+    method: &str,
+    params: Value,
+    committed: &mut HashSet<String>,
+) -> Value {
     socket
         .send(Message::Text(
             json!({"id":id,"method":method,"params":params})
@@ -682,6 +691,7 @@ async fn raw_request(socket: &mut Socket, id: u32, method: &str, params: Value) 
             .unwrap();
         let event: Value = serde_json::from_str(&text).unwrap();
         if event["event"] == "terminal_commit" {
+            committed.insert(event["pane_id"].as_str().unwrap().to_owned());
             socket.send(Message::Text(json!({"id":0,"method":"pane_ack","params":{"pane_id":event["pane_id"],"run_id":event["run_id"],"sequence":event["sequence"]}}).to_string().into())).await.unwrap();
         }
         if event["id"] == id {
@@ -694,23 +704,33 @@ async fn subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_no
     let f = Fixture::new().await;
     let mut client = Stream::connect(&f).await;
     let mut panes = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..64 {
         panes.push(f.create().await);
     }
+    let mut committed = HashSet::new();
     for (index, (pane, _workspace, run)) in panes.iter().enumerate() {
-        let response = raw_request(
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let response = raw_request_observing(
             &mut client.socket,
             10 + index as u32,
             "pane_subscribe",
             json!({"pane_id":pane,"run_id":run}),
+            &mut committed,
         )
         .await;
-        if index < 8 {
-            assert_eq!(response["result"]["subscribed"], true);
-        } else {
-            assert_eq!(response["error"]["code"], "capacity");
-        }
+        assert_eq!(
+            response["result"]["subscribed"], true,
+            "pane {index}: {response}"
+        );
     }
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let overflow = raw_request_observing(&mut client.socket, 90, "pane_subscribe",
+        json!({"pane_id":sodashitsu_domain::new_id().unwrap(),"run_id":sodashitsu_domain::new_id().unwrap()}), &mut committed).await;
+    assert_eq!(overflow["error"]["code"], "capacity");
+    // All 64 initial transactions, including the old 8/9 boundary, really reached
+    // this observer and were ACKed before a connection-wide rendering backlog grew.
+    assert_eq!(committed.len(), 64);
+    tokio::time::sleep(Duration::from_millis(80)).await;
     let removed = raw_request(
         &mut client.socket,
         30,
@@ -719,11 +739,12 @@ async fn subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_no
     )
     .await;
     assert_eq!(removed["result"]["unsubscribed"], true);
+    tokio::time::sleep(Duration::from_millis(80)).await;
     let subscribed = raw_request(
         &mut client.socket,
-        31,
+        91,
         "pane_subscribe",
-        json!({"pane_id":panes[8].0,"run_id":panes[8].2}),
+        json!({"pane_id":panes[0].0,"run_id":panes[0].2}),
     )
     .await;
     assert_eq!(subscribed["result"]["subscribed"], true);
