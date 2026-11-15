@@ -3,7 +3,9 @@
 
 mod context;
 mod events;
+mod live;
 mod metadata;
+pub use live::{LiveConfig, LiveSession};
 mod view;
 pub use context::{Appearance, CellPixels, InvalidCellPixels, Palette, QueryContext, Rgb};
 pub use metadata::{CwdHint, InvalidMetadata, Metadata, Progress, ProgressState};
@@ -71,6 +73,8 @@ pub enum Error {
     HistoryLimit,
     CellBudget,
     InputBudget,
+    /// A live input chunk exceeds its per-call budget; state is unchanged.
+    ChunkBudget,
     OperationBudget,
     /// Owned diagnostic projection would exceed the copied-payload budget.
     ObservationBudget,
@@ -288,11 +292,11 @@ impl Session {
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Write(text.to_owned()));
         self.input_bytes += text.len();
-        self.advance_input(text);
+        self.advance_input(text.as_bytes());
         self.healthy()
     }
-    fn advance_input(&mut self, text: &str) {
-        self.parser.advance(&mut self.term, text.as_bytes());
+    fn advance_input(&mut self, bytes: &[u8]) {
+        self.parser.advance(&mut self.term, bytes);
     }
     pub fn metadata(&self) -> Metadata {
         self.events
@@ -309,6 +313,9 @@ impl Session {
         }
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Context(Box::new(context)));
+        self.apply_context(context)
+    }
+    fn apply_context(&mut self, context: QueryContext) -> Result<(), Error> {
         self.events
             .0
             .lock()
@@ -324,10 +331,13 @@ impl Session {
         }
         self.operation_admission()?;
         Arc::make_mut(&mut self.operations).push(Operation::Resize(size));
+        self.apply_resize(size);
+        Ok(())
+    }
+    fn apply_resize(&mut self, size: Size) {
         self.term.resize(size);
         self.events.0.lock().expect("private response lock").size = size;
         self.size = size;
-        Ok(())
     }
     pub fn checkpoint(&self) -> Result<Checkpoint, Error> {
         self.healthy()?;

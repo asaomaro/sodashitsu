@@ -19,6 +19,8 @@ pub enum Event {
     CellSizeQuery,
     ColorSchemeQuery,
     TerminalReset,
+    /// Dynamic terminal content exceeded its native resource budget.
+    ResourceLimit,
     /// Grid has changed possibly requiring a mouse cursor shape change.
     MouseCursorDirty,
 
@@ -74,6 +76,7 @@ impl Debug for Event {
             Event::CellSizeQuery => write!(f,"CellSizeQuery"),
             Event::ColorSchemeQuery => write!(f,"ColorSchemeQuery"),
             Event::TerminalReset => write!(f,"TerminalReset"),
+            Event::ResourceLimit => write!(f,"ResourceLimit"),
             Event::ClipboardStore(ty, text) => write!(f, "ClipboardStore({ty:?}, {text})"),
             Event::ClipboardLoad(ty, _) => write!(f, "ClipboardLoad({ty:?})"),
             Event::TextAreaSizeRequest(_) => write!(f, "TextAreaSizeRequest"),

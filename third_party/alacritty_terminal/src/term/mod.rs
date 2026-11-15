@@ -1113,7 +1113,9 @@ impl<T: EventListener> Handler for Term<T> {
                 column.0 = column.saturating_sub(1);
             }
 
-            self.grid[line][column].push_zerowidth(c);
+            if !self.grid[line][column].push_zerowidth(c) {
+                self.event_proxy.send_event(Event::ResourceLimit);
+            }
             return;
         }
 

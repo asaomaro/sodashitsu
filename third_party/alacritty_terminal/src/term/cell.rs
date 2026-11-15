@@ -214,13 +214,18 @@ impl Cell {
 
     /// Write a new zerowidth character to this cell.
     #[inline]
-    pub fn push_zerowidth(&mut self, character: char) {
+    pub fn push_zerowidth(&mut self, character: char) -> bool {
+        // Bound dynamic cell content independently of the stream's lifetime.
+        if self.zerowidth().is_some_and(|characters| characters.len() >= 64) {
+            return false;
+        }
         self.with_extra(|extra| {
             extra
                 .get_or_insert_with(CellExtra::default)
                 .zerowidth
                 .push(character);
         });
+        true
     }
 
     /// Remove all wide char data from a cell.

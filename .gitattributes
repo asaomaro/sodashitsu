@@ -96,3 +96,6 @@ third_party/vte/** -text
 
 # Native TLS raw compiler/test evidence.
 .aidev/works/20261115-native-server-tls/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+
+# Continuous terminal raw tests/negative-control evidence.
+.aidev/works/20261115-native-live-terminal/*.txt -text whitespace=-blank-at-eof,-blank-at-eol

@@ -1,0 +1,11 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/18da2bb428b9e5c9/out/sodashitsu_terminal-18da2bb428b9e5c9)
+
+running 3 tests
+test tests::budgets_preserve_grid_and_parser_state ... ok
+test tests::event_byte_and_count_caps_are_sticky ... ok
+test tests::replica_native_events_never_enter_or_overflow_the_response_queue ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+

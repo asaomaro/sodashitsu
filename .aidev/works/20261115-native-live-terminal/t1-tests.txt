@@ -1,0 +1,15 @@
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.76s
+     Running tests/live.rs (target/debug/build/sodashitsu-terminal/9d00c36ce750f21f/out/live-9d00c36ce750f21f)
+
+running 6 tests
+test synchronized_updates_flush_at_owner_deadline_even_without_another_byte ... ok
+test unbounded_combining_content_is_rejected_and_poison_is_sticky_for_all_roles ... ok
+test invalid_utf8_recovers_without_resetting_the_stream_parser ... ok
+test response_overflow_is_partial_poisoned_and_requires_explicit_reset ... ok
+test admission_resize_context_and_replica_keep_their_native_budgets ... ok
+test raw_utf8_vt_and_metadata_are_invariant_across_every_byte_split ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

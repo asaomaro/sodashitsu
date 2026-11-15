@@ -70,6 +70,7 @@ impl State {
             Event::CwdPath(path) => self.metadata.set_cwd_path(&path),
             Event::Progress { state, percent } => self.metadata.set_progress(state, percent),
             Event::TerminalReset => self.metadata = Metadata::default(),
+            Event::ResourceLimit => self.responses.overflow = true,
             // No OS clipboard/window/process service is invoked by this finite state library.
             _ => (),
         }
