@@ -20,9 +20,9 @@ state model/Storeと全String key consumer、現行状態schema、標準JSONのn
 - F4: full/autonomous aidev、重要taskcheck/cross/fresh final/外部committed smoke、task別local commit、途中pushなし、実state/稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: stateとconsumerからRawJson/UTF16/旧readerがなく、標準JSON/current shapeの正負・key・重複・予算・retention試験が通る。
-- [ ] AC2: missing/正常保存復元/不正と未知版のfail-closedかつ非上書き、取消/単一writer、controller無効化とread再検査が通る。
-- [ ] AC3: production state入口、全consumer/staticと隔離process、外部native smoke、独立review/local着地を通し次config等へ継続する。
+- [x] AC1: stateとconsumerからRawJson/UTF16/旧readerがなく、標準JSON/current shapeの正負・key・重複・予算・retention試験が通る。
+- [x] AC2: missing/正常保存復元/不正と未知版のfail-closedかつ非上書き、取消/単一writer、controller無効化とread再検査が通る。
+- [x] AC3: production state入口、全consumer/staticと隔離process、外部native smoke、独立review/local着地を通し次config等へ継続する。
 
 ## 調査事項
 key/known集合の実際の上限、全consumer、BOM除去のshared helper、corrupt自動修復の削除範囲をrootで確認する。UI変更なし。

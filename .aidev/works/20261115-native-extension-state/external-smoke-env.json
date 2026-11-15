@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-state-external-ai5gwafl/worktree",
+  "product_head": "ec1025e1037ab423d7ab61c77d0243ee222bf1c2",
+  "config_original_sha256": "91f6a99aec407cec8e759c3f2cbb72e3037674956dd09a92527a313b54d768b4",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 8,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "91f6a99aec407cec8e759c3f2cbb72e3037674956dd09a92527a313b54d768b4"
+}
