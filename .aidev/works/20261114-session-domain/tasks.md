@@ -28,7 +28,7 @@ T1→T2→T3→T4。実state/serverは触らず純粋境界のみ。schema型/�
       依存: T2
       AC: AC1, AC2, AC3
       点検: test/doc導線のみcross/finalへ、workspace checks1回、local commit。製品schema修正ならT2点検へ戻す
-- [ ] T4: 外部15smoke・fresh最終review・local着地（test/review工程）
+- [x] T4: 外部15smoke・fresh最終review・local着地（test/review工程）
       対象: 現work test-result/review/metrics/state、committed外部worktree
       依存: T3
       AC: AC1, AC2, AC3

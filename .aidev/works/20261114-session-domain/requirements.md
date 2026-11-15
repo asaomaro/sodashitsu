@@ -26,9 +26,9 @@ schema1のsession文書を読む純粋domain API、関連layout/plugin/view/assi
 Node拡張/Vue/Python維持。元repo/frozen/稼働server/実stateを不変更。一次ソース照合はroot、aidev全工程/autonomous、重要taskcheckとfresh最終review、task別local commit、全移行完了までpush無し。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: rootがfrozen primaryを確認し、関連schemaを含む受理/拒否/正規化の比較corpusを捕捉する。旧ID/未知key/default/全関連enum/文字列制限/参照整合を含め、入力source hashとexact成果物を記録。
-- [ ] AC2: Rust domain APIがcorpusの結果と一致し、入力/再帰予算の超過は安全に拒否。原典が許容する範囲との差を明示。公開利用例・有効/無効の回帰を提供。
-- [ ] AC3: 重要taskcheck/cross/適切なworkspace checks/release外部smoke/fresh最終reviewと修正再reviewを通す。各task local commit、親T6未完了を記録して次taskへ進む。
+- [x] AC1: rootがfrozen primaryを確認し、関連schemaを含む受理/拒否/正規化の比較corpusを捕捉する。旧ID/未知key/default/全関連enum/文字列制限/参照整合を含め、入力source hashとexact成果物を記録。
+- [x] AC2: Rust domain APIがcorpusの結果と一致し、入力/再帰予算の超過は安全に拒否。原典が許容する範囲との差を明示。公開利用例・有効/無効の回帰を提供。
+- [x] AC3: 重要taskcheck/cross/適切なworkspace checks/release外部smoke/fresh最終reviewと修正再reviewを通す。各task local commit、親T6未完了を記録して次taskへ進む。
 
 ## 未確定事項 / 調査
 関連schemaのUUID/Unicode長/regex/transform、JSON重複key/数値、原典非export schemaの副作用無し実行方法、bounded validatorとtyped表現の選択をresearchで確定する。

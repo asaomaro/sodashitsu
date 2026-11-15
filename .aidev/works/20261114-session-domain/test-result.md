@@ -11,3 +11,11 @@ T2 R1はUUID説明のshould1（実装は原典通り）を記録後、通常UUID
 
 ## workspace検証
 workspace fmt/check、clippy allfeatures/alltargets -D warnings、allfeatures test成功。279passed/0failed/0ignored、54suites（compile-fail docs2含む）。不変のPTY default-only unsupported1は直前workで検証済み、unique280。default check成功、release allfeatures/alltargets成功（1m21s）。float_roundtripは既存serde_json版のfeatureのみ、Cargo.lock差は新local domain package7行だけでregistry依存版/ checksumは不変。
+
+## 外部起動確認
+0395507のdetached /tmp/soda-session-external-hyu2c9zo/worktreeで15/15smoke成功。新session release入口で329case/2明示差/roundtrip成功、既存Node/native/PTY/terminalも成功。root設定は前後SHA256 0f960b7ce0a66ef249deed02e871aa1052860fb0a62c4a4ed130ef9326a83dfa、exact bytes復元。external-smoke.txt/env.jsonへraw保持。
+
+## AC判定
+- AC1: pass。root primary7source/hash/ASTと329case/2明示差を固定。
+- AC2: pass。全corpus受理/正規化、5testsでbudget/JSON/binary64/2明示差を検証。公開API/例/文書と制約を同期。
+- AC3: pass。最終独立review R1指摘0。T2taskcheck R1should1説明補正/R2zero、crosszero、workspace279+priorPTYunsupported1=280、15smoke成功。local着地後次taskへ継続。

@@ -11,3 +11,6 @@ rootがNode26でanchors無しmultilineのASCII regexを実行し終端LF/CR/CRLF
 
 ## D4: JSON値境界と数値
 serde_json既存版のfloat_roundtrip featureをdomainで有効化し十進数→binary64の正確な読取りを使う（新registry依存無し）。原典JSON.parseが受けるescaped lone surrogateと未知fieldのoverflow InfinityはRust Value境界で拒否する。破損や默示置換を避けるfail-closedの既知互換差2件としてoracle differencesへsource結果を別記しtestする。製品復元全受入は親T6の未完了条件。予算以外の未発見差が無いと断定しない。
+
+## D5: 着地と継続
+280unique検証証跡/外部15smoke/fresh最終review0でlocal着地。remote未設定/tracker noneにつきPR/push無し。利用者指示通り履歴を保ち、親T6の認証/read-only serverへ進む。全体の完成や正式性能を今回のlibraryから宣言しない。
