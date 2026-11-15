@@ -27,8 +27,8 @@
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8
   検証: 実grantの同session/dequeue/effect owner確認、readでpublishしない、queue permit→journal reserve→send、bounded metadata Descriptorと旧Control応答不変、domain別404、既知拒否のterminal化、Starting未知/ticket継承/queued close/TTL32件、caller dropとshutdownでaccepted仕事/leaseを失わない。重要taskcheck後commit。
-- [ ] T4: 新namespaceの認証HTTPと限定された大入力を公開する
-  対象: 親research A5 `crates/server/src/runtime/http.rs::{admit,extension_json,extension_operation,router}`と必要なら新`http/registrations.rs`、`runtime/mod.rs::Error`、親research A6 `tests/extension_common/mod.rs`と新`tests/extension_registrations.rs`
+- [x] T4: 新namespaceの認証HTTPと限定された大入力を公開する
+  対象: 親research A5 `crates/server/src/runtime/http.rs::{admit,extension_json,extension_operation,router}`と必要なら新`http/registrations.rs`、`runtime/mod.rs::Error`、native raw JSONの直接依存を宣言する`crates/server/Cargo.toml`/`Cargo.lock`、親research A6 `tests/extension_common/mod.rs`と新`tests/extension_registrations.rs`
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   検証: `/api/v1/extension-registrations/{read,edit,operation}`のstrict current shape、任意path/root拒否、auth/Host/Origin/query/connectionを大入力前に検査、editだけ128KiB/他8KiB・5秒/10秒維持、raw nested重複/Unicode/depth/nodes、read128KiB/result16KiB、実HTTP/WS/実Rust・Node peerの保存/再起動/承認・削除/known ID。重要taskcheck後commit。

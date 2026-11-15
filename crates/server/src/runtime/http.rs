@@ -1,3 +1,4 @@
+mod registrations;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
 use axum::{
@@ -76,9 +77,18 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         failure(StatusCode::SERVICE_UNAVAILABLE)
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
+    } else if registrations::large_edit(&request)
+        && let Err(error) = registrations::edit_grant(request.headers(), &shared)
+    {
+        operation_error(error)
     } else {
+        let limit = if registrations::large_edit(&request) {
+            registrations::EDIT_BYTES
+        } else {
+            8192
+        };
         let (parts, body) = request.into_parts();
-        match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, 8192)).await {
+        match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
             Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
             Ok(Err(_)) => failure(StatusCode::PAYLOAD_TOO_LARGE),
             Ok(Ok(bytes)) => {
@@ -620,6 +630,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/state", get(state))
         .route("/api/v1/extensions", get(extensions))
         .route("/api/v1/extensions/{action}", post(extension_operation))
+        .route(
+            "/api/v1/extension-registrations/{action}",
+            post(registrations::handle),
+        )
         .route("/api/v1/ws", get(websocket))
         .route("/api/v1/workspaces", post(create_workspace))
         .route("/api/v1/workspace-operations", post(workspace_operation))

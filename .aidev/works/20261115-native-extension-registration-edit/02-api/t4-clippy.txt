@@ -1,0 +1,14 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this looks like an `else if` but the `else` is missing
+   --> crates/server/tests/extension_registrations.rs:921:339
+    |
+921 | ...){tokio::time::sleep(Duration::from_millis(5)).await;continue;}if value["status"]=="rejected"&&value["error"]=="busy"{break;}ret...
+    |                                                                   ^
+    |
+    = note: to remove this lint, add the missing `else` or add a new line before the second `if`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#possible_missing_else
+    = note: `-D clippy::possible-missing-else` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::possible_missing_else)]`
+
+error: could not compile `sodashitsu-server` (test "extension_registrations") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

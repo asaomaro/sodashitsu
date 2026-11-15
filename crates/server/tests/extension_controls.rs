@@ -1,7 +1,6 @@
 #![cfg(all(feature = "runtime", feature = "test-support", target_os = "linux"))]
 mod extension_common;
 use extension_common::*;
-use futures_util::StreamExt;
 use serde_json::{Value, json};
 use sodashitsu_server::runtime::{Server, ServerHandle};
 use std::{
@@ -9,9 +8,7 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-type Socket =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 fn entry(id: &str) -> Value {
     let program = PathBuf::from(
         std::env::var_os("SODA_TEST_EXTENSION_BIN").expect("run scripts/smoke --extensions"),
@@ -19,25 +16,7 @@ fn entry(id: &str) -> Value {
     assert!(program.is_absolute() && program.is_file());
     json!({"id":id,"execution":{"kind":"native","program":program,"args":["server"]}})
 }
-async fn screen(server: &ServerHandle, cookie: &str) -> (Socket, String) {
-    let mut request = format!("{}/api/v1/ws", server.url().replacen("http://", "ws://", 1))
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("cookie", cookie.parse().unwrap());
-    request
-        .headers_mut()
-        .insert("origin", server.url().parse().unwrap());
-    request
-        .headers_mut()
-        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
-    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let welcome: Value =
-        serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-    assert_eq!(welcome["event"], "welcome");
-    (socket, welcome["connection_id"].as_str().unwrap().into())
-}
+
 async fn candidate(server: &ServerHandle, cookie: &str, key: &str) -> Value {
     let response = operation(server, cookie, "candidate", Some(json!({"key":key}))).await;
     assert_eq!(response.status(), 200);

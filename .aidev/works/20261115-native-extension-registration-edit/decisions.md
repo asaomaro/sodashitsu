@@ -53,3 +53,8 @@
 - 決定: IntentはControl(Change)とRegistration(kind/target/id)に分け、後者のmay_stop_runはReplace/Removeでtrueとする。keyはserver生成、digestにはsource versionを置く。domain別getは同sessionでも別domainを404にし、容量/期限/未知状態/実ticketは共有する。editのshape/ID/scopeは現在modelのempty Document planで検証し、Replace/RemoveのEntryMissingだけは正常なpreflightとして扱う。実sourceの存在はstoreが判断する。
 - 影響: Actor readはpublishを除外し、writeは実same-session grantをdequeue/effect ownerで再検査する。read中のsource変更は409、root未解決やIO未確定はunavailableとし、invalid/unreadable/unsafeの固定診断と区別する。既存controlsのfieldを足さず、NDJSON管理権限を追加しない。
 - 検証上の判断: 現在のUUID生成関数とlease dropへ試験を合わせ、readの一時Busyを再確認した。projectがcwdだけのdomainではrootを推測せずgitの現在metadataを必要とするため、fixtureに隔離.git/HEADを置いた。このdefault root検出/lease APIの再確認をunplanned lookup1件として記録する。HTTPと実WSネットワーク結合はT4へ。
+
+## D11: 大入力の例外を明示POST editだけに限定する
+- 背景: T4の認証HTTPを公開する。EntryをValueとしてtyped wrapperに渡す前にraw lexical検査が必要で、現在の既定8KiBだけでは有効なEntryを扱えない。
+- 決定: Host/Origin/queryの共通検査後、明示POST editだけ通常認証と現在の実same-session connectionを本文受信前に検査し128KiBとする。受信後・dequeue/effect ownerでも再検査する。read/operationと旧control等は8KiB/5秒/handler10秒を維持。raw JSONはnative parser経由でnested duplicate/depth/node等を拒否し、current Entry型へ渡す。read応答だけ128KiB、record16KiB。
+- 影響: サーバに既存protocol(json)の直接依存を宣言した（新しい外部packageは追加しない）。旧controlsの実WS helperをbody不変で共通化し、既存13件+新7件が通過。header-only未送信大bodyで早期拒否、64KiB canonical文書のenvelope>64KiB、実Rust/Nodeの保存とrestart、2rootの承認/新digest/削除を確認。workspace作成応答の現在shapeをhub一次codeで再確認しfixtureを直した探索を1件記録する。UI editorは引き続き後続leaf。

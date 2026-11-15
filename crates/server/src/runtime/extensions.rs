@@ -35,9 +35,7 @@ pub(super) enum Operation {
     Restart(String),
     Log(String),
     Change(ChangeRequest),
-    #[allow(dead_code)] // HTTP producer is connected in the following task.
     RegistrationRead(RegistrationTarget),
-    #[allow(dead_code)] // HTTP producer is connected in the following task.
     RegistrationEdit(RegistrationEditRequest),
 }
 impl Operation {
@@ -263,7 +261,6 @@ impl Host {
     pub fn operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
         self.journal.get(secret, id)
     }
-    #[allow(dead_code)] // HTTP result endpoint is connected in the following task.
     pub fn registration_operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
         self.journal.get_registration(secret, id)
     }

@@ -1,0 +1,40 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.47s
+     Running tests/extension_controls.rs (target/debug/build/sodashitsu-server/d388c826f20d55b0/out/extension_controls-d388c826f20d55b0)
+
+running 7 tests
+test invalid_approval_truth_is_a_retained_failure_and_is_never_repaired ... ok
+test shutdown_reports_a_pending_write_without_releasing_its_lease_early_or_replaying_it ... ok
+test closed_foreign_and_forged_screens_cannot_write_or_read_other_sessions_results ... ok
+test a_known_operation_survives_an_unread_http_reply_and_a_closed_screen_until_real_io_finishes ... ok
+test administrative_change_rejects_invalid_shape_origin_and_missing_live_capability_before_admission ... ok
+test project_approval_deny_revoke_and_enable_never_grant_another_root ... ok
+test live_screen_changes_are_session_bound_digest_checked_recorded_and_persistent ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.36s
+
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 7 tests
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+test large_body_authentication_and_live_same_session_grant_are_checked_before_collection ... ok
+test current_file_diagnostics_never_infer_a_repair_or_overwrite_invalid_sources ... ok
+test authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries ... ok
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... ok
+test known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running ... ok
+test real_rust_and_node_registrations_can_be_saved_replaced_restarted_and_removed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.64s
+
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/fe03ea94f0598eee/out/extension_runtime-fe03ea94f0598eee)
+
+running 6 tests
+test non_utf8_state_directory_reports_configuration_problem_without_panicking ... ok
+test extension_http_auth_origin_input_and_current_registry_diagnostics ... ok
+test peers::logs_are_bounded_and_spawn_failure_does_not_stop_other_extensions ... ok
+test peers::project_extensions_require_current_approval_and_only_observe_their_root ... ok
+test peers::log_observation_does_not_reload_changed_registration_or_replace_its_run ... ok
+test peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.77s
+

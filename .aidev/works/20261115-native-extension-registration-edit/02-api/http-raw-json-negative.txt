@@ -1,0 +1,30 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused imports: `Limits` and `self as native`
+  --> crates/server/src/runtime/http/registrations.rs:13:33
+   |
+13 | use sodashitsu_protocol::json::{self as native, Limits};
+   |                                 ^^^^^^^^^^^^^^  ^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-server` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.93s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 1 test
+
+thread 'raw_current_json_and_target_shapes_are_rejected_without_saving' (3816339) panicked at crates/server/tests/extension_registrations.rs:346:9:
+assertion `left == right` failed
+  left: 200
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... FAILED
+
+failures:
+
+failures:
+    raw_current_json_and_target_shapes_are_rejected_without_saving
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`

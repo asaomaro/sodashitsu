@@ -133,3 +133,27 @@ pub async fn admitted_operation(
     .await
     .unwrap()
 }
+
+pub type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub async fn screen(server: &ServerHandle, cookie: &str) -> (Socket, String) {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = format!("{}/api/v1/ws", server.url().replacen("http://", "ws://", 1))
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    request
+        .headers_mut()
+        .insert("origin", server.url().parse().unwrap());
+    request
+        .headers_mut()
+        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let welcome: Value =
+        serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    (socket, welcome["connection_id"].as_str().unwrap().into())
+}

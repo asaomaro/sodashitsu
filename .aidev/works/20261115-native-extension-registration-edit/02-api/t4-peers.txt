@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.64s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 7 tests
+test known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running ... FAILED
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+test current_file_diagnostics_never_infer_a_repair_or_overwrite_invalid_sources ... ok
+test large_body_authentication_and_live_same_session_grant_are_checked_before_collection ... ok
+test authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries ... ok
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... ok
+test real_rust_and_node_registrations_can_be_saved_replaced_restarted_and_removed ... ok
+
+failures:
+
+---- known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running stdout ----
+
+thread 'known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running' (3810230) panicked at crates/server/tests/extension_registrations.rs:948:9:
+{"pane_id":"743b668e-be08-4051-9078-5714c20ea908","tab_id":"f46a881d-ac85-4419-82b2-ea013b02d462","workspace_id":"bea576d5-3b65-476f-b740-73791b39cf9f"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.58s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`

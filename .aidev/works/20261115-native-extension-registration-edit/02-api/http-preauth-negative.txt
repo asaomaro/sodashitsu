@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.17s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 1 test
+
+thread 'large_body_authentication_and_live_same_session_grant_are_checked_before_collection' (3814526) panicked at crates/server/tests/extension_registrations.rs:516:6:
+rejection must precede reading the missing body (5s deadline): Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test large_body_authentication_and_live_same_session_grant_are_checked_before_collection ... FAILED
+
+failures:
+
+failures:
+    large_body_authentication_and_live_same_session_grant_are_checked_before_collection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 2.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`

@@ -1,0 +1,11 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.95s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 3 tests
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+test authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries ... ok
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+

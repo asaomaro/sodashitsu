@@ -1,0 +1,18 @@
+[
+  {
+    "case": "http-preauth",
+    "path": "crates/server/src/runtime/http.rs",
+    "source_sha256": "33d5ed1e569e84ab1a66824f9ff1c43cf40be9531801dc5a49a5777526be2a4a",
+    "exact_restored": true,
+    "rebuilt_negative": "failed expected assertion",
+    "rebuilt_positive": "passed"
+  },
+  {
+    "case": "http-raw-json",
+    "path": "crates/server/src/runtime/http/registrations.rs",
+    "source_sha256": "44b9de5614f1b8cff507ee27eb06510c45bfd42e3a23df09f08ca7e2118b24e1",
+    "exact_restored": true,
+    "rebuilt_negative": "failed expected assertion",
+    "rebuilt_positive": "passed"
+  }
+]
