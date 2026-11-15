@@ -1,6 +1,6 @@
 # native拡張登録model
 
-`registration` featureは、Node製JS拡張とnative Rust拡張の登録内容を表す恒久的coreです。旧config/approval/launchへの変換・alias・委譲は含みません。現時点では旧Store/controllerの利用先をまだ切り替えておらず、承認coreとconsumer結線を続く作業で実施します。この文書は新coreの仕様で、現controllerがこの設定ファイルから起動できるという意味ではありません。
+`registration` featureは、Node製JS拡張とnative Rust拡張の登録内容を表す恒久的coreです。旧config/approval/launchへの変換・alias・委譲は含みません。現時点では旧Store/controllerの利用先をまだ切り替えておらず、[native承認core](extensions-trust.md)も追加済みで、consumer結線を続く作業で実施します。この文書は新coreの仕様で、現controllerがこの設定ファイルから起動できるという意味ではありません。
 
 ```json
 {
@@ -35,4 +35,4 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 ./scripts/smoke --registration
 ```
 
-production featureだけのメモリ内検証です。設定成功は承認や実行許可ではありません。現在の旧config/approval/launch・UTF16/raw_jsonの残存を解消したとは扱わず、native承認coreと全consumer直接切替で削除します。実server/Vue/package/services・他OS/正式性能も後続です。
+production featureだけのメモリ内検証です。設定成功は承認や実行許可ではありません。現在の旧config/approval/launch・UTF16/raw_jsonの残存を解消したとは扱わず、native登録/承認を全consumerへ直接切替して削除します。実server/Vue/package/services・他OS/正式性能も後続です。

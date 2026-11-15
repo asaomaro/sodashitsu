@@ -11,7 +11,7 @@ root直列、native登録を使う恒久的pure coreの小leaf、subtask不要�
       依存: なし
       AC: AC1, AC2
       点検: 公開型/承認/shape/scope/hash/budgetの重要taskcheck、native正負/境界/元値保持/compile-fail、全consumer compiler、local commit
-- [ ] T2: production入口と資料/親進捗を同期
+- [x] T2: production入口と資料/親進捗を同期
       対象: research A6、examples/trust_smoke.rs（新規）/Cargo、scripts/smoke/.aidev/config.yml、docs/extensions-trust.md（新規）/extensions-registration.md/migration/progress.md、native親tasksと現work証跡
       依存: T1
       AC: AC1, AC2, AC3

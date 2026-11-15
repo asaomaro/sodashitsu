@@ -1,0 +1,3 @@
+root trust source/test audit: oldtypes/readers/oldconfig/approval/legacy-date/legacy-launch dependency absent, rg exit1.
+Only native registration and standard SHA256/JSON are used. identifier helper shared withincrate, no oldtype bridge.
+Old consumer wiring explicitly remains pending, parentT2 open.

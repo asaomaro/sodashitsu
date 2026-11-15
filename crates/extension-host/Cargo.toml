@@ -81,3 +81,7 @@ required-features = ["json"]
 [[example]]
 name = "registration_smoke"
 required-features = ["registration"]
+
+[[example]]
+name = "trust_smoke"
+required-features = ["trust"]
