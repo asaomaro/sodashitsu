@@ -1,0 +1,32 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.71s
+     Running tests/config_edit.rs (target/debug/build/sodashitsu-extension-host/0146dee77cd560f6/out/config_edit-0146dee77cd560f6)
+
+running 8 tests
+test held_cooperative_lock_keeps_worker_owned_until_cancelled_and_settled ... ok
+test identical_replace_preserves_raw_bytes_inode_mode_and_version ... ok
+test private_non_utf8_locations_are_not_reconstructed_from_display_text ... ok
+test scopes_ids_duplicates_and_missing_entries_have_fixed_errors ... ok
+test manual_byte_inode_mode_and_parent_changes_reject_the_old_version ... ok
+test invalid_unsafe_and_nonregular_current_sources_are_never_replaced ... FAILED
+test reads_do_not_initialize_and_real_edits_preserve_other_entries_and_order ... ok
+test independent_stores_with_one_version_serialize_and_only_one_edit_wins ... ok
+
+failures:
+
+---- invalid_unsafe_and_nonregular_current_sources_are_never_replaced stdout ----
+
+thread 'invalid_unsafe_and_nonregular_current_sources_are_never_replaced' (3666694) panicked at crates/extension-host/tests/config_edit.rs:285:9:
+assertion `left == right` failed: soda-link
+  left: ConfigurationUnreadable
+ right: ConfigurationUnsafe
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    invalid_unsafe_and_nonregular_current_sources_are_never_replaced
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test config_edit`

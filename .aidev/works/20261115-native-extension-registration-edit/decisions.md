@@ -37,3 +37,8 @@
 - 背景: research F16。Context.set_effectはfetch_maxで、rename前のUnknownを通常setterでNoneへ戻せない。
 - 決定: commitでのUnknown記録が元々Noneからだったことを保持し、CreateOnlyのOS EEXIST確定時だけ専用private経路でNoneへ精緻化する。以前のUnknownやReplacedは保持する。新条件失敗Kindはfixed ConditionChanged。
 - 影響: T3の対象にContextを明記。一般の単調set_effectや旧commitの保守的失敗分類を弱めず、新しい公開checkはIO workerのcommit所有内で実行する。
+
+## D8: sourceの診断とcommit失敗の効果情報を分ける
+- 背景: T4のConfigEditStoreと現在journal consumerを具体化。O_DIRECTORY|O_NOFOLLOWはリンクにENOTDIRを返す場合があり、単なる読込不能と分類していた試験が失敗した。
+- 決定: ENOTDIRもunsafeに分類する。commit前のsource相違はdomain ConfigurationChanged、所有commit内の最終条件不一致はPersistence(ConditionChanged)で保持し、journalはconfiguration_changedを返しながらeffect/cleanupを保つ。inspectで新規dir/lockを作らない。
+- 影響: 実file11形態とfix-only負対照で分類修正を確認。private final-check gateでprepare後manual変更とcommit-in-progressを実IO検証。ancestorは既存readと同じowner/world-write/sticky条件で、実際に編集するroot/child/fileはmode022を拒否。parentのlen/mtime/ctimeはown lock/tempで変わるためversionから除く。

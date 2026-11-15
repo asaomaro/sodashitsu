@@ -1,0 +1,9 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.32s
+     Running tests/config_edit.rs (target/debug/build/sodashitsu-extension-host/0146dee77cd560f6/out/config_edit-0146dee77cd560f6)
+
+running 1 test
+test invalid_unsafe_and_nonregular_current_sources_are_never_replaced ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.01s
+

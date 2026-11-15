@@ -1,0 +1,33 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error[E0277]: `?` couldn't convert the error to `sodashitsu_persist::Error`
+   --> crates/extension-host/src/store/edit.rs:449:59
+    |
+449 |                     let expected = inspect(ctx, &location)?.snapshot.version;
+    |                                    -----------------------^ the trait `From<StoreError>` is not implemented for `sodashitsu_persist::Error`
+    |                                    |
+    |                                    this can't be annotated with `?` because it has type `Result<_, StoreError>`
+    |
+note: `StoreError` needs to implement `Into<sodashitsu_persist::Error>`
+   --> crates/extension-host/src/store/mod.rs:38:1
+    |
+ 38 | pub enum StoreError {
+    | ^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+
+error[E0277]: `?` couldn't convert the error to `sodashitsu_persist::Error`
+   --> crates/extension-host/src/store/edit.rs:483:55
+    |
+483 |                 let expected = inspect(ctx, &location)?.snapshot.version;
+    |                                -----------------------^ the trait `From<StoreError>` is not implemented for `sodashitsu_persist::Error`
+    |                                |
+    |                                this can't be annotated with `?` because it has type `Result<_, StoreError>`
+    |
+note: `StoreError` needs to implement `Into<sodashitsu_persist::Error>`
+   --> crates/extension-host/src/store/mod.rs:38:1
+    |
+ 38 | pub enum StoreError {
+    | ^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `sodashitsu-extension-host` (lib test) due to 2 previous errors

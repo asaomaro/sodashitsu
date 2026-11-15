@@ -1,5 +1,6 @@
 //! Domain IO over a host-shared bounded persistence pool. Does not spawn extensions.
 pub mod config;
+pub mod edit;
 pub mod root;
 use sodashitsu_persist::{Error, Kind};
 pub(crate) fn interrupted(error: Error) -> bool {
@@ -44,6 +45,12 @@ pub enum StoreError {
     InvalidInput,
     TooLarge,
     StateLimit,
+    ConfigurationInvalid,
+    ConfigurationUnreadable,
+    ConfigurationUnsafe,
+    ConfigurationChanged,
+    EntryExists,
+    EntryMissing,
 }
 impl From<Error> for StoreError {
     fn from(error: Error) -> Self {
@@ -67,6 +74,14 @@ impl std::fmt::Display for StoreError {
                 Self::InvalidInput => "記録する値の形が正しくありません",
                 Self::TooLarge => "記録が保存できる大きさを超えるので、書き換えませんでした",
                 Self::StateLimit => "拡張の無効の記録が件数の上限を超えています",
+                Self::ConfigurationInvalid => "現在の登録設定が不正なので、書き換えませんでした",
+                Self::ConfigurationUnreadable => {
+                    "現在の登録設定を読めないので、書き換えませんでした"
+                }
+                Self::ConfigurationUnsafe => "現在の登録設定を安全に編集できません",
+                Self::ConfigurationChanged => "登録設定が変更されています。読み直してください",
+                Self::EntryExists => "登録するIDは既に存在します",
+                Self::EntryMissing => "変更するIDは存在しません",
                 Self::Persistence(_) => unreachable!(),
             }),
         }

@@ -105,7 +105,12 @@ impl Record {
 fn store_error(error: StoreError) -> (&'static str, TargetEffect, bool) {
     let code = match error {
         StoreError::Persistence(error) => {
-            return ("persistence_failed", error.effect, error.cleanup_incomplete);
+            let code = if error.kind == sodashitsu_persist::Kind::ConditionChanged {
+                "configuration_changed"
+            } else {
+                "persistence_failed"
+            };
+            return (code, error.effect, error.cleanup_incomplete);
         }
         StoreError::Busy => "busy",
         StoreError::ApprovalUnreadable => "approval_unreadable",
@@ -115,6 +120,12 @@ fn store_error(error: StoreError) -> (&'static str, TargetEffect, bool) {
         StoreError::InvalidInput => "invalid_input",
         StoreError::TooLarge => "input_limit",
         StoreError::StateLimit => "state_limit",
+        StoreError::ConfigurationInvalid => "configuration_invalid",
+        StoreError::ConfigurationUnreadable => "configuration_unreadable",
+        StoreError::ConfigurationUnsafe => "configuration_unsafe",
+        StoreError::ConfigurationChanged => "configuration_changed",
+        StoreError::EntryExists => "entry_exists",
+        StoreError::EntryMissing => "entry_missing",
     };
     (code, TargetEffect::None, false)
 }
@@ -322,6 +333,39 @@ mod tests {
         drop(records);
         // The bounded deduplication window ends when the terminal record expires.
         reserve(&journal, &secret, 2).unwrap();
+    }
+    #[test]
+    fn registration_condition_errors_keep_effect_and_cleanup_information() {
+        for effect in [
+            TargetEffect::None,
+            TargetEffect::Unknown,
+            TargetEffect::Replaced,
+        ] {
+            let error = sodashitsu_persist::Error {
+                kind: sodashitsu_persist::Kind::ConditionChanged,
+                stage: sodashitsu_persist::Stage::Commit,
+                os_code: None,
+                effect,
+                cleanup_incomplete: true,
+            };
+            assert_eq!(
+                store_error(StoreError::Persistence(error)),
+                ("configuration_changed", effect, true)
+            );
+        }
+        for (error, code) in [
+            (StoreError::ConfigurationInvalid, "configuration_invalid"),
+            (
+                StoreError::ConfigurationUnreadable,
+                "configuration_unreadable",
+            ),
+            (StoreError::ConfigurationUnsafe, "configuration_unsafe"),
+            (StoreError::ConfigurationChanged, "configuration_changed"),
+            (StoreError::EntryExists, "entry_exists"),
+            (StoreError::EntryMissing, "entry_missing"),
+        ] {
+            assert_eq!(store_error(error), (code, TargetEffect::None, false));
+        }
     }
     #[test]
     fn persistence_errors_keep_replaced_unknown_and_cleanup_information() {

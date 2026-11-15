@@ -1,0 +1,15 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 5 tests
+test runtime::extensions::journal::tests::persistence_errors_keep_replaced_unknown_and_cleanup_information ... ok
+test runtime::extensions::journal::tests::retention_expires_terminal_results_but_never_turns_an_interrupted_start_into_rejection ... ok
+test runtime::extensions::journal::tests::queued_intents_are_session_bound_and_duplicate_ids_never_retarget ... ok
+test runtime::extensions::journal::tests::capacity_preserves_in_progress_and_evicts_only_old_terminal_results ... ok
+test runtime::extensions::journal::tests::registration_condition_errors_keep_effect_and_cleanup_information ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+

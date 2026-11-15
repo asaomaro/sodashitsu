@@ -25,7 +25,7 @@ model current/Unicode/合計/他Entry、実fileのstable read・pinned child・n
   依存: T2
   AC: AC2, AC3, AC7, AC8
   検証: 実prepare後check失敗/effect none、check後新規file出現のno-replace、旧無条件replace/lease/cancel/commit-in-progress/temp/cleanup保持、unsupported backendの拒否。重要taskcheck後commit。
-- [ ] T4: SourceVersionとcurrent登録文書の実保存を提供する
+- [x] T4: SourceVersionとcurrent登録文書の実保存を提供する
   対象: 親research A3 新`crates/extension-host/src/store/edit.rs`、`store/mod.rs::{StoreError,WriteOperation}`、参照`store/config.rs`のpermission/祖先規約、必要な共通helper、`crates/extension-host/tests/config_edit.rs`、新固定errorの現在consumer `crates/server/src/runtime/extensions/journal.rs::store_error`
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC5, AC7, AC8
