@@ -1,0 +1,9 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/6c31790dfff36abe/out/sodashitsu_server-6c31790dfff36abe)
+
+running 1 test
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+

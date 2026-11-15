@@ -1,0 +1,36 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/e491089066124358/out/auth_lifecycle-e491089066124358)
+
+running 3 tests
+test runtime_abort_active_logout_notifies ... FAILED
+test runtime_abort_active_reset_notifies ... FAILED
+test runtime_abort_queued_reset_notifies ... FAILED
+
+failures:
+
+---- runtime_abort_active_logout_notifies stdout ----
+
+thread 'runtime_abort_active_logout_notifies' (4053717) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: active-logout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime_abort_active_reset_notifies stdout ----
+
+thread 'runtime_abort_active_reset_notifies' (4053740) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: active-reset
+
+---- runtime_abort_queued_reset_notifies stdout ----
+
+thread 'runtime_abort_queued_reset_notifies' (4053774) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: queued-reset
+
+
+failures:
+    runtime_abort_active_logout_notifies
+    runtime_abort_active_reset_notifies
+    runtime_abort_queued_reset_notifies
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 13 filtered out; finished in 3.33s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test auth_lifecycle`

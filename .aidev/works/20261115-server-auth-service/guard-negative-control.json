@@ -1,0 +1,10 @@
+{
+  "fixedSha256": "caf8e6494f40d42ff87027c0d8e91d578754d1d9a412350ba68f9b176effcfbb",
+  "negativeSha256": "0f592e1d190adb446453c0140255454d04966b3cbcf2207a9e09299f7c11c9df",
+  "restoredSha256": "caf8e6494f40d42ff87027c0d8e91d578754d1d9a412350ba68f9b176effcfbb",
+  "exactBytesRestored": true,
+  "negativeExit": 101,
+  "positiveExit": 0,
+  "expectedAssertion": "unpolled worker drop retained authority without invalidation",
+  "fixture": "pure memory; no process, file store or live endpoint created"
+}

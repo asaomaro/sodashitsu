@@ -1,0 +1,51 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: fields `shared` and `reset` are never read
+  --> crates/server/src/auth/worker.rs:58:5
+   |
+56 | pub(crate) struct Revocations {
+   |                   ----------- fields in this struct
+57 |     ids: Option<Vec<Secret>>,
+58 |     shared: Arc<Shared>,
+   |     ^^^^^^
+59 |     sink: Arc<dyn RevocationSink>,
+60 |     reset: bool,
+   |     ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/e491089066124358/out/auth_lifecycle-e491089066124358)
+
+running 3 tests
+test runtime_abort_active_logout_notifies ... FAILED
+test runtime_abort_active_reset_notifies ... FAILED
+test runtime_abort_queued_reset_notifies ... FAILED
+
+failures:
+
+---- runtime_abort_active_logout_notifies stdout ----
+
+thread 'runtime_abort_active_logout_notifies' (4065067) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: active-logout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime_abort_active_reset_notifies stdout ----
+
+thread 'runtime_abort_active_reset_notifies' (4065071) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: active-reset
+
+---- runtime_abort_queued_reset_notifies stdout ----
+
+thread 'runtime_abort_queued_reset_notifies' (4065112) panicked at crates/server/tests/auth_lifecycle.rs:579:5:
+pending revocation lost during runtime abort: queued-reset
+
+
+failures:
+    runtime_abort_active_logout_notifies
+    runtime_abort_active_reset_notifies
+    runtime_abort_queued_reset_notifies
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 13 filtered out; finished in 3.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test auth_lifecycle`

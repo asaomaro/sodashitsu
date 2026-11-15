@@ -1,0 +1,21 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this `MutexGuard` is held across an await point
+   --> crates/server/tests/auth_lifecycle.rs:186:9
+    |
+186 |     let attempts = store.attempts.lock().unwrap();
+    |         ^^^^^^^^
+    |
+    = help: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
+note: these are all the await points this lock is held through
+   --> crates/server/tests/auth_lifecycle.rs:191:55
+    |
+191 |         call(&s, Command::Login { token: new_token }).await.unwrap(),
+    |                                                       ^^^^^
+...
+196 |     stop(&s).await.unwrap();
+    |              ^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#await_holding_lock
+    = note: `-D clippy::await-holding-lock` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::await_holding_lock)]`
+
+error: could not compile `sodashitsu-server` (test "auth_lifecycle") due to 1 previous error

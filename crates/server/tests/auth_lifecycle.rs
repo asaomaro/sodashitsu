@@ -1,0 +1,628 @@
+#![cfg(feature = "test-support")]
+mod common;
+use common::*;
+use serde_json::{Value, json};
+use sodashitsu_server::auth::*;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+use tokio::sync::{Notify, Semaphore};
+struct Gate {
+    armed: AtomicBool,
+    entered: Notify,
+    release: Semaphore,
+}
+impl Gate {
+    fn new() -> Self {
+        Self {
+            armed: AtomicBool::new(false),
+            entered: Notify::new(),
+            release: Semaphore::new(0),
+        }
+    }
+    fn arm(&self) {
+        assert!(!self.armed.swap(true, Ordering::SeqCst));
+    }
+    async fn pause(&self) {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.entered.notify_one();
+            self.release.acquire().await.unwrap().forget();
+        }
+    }
+    async fn entered(&self) {
+        tokio::time::timeout(std::time::Duration::from_secs(10), self.entered.notified())
+            .await
+            .unwrap();
+    }
+    fn resume(&self) {
+        self.release.add_permits(1);
+    }
+}
+struct Active<'a>(&'a AtomicUsize);
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+struct Store {
+    inner: MemoryStore,
+    load_gate: Gate,
+    save_gate: Gate,
+    fail_save: AtomicBool,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
+    attempts: Mutex<Vec<Value>>,
+}
+impl Store {
+    fn new(data: Option<AuthData>) -> Self {
+        Self {
+            inner: MemoryStore::new(data),
+            load_gate: Gate::new(),
+            save_gate: Gate::new(),
+            fail_save: AtomicBool::new(false),
+            active: AtomicUsize::new(0),
+            max_active: AtomicUsize::new(0),
+            attempts: Mutex::new(vec![]),
+        }
+    }
+}
+impl AuthStorage for Store {
+    fn load(&self) -> StorageFuture<'_, Option<AuthData>> {
+        Box::pin(async {
+            self.load_gate.pause().await;
+            self.inner.load().await
+        })
+    }
+    fn save(&self, data: AuthData) -> StorageFuture<'_, ()> {
+        Box::pin(async move {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            let _active = Active(&self.active);
+            self.attempts
+                .lock()
+                .unwrap()
+                .push(serde_json::from_slice(&data.to_json()?).unwrap());
+            self.save_gate.pause().await;
+            if self.fail_save.swap(false, Ordering::SeqCst) {
+                return Err(Error::Storage);
+            }
+            self.inner.save(data).await
+        })
+    }
+}
+fn env() -> Arc<TestEnvironment> {
+    Arc::new(TestEnvironment::new(
+        canonical_millis("2026-11-15T00:00:00.000Z").unwrap(),
+    ))
+}
+fn service(
+    store: Arc<Store>,
+    events: Arc<dyn RevocationSink>,
+    env: Arc<TestEnvironment>,
+) -> AuthService {
+    AuthService::start_for_test(store, Options::default(), CryptoPool::new(), events, env).unwrap()
+}
+async fn credentials(s: &AuthService) -> (Secret, Secret) {
+    let Reply::TokenIssue {
+        token: Some(token), ..
+    } = call(s, Command::EnsureToken).await.unwrap()
+    else {
+        panic!("token reply")
+    };
+    let Reply::Login {
+        session_id: Some(id),
+    } = call(
+        s,
+        Command::Login {
+            token: token.clone(),
+        },
+    )
+    .await
+    .unwrap()
+    else {
+        panic!("login reply")
+    };
+    (token, id)
+}
+async fn ready(s: &AuthService) {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while s.health() != Health::Ready {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+#[tokio::test]
+async fn reset_admission_revokes_during_older_save_and_keeps_write_order() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let s = service(store.clone(), events.clone(), env());
+    let (old_token, old_id) = credentials(&s).await;
+    let version = s.credential_version();
+    store.save_gate.arm();
+    let mut issue = s
+        .submit(Command::IssueSession {
+            expected_version: Some(version.clone()),
+        })
+        .unwrap();
+    store.save_gate.entered().await;
+    assert!(
+        issue
+            .wait_until(tokio::time::Instant::now() + std::time::Duration::from_millis(1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut reset = s.submit(Command::ResetToken).unwrap();
+    assert_eq!(s.health(), Health::Rotating);
+    assert!(s.credential_version().expose().is_empty());
+    assert!(!s.verify_session(Some(old_id.expose())));
+    let mut late = s
+        .submit(Command::Login {
+            token: old_token.clone(),
+        })
+        .unwrap();
+    drop(issue);
+    store.save_gate.resume();
+    let Reply::ResetToken { token: new_token } = reset.wait().await.unwrap() else {
+        panic!("reset reply")
+    };
+    assert!(matches!(
+        late.wait().await.unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    assert_ne!(s.credential_version(), version);
+    assert!(!s.verify_session(Some(old_id.expose())));
+    assert!(
+        events
+            .ids
+            .lock()
+            .unwrap()
+            .contains(&old_id.expose().to_string())
+    );
+    assert_eq!(store.max_active.load(Ordering::SeqCst), 1);
+    {
+        let attempts = store.attempts.lock().unwrap();
+        assert_eq!(attempts[2]["sessions"].as_array().unwrap().len(), 2);
+        assert_eq!(attempts[3]["sessions"], json!([]));
+    }
+    assert!(matches!(
+        call(&s, Command::Login { token: new_token }).await.unwrap(),
+        Reply::Login {
+            session_id: Some(_)
+        }
+    ));
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn dropped_reset_ticket_still_saves_and_revokes() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let s = service(store.clone(), events.clone(), env());
+    let (_, id) = credentials(&s).await;
+    let old = s.credential_version();
+    store.save_gate.arm();
+    drop(s.submit(Command::ResetToken).unwrap());
+    assert!(!s.verify_session(Some(id.expose())));
+    store.save_gate.entered().await;
+    store.save_gate.resume();
+    ready(&s).await;
+    assert_ne!(s.credential_version(), old);
+    assert_eq!(store.inner.value()["sessions"], json!([]));
+    assert!(
+        events
+            .ids
+            .lock()
+            .unwrap()
+            .contains(&id.expose().to_string())
+    );
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn failed_rotation_stays_closed_until_a_successful_rotation() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let environment = env();
+    let s = service(store.clone(), events.clone(), environment.clone());
+    let (old, id) = credentials(&s).await;
+    let before = store.inner.value();
+    store.fail_save.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        call(&s, Command::ResetToken).await,
+        Err(Error::Storage)
+    ));
+    assert_eq!(s.health(), Health::Failed);
+    assert!(s.credential_version().expose().is_empty());
+    assert!(!s.verify_session(Some(id.expose())));
+    assert_eq!(store.inner.value(), before);
+    assert!(
+        events
+            .ids
+            .lock()
+            .unwrap()
+            .contains(&id.expose().to_string())
+    );
+    assert!(matches!(
+        call(&s, Command::Login { token: old }).await.unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    let Reply::ResetToken { token } = call(&s, Command::ResetToken).await.unwrap() else {
+        panic!("reset reply")
+    };
+    assert_eq!(s.health(), Health::Ready);
+    assert!(matches!(
+        call(&s, Command::Login { token }).await.unwrap(),
+        Reply::Login {
+            session_id: Some(_)
+        }
+    ));
+    let before_entropy_failure = store.inner.value();
+    environment.fail_entropy(true);
+    assert!(matches!(
+        call(&s, Command::ResetToken).await,
+        Err(Error::Entropy)
+    ));
+    assert_eq!(s.health(), Health::Failed);
+    assert!(s.credential_version().expose().is_empty());
+    assert_eq!(store.inner.value(), before_entropy_failure);
+    environment.fail_entropy(false);
+    call(&s, Command::ResetToken).await.unwrap();
+    assert_eq!(s.health(), Health::Ready);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn queue_bound_rejects_without_revoking_and_shutdown_drains() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let s = service(store.clone(), events, env());
+    let (_, id) = credentials(&s).await;
+    let version = s.credential_version();
+    store.save_gate.arm();
+    let mut jobs = vec![
+        s.submit(Command::IssueSession {
+            expected_version: None,
+        })
+        .unwrap(),
+    ];
+    store.save_gate.entered().await;
+    for i in 1..MAX_AUTH_INTENTS {
+        jobs.push(
+            s.submit(Command::Logout {
+                session_id: Secret::new(format!("unknown-dummy-{i}")),
+            })
+            .unwrap(),
+        );
+    }
+    assert_eq!(s.in_flight(), MAX_AUTH_INTENTS);
+    assert!(matches!(s.submit(Command::ResetToken), Err(Error::Busy)));
+    assert_eq!(s.credential_version(), version);
+    assert!(s.verify_session(Some(id.expose())));
+    store.save_gate.resume();
+    for job in &mut jobs {
+        job.wait().await.unwrap();
+    }
+    let mut shutdown = s.submit(Command::Shutdown).unwrap();
+    assert!(!s.verify_session(Some(id.expose())));
+    assert!(matches!(s.submit(Command::Initialize), Err(Error::Closed)));
+    shutdown.wait().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while s.health() != Health::Stopped {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.in_flight(), 0);
+    assert_eq!(store.max_active.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn queued_rotations_never_reactivate_between_saves() {
+    let store = Arc::new(Store::new(None));
+    let s = service(store.clone(), Arc::new(Events::new()), env());
+    let (_, id) = credentials(&s).await;
+    store.save_gate.arm();
+    let mut first = s.submit(Command::ResetToken).unwrap();
+    store.save_gate.entered().await;
+    store.save_gate.arm();
+    let mut second = s.submit(Command::ResetToken).unwrap();
+    store.save_gate.resume();
+    let Reply::ResetToken { token: first_token } = first.wait().await.unwrap() else {
+        panic!("first reset")
+    };
+    store.save_gate.entered().await;
+    assert_eq!(s.health(), Health::Rotating);
+    assert!(s.credential_version().expose().is_empty());
+    assert!(!s.verify_session(Some(id.expose())));
+    store.save_gate.resume();
+    let Reply::ResetToken {
+        token: second_token,
+    } = second.wait().await.unwrap()
+    else {
+        panic!("second reset")
+    };
+    assert_ne!(first_token, second_token);
+    assert_eq!(s.health(), Health::Ready);
+    assert!(matches!(
+        call(&s, Command::Login { token: first_token })
+            .await
+            .unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    assert!(matches!(
+        call(
+            &s,
+            Command::Login {
+                token: second_token
+            }
+        )
+        .await
+        .unwrap(),
+        Reply::Login {
+            session_id: Some(_)
+        }
+    ));
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn reset_accepted_before_load_cannot_restore_old_authority() {
+    let id = Secret::new("restored-dummy-session".into());
+    let raw = json!({"schema":1,"token":null,"sessions":[{"idHash":session_hash(&id).expose(),"createdAt":"","lastSeenAt":"2026-11-14T00:00:00.000Z"}]});
+    let store = Arc::new(Store::new(Some(
+        AuthData::parse(&serde_json::to_vec(&raw).unwrap()).unwrap(),
+    )));
+    store.load_gate.arm();
+    let s = service(store.clone(), Arc::new(Events::new()), env());
+    let mut init = s.submit(Command::Initialize).unwrap();
+    store.load_gate.entered().await;
+    let mut reset = s.submit(Command::ResetToken).unwrap();
+    assert_eq!(s.health(), Health::Rotating);
+    assert!(!s.verify_session(Some(id.expose())));
+    store.load_gate.resume();
+    init.wait().await.unwrap();
+    reset.wait().await.unwrap();
+    assert!(!s.verify_session(Some(id.expose())));
+    assert_eq!(store.inner.value()["sessions"], json!([]));
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn unsupported_timestamp_never_creates_fresh_auth() {
+    let raw = json!({"schema":1,"token":null,"sessions":[{"idHash":"old","createdAt":"","lastSeenAt":"garbage"}]});
+    let store = Arc::new(Store::new(Some(
+        AuthData::parse(&serde_json::to_vec(&raw).unwrap()).unwrap(),
+    )));
+    let s = service(store.clone(), Arc::new(Events::new()), env());
+    assert!(matches!(
+        call(&s, Command::Initialize).await,
+        Err(Error::UnsupportedTimestamp)
+    ));
+    assert_eq!(store.inner.writes.load(Ordering::SeqCst), 0);
+    assert_eq!(store.inner.value(), raw);
+    assert!(matches!(
+        call(&s, Command::ResetToken).await,
+        Err(Error::UnsupportedTimestamp)
+    ));
+    assert_eq!(s.health(), Health::Failed);
+    assert_eq!(store.inner.writes.load(Ordering::SeqCst), 0);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn accepted_work_drains_after_all_callers_drop() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let s = service(store.clone(), events, env());
+    call(&s, Command::Initialize).await.unwrap();
+    store.save_gate.arm();
+    drop(
+        s.submit(Command::IssueSession {
+            expected_version: None,
+        })
+        .unwrap(),
+    );
+    store.save_gate.entered().await;
+    drop(s.submit(Command::ResetToken).unwrap());
+    drop(s);
+    store.save_gate.resume();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while Arc::strong_count(&store) != 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(store.inner.value()["sessions"], json!([]));
+    assert!(store.inner.value()["token"].is_object());
+    assert_eq!(store.max_active.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn reply_consumption_and_input_rejection_are_explicit() {
+    let store = Arc::new(Store::new(None));
+    let s = service(store, Arc::new(Events::new()), env());
+    let mut op = s.submit(Command::Initialize).unwrap();
+    assert!(matches!(op.wait().await.unwrap(), Reply::Unit));
+    assert!(matches!(op.wait().await, Err(Error::AlreadyCompleted)));
+    assert!(matches!(
+        s.submit(Command::Login {
+            token: Secret::new("x".repeat(MAX_AUTH_INPUT_BYTES + 1))
+        }),
+        Err(Error::LimitExceeded)
+    ));
+    assert_eq!(s.in_flight(), 0);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn live_id_byte_budget_refuses_untracked_authentication() {
+    let ids: Vec<_> = (0..17)
+        .map(|i| Secret::new(format!("{i:02}{}", "x".repeat(MAX_AUTH_INPUT_BYTES - 2))))
+        .collect();
+    let sessions:Vec<_>=ids.iter().map(|id|json!({"idHash":session_hash(id).expose(),"createdAt":"","lastSeenAt":"2026-11-14T00:00:00.000Z"})).collect();
+    let store = Arc::new(Store::new(Some(
+        AuthData::parse(
+            &serde_json::to_vec(&json!({"schema":1,"token":null,"sessions":sessions})).unwrap(),
+        )
+        .unwrap(),
+    )));
+    let events = Arc::new(Events::new());
+    let s = service(store, events.clone(), env());
+    call(&s, Command::Initialize).await.unwrap();
+    for id in &ids[..16] {
+        assert!(s.verify_session(Some(id.expose())));
+    }
+    assert!(!s.verify_session(Some(ids[16].expose())));
+    call(&s, Command::ResetToken).await.unwrap();
+    assert_eq!(events.ids.lock().unwrap().len(), 16);
+    stop(&s).await.unwrap();
+}
+struct PanickingSink {
+    armed: AtomicBool,
+    calls: AtomicUsize,
+}
+impl RevocationSink for PanickingSink {
+    fn revoked(&self, _: &Secret) {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert!(
+            !self.armed.swap(false, Ordering::SeqCst),
+            "dummy sink failure"
+        );
+    }
+}
+#[tokio::test]
+async fn sink_panic_fails_service_closed() {
+    let store = Arc::new(Store::new(None));
+    let sink = Arc::new(PanickingSink {
+        armed: AtomicBool::new(false),
+        calls: AtomicUsize::new(0),
+    });
+    let s = service(store, sink.clone(), env());
+    let (_, id) = credentials(&s).await;
+    sink.armed.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        call(&s, Command::ResetToken).await,
+        Err(Error::Internal)
+    ));
+    assert!(!s.verify_session(Some(id.expose())));
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while s.health() != Health::Stopped {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(s.credential_version().expose().is_empty());
+    assert!(matches!(s.submit(Command::Initialize), Err(Error::Closed)));
+    assert!(sink.calls.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn runtime_shutdown_invalidates_loaded_authority() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let (service, id) = runtime.block_on(async {
+        let service = service(store, events.clone(), env());
+        let Reply::Session { session_id } = call(
+            &service,
+            Command::IssueSession {
+                expected_version: None,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!("session reply")
+        };
+        assert!(service.verify_session(Some(session_id.expose())));
+        (service, session_id)
+    });
+    drop(runtime);
+    assert_eq!(service.health(), Health::Stopped);
+    assert!(!service.verify_session(Some(id.expose())));
+    assert!(service.credential_version().expose().is_empty());
+    assert_eq!(events.ids.lock().unwrap().len(), 1);
+}
+
+fn abort_with_pending_revocation(stage: &str) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let (service, id) = runtime.block_on(async {
+        let service = service(store.clone(), events.clone(), env());
+        let (_, id) = credentials(&service).await;
+        store.save_gate.arm();
+        let command = if stage == "queued-reset" {
+            Command::IssueSession {
+                expected_version: None,
+            }
+        } else if stage == "active-logout" {
+            Command::Logout {
+                session_id: id.clone(),
+            }
+        } else {
+            Command::ResetToken
+        };
+        drop(service.submit(command).unwrap());
+        store.save_gate.entered().await;
+        if stage == "queued-reset" {
+            drop(service.submit(Command::ResetToken).unwrap());
+        }
+        (service, id)
+    });
+    drop(runtime);
+    assert_eq!(service.health(), Health::Stopped);
+    assert!(!service.verify_session(Some(id.expose())));
+    assert!(
+        events
+            .ids
+            .lock()
+            .unwrap()
+            .contains(&id.expose().to_string()),
+        "pending revocation lost during runtime abort: {stage}"
+    );
+    assert_eq!(store.active.load(Ordering::SeqCst), 0);
+}
+#[test]
+fn runtime_abort_active_reset_notifies() {
+    abort_with_pending_revocation("active-reset");
+}
+#[test]
+fn runtime_abort_queued_reset_notifies() {
+    abort_with_pending_revocation("queued-reset");
+}
+#[test]
+fn runtime_abort_active_logout_notifies() {
+    abort_with_pending_revocation("active-logout");
+}
+#[tokio::test]
+async fn failed_logout_still_notifies_invalidated_session() {
+    let store = Arc::new(Store::new(None));
+    let events = Arc::new(Events::new());
+    let service = service(store.clone(), events.clone(), env());
+    let (_, id) = credentials(&service).await;
+    store.fail_save.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        call(
+            &service,
+            Command::Logout {
+                session_id: id.clone()
+            }
+        )
+        .await,
+        Err(Error::Storage)
+    ));
+    assert!(!service.verify_session(Some(id.expose())));
+    assert!(
+        events
+            .ids
+            .lock()
+            .unwrap()
+            .contains(&id.expose().to_string()),
+        "failed logout lost invalidation notification"
+    );
+    stop(&service).await.unwrap();
+}

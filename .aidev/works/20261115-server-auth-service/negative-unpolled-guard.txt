@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/6c31790dfff36abe/out/sodashitsu_server-6c31790dfff36abe)
+
+running 1 test
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... FAILED
+
+failures:
+
+---- auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority stdout ----
+
+thread 'auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority' (4040246) panicked at crates/server/src/auth/worker.rs:445:9:
+unpolled worker drop retained authority without invalidation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

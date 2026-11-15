@@ -1,0 +1,41 @@
+{
+  "fixture": "pure memory; runtime/owned tasks are shut down, no processes or file stores",
+  "controls": [
+    {
+      "name": "revocation-drop",
+      "target": "runtime_abort_",
+      "fixedSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "negativeSha256": "b602d4cb1686a5bcc969ffb3c1cc931423136501df8072682d66df639b846b86",
+      "restoredSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "exactBytesRestored": true,
+      "negativeExit": 101,
+      "positiveExit": 0,
+      "failedAssertions": 3,
+      "expectedAssertion": "pending revocation lost during runtime abort"
+    },
+    {
+      "name": "logout-error-notify",
+      "target": "failed_logout_still_notifies_invalidated_session",
+      "fixedSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "negativeSha256": "d17cdff736c8ca288196b23e1d7b55cdf61a5b3e8fea02b897ec6eee946f2036",
+      "restoredSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "exactBytesRestored": true,
+      "negativeExit": 101,
+      "positiveExit": 0,
+      "failedAssertions": 1,
+      "expectedAssertion": "failed logout lost invalidation notification"
+    },
+    {
+      "name": "unpolled-guard-r2",
+      "target": "dropping_unpolled_worker_invalidates_owned_authority",
+      "fixedSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "negativeSha256": "b417b6849f21e4f2a7d2df10688dbd868128989b9cee5e8b49542dae595f9c36",
+      "restoredSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+      "exactBytesRestored": true,
+      "negativeExit": 101,
+      "positiveExit": 0,
+      "failedAssertions": 1,
+      "expectedAssertion": "unpolled worker drop retained authority without invalidation"
+    }
+  ]
+}

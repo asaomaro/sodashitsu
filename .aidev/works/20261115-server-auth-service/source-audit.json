@@ -121,5 +121,24 @@
     "crates/server/src/auth/mod.rs": "0671a7f49d5e15184eff2ffb90c2eaf2f6e1e5d9f4f4411bbf96ea2541cabdf8",
     "crates/server/src/auth/secret.rs": "d26bc34780be5c8bff9f02e222ab27e0eb2c06662ad376e4c9ddaeda3461ad47",
     "crates/server/src/lib.rs": "8b39e285287273ced951903c22ddf25efb238aee60b170c380f515d2bb04588d"
+  },
+  "t3OwnedSourceSha256": {
+    "crates/server/src/auth/cookies.rs": "a865b811f35745daa98459e8b543dd1f5e97aa055c3fa612c47cbae936ed730e",
+    "crates/server/src/auth/crypto.rs": "f0c72c8a67250d3fded5e98cc3352b2c9d427d799977dc079d3a36f36803a33f",
+    "crates/server/src/auth/data.rs": "181e4cb52dfaee9fcae44f99b3d9f5ff18d7c966d414759f3fdbfc2e286b3819",
+    "crates/server/src/auth/error.rs": "2fddc1b27bbf28238a0d89a33bbe41627d2fbad51454b889011888c23efbbb76",
+    "crates/server/src/auth/mod.rs": "1b279069fb8c2b0233d4c1964ab821ec8c9fcaaa8f6feb615c10e04feba46c43",
+    "crates/server/src/auth/model.rs": "5e78200267408715af36e664b6283a7528f7b272f9f2777a936160f69b817fe4",
+    "crates/server/src/auth/operation.rs": "f9dceba4dbe77e774dcbe390a4f508f67e883b0f2a5fd2024fd4b95cbb985270",
+    "crates/server/src/auth/ports.rs": "91e46aa112f00de5298226669d9f0da905100017e380f38cc35f6824314779da",
+    "crates/server/src/auth/secret.rs": "ac36f035ba6dd673104887f6450e3bd8ceff4cd882f378d53946b08e0a74c47d",
+    "crates/server/src/auth/state.rs": "a19019eff2ace68fe96c9afbaf63aace5e982fb7a9202d745217b9f3dc1b316b",
+    "crates/server/src/auth/worker.rs": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+    "crates/server/src/lib.rs": "8b39e285287273ced951903c22ddf25efb238aee60b170c380f515d2bb04588d"
+  },
+  "latestOwnershipNegativeFixedSha256": "75a568dd6e46ed50ea6823443a7263e937e4c8fd781c9e89f881d45b7b7296da",
+  "tokioMpscSources": {
+    "src/sync/mpsc/bounded.rs": "f229ccaa6711bffb17d8021dade6405d17595d5f64dac2f03107c05a4cc381f2",
+    "src/sync/mpsc/chan.rs": "cbc283b9f4a824e33ec3b137b155dd7044ce296596685070c1acb306a1660542"
   }
 }

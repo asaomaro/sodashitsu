@@ -1,5 +1,5 @@
 /// Explicit secret exposure; formatting never emits the value.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Secret(String);
 impl Secret {
     pub fn new(value: String) -> Self {

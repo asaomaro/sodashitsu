@@ -1,0 +1,11 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/e491089066124358/out/auth_lifecycle-e491089066124358)
+
+running 3 tests
+test runtime_abort_active_logout_notifies ... ok
+test runtime_abort_active_reset_notifies ... ok
+test runtime_abort_queued_reset_notifies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 3.28s
+

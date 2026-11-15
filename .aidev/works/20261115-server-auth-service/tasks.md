@@ -23,7 +23,7 @@ source ASTから39scenario106step/cookie38/crypto6以上、AuthFile shape/時刻
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（schema/bounds/Node hex/hash/ct比較/permit/ISO/UnicodeCookie/secret）、scoped tests/clippy、local commit
-- [ ] T3: 認証actor・同期確認・失効/保存の所有を実装する
+- [x] T3: 認証actor・同期確認・失効/保存の所有を実装する
       対象: crates/server/src/auth/{mod,ports,model,state,operation,worker}.rs、tests/{auth_service,auth_lifecycle}.rsとcommon、test-support providers、現work evidence
       依存: T2
       AC: AC1, AC2, AC3, AC4

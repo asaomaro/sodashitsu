@@ -1,0 +1,52 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.16s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/6c31790dfff36abe/out/sodashitsu_server-6c31790dfff36abe)
+
+running 2 tests
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::crypto::tests::dropped_tickets_retain_blocking_capacity_until_jobs_finish ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/e491089066124358/out/auth_lifecycle-e491089066124358)
+
+running 12 tests
+test accepted_work_drains_after_all_callers_drop ... ok
+test dropped_reset_ticket_still_saves_and_revokes ... ok
+test live_id_byte_budget_refuses_untracked_authentication ... ok
+test queue_bound_rejects_without_revoking_and_shutdown_drains ... ok
+test failed_rotation_stays_closed_until_a_successful_rotation ... ok
+test reply_consumption_and_input_rejection_are_explicit ... ok
+test reset_accepted_before_load_cannot_restore_old_authority ... ok
+test queued_rotations_never_reactivate_between_saves ... ok
+test runtime_shutdown_invalidates_loaded_authority ... ok
+test reset_admission_revokes_during_older_save_and_keeps_write_order ... ok
+test unsupported_timestamp_never_creates_fresh_auth ... ok
+test sink_panic_fails_service_closed ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.68s
+
+     Running tests/auth_service.rs (target/debug/build/sodashitsu-server/52f09a512712f7fd/out/auth_service-52f09a512712f7fd)
+
+running 1 test
+test frozen_auth_service_traces_match ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.64s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/7651b2877fcf46c7/out/auth_values-7651b2877fcf46c7)
+
+running 5 tests
+test canonical_timestamp_profile_and_explicit_refusals ... ok
+test auth_file_shape_matches_frozen_zod ... ok
+test cookie_scenarios_and_js_unicode_percent_edges ... ok
+test value_cookie_input_budgets_and_secret_debug ... ok
+test node_scrypt_vectors_and_constant_length_verification ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.83s
+
+   Doc-tests sodashitsu_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

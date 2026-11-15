@@ -26,12 +26,12 @@ flowchart LR
 - auth/ports.rs: AuthStorage boxed Send future、単一RevocationSink。storageとsinkは信頼するbackend境界。storageはErrを返し、panicしない契約。sinkはstate lock外で同期適用し、失敗を捨てるevent queueにしない。
 - auth/model.rs/state.rs: loaded/data/memo/live insertion order/pending rotations/failed/closing。全state操作は短いstd Mutex、await中に保持しない。clockはSystemTimeで、test-supportだけManualClock/固定entropyを注入できる。
 - auth/operation.rs: oneshotと完了bitを所有するOperation。wait_untilでtimeoutしてもreceiverを保持、取得済みはAlreadyCompleted。受理済requestはoperationと別寿命。
-- auth/worker.rs/mod.rs: clone handle/try admission/actor loop/初期化・mutation・保存。actorはsenderを持たない。全sender drop後も受理済queueをdrainする。guardはworker取消/panic/終了時にauthorityをfail-closedにする。
+- auth/worker.rs/mod.rs: clone handle/try admission/actor loop/初期化・mutation・保存。actorはsenderを持たない。全sender drop後も受理済queueをdrainする。guardはReceiverも所有し、worker取消/panic/終了時にauthorityをfail-closedにしてからReceiverをdrainする。queued/active resetとLogoutは通知責務をowned revocation leaseへ移し、取消にもdropで通知する。
 
 ## Admissionとrotation不変条件
-通常commandはinput全体64KiB以下/全体permit32/channel枠を予約してsend。permitは実行終了までrequestと一緒に所有するので実行中+queued<=32。受理前失敗はstate不変更。
+通常commandはinput全体64KiB以下/全体permit32/channel枠を予約してsend。permitは実行終了までrequestと一緒に所有するので実行中+queued<=32。受理前失敗はstate不変更。admissionはstate mutexをreserved send完了まで保持する。worker guardは同mutexでclosingを立ててからlock外でReceiverをdropするため、最終drain後へ予約済みsendが残らない。
 
-resetは予約後state lock内でpending++/known live ID capture/session clearを行い、予約済枠へsendする。phase flagをworkerが受信するまで遅らせない。pending>0ならfast verify/version/login/issueは拒否。workerはinitializeがまだ必要ならloadするが、pending flagでロードした旧資格情報を有効にせず、reset実行時にもloaded sessionをclearして空snapshotを保存する。resetの途中のすべてのErr経路はpendingを減らしfailed latchと失効通知を確定する。複数reset間で一時的に有効にしない。
+resetは予約後state lock内でpending++/known live ID capture/session clearを行い、予約済枠へsendする。phase flagをworkerが受信するまで遅らせない。pending>0ならfast verify/version/login/issueは拒否。workerはinitializeがまだ必要ならloadするが、pending flagでロードした旧資格情報を有効にせず、reset実行時にもloaded sessionをclearして空snapshotを保存する。resetの途中のすべてのErr経路はpendingを減らしfailed latchと失効通知を確定する。通常終了前に落ちたresetはleaseのDropが同じ通知/失敗確定を行い、queued requestごと破棄されても対象IDを失わない。Logoutもlive除去前にleaseを作り、保存失敗でも通常tailで通知、途中取消はDropで通知する。複数reset間で一時的に有効にしない。
 
 ```mermaid
 sequenceDiagram

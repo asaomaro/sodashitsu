@@ -15,3 +15,16 @@ pub const SESSION_TTL_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 pub const TOUCH_PERSIST_INTERVAL_MS: i64 = 5 * 60 * 1000;
 pub const MAX_AUTH_INPUT_BYTES: usize = 64 * 1024;
 pub const MAX_COOKIE_BYTES: usize = 16 * 1024;
+
+mod model;
+mod operation;
+mod ports;
+mod state;
+mod worker;
+#[cfg(feature = "test-support")]
+pub use model::TestEnvironment;
+pub use operation::Operation;
+pub use ports::{AuthStorage, NoopRevocations, RevocationSink, StorageFuture};
+pub use state::{AuthService, Command, Health, Options, Reply};
+pub const MAX_AUTH_INTENTS: usize = 32;
+pub const MAX_LIVE_ID_BYTES: usize = 1024 * 1024;
