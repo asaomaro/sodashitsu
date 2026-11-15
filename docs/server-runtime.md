@@ -82,7 +82,7 @@ login bodyは`{"token":"現在のtoken"}`だけ、logout bodyは空です。Cook
 
 接続直後に`{"event":"welcome","connection_id":"UUID"}`が届きます。WSのJSON text要求は`{"id":1,"method":"state_read"}`、応答は`{"id":1,"result":SessionDocument}`です。未知field/method、不正message、binary入力には操作を割り当てません。logout/失効/停止でpending/active接続を閉じ、後続操作を認めません。すでにOSへ渡した送信bytesの撤回はできません。
 
-TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、body8KiB、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame最大16KiB（pane_input以外のJSON textは1KiB）/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒、pane_inputは別枠240件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
+TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、bodyは既定8KiB（登録編集の明示POSTだけ認証/実画面接続を本文前に確認し128KiB）、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame最大16KiB（pane_input以外のJSON textは1KiB）/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒、pane_inputは別枠240件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
 
 ## ワークスペースとPTYの操作
 
@@ -195,3 +195,10 @@ move_tabは同workspaceの現行before_id直前へ移動、nullなら末尾。�
 
 
 `close_tab`の`expected_pane_ids`は必須のnullable field。配列を送ると現在のtab内pane UUID集合と完全一致する場合だけ閉じる（並び順は問わない）。増減していれば409で、PTY停止/保存を行わない。重複/nil/不正UUIDは拒否する。nullは現行tab全体を閉じる明示global操作。Webの確認画面は必ず確認した集合を送る。通知が遅れていても、キュー内の先行split等が完了した後の現在集合で照合する。409後の状態再取得は操作の再送ではない。SessionDocumentの保存schemaは変更しない。
+
+
+## 現在の拡張登録を保存する
+
+認証済みの`POST /api/v1/extension-registrations/read`でuserか既知workspaceのprojectを選び、現在文書とsource versionを取得します。`edit`へ新規operation UUID・同target・確認したversion・単一Entryのadd/replace/removeを送り、`operation`で同sessionの保持中結果を照会します。編集だけ、同じsessionの実native WS connection IDをheaderに要求します。
+
+本文・応答の上限、project承認、競合、runへの影響と応答喪失後の手順は[現在登録のHTTP API](extensions-registration.md)を参照してください。現在の画面は有効/無効・承認等を管理でき、登録編集フォームは後続です。Node版の設定や実行中プロセスの引継ぎは行いません。

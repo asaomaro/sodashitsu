@@ -261,6 +261,9 @@ async fn raw_current_json_and_target_shapes_are_rejected_without_saving() {
         json!({"scope":"project","workspace_id":uuid::Uuid::nil()}),
         json!({"scope":"project","root":"/escape"}),
         json!({"scope":"legacy"}),
+        json!({"scope":"project","workspace_id":"00000000000040008000000000000001"}),
+        json!({"scope":"project","workspace_id":"urn:uuid:00000000-0000-4000-8000-000000000001"}),
+        json!({"scope":"project","workspace_id":"00000000-0000-4000-8000-0000000000AA"}),
     ] {
         assert_eq!(
             call(&server, &cookie, None, "read", json!({"target":target}))
@@ -1076,5 +1079,204 @@ async fn known_project_targets_need_approval_after_content_changes_and_keep_othe
         approvals
     );
     drop(socket);
+    server.shutdown().await.unwrap();
+}
+
+struct HeldRegistration {
+    release: std::sync::mpsc::Sender<()>,
+    operation: sodashitsu_persist::operation::Operation<()>,
+}
+impl HeldRegistration {
+    async fn release(self) {
+        self.release.send(()).unwrap();
+        assert!(matches!(
+            self.operation.wait().await,
+            sodashitsu_persist::operation::Outcome::Finished(Ok(()))
+        ));
+    }
+}
+async fn hold_registration(path: std::path::PathBuf) -> HeldRegistration {
+    use sodashitsu_persist::{
+        file::ParentDir,
+        lock::{LockLease, LockOptions},
+        operation::OperationPool,
+    };
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, blocked) = std::sync::mpsc::channel();
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(10), move |ctx| {
+            let parent = ParentDir::open(ctx, &path)?;
+            let lease = LockLease::acquire(
+                ctx,
+                &parent,
+                std::path::Path::new("extensions.json"),
+                LockOptions::default(),
+            )?;
+            entered.send(()).unwrap();
+            let _ = blocked.recv_timeout(Duration::from_secs(6));
+            lease.release()
+        })
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    HeldRegistration { release, operation }
+}
+async fn raw_started(
+    server: &ServerHandle,
+    cookie: &str,
+    connection: &str,
+    version: &Value,
+) -> (tokio::net::TcpStream, Value) {
+    use tokio::io::AsyncWriteExt;
+    tokio::time::timeout(Duration::from_secs(2),async{loop{
+        let body=intent(&json!({"scope":"user"}),version,json!({"kind":"add","id":"saved","entry":entry("saved")}));let bytes=serde_json::to_vec(&body).unwrap();
+        let mut stream=tokio::net::TcpStream::connect(server.address()).await.unwrap();
+        let headers=format!("POST /api/v1/extension-registrations/edit HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nSoda-Connection-Id: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",server.address(),cookie,connection,bytes.len());
+        stream.write_all(headers.as_bytes()).await.unwrap();stream.write_all(&bytes).await.unwrap();stream.flush().await.unwrap();
+        loop {let response=call(server,cookie,None,"operation",json!({"operation_id":body["operation_id"]})).await;if response.status()==404{tokio::task::yield_now().await;continue;}assert_eq!(response.status(),200);let value:Value=response.json().await.unwrap();
+            if value["status"]=="rejected"&&value["error"]=="busy"{break;}
+            assert_ne!(value["status"],"rejected");if value["write_id"].is_string(){return (stream,value);}tokio::task::yield_now().await;
+        }
+        // An explicitly rejected Busy intent is known not to own a write.
+        // The previous socket is dropped unread before a new test intent.
+    }}).await.unwrap()
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accepted_registration_survives_an_unread_reply_and_closed_screen_until_io_finishes() {
+    let root = Temp::new();
+    root.registration(json!([entry("keep")]));
+    let mut server = Server::start(root.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    ready(&server, &cookie).await;
+    let (mut socket, connection) = screen(&server, &cookie).await;
+    let before = read(&server, &cookie, json!({"scope":"user"})).await;
+    let file = root.config().state_dir.join("extensions.json");
+    let original = std::fs::read(&file).unwrap();
+    let held = hold_registration(root.config().state_dir).await;
+    let (request, accepted) = raw_started(&server, &cookie, &connection, &before["version"]).await;
+    assert_eq!(accepted["status"], "running");
+    assert_eq!(accepted["effect"], "unknown");
+    let other = intent(
+        &json!({"scope":"user"}),
+        &before["version"],
+        json!({"kind":"remove","id":"keep"}),
+    );
+    let response = call(&server, &cookie, Some(&connection), "edit", other).await;
+    assert_eq!(response.status(), 200);
+    let rejected: Value = response.json().await.unwrap();
+    assert_eq!(rejected["status"], "rejected");
+    assert_eq!(rejected["error"], "busy");
+    assert!(rejected["write_id"].is_null());
+    drop(request);
+    socket.close(None).await.unwrap();
+    drop(socket);
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    held.release().await;
+    let result = terminal(&server, &cookie, &accepted["operation_id"]).await;
+    assert_eq!(result["status"], "succeeded");
+    assert_eq!(result["effect"], "replaced");
+    assert_eq!(result["operation_id"], accepted["operation_id"]);
+    let current = read(&server, &cookie, json!({"scope":"user"})).await;
+    assert_eq!(current["document"]["extensions"][0]["id"], "keep");
+    assert_eq!(current["document"]["extensions"][1]["id"], "saved");
+    let (socket, connection) = screen(&server, &cookie).await;
+    let duplicate = json!({"operation_id":accepted["operation_id"],"target":{"scope":"user"},"version":before["version"],"edit":{"kind":"remove","id":"keep"}});
+    assert_eq!(
+        call(&server, &cookie, Some(&connection), "edit", duplicate)
+            .await
+            .status(),
+        409
+    );
+    drop(socket);
+    server.shutdown().await.unwrap();
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn registration_lock_deadline_settles_without_deleting_the_foreign_lock_or_replaying() {
+    let root = Temp::new();
+    root.registration(json!([entry("keep")]));
+    let mut server = Server::start(root.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    ready(&server, &cookie).await;
+    let (socket, connection) = screen(&server, &cookie).await;
+    let before = read(&server, &cookie, json!({"scope":"user"})).await;
+    let original = std::fs::read(root.config().state_dir.join("extensions.json")).unwrap();
+    let held = hold_registration(root.config().state_dir).await;
+    let lock = root.config().state_dir.join("extensions.json.lock");
+    let lock_bytes = std::fs::read(&lock).unwrap();
+    let (request, accepted) = raw_started(&server, &cookie, &connection, &before["version"]).await;
+    drop(request);
+    let timed_out = terminal(&server, &cookie, &accepted["operation_id"]).await;
+    assert_eq!(timed_out["status"], "timed_out");
+    assert_eq!(timed_out["effect"], "none");
+    assert_eq!(timed_out["cleanup_incomplete"], false);
+    assert_eq!(std::fs::read(&lock).unwrap(), lock_bytes);
+    assert_eq!(
+        std::fs::read(root.config().state_dir.join("extensions.json")).unwrap(),
+        original
+    );
+    held.release().await;
+    assert_eq!(
+        read(&server, &cookie, json!({"scope":"user"})).await["version"],
+        before["version"]
+    );
+    assert_eq!(
+        terminal(&server, &cookie, &accepted["operation_id"]).await,
+        timed_out
+    );
+    let duplicate = json!({"operation_id":accepted["operation_id"],"target":{"scope":"user"},"version":before["version"],"edit":{"kind":"add","id":"saved","entry":entry("saved")}});
+    assert_eq!(
+        call(&server, &cookie, Some(&connection), "edit", duplicate)
+            .await
+            .status(),
+        409
+    );
+    drop(socket);
+    server.shutdown().await.unwrap();
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_cancels_a_pending_registration_before_lease_reuse_and_restart_never_replays_it() {
+    let root = Temp::new();
+    root.registration(json!([entry("keep")]));
+    let mut server = Server::start(root.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    ready(&server, &cookie).await;
+    let (socket, connection) = screen(&server, &cookie).await;
+    let before = read(&server, &cookie, json!({"scope":"user"})).await;
+    let file = root.config().state_dir.join("extensions.json");
+    let original = std::fs::read(&file).unwrap();
+    let held = hold_registration(root.config().state_dir).await;
+    let (request, accepted) = raw_started(&server, &cookie, &connection, &before["version"]).await;
+    assert!(matches!(
+        Server::start(root.config()).await,
+        Err(sodashitsu_server::runtime::Error::StateInUse)
+    ));
+    drop(request);
+    drop(socket);
+    assert_eq!(
+        server.shutdown().await,
+        Err(sodashitsu_server::runtime::Error::ShutdownIncomplete)
+    );
+    let server = Server::start(root.config()).await.unwrap();
+    ready(&server, &cookie).await;
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert_eq!(
+        read(&server, &cookie, json!({"scope":"user"})).await["document"],
+        before["document"]
+    );
+    assert_eq!(
+        call(
+            &server,
+            &cookie,
+            None,
+            "operation",
+            json!({"operation_id":accepted["operation_id"]})
+        )
+        .await
+        .status(),
+        404
+    );
+    held.release().await;
     server.shutdown().await.unwrap();
 }

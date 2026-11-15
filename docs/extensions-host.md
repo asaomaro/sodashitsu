@@ -15,7 +15,7 @@ Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指�
 
 state directoryはサーバのprivate directory（0700）、設定ファイルは所有者だけが変更できるregular file（推奨0600）にします。省略したuser登録のcwdはstate directoryです。別の作業場所が必要なら登録の`cwd`へ絶対パスを指定します。childへ渡す通常環境はPATH/LANG/LC_ALL/TZ、HOMEはstate directory。現在の`SODA_SERVER_URL`と拡張ID/scope/run IDはホストが注入します。一般のAPIキーやサーバ認証tokenは継承しません。別プロセスはOS sandboxではありません。
 
-workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。画面からの承認・拒否・取り消しと有効/無効に対応します。設定ファイルの編集・配布パッケージ操作はまだ未実装です。未承認を自動許可する入口はありません。
+workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。画面からの承認・拒否・取り消しと有効/無効に対応します。現在登録の追加・編集・削除は[登録編集HTTP](extensions-registration.md)に対応しています。Vue編集フォームと配布パッケージ操作は後続です。未承認を自動許可する入口はありません。
 
 現在提供する拡張要求は`ext.features`と`ext.panes`です。pane一覧には`id/workspaceId/tabId/label/cwd/shell`があり、project拡張には同rootのpaneだけを返します。paneのUUIDは保存されたものを使い、PTYのrun状態は含みません。追加・削除は通知へ反映しますが、管理処理中は追従が遅れることがあります。pane変更・display・ask・agent等の業務サービスは後続実装です。機能一覧は利用可能な2要求だけを広告します。
 
@@ -30,10 +30,13 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 | POST `/api/v1/extensions/candidate` | JSON `{"key":"user:my-rust"}` | 現在の全登録JSON、scope/root/digestと判断 |
 | POST `/api/v1/extensions/change` | `operation_id/key/digest/change`、実画面の`Soda-Connection-Id` | 受理した操作の結果record |
 | POST `/api/v1/extensions/operation` | JSON `{"operation_id":"UUID"}` | 同sessionの保持中record（読取のみ） |
+| POST `/api/v1/extension-registrations/read` | userか既知workspaceのproject target | 現在文書/source version/診断（読取のみ） |
+| POST `/api/v1/extension-registrations/edit` | operation_id/target/version/edit、実画面接続header | 登録編集record |
+| POST `/api/v1/extension-registrations/operation` | operation_id | 同sessionの登録編集record（controlと照会domainを分離） |
 
 一覧の各項目は`key/id/scope/configured_enabled/disabled_by_user/group_writable/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
 
-管理待ち行列は8件で、満杯やホストbusyは429、対象なし404、不正入力400、未認証/実行前に失効した認証は401、停止/内部失敗は503です。共通上限はbody8KiB、handler待機10秒。再起動・再読込の受理後は接続を閉じても処理を続けるため、timeout/切断を取消成功と扱わず一覧のrunを確認してください。reload完了は読込処理の完了であり、不正登録が有効になった意味ではありません。診断を併せて確認します。
+管理待ち行列は8件で、満杯やホストbusyは429、対象なし404、不正入力400、未認証/実行前に失効した認証は401、停止/内部失敗は503です。既定上限はbody8KiB、handler待機10秒。登録編集の明示POSTだけ、本文受信前の実画面認証を条件に128KiBです。再起動・再読込の受理後は接続を閉じても処理を続けるため、timeout/切断を取消成功と扱わず一覧のrunを確認してください。reload完了は読込処理の完了であり、不正登録が有効になった意味ではありません。診断を併せて確認します。
 
 サーバ終了では受付を閉じ、拡張groupを停止・回収し、IO/request workerの実完了までstate leaseを保持します。10秒以内に終了確認できないと`ShutdownIncomplete`を返し、独立回収taskは継続します。サーバプロセスやTokio runtime自体の強制終了はgraceful回収保証の範囲外です。
 
@@ -41,7 +44,7 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 ./scripts/smoke --extensions
 ```
 
-この終了する隔離試験は、試験専用Rust binaryとNode.js scriptを使い、実サーバの認証HTTP・NDJSON・scope・登録更新・再起動・終了を検証します。製品に試験binaryを同梱しません。`cargo test --features test-support --test extension_runtime --test extension_controls -p sodashitsu-server`を直接実行する場合は、build済みRust peerへの絶対パスを`SODA_TEST_EXTENSION_BIN`に設定します。
+この終了する隔離試験は、試験専用Rust binaryとNode.js scriptを使い、実サーバの認証HTTP・NDJSON・scope・登録更新・再起動・終了を検証します。製品に試験binaryを同梱しません。`cargo test --features test-support --test extension_runtime --test extension_controls --test extension_registrations -p sodashitsu-server`を直接実行する場合は、build済みRust peerへの絶対パスを`SODA_TEST_EXTENSION_BIN`に設定します。
 
 ## 画面での管理
 

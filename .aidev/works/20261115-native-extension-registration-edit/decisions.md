@@ -58,3 +58,13 @@
 - 背景: T4の認証HTTPを公開する。EntryをValueとしてtyped wrapperに渡す前にraw lexical検査が必要で、現在の既定8KiBだけでは有効なEntryを扱えない。
 - 決定: Host/Origin/queryの共通検査後、明示POST editだけ通常認証と現在の実same-session connectionを本文受信前に検査し128KiBとする。受信後・dequeue/effect ownerでも再検査する。read/operationと旧control等は8KiB/5秒/handler10秒を維持。raw JSONはnative parser経由でnested duplicate/depth/node等を拒否し、current Entry型へ渡す。read応答だけ128KiB、record16KiB。
 - 影響: サーバに既存protocol(json)の直接依存を宣言した（新しい外部packageは追加しない）。旧controlsの実WS helperをbody不変で共通化し、既存13件+新7件が通過。header-only未送信大bodyで早期拒否、64KiB canonical文書のenvelope>64KiB、実Rust/Nodeの保存とrestart、2rootの承認/新digest/削除を確認。workspace作成応答の現在shapeをhub一次codeで再確認しfixtureを直した探索を1件記録する。UI editorは引き続き後続leaf。
+
+## D12: workspace UUIDをHTTPで正規化せず、現在の完全表記で検証する
+- 背景: T5の結合点検で、serverのTargetを標準Uuidへ先にdeserializeすると短縮形/URN/大文字が正規化され、T1のcanonical selector境界より広い表記を通していた。実HTTPで400を期待する新試験が404になり検出した。
+- 決定: deserialize時に元文字列が小文字の完全なnonnil UUIDと一致することを確認する。Rust内部のUuid値/selector/既存record shapeは変えない。T5を重要taskcheckへ追加し、producer01-storeや公開scopeを変更しない。
+- 影響: 実HTTPの短縮形/URN/大文字回帰、field guard1点だけを戻す負対照で404/400不一致→source bytes/SHA厳密復元→再build正対照成功。公開APIの既存UUID規則へ揃え、別表記の互換処理を作らない。保留IOの応答未読/実WS閉鎖後の完了、期限/foreign lock保持、stop/lease再利用/no replayの実試験3件もT5へ追加した。
+
+## D13: 子APIの単独検証と親全体の受入を区別する
+- 背景: 02-api T5/cross通過。docs/extensions-runtime.mdという予定アンカーは存在せず、現在のdocs/server-runtime.md・extensions-host.md・extensions-registration.mdへ合わせた。
+- 決定: 子の終了smokeはcommitted外部独立targetの--extensionsだけ。全18smoke/既存Vue40/親8ACは親統合で一度実行し、子scopeだけでT7全体を完了にしない。test-resultにはOS/正式性能とread不可実OS条件、非中断syscallの結合確認範囲を明記する。
+- 影響: ドキュメントアンカーの再探索1件を記録し、02-apiのunplanned lookupsは合計3件（T3実registry/root検出1、T4workspace作成応答1、T5文書1）。本文/結果保持の有界性は予算であり実PSS上限と扱わない。

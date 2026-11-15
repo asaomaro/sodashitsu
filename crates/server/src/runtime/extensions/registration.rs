@@ -3,6 +3,7 @@ use super::{
     super::{Error, Result, lifecycle::ConnectionGrant},
     controller_error,
 };
+use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sodashitsu_extension_host::{
@@ -19,7 +20,20 @@ use uuid::Uuid;
 #[serde(tag = "scope", rename_all = "snake_case", deny_unknown_fields)]
 pub(in crate::runtime) enum Target {
     User {},
-    Project { workspace_id: Uuid },
+    Project {
+        #[serde(deserialize_with = "canonical_workspace_id")]
+        workspace_id: Uuid,
+    },
+}
+fn canonical_workspace_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Uuid, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let id = Uuid::parse_str(&text).map_err(|_| D::Error::custom("invalid workspace UUID"))?;
+    if id.is_nil() || id.to_string() != text {
+        return Err(D::Error::custom("invalid workspace UUID"));
+    }
+    Ok(id)
 }
 impl Target {
     pub fn core(self) -> Result<RegistrationTarget> {

@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.60s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 1 test
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... FAILED
+
+failures:
+
+---- raw_current_json_and_target_shapes_are_rejected_without_saving stdout ----
+
+thread 'raw_current_json_and_target_shapes_are_rejected_without_saving' (3844923) panicked at crates/server/tests/extension_registrations.rs:268:9:
+assertion `left == right` failed
+  left: 404
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    raw_current_json_and_target_shapes_are_rejected_without_saving
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`

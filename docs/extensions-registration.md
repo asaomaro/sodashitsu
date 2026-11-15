@@ -37,11 +37,11 @@ placementsはright/left/top/bottom/float/band-top/band-bottomの非空・重複�
 
 この入口はproduction registration featureだけのメモリ内検証です。実ファイルの読込と承認は`./scripts/smoke --config`、実子の起動・要求/応答・停止は`./scripts/smoke --controller`、実行環境とargvは`./scripts/smoke --launch`で確認します。
 
-設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。設定編集のHTTP/Vue・package/services・他OS/正式性能は後続です。
+設定成功は承認や実行許可ではありません。旧config/approval/raw_jsonのexport/feature/未使用sourceとimplicit command起動、拡張専用oracle/generatorは削除済みです。端末互換profile/旧toolsも削除済みです。設定編集HTTPは下記の現在APIに対応しています。Vue編集フォーム・package/services・他OS/正式性能は後続です。
 
 ## 現在文書の編集（Rust保存API）
 
-`store::edit::ConfigEditStore` は、現在形式の文書に一つのEntryを追加・置換・削除します。`ConfigLocation` は信頼したRust呼出し側がuserのprivate state directoryかprojectのcanonical rootから作り、任意の外部入力pathを直接渡すためのAPIではありません。HTTPと画面への結線は別工程です。
+`store::edit::ConfigEditStore` は、現在形式の文書に一つのEntryを追加・置換・削除します。`ConfigLocation` は信頼したRust呼出し側がuserのprivate state directoryかprojectのcanonical rootから作り、任意の外部入力pathを直接渡すためのAPIではありません。HTTPからは下記の現在APIを使います。Vueの登録編集フォームは後続です。
 
 `inspect(location)` は既存の有界IO poolで文書・exists・opaque `SourceVersion` を読み、ファイル・ディレクトリ・ロックを作りません。設定がない場合は現在の空文書を返します。不正な現在形式、読込不能、安全条件を満たさない場所は固定のエラーとなり、推測して空文書に置き換えません。versionはEntryの実行承認digestとは別の値です。
 
@@ -54,3 +54,45 @@ projectの`.soda`がなければ、保存時だけpinned root直下に0700で初
 `WriteOperation` の取消・保留・実完了・file effect・cleanup情報を保持します。確定段階に入った保存は、呼出し元の取消を保存成功や取消成功と取り違えず、実IO完了まで所有します。missing fileはOSのno-replaceで別の新規ファイルを上書きしません。現在、この新規公開はLinux GNU backendで対応し、非対応backendは明示エラーです。既存ファイルについて、同じOSユーザーの非協調な操作まで原子的に封鎖するCASやfsync durabilityは保証しません。
 
 保存APIは承認・無効状態をまとめて書き換えず、拡張を起動しません。projectの新しい内容に対する実行承認は別に必要です。`./scripts/smoke --config` は隔離した実ファイルでuser/projectの追加・同値置換・競合・削除・再読込・missing project初期化と空文書を確認し、終了します。
+
+## 現在の登録を編集するHTTP API
+
+通常のログインCookieとHost/Originの条件を満たすclient向けです。queryによる指定は受けません。読み取りと結果照会はCookieだけで使えます。変更には同じsessionで接続した実native WebSocketのwelcomeにある`connection_id`を`Soda-Connection-Id` headerで指定します。拡張自身のNDJSONへ管理権限を渡しません。
+
+| POSTの宛先 | JSON本文 | 応答上限 |
+|---|---|---|
+| `/api/v1/extension-registrations/read` | `{"target":{"scope":"user"}}` | 128KiB |
+| `/api/v1/extension-registrations/edit` | 下の例。実画面接続header必須 | 16KiB |
+| `/api/v1/extension-registrations/operation` | `{"operation_id":"保持したUUID"}` | 16KiB |
+
+projectのtargetは`{"scope":"project","workspace_id":"現在のworkspaceのUUID"}`です。サーバが現在のworkspaceと解決済みGit rootから保存先を決めます。任意のpath/rootを指定できず、root未解決は503です。UUIDは小文字の完全なnonnil表記だけを受理し、短縮形・URN・大文字を正規化しません。
+
+readは`target/root/path/status/exists/version/document/problem`を返します。readyならexistsがboolean、versionが小文字hex64桁、documentが現在文書、problemはnullです。missingもready/exists=falseの空文書で、読み取りだけで.soda/fileを作りません。invalid/unreadable/unsafeではexists/version/documentはnull、problemは固定codeです。pathは表示用であり、IO用の入力に戻さないでください。読み取り中に内容やbindingが変化すると409等を返すため、読み取りから確認し直します。
+
+readで得た`version`を使い、新しいoperation_idと、全体を確認した単一Entryの編集を送ります。**承認用candidateのdigestとversionは別の値です。**
+
+```json
+{
+  "operation_id": "00000000-0000-4000-8000-000000000001",
+  "target": {"scope": "user"},
+  "version": "readで得た64桁のversion",
+  "edit": {
+    "kind": "add",
+    "id": "my-rust",
+    "entry": {
+      "id": "my-rust",
+      "execution": {"kind": "native", "program": "/absolute/my-extension"}
+    }
+  }
+}
+```
+
+このUUIDは形式の例です。操作ごとに新規生成してください。replaceもidと全Entryを送り、idはEntryのidと一致させます。removeは`{"kind":"remove","id":"my-rust"}`だけです。JSONのunknown field、nested重複key、不正Unicode、深さ/件数/byte超過を拒否し、旧command等の別名を補いません。編集の明示POSTだけ本文128KiB、その他は8KiB、body待機5秒/handler10秒です。大きい本文の受信前と受信後、dequeue/effect ownerで認証と実接続を確認します。
+
+編集recordのenvelopeは既存controlと同じ10fieldです。keyはserver生成の`registration:user:<id>`か`registration:project:<workspaceUUID>:<id>`、digestには確認したsource versionが入ります。changeは`kind:registration_add/registration_replace/registration_remove`、target/id/may_stop_runだけで、Entry本文を保持しません。controlとregistrationで結果照会の宛先を分け、同じsessionでも別domainのIDは404です。保持は両方で合計32件、確定後5分、処理中は削除しません。
+
+queued/running/uncertainは確定前です。succeeded/failed/rejected/cancelled/timed_outとfile effect none/unknown/replaced、cleanup_incompleteを区別します。画面を閉じたり応答を読まなくても、受理した保存はサーバが所有します。timeout/503/切断・404・再起動によるrecord消失は未実行の証明ではありません。変更を自動再送せず、保持したIDを同sessionで照会し、保存済みの現在文書を読み直してから新しい明示操作を行います。
+
+userの有効な登録は、保存後の通常再読込で実行対象になります。projectの新digestは自動承認せず、既存の承認APIで別に判断します。Replace/Removeは対象の現在runを受理後に停止する場合があり、file保存が失敗してeffect noneでも対象runの一時停止・再起動があり得ます。実行中の登録内容と同じ置換では不要な停止を避け、Addは既存runを停止しません。他の登録の内容と順を保持し、承認/無効stateをまとめて書き換えません。
+
+`./scripts/smoke --extensions`は実Rust/Node peer・認証HTTP/WS・追加/置換/削除/再起動・project承認・応答未読/画面切断・保留IO/期限/停止と結果の所有を隔離して確認します。正式PSS/CPU/latencyと他OSの受入は、この確認に含めません。

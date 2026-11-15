@@ -24,7 +24,7 @@ case "${1:-}" in
     ;;
   --extensions)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
-    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_runtime --test extension_controls
+    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_runtime --test extension_controls --test extension_registrations
     exit 0
     ;;
   --server)

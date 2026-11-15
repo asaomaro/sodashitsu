@@ -1,0 +1,11 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.99s
+     Running tests/extension_registrations.rs (target/debug/build/sodashitsu-server/38883dcc99dd8bcd/out/extension_registrations-38883dcc99dd8bcd)
+
+running 3 tests
+test stop_cancels_a_pending_registration_before_lease_reuse_and_restart_never_replays_it ... ok
+test accepted_registration_survives_an_unread_reply_and_closed_screen_until_io_finishes ... ok
+test registration_lock_deadline_settles_without_deleting_the_foreign_lock_or_replaying ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 2.10s
+
