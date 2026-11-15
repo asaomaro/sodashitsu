@@ -39,3 +39,6 @@
 - 決定: ANSI executeの通常C0をnewlineへ接続。ESC Dはlinefeedのまま。設定/解除・3種類のC0/ESC Dを手製nativeで検証し、fix-only負対照/復元/再build正対照を追加する。
 - 根拠: rootがpinned Term::newline/linefeedとXTerm一次ctlseqsのLNM set/reset/LF/FF本文を直読。web timeout後curl --compressedでHTMLを取得。互換opt-in hookは復活させない。
 - 影響: current native35試験へ。修正commitを外部worktreeでterminal再smoke、fresh finalは修正差分再review。
+
+## D8: 着地規模を実diffへ訂正
+- 初回deliverのinsertions=1183は概算混入。d02a0da→fab2242の非.aidev numstatを再集計し32files/1177insertions/2312deletionsと確認、CLI approve deliverで訂正記録した。
