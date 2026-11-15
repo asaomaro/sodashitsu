@@ -20,7 +20,7 @@ native request/reply正負/整数Unicode/queue/counter/limit、controller lifecy
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: root旧RPC依存/consumer不在audit、fmt/clippy/workspace/release、cross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver工程）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver工程）
       対象: 現work test-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3, AC4

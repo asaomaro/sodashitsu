@@ -27,10 +27,10 @@ config/approval/state/launch旧登録readerは次leaf。protocolの旧json_value
 root実装/一次確認、full/autonomous aidev、重要taskcheck/cross/fresh final、task別local commit、pushは最後。数十file以下のRPC leafに限定し、旧共通moduleの物理削除と設定readerは別workへ分割。元repo/実state/稼働環境不変更。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: native要求・id/params・応答/errorの正負試験で標準値を保持し、UTF16/ECMA/RawJsonのRPC依存がない。
-- [ ] AC2: 不正入力/未知操作/handler失敗/notification/queue上限/連続不正の各分類と停止がnative試験で通る。
-- [ ] AC3: controllerの承認/scope/epoch/revision/転送前fenceとpacket/worker所有、取消/停止の必要な試験が通り、全consumerが整合する。
-- [ ] AC4: production RPC例/隔離Rust・Node peer、scoped/static/committed外部smoke/cross/fresh final/local着地を通し、次config等へ継続する。
+- [x] AC1: native要求・id/params・応答/errorの正負試験で標準値を保持し、UTF16/ECMA/RawJsonのRPC依存がない。
+- [x] AC2: 不正入力/未知操作/handler失敗/notification/queue上限/連続不正の各分類と停止がnative試験で通る。
+- [x] AC3: controllerの承認/scope/epoch/revision/転送前fenceとpacket/worker所有、取消/停止の必要な試験が通り、全consumerが整合する。
+- [x] AC4: production RPC例/隔離Rust・Node peer、scoped/static/committed外部smoke/cross/fresh final/local着地を通し、次config等へ継続する。
 
 ## 未確定事項 / 調査
 request envelope/id/header制約、Valueの所有・reply/feature/snapshotサイズ、全consumerとfeature flag、scope転送と旧duplicate-key書換えの置換を調査で確定する。

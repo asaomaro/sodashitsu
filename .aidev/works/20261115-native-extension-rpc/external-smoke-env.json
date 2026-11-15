@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-rpc-external-_ifl5cq7/worktree",
+  "product_head": "50da424a3c353bb66c509d3272ede990f96080c5",
+  "config_original_sha256": "5f05792cf17cfa211cc500b07201bfd348879b6f142a107641d60ca5848d2aee",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 7,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "5f05792cf17cfa211cc500b07201bfd348879b6f142a107641d60ca5848d2aee"
+}
