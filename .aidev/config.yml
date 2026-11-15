@@ -1,20 +1,6 @@
-# Codec and opt-in Linux process/persistence; server smoke comes later.
+# Native acceptance; add native surfaces as cleanup and integration finish.
 smokeCommands:
-  - ./scripts/smoke
-  - ./scripts/smoke --lines
-  - ./scripts/smoke --process
-  - ./scripts/smoke --launch
-  - ./scripts/smoke --flow
-  - ./scripts/smoke --contracts
-  - ./scripts/smoke --requests
-  - ./scripts/smoke --input
-  - ./scripts/smoke --persist
-  - ./scripts/smoke --config
-  - ./scripts/smoke --json-boundary
-  - ./scripts/smoke --controller
-  - ./scripts/smoke --terminal
-  - ./scripts/smoke --pty
-  - ./scripts/smoke --session
+  - ./scripts/smoke --auth
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

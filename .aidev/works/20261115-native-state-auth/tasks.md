@@ -15,7 +15,7 @@ native schema/version/重複/unknown/secret/保存非漏洩・Cookie正負、lif
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（schema/canonicalSecret/SHA/UUID/clock/失効/全所有）、scoped/native正負/取消試験、不要crypto依存削除、local commit
-- [ ] T2: 旧専用比較基盤を削除しnative導線・資料を同期する
+- [x] T2: 旧専用比較基盤を削除しnative導線・資料を同期する
       対象: tools/compat/auth/capture.mjs/oracle.json削除、server/examples/auth_smoke.rs、scripts/smoke、.aidev/config.yml、docs/server-auth.md、親tasks/progress、現work evidence、必要な.gitattributes
       依存: T1
       AC: AC1, AC2, AC3, AC4
