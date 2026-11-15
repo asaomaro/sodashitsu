@@ -26,10 +26,10 @@ domain SessionFile reader（次work）、protocol/extension/terminalの互換処
 root実装/一次照合、full/autonomous aidev、重要taskcheck/cross/fresh final、task別local commit、途中push無し。元repo/稼働process/実state/実資格情報は不変更。過去commit/検証記録は履歴として保持。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: server/auth本体に旧形式reader/Node-specific crypto・時刻・Cookie処理がなく、auth専用oracle/captureも除去。current native recordだけを受理し、旧shapeや不正入力を拒否する。
-- [ ] AC2: native token/session作成・verifierだけの保存・定時間照合・世代失効・TTL/touch/prune・native再初期化が正負試験で通る。secretはcanonical固定表現、保存にraw secretを含めない。
-- [ ] AC3: queued/active reset/Logout、取消/store失敗/runtime終了/未poll drop、queue境界・snapshot順を試験し、重要taskcheck/必要な負対照/再reviewを通す。
-- [ ] AC4: scoped/static/default/release checksとcommitted外部native auth smoke/fresh finalを通しlocal着地、親T1の部分証跡と残るdomain等の削除taskを明記して継続する。
+- [x] AC1: server/auth本体に旧形式reader/Node-specific crypto・時刻・Cookie処理がなく、auth専用oracle/captureも除去。current native recordだけを受理し、旧shapeや不正入力を拒否する。
+- [x] AC2: native token/session作成・verifierだけの保存・定時間照合・世代失効・TTL/touch/prune・native再初期化が正負試験で通る。secretはcanonical固定表現、保存にraw secretを含めない。
+- [x] AC3: queued/active reset/Logout、取消/store失敗/runtime終了/未poll drop、queue境界・snapshot順を試験し、重要taskcheck/必要な負対照/再reviewを通す。
+- [x] AC4: scoped/static/default/release checksとcommitted外部native auth smoke/fresh finalを通しlocal着地、親T1の部分証跡と残るdomain等の削除taskを明記して継続する。
 
 ## 未確定事項 / 調査
 typed schemaと必須項目、canonical256bit secret/世代UUID、actor内の旧stamp/hash処理の依存、source traceを外したnative試験の網羅、不要registry依存削除範囲をresearchで確定する。

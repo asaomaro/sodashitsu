@@ -12,13 +12,20 @@
 - AC1: pass — 旧reader/crypto/日時/Cookie/専用oracle/traceを削除。必須項目・型・未知項目・version・重複・不正secretの拒否を検証。
 - AC2: pass — 256bit生成／verifierのみ保存／UUID世代／login／TTL境界／touch／後退時計／native再初期化／Cookieを検証。
 - AC3: pass — queued/active reset/Logout・store失敗・runtime終了・未poll・accepted intent取消・queue境界・snapshot順の試験とT1独立点検R2を通過。
-- AC4: pending — committed外部smokeとfresh finalはT3で実施。
+- AC4: pass — committed 33b7480の別worktreeでproduction auth入口成功、config exact bytes復旧。cross/fresh final指摘0、local task commit済み。
 
 ## 失敗の証跡
 通常試験では失敗なし。T1独立点検でnullable record受理を修正し、修正部分だけ戻した再buildで新規回帰試験が失敗することを確認した。生出力は[negative-null-record.txt](negative-null-record.txt)。正対照は[positive-null-record.txt](positive-null-record.txt)、完全復旧のhashは[null-record-proof.json](null-record-proof.json)。
 
 ## 起動確認（smoke）
-外部committed worktreeで実施予定。
+```text
+smoke: 20261115-native-state-auth
+$ cd /tmp/soda-native-auth-external-qz448ljq/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+smoke: pass (exit 0)
+```
+
+外部worktreeとHEAD/config復旧hashはexternal-smoke-env.jsonに記録。
 
 ## 未検証の穴
 HTTP/WS、実ファイル保存、プロセス再起動をまたぐ失敗reset、実stateの耐久性はこのleafの対象外。memory storeからのnative再読み込みだけを検証。製品全体、domain/protocol/extension/terminalの旧処理除去と正式性能は未完了で、親workが引き続き担当する。

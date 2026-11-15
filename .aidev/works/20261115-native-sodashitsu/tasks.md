@@ -15,7 +15,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: なし
       AC: AC1, AC2, AC8, AC16, AC17
       点検: native schema/UUID/secret/epoch/失効所有、旧format拒否。担当leafでtaskcheck/fresh final
-      進捗: 認証本体のnative化は62d4868。20261115-native-state-authで受入中、domainは次work、T1全体は未完了
+      進捗: 認証本体のnative化は62d4868。20261115-native-state-authは24試験/production外部smoke/fresh final通過、domainは次work、T1全体は未完了
 - [ ] T2: native JSON/protocol/拡張設定へ一本化する（N0b）
       対象: crates/protocol、extension-host config/approval/state/request/reply/launch/controller、診断CLI/fixtures
       依存: T1

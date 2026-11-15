@@ -1,0 +1,4 @@
+smoke: 20261115-native-state-auth
+$ cd /tmp/soda-native-auth-external-qz448ljq/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+smoke: pass (exit 0)

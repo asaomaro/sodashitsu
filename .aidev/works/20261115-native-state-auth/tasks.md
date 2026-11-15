@@ -20,7 +20,7 @@ native schema/version/重複/unknown/secret/保存非漏洩・Cookie正負、lif
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: root旧symbol/deps/consumer不在audit、適切なfmt/clippy/default/release/checks、cross/final、local commit。product修正ならT1点検へ戻す
-- [ ] T3: 外部native smoke・fresh review・local着地（test/review工程）
+- [x] T3: 外部native smoke・fresh review・local着地（test/review工程）
       対象: 現work test-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3, AC4
