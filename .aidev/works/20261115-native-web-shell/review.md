@@ -7,3 +7,7 @@
 - T3 R1: [should] native history減少でwidgetの旧行が残る。history縮小時は再構成しnative history0→widget baseY0/length1を確認。fix-only negative失敗→exact SHA復元→positive成功。根拠: web/src/terminal.ts NativeDisplay.apply [conv:regression-negative-control]
 - T3 R1: [should] host上padding8をfitの高さへ含め、390x728でscreen.bottom704 > host.bottom696。実client内容高（paddingを控除）と実scrollbar gutterで計算し直した。browser fix-only再build negative失敗→source/asset完全復元→再build positive成功。根拠: web/src/components/TerminalPane.vue fit [conv:regression-negative-control]
 - T3 R2: 履歴縮小/fitとroot追補のfunctional/IME guardを再点検 CHECK ok / FINDINGS 0。
+- T4 R1: test/doc限定予定からApp/clientの実不具合修正を含む重要taskへ変更し、今回差分を独立点検。CHECK ok / FINDINGS 0。実browser7/63unit成功、App focusとclient retry予算はfix-only正負/SHA復元あり。
+- cross R1: T1〜T4のproducer/consumer・transaction/ACK/epoch/accepted操作の結合はCHECK ok / FINDINGS 0。その後のkeyboard-only受入で加えたroot修正はcross R2へ渡す。
+- T4 R2: [should] 全選択→公開focusが初回paintのbusy gateを迂回し、未描画textareaへ入力できた。ready refを公開し全選択を無効化、focus/selectAll自体もpaint済みを要求する。ordered commit barrierの実browserで修正だけ戻したnegative（disabled expected true/received false）失敗→source/assets exact SHA復元→positive成功。根拠: web/src/components/TerminalPane.vue focus/selectAll、web/src/App.vue toolbar [conv:regression-negative-control]。taskcheck2回上限に達したため、この修正の独立再点検はcross R2とfresh finalで確認する。
+- cross R2: 追加input結合/paint readiness/readonly UI操作の結合とT4 R2指摘修正を独立再点検。通常の実mouse clickもbusy時はCSS gateでwidgetへ届かないことをprivate fixtureで確認。CHECK ok / FINDINGS 0。

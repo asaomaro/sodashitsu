@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (20 tests | 1 failed | 19 skipped) 34ms
+   × coalesces rapid unsent keystrokes behind a delayed reply without loss or replay 33ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > coalesces rapid unsent keystrokes behind a delayed reply without loss or replay
+AssertionError: expected [Function] to not throw an error but 'Error: input_limit' was thrown
+
+- Expected:
+undefined
+
++ Received:
+"Error: input_limit"
+
+ ❯ tests/client.test.ts:148:76
+    146|   const first=new Uint8Array([0]);f.c.input(first);await tick();
+    147|   const text=new TextEncoder().encode('0123456789'.repeat(20));
+    148|   for(const byte of text)expect(()=>f.c.input(new Uint8Array([byte])))…
+       |                                                                            ^
+    149|   const pending=socket.sent.find(v=>v.method==='pane_input')!;f.setInp…
+    150|   const sent=socket.sent.filter(v=>v.method==='pane_input').map(v=>Buf…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  1 failed | 62 skipped (63)
+   Start at  21:37:45
+   Duration  233ms (transform 73%, import 17%, tests 8%, worker 2%)
+

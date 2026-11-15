@@ -45,6 +45,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T5
       AC: AC1, AC3, AC5, AC8, AC11, AC16, AC17
       点検: 実browser E2E、IME/画像/clipboard/フォーム/入力所有、旧backend adapter不在
+      進捗: native-web-shellでab927f8のcurrent palette/limits/WS入力、cea5c1cのtyped model/client、0581754のembedded Vue/端末widgetを接続。実browser9件とfrontend63unit成功、重要taskごとlocal commit。現在leafの全体静的検査/独立点検/外部smoke/fresh finalを仕上げ中。画像・フォーム・display・全設定・複雑なlayout等の親T6残scopeは未完了。
 - [ ] T7: 拡張のservice routingとcurrent packageを実装する（N4）
       対象: host/live services、Node/native SDK例、current manifest/pack/install/enable/remove
       依存: T5, T6

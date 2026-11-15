@@ -13,6 +13,11 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --web)
+    "$soda_cargo" build --release --locked --quiet --bin soda -p sodashitsu-server
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
+    exit 0
+    ;;
   --server)
     "$soda_cargo" build --release --locked --quiet --bins -p sodashitsu-server -p sodactl
     python3 scripts/smoke_server.py "$soda_target/release/soda" "$soda_target/release/sodactl"

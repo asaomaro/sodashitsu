@@ -1,0 +1,54 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 22 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css    9.82 kB │ gzip:   2.86 kB
+dist/assets/app.js   441.16 kB │ gzip: 124.78 kB
+
+✓ built in 278ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 9.20s
+
+Running 1 test using 1 worker
+
+(node:2032345) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:141:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+  1) tests/browser.spec.ts:141:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: '＋ 新規作成', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: '＋ 新規作成', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '＋ 新規作成', exact: true })
+        20 × locator resolved to <button class="create-workspace">＋ 新規作成</button>
+           - unexpected value "inactive"
+
+
+      146 |  await command(page,'i=0; while [ $i -lt 100 ]; do printf "KEY_HISTORY_%s\\n" "$i"; i=$((i+1)); done','KEY_HISTORY_99');await input(page).press('Shift+PageUp');await expect(output(page)).toContainText('KEY_HISTORY_40');
+      147 |  await command(page,"printf 'COPY_AFTER_EXIT\\n'; exit",'COPY_AFTER_EXIT');await expect(page.getByRole('button',{name:'起動',exact:true})).toBeEnabled();await context.grantPermissions(['clipboard-read','clipboard-write']);
+    > 148 |  await input(page).press('Control+Shift+M');await expect(add).toBeFocused();await page.keyboard.press('Tab');await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'起動',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'全選択',exact:true})).toBeFocused();await page.keyboard.press('Enter');await input(page).press('Control+Shift+C');await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toContain('COPY_AFTER_EXIT');
+          |                                                               ^
+      149 | });
+      150 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:148:63
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-keyboard-alone-rea-8fe38-and-copy-after-process-exit/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-keyboard-alone-rea-8fe38-and-copy-after-process-exit/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:141:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit 

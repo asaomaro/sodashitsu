@@ -1,0 +1,53 @@
+
+Running 5 tests using 1 worker
+
+(node:1965143) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/browser.spec.ts:36:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/5] tests/browser.spec.ts:62:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+  1) tests/browser.spec.ts:62:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: '＋ 新規作成', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: '＋ 新規作成', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '＋ 新規作成', exact: true })
+        - locator resolved to <button disabled class="create-workspace">＋ 新規作成</button>
+        19 × unexpected value "inactive"
+           - locator resolved to <button class="create-workspace">＋ 新規作成</button>
+        - unexpected value "inactive"
+
+
+      69 |  await soda.stop();await soda.start();await page.goto(soda.url);await expect(page.getByRole('status')).toHaveText('接続済み');await expect(page.getByRole('button',{name:'起動',exact:true})).toBeEnabled();
+      70 |  const restored=await state(page,soda);expect(restored.snapshot.workspaces[0]!.id).toBe(workspace.id);expect(restored.snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id).toBe(pane);expect((await status(page,soda,pane)).status).toBe('not_running');
+    > 71 |  await page.getByRole('button',{name:'削除',exact:true}).click();await page.getByRole('button',{name:'削除する',exact:true}).click();await expect(page.getByRole('button',{name:'＋ 新規作成',exact:true})).toBeFocused();expect((await state(page,soda)).snapshot.workspaces).toHaveLength(0);
+         |                                                                                                                                                                                                  ^
+      72 | });
+      73 |
+      74 | test('network reconnect gets a new connection and never replays an old input batch',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:71:194
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-stop-cancel-new-ru-89f54--without-adopting-a-process/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-stop-cancel-new-ru-89f54--without-adopting-a-process/error-context.md
+
+
+(node:1965627) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/5] tests/browser.spec.ts:74:1 › network reconnect gets a new connection and never replays an old input batch
+[4/5] tests/browser.spec.ts:83:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/5] tests/browser.spec.ts:92:1 › failed start and oversized paste are visible failures without an implicit fallback
+  1 failed
+    tests/browser.spec.ts:62:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process 
+  4 passed (22.4s)

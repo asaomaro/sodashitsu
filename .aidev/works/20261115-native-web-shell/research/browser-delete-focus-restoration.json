@@ -1,0 +1,10 @@
+{
+  "source_exact_restored": true,
+  "file": "web/src/App.vue",
+  "sha256_before": "2668d73444009d6c8467f14ece75136d5ac88e39df05ee8a068635a6664a1077",
+  "sha256_after": "2668d73444009d6c8467f14ece75136d5ac88e39df05ee8a068635a6664a1077",
+  "negative_exit": 1,
+  "positive_exit": 0,
+  "compiled_assets_restored_before_positive_build": true,
+  "positive_assets_rebuilt_from_current_source": true
+}

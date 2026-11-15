@@ -141,10 +141,14 @@ describe('current browser connection and input ownership',()=>{
   });
 });
 
-it('counts the in-flight input as one of the 32 queue jobs',async()=>{
-  const f=fixture();await f.selected();f.setInputReply(false);f.c.input(new Uint8Array([0]));await tick();
-  for(let i=0;i<31;i++)f.c.input(new Uint8Array([i]));
-  expect(()=>f.c.input(new Uint8Array([33]))).toThrow(new OperationError('input_limit'));
+it('coalesces rapid unsent keystrokes behind a delayed reply without loss or replay',async()=>{
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const first=new Uint8Array([0]);f.c.input(first);await tick();
+  const text=new TextEncoder().encode('0123456789'.repeat(20));
+  for(const byte of text)expect(()=>f.c.input(new Uint8Array([byte]))).not.toThrow();
+  const pending=socket.sent.find(v=>v.method==='pane_input')!;f.setInputReply(true);socket.reply(pending.id,{accepted_bytes:1});await tick();await tick();
+  const sent=socket.sent.filter(v=>v.method==='pane_input').map(v=>Buffer.from(String(v.params!.data_base64),'base64url'));
+  expect(sent).toHaveLength(2);expect(Buffer.concat(sent)).toEqual(Buffer.concat([Buffer.from(first),Buffer.from(text)]));
 });
 it('rejects malformed subscription acknowledgements',async()=>{
   const f=fixture();await f.ready();const s=f.sockets[0]!, original=s.handler;
@@ -164,4 +168,13 @@ it('keeps the active input budget through a same-connection selection change',as
   s.reply(pending.id,{accepted_bytes:8192});await tick();
   expect(()=>f.c.input(new Uint8Array(73728))).toThrow(new OperationError('input_limit'));
   expect(()=>f.c.input(new Uint8Array(65536))).not.toThrow();
+});
+it('bounds reconnect attempts when every selected subscription closes before its first snapshot',async()=>{
+ const f=fixture();await f.selected();f.sockets[0]!.drop();let last=f.sockets[0]!;
+ for(let i=0;i<7;i++){
+  await tick();const socket=f.sockets.at(-1)!;if(socket===last)break;last=socket;const handler=socket.handler;
+  socket.handler=value=>{if(value.method==='pane_subscribe')queueMicrotask(()=>socket.drop());else handler(value);};
+  socket.frame({event:'welcome',connection_id:C});await tick();await tick();
+ }
+ expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(7);
 });

@@ -1,0 +1,8 @@
+{
+  "file": "web/src/client.ts",
+  "exact_restored": true,
+  "sha256_before": "bae252500004341084e4668d7de1686758e3f46eb0f48e04527be5e5276a2307",
+  "sha256_after": "bae252500004341084e4668d7de1686758e3f46eb0f48e04527be5e5276a2307",
+  "negative_exit": 1,
+  "positive_exit": 0
+}

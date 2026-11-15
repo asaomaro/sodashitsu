@@ -1,0 +1,10 @@
+{
+  "source_and_assets_exact_restored_before_positive_build": true,
+  "source_sha256_before": "7f11dc5e3421be83fbc38131408e3e2811e3c31ce8d146fa2db197224a480857",
+  "source_sha256_after": "7f11dc5e3421be83fbc38131408e3e2811e3c31ce8d146fa2db197224a480857",
+  "negative_readonly_keys_exit": 1,
+  "negative_paint_ready_exit": 1,
+  "positive_keyboard_flow_exit": 0,
+  "all_variants_rebuilt_vue_and_rust": true,
+  "positive_assets_rebuilt_from_current_source": true
+}

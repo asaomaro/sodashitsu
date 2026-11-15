@@ -1,0 +1,30 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (20 tests | 1 failed | 19 skipped) 35ms
+   × bounds reconnect attempts when every selected subscription closes before its first snapshot 34ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > bounds reconnect attempts when every selected subscription closes before its first snapshot
+AssertionError: expected 'reconnecting' to be 'offline' // Object.is equality
+
+Expected: "offline"
+Received: "reconnecting"
+
+ ❯ tests/client.test.ts:175:20
+    173|   socket.frame({event:'welcome',connection_id:C});await tick();await t…
+    174|  }
+    175|  expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(7);
+       |                    ^
+    176| });
+    177|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  1 failed | 62 skipped (63)
+   Start at  21:23:41
+   Duration  231ms (transform 73%, import 16%, tests 8%, worker 3%)
+

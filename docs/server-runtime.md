@@ -158,3 +158,7 @@ commit適用後、`{"id":0,"method":"pane_ack","params":{"pane_id":"UUID","run_i
 Vue/TUIのcurrent描画adapter、画像/IME/clipboardの全機能、正式OS/製品性能は後続の受入です。診断用binary frameとは別の通常JSON購読契約で、旧wireの別名ではありません。
 
 端末入力は同じWSで`{"id":3,"method":"pane_input","params":{"pane_id":"UUID","run_id":"UUID","data_base64":"base64url no-padding"}}`を送れます。raw1〜8192bytesだけを受理し、canonicalでないbase64url/空/上限超過/未知fieldを拒否します。同じsocketのcurrent session/connectionと指定runをHub/ownerでも検証し、成功は`result:{accepted_bytes:N}`です。HTTP入力と同じくqueue受理で、子が読んだ保証ではありません。入力だけ240件/秒、通常queryは20件/秒です。受理した操作の返答を3秒で確認できなければ`error:{code:"outcome_unknown"}`を返し、accepted job自体はownerが完了まで保持します。結果不明を未受理や成功に読み替えず、入力を自動再送しません。
+
+## ブラウザ画面
+
+readyのURLからRustに埋め込まれたVue画面を利用できる。現在の対応範囲、ログイン、ワークスペースと端末の操作、入力・再接続、ビルド・試験は[ブラウザ画面](web.md)を参照する。配信は固定のpublic asset whitelistのみで、任意パスのファイルを公開しない。

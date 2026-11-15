@@ -1,0 +1,35 @@
+
+Running 1 test using 1 worker
+
+(node:1966498) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:99:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+  1) tests/browser.spec.ts:99:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process 
+
+    Error: expect(received).toContain(expected) // indexOf
+
+    Expected substring: ":65;2:1;65u"
+    Received string:    "anm35;6;2M0;6;2M0;6;2mk;5:1u:1u:3u;1:3u:1;65u:3u"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      129 |  await expect.poll(received).toContain('\x1b[<');
+      130 |  await input(page).press('k');await expect(output(page)).toContainText('KITTY_READY');await input(page).press('Control+a');await expect.poll(received).toContain('\x1b[97;5:1u');
+    > 131 |  await input(page).press('A');await expect.poll(received).toContain('\x1b[97:65;2:1;65u');
+          |                                                           ^
+      132 | });
+      133 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:131:59
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-actual-VT-history--132cf--reach-the-same-raw-process/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-actual-VT-history--132cf--reach-the-same-raw-process/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:99:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process 

@@ -6,13 +6,13 @@ import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
 import type { Snapshot } from '../protocol';
 const props=defineProps<{enabled:boolean;blocked:boolean}>();
 const emit=defineEmits<{input:[Uint8Array];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
-const host=ref<HTMLElement>();let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
+const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
 let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
 const handlers:(()=>void)[]=[];
-const allowed=()=>props.enabled&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
+const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
 function send(value:string){if(allowed())emit('input',new TextEncoder().encode(value));}
 function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
 function fit(){
@@ -34,25 +34,27 @@ function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
 async function apply(value:Snapshot){
   if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
   const first=snapshot===null;snapshot=value;await display.apply(value);
-  if(first)scheduleFit();
+  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=0;}scheduleFit();if(props.enabled)focus();}
 }
-function focus(){if(!props.blocked)term?.focus();}
-defineExpose({apply,focus,fit,copy});
+function focus(){if(painted.value&&!props.blocked)term?.focus();}
+function selectAll(){if(!painted.value)return;term?.selectAll();focus();}
+defineExpose({apply,focus,fit,copy,selectAll,ready:painted});
 onMounted(async()=>{
   try {await Promise.race([document.fonts.load('14px "Sodashitsu Nerd Symbols"','\ue0b0'),new Promise(resolve=>setTimeout(resolve,500))]);}catch{/* system monospace remains usable */}
   if(disposed||!host.value){markReady();return;}
-  term=new Terminal({cols:132,rows:43,scrollback:5000,allowProposedApi:true,fontFamily:'"Sodashitsu Nerd Symbols", monospace',fontSize:14,lineHeight:1.15,allowTransparency:false,convertEol:false,altClickMovesCursor:false,logLevel:'off',screenReaderMode:true,
+  term=new Terminal({cols:132,rows:43,scrollback:5000,allowProposedApi:true,disableStdin:true,fontFamily:'"Sodashitsu Nerd Symbols", monospace',fontSize:14,lineHeight:1.15,allowTransparency:false,convertEol:false,altClickMovesCursor:false,logLevel:'off',screenReaderMode:true,
     linkHandler:{activate:(event,uri)=>{const url=safeLink(uri);if(url&&(event.ctrlKey||event.metaKey))window.open(url,'_blank','noopener,noreferrer');}},
   });
-  term.open(host.value);display=new NativeDisplay(term);markReady();term.textarea?.setAttribute('aria-label','端末への入力');
+  term.open(host.value);display=new NativeDisplay(term);markReady();term.textarea?.setAttribute('aria-label','端末への入力');if(term.textarea)term.textarea.tabIndex=-1;
   term.attachCustomKeyEventHandler(event=>{
-    if(!allowed())return false;
+    if(props.blocked||disposed)return false;
     if(composition||event.isComposing)return false;
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyM') {if(event.type==='keydown'){event.preventDefault();emit('escapeUI');}return false;}
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyC'){event.preventDefault();if(event.type==='keydown')void copy();return false;}
     if(event.metaKey&&event.code==='KeyA'){event.preventDefault();if(event.type==='keydown')term?.selectAll();return false;}
     // Browser paste/copy events retain the platform's own clipboard gesture.
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyV'||event.metaKey&&['KeyC','KeyV'].includes(event.code))return false;
+    if(!allowed())return false;
     if(!snapshot)return false;
     const encoded=kittyKey(event,snapshot.header.input,layout);
     if(encoded===null)return true;
@@ -90,9 +92,8 @@ onMounted(async()=>{
   const keyboard=(navigator as Navigator&{keyboard?:{getLayoutMap:()=>Promise<ReadonlyMap<string,string>>}}).keyboard;
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
-  if(props.enabled)focus();
 });
-watch(()=>props.enabled,enabled=>{if(term)term.options.disableStdin=!enabled;if(enabled)scheduleFit();});
+watch(()=>props.enabled,enabled=>{if(term)term.options.disableStdin=!enabled||!painted.value;if(enabled)scheduleFit();});
 onBeforeUnmount(()=>{disposed=true;markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
 </script>
-<template><div ref="host" class="terminal-host" aria-label="端末の出力と入力" /></template>
+<template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>

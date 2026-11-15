@@ -1,0 +1,20 @@
+{
+  "source_and_assets_exact_restored": true,
+  "sha256_before": {
+    "web/src/components/TerminalPane.vue": "02640271edb4d578fc6b2acfa96a927b62720d9c65e625ba43da108bea8db36a",
+    "web/src/App.vue": "582619edc5a623a4b59847c40bfe30495f1046cc37908347cbfa0ea0eb75de78",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.js": "dd362e9eb15ba5ac4105c01b45905c21ad55ca11e6ed6f0c6ddc6ea219f6f229",
+    "web/dist/assets/app.css": "1575240e73097c6f41ec86e88f4cf8d1df9e18c442c36859a42006fe48810d75"
+  },
+  "sha256_after": {
+    "web/src/components/TerminalPane.vue": "02640271edb4d578fc6b2acfa96a927b62720d9c65e625ba43da108bea8db36a",
+    "web/src/App.vue": "582619edc5a623a4b59847c40bfe30495f1046cc37908347cbfa0ea0eb75de78",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.js": "dd362e9eb15ba5ac4105c01b45905c21ad55ca11e6ed6f0c6ddc6ea219f6f229",
+    "web/dist/assets/app.css": "1575240e73097c6f41ec86e88f4cf8d1df9e18c442c36859a42006fe48810d75"
+  },
+  "negative_exit": 1,
+  "positive_exit": 0,
+  "all_variants_rebuilt_vue_and_rust": true
+}

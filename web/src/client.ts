@@ -175,8 +175,8 @@ export class Client {
       // Do not await a reply from within the ordered message consumer.
       void this.control('state_read').then(result => {
         if (epoch !== this.epoch) return;
-        this.publish(document(result)); this.attempt = 0; this.phaseTo('ready');
-        this.heartbeat = setInterval(() => { void this.control('ping').catch(() => this.lost(epoch)); }, 20000);
+        this.publish(document(result)); this.phaseTo('ready');
+        this.heartbeat = setInterval(() => { void this.control('ping').then(() => { if(epoch === this.epoch)this.attempt=0; }).catch(() => this.lost(epoch)); }, 20000);
         void this.select(this.selected).catch(error => this.report(error));
       }).catch(error => { if (epoch === this.epoch) error instanceof ProtocolError ? this.protocol(error) : this.lost(epoch); });
       return;
@@ -192,6 +192,7 @@ export class Client {
       })]); } finally { if (timer) clearTimeout(timer); }
       if (epoch !== this.epoch || this.draining) return;
       this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+      this.attempt = 0;
       if (snapshot.exit || snapshot.error) {
         const previous = this.status;
         if (previous) this.setStatus({ ...previous, status: snapshot.error ? 'failed' : 'exited', exit: snapshot.exit, error: snapshot.error });
@@ -257,7 +258,7 @@ export class Client {
       if (status.pane_id !== pane) throw new ProtocolError();
       if (selection !== this.selection || epoch !== this.epoch) return;
       this.setStatus(status);
-      if (!status.run_id) { this.draining = false; return; }
+      if (!status.run_id) { this.attempt = 0; this.draining = false; return; }
       this.model.expect(pane, status.run_id); this.subscribed = pane; this.draining = false;
       try { await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id }); }
       catch (error) { if (epoch === this.epoch && selection === this.selection) { this.subscribed = null; this.model.clear(); this.setStatus(null); } throw error; }
@@ -269,10 +270,14 @@ export class Client {
   input(bytes: Uint8Array): void {
     const status = this.status;
     if (this.phase !== 'ready' || this.draining || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
-    const jobs = Math.ceil(bytes.length / 8192);
     if (!bytes.length) return;
+    const tail = this.inputs.at(-1);
+    const space = tail && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
-    for (let i = 0; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id });
+    const joined = Math.min(space, bytes.length);
+    if (tail && joined) { const combined = new Uint8Array(tail.bytes.length + joined); combined.set(tail.bytes); combined.set(bytes.subarray(0, joined), tail.bytes.length); tail.bytes = combined; }
+    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id });
     this.inputBytes += bytes.length;
     if (!this.pumping) void this.pump();
   }

@@ -43,7 +43,7 @@ async function confirm(){
    else if(kind==='delete'&&workspace){await client.remove(workspace);}
    else if(kind==='stop'&&pane){await client.stopPane();}
    closeModal();await nextTick();if(selected.value)terminal.value?.focus();else focusUI();
- }catch(error){client.report(error);}finally{pending.value=false;}
+ }catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(modal.value===null){if(selected.value)terminal.value?.focus();else focusUI();}}
 }
 async function start(){if(!selected.value||pending.value)return;pending.value=true;try{await client.startPane(selected.value);await nextTick();terminal.value?.focus();}catch(error){client.report(error);}finally{pending.value=false;}}
 function input(bytes:Uint8Array){try{client.input(bytes);}catch(error){client.report(error);}}
@@ -61,7 +61,7 @@ onMounted(()=>{void client.start();});onBeforeUnmount(()=>client.dispose());
       </aside>
       <main class="workspace-main">
         <div class="mobile-picker"><label for="pane-select">ワークスペース・端末</label><select id="pane-select" :value="selected??''" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value||null)"><option value="" disabled>端末を選択</option><option v-for="item in items" :key="item.pane.id" :value="item.pane.id">{{item.workspace.label||item.workspace.cwd}} · {{item.pane.label||item.pane.shell}}</option></select><button :disabled="!ready||pending" @click="openModal('create')">＋ 新規</button></div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||current.pane.label||current.pane.shell}}</strong><small>{{current.pane.cwd}} · {{statusLabel}}</small></div><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||current.pane.label||current.pane.shell}}</strong><small>{{current.pane.cwd}} · {{statusLabel}}</small></div><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
         <TerminalPane v-if="status?.run_id&&selected" ref="terminal" :key="selected+status.run_id" :enabled="running" :blocked="modal!==null" @input="input" @resize="resize" @notice="show" @escape-u-i="focusUI" />
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>

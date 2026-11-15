@@ -28,8 +28,10 @@ Native palette/limitsのdrift、raw input chunk/queue/accepted結果不明、con
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: taskcheck対象。public xterm/native幅/SGR/差分/history/alt/viewport/copy/IME/native input modes、dialog/keyboard/focus/狭幅、current real shell、static whitelist/CSP/traversal/credentialsとNode不要起動。package build/typecheck、関連unitとbrowser起動/screenshotの実観測
       進捗: Vue画面/public widget/native入力と固定embedded assetsを結線。unit62、型/build、Rust assets unit/実HTTP/clippy/fmt/release、実browser Unicode/IME/clipboard/狭幅を確認。独立R1 2件修正→R2 0件。fix-only負対照と復元をresearch保管。
-- [ ] T4: browser全体/実process境界・手順・外部検証を整える
-      対象: web/playwright.config.ts/tests/browser.spec.ts、scripts/smokeと--web browser smoke、docs、親tasks/progress（research A6,A7）
+- [x] T4: browser全体/実process境界・手順・外部検証を整える
+      対象: web/playwright.config.ts/tests/browser.spec.ts、scripts/smokeと--web browser smoke、docs、親tasks/progress、実browserで検出したApp.vue confirm後のfocus修正、client.ts retry予算/未送信入力の結合と対応unit、TerminalPaneの初回paint入力準備/終了後操作とstyle（research A6,A7）
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-      点検: test/doc中心なので単独を省きcrossへ。隔離serverとbrowser側DOM/screenshot/frames・実PTY結果で検証。callback/IME二重/キー漏れ、色/幅/scroll/選択/copy/paste、作成取消/削除focus、disconnect/別tab/auth/limit/unknownと通常restart、狭幅。全consumer static/release/committed外部smokeはtest工程、fresh finalはreview工程で実施し、未検証を完了扱いしない
+      点検: 当初test/docのみで単独省略予定だったが、実browserで削除後focusのproduction不具合が見つかったためT4 taskcheckも実施する。隔離serverとbrowser側DOM/screenshot/frames・実PTY結果で検証。callback/IME二重/キー漏れ、色/幅/scroll/選択/copy/paste、作成取消/削除focus、disconnect/別tab/auth/limit/unknownと通常restart、狭幅。全consumer static/release/committed外部smokeはtest工程、fresh finalはreview工程で実施し、未検証を完了扱いしない
+
+T4実装完了: frontend63/実browser9成功、Rust default53+auth17とworkspace静的検査成功。T4 R2指摘は修正しcross R2再点検0件。外部committed smokeはtest工程、fresh finalはreview工程で承認前に実施する。

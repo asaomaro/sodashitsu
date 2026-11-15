@@ -1,0 +1,17 @@
+
+Running 9 tests using 1 worker
+
+(node:2067854) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/9] tests/browser.spec.ts:36:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/9] tests/browser.spec.ts:62:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/9] tests/browser.spec.ts:74:1 › network reconnect gets a new connection and never replays an old input batch
+[4/9] tests/browser.spec.ts:83:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/9] tests/browser.spec.ts:92:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/9] tests/browser.spec.ts:99:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/9] tests/browser.spec.ts:134:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/9] tests/browser.spec.ts:141:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/9] tests/browser.spec.ts:151:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+  9 passed (42.7s)

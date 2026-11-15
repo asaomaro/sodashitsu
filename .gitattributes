@@ -117,3 +117,13 @@ third_party/vte/** -text
 # Third-party notices retain upstream license text verbatim.
 web/public/fonts/LICENSE* -text whitespace=-blank-at-eol,-blank-at-eof
 web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
+.aidev/works/20261115-native-web-shell/research/browser-*.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*browser-delete-focus.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/*reconnect-budget.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/server-*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261115-native-web-shell/research/workspace-check.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261115-native-web-shell/research/*input-coalescing.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/negative-browser-*.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/positive-browser-*.txt -diff -text
+.aidev/works/20261115-native-web-shell/research/input-pressure-error-context.md -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261115-native-web-shell/research/ineffective-browser-public-ready.txt -diff -text
