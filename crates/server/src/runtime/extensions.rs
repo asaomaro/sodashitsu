@@ -1,6 +1,7 @@
 //! Product ownership of the native extension controller.
 mod control;
 mod journal;
+mod registration;
 use super::{
     Error, Result,
     lifecycle::{Clients, Status},
@@ -9,6 +10,9 @@ use super::{
 use crate::auth::{AuthService, Secret};
 pub(super) use control::{Change, ChangeRequest};
 use journal::Journal;
+pub(super) use registration::{
+    EditRequest as RegistrationEditRequest, Target as RegistrationTarget,
+};
 use serde_json::{Value, json};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_extension_host::controller::{
@@ -31,6 +35,26 @@ pub(super) enum Operation {
     Restart(String),
     Log(String),
     Change(ChangeRequest),
+    #[allow(dead_code)] // HTTP producer is connected in the following task.
+    RegistrationRead(RegistrationTarget),
+    #[allow(dead_code)] // HTTP producer is connected in the following task.
+    RegistrationEdit(RegistrationEditRequest),
+}
+impl Operation {
+    fn operation_id(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Change(request) => Some(request.operation_id),
+            Self::RegistrationEdit(request) => Some(request.operation_id),
+            _ => None,
+        }
+    }
+    fn check_session(&self, secret: &Secret) -> Result<()> {
+        match self {
+            Self::Change(request) => request.grant.check_session(secret),
+            Self::RegistrationEdit(request) => request.grant.check_session(secret),
+            _ => Ok(()),
+        }
+    }
 }
 struct Job {
     secret: Secret,
@@ -129,6 +153,11 @@ fn controller_error(error: ControllerError) -> Error {
         ) => Error::Busy,
         ControllerError::NotFound => Error::NotFound,
         ControllerError::StaleRegistration => Error::Conflict,
+        ControllerError::TargetUnavailable
+        | ControllerError::Stale
+        | ControllerError::Check(
+            sodashitsu_extension_host::controller::reconcile::CheckError::Transient,
+        ) => Error::Unavailable,
         ControllerError::ScreenRequired => Error::Unauthorized,
         ControllerError::Scope => Error::InvalidInput,
         ControllerError::Limit => Error::ObservationLimit,
@@ -234,6 +263,10 @@ impl Host {
     pub fn operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
         self.journal.get(secret, id)
     }
+    #[allow(dead_code)] // HTTP result endpoint is connected in the following task.
+    pub fn registration_operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
+        self.journal.get_registration(secret, id)
+    }
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
         let permit = self.send.try_reserve().map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => Error::Busy,
@@ -248,6 +281,9 @@ impl Host {
                 request.digest,
                 request.change,
             )?;
+        }
+        if let Operation::RegistrationEdit(request) = &operation {
+            self.journal.reserve_registration(&secret, request)?;
         }
         let (reply, receive) = oneshot::channel();
         permit.send(Job {
@@ -295,14 +331,28 @@ async fn run(
             },
             job = receive.recv() => {
                 let Some(job) = job else { clients.stop(); break; };
-                let operation_id = if let Operation::Change(request) = &job.operation { Some(request.operation_id) } else { None };
+                let operation_id = job.operation.operation_id();
                 let result = if clients.status() != Status::Running { Err(Error::Closed) }
-                else if !auth.verify_session(Some(&job.secret)) || matches!(&job.operation, Operation::Change(request) if request.grant.check_session(&job.secret).is_err()) { Err(Error::Unauthorized) }
-                else if !matches!(&job.operation, Operation::Log(_)) && publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
+                else if !auth.verify_session(Some(&job.secret)) || job.operation.check_session(&job.secret).is_err() { Err(Error::Unauthorized) }
+                else if !matches!(&job.operation, Operation::Log(_) | Operation::RegistrationRead(_)) && publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
                 else { match job.operation {
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
                     Operation::Log(key) => controller.log(&key).map(|log| json!({"key":key,"lines":log.lines,"dropped":log.dropped})).map_err(controller_error),
+                    Operation::RegistrationRead(target) => match target.core() {
+                        Ok(target)=>settle(controller,clients,&mut status,controller.read_registration(target)).await.and_then(registration::value),
+                        Err(error)=>Err(error),
+                    },
+                    Operation::RegistrationEdit(request) => {
+                        let id=request.operation_id;
+                        match journal.begin(id) {
+                            Err(error)=>Err(error),
+                            Ok(())=>match registration::apply(controller,request) {
+                                Ok(ticket)=>journal.attach(id,ticket).and_then(|()|journal.get_registration(&job.secret,id)),
+                                Err(error)=>{journal.reject_before_write(id,error);journal.get_registration(&job.secret,id)},
+                            }
+                        }
+                    },
                     Operation::Change(request) => {
                         match journal.begin(request.operation_id) {
                             Err(error) => Err(error),
@@ -331,6 +381,8 @@ async fn run(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     mod controls;
+    #[cfg(target_env = "gnu")]
+    mod registration;
     use super::*;
     use crate::{
         auth,

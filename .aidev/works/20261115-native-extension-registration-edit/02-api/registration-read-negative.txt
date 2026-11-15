@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.17s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 1 test
+
+thread 'runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot' (3763269) panicked at crates/server/src/runtime/extensions/tests/registration.rs:338:5:
+registration read published the unnotified workspace
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot ... FAILED
+
+failures:
+
+failures:
+    runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

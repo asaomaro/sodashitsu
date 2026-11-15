@@ -1,0 +1,145 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0599]: no associated function or constant named `new_v4` found for struct `uuid::Uuid` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:192:20
+    |
+192 |     let id = Uuid::new_v4();
+    |                    ^^^^^^ associated function or constant not found in `uuid::Uuid`
+    |
+note: if you're trying to build a new `uuid::Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl uuid::Uuid>::nil
+      uuid::builder::<impl uuid::Uuid>::max
+      uuid::builder::<impl uuid::Uuid>::from_fields
+      uuid::builder::<impl uuid::Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `new_v4` found for struct `uuid::Uuid` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:223:25
+    |
+223 |     let foreign = Uuid::new_v4();
+    |                         ^^^^^^ associated function or constant not found in `uuid::Uuid`
+    |
+note: if you're trying to build a new `uuid::Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl uuid::Uuid>::nil
+      uuid::builder::<impl uuid::Uuid>::max
+      uuid::builder::<impl uuid::Uuid>::from_fields
+      uuid::builder::<impl uuid::Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `new_v4` found for struct `uuid::Uuid` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:241:25
+    |
+241 |     let invalid = Uuid::new_v4();
+    |                         ^^^^^^ associated function or constant not found in `uuid::Uuid`
+    |
+note: if you're trying to build a new `uuid::Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl uuid::Uuid>::nil
+      uuid::builder::<impl uuid::Uuid>::max
+      uuid::builder::<impl uuid::Uuid>::from_fields
+      uuid::builder::<impl uuid::Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `new_v4` found for struct `uuid::Uuid` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:258:27
+    |
+258 |     let closed_id = Uuid::new_v4();
+    |                           ^^^^^^ associated function or constant not found in `uuid::Uuid`
+    |
+note: if you're trying to build a new `uuid::Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl uuid::Uuid>::nil
+      uuid::builder::<impl uuid::Uuid>::max
+      uuid::builder::<impl uuid::Uuid>::from_fields
+      uuid::builder::<impl uuid::Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `disconnect` found for struct `ClientLease` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:265:17
+    |
+265 |     h.leases[0].disconnect();
+    |                 ^^^^^^^^^^ method not found in `ClientLease`
+    |
+   ::: crates/server/src/runtime/lifecycle.rs:188:1
+    |
+188 | pub(super) struct ClientLease {
+    | ----------------------------- method `disconnect` not found for this struct
+
+error[E0599]: no associated function or constant named `new_v4` found for struct `uuid::Uuid` in the current scope
+   --> crates/server/src/runtime/extensions/tests/registration.rs:337:20
+    |
+337 |     let id = Uuid::new_v4();
+    |                    ^^^^^^ associated function or constant not found in `uuid::Uuid`
+    |
+note: if you're trying to build a new `uuid::Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl uuid::Uuid>::nil
+      uuid::builder::<impl uuid::Uuid>::max
+      uuid::builder::<impl uuid::Uuid>::from_fields
+      uuid::builder::<impl uuid::Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `sodashitsu-server` (lib test) due to 6 previous errors

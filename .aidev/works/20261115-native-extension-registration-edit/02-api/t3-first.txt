@@ -1,0 +1,40 @@
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: type `Descriptor` is more private than the item `EditRequest::descriptor`
+  --> crates/server/src/runtime/extensions/registration.rs:77:5
+   |
+77 |     pub fn descriptor(&self) -> Result<Descriptor> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method `EditRequest::descriptor` is reachable at visibility `pub(in crate::runtime)`
+   |
+note: but type `Descriptor` is only usable at visibility `pub(in crate::runtime::extensions)`
+  --> crates/server/src/runtime/extensions/registration.rs:53:1
+   |
+53 | pub(super) struct Descriptor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: variants `RegistrationRead` and `RegistrationEdit` are never constructed
+  --> crates/server/src/runtime/extensions.rs:38:5
+   |
+33 | pub(super) enum Operation {
+   |                 --------- variants in this enum
+...
+38 |     RegistrationRead(RegistrationTarget),
+   |     ^^^^^^^^^^^^^^^^
+39 |     RegistrationEdit(RegistrationEditRequest),
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `registration_operation` is never used
+   --> crates/server/src/runtime/extensions.rs:264:12
+    |
+185 | impl Host {
+    | --------- method in this implementation
+...
+264 |     pub fn registration_operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
+    |            ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 3 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.35s

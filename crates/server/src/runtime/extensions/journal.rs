@@ -1,7 +1,7 @@
 //! Bounded, in-memory observations of accepted current management intents.
 //! The core tracker owns IO; this journal never cancels or replays it.
 use super::super::{Error, Result};
-use super::Change;
+use super::{Change, registration};
 use crate::auth::{Secret, Verifier, verifier};
 use serde_json::{Value, json};
 use sodashitsu_extension_host::{
@@ -24,11 +24,26 @@ enum State {
     Rejected { error: Error, at: Instant },
     Write(WriteTicket),
 }
+enum Intent {
+    Control(Change),
+    Registration(registration::Descriptor),
+}
+impl Intent {
+    fn value(&self) -> Value {
+        match self {
+            Self::Control(change) => serde_json::to_value(change).expect("control serialization"),
+            Self::Registration(descriptor) => descriptor.value(),
+        }
+    }
+    fn is_registration(&self) -> bool {
+        matches!(self, Self::Registration(_))
+    }
+}
 struct Record {
     owner: Verifier,
     key: String,
     digest: String,
-    change: Change,
+    change: Intent,
     state: State,
 }
 #[derive(Default)]
@@ -98,7 +113,7 @@ impl Record {
             TargetEffect::Unknown => "unknown",
             TargetEffect::Replaced => "replaced",
         };
-        json!({"operation_id":id,"write_id":write_id,"key":self.key,"digest":self.digest,"change":self.change,
+        json!({"operation_id":id,"write_id":write_id,"key":self.key,"digest":self.digest,"change":self.change.value(),
             "status":status,"changed":changed,"error":error,"effect":effect,"cleanup_incomplete":cleanup})
     }
 }
@@ -137,6 +152,7 @@ fn error_code(error: Error) -> &'static str {
         Error::Conflict => "conflict",
         Error::NotFound => "not_found",
         Error::InvalidInput => "invalid_input",
+        Error::Unavailable => "unavailable",
         _ => "internal",
     }
 }
@@ -154,6 +170,31 @@ impl Journal {
         key: &str,
         digest: sodashitsu_extension_host::trust::Digest,
         change: Change,
+    ) -> Result<()> {
+        self.reserve_intent(secret, id, key, digest.to_hex(), Intent::Control(change))
+    }
+    pub fn reserve_registration(
+        &self,
+        secret: &Secret,
+        request: &registration::EditRequest,
+    ) -> Result<()> {
+        let descriptor = request.descriptor()?;
+        let key = descriptor.key();
+        self.reserve_intent(
+            secret,
+            request.operation_id,
+            &key,
+            request.version.as_hex().to_owned(),
+            Intent::Registration(descriptor),
+        )
+    }
+    fn reserve_intent(
+        &self,
+        secret: &Secret,
+        id: Uuid,
+        key: &str,
+        digest: String,
+        change: Intent,
     ) -> Result<()> {
         let mut records = self.records.lock().unwrap_or_else(|p| p.into_inner());
         Self::prune(&mut records, Instant::now());
@@ -177,7 +218,7 @@ impl Journal {
             Record {
                 owner: verifier(secret),
                 key: key.to_owned(),
-                digest: digest.to_hex(),
+                digest,
                 change,
                 state: State::Queued,
             },
@@ -241,11 +282,17 @@ impl Journal {
         }
     }
     pub fn get(&self, secret: &Secret, id: Uuid) -> Result<Value> {
+        self.get_domain(secret, id, false)
+    }
+    pub fn get_registration(&self, secret: &Secret, id: Uuid) -> Result<Value> {
+        self.get_domain(secret, id, true)
+    }
+    fn get_domain(&self, secret: &Secret, id: Uuid, registration: bool) -> Result<Value> {
         let mut records = self.records.lock().unwrap_or_else(|p| p.into_inner());
         Self::prune(&mut records, Instant::now());
         let record = records
             .get(&id)
-            .filter(|r| r.owner == verifier(secret))
+            .filter(|r| r.owner == verifier(secret) && r.change.is_registration() == registration)
             .ok_or(Error::NotFound)?;
         Ok(record.value(id))
     }
@@ -269,6 +316,73 @@ mod tests {
             digest(),
             Change::Enabled { enabled: false },
         )
+    }
+    #[test]
+    fn registration_metadata_is_bounded_and_results_are_separate_domains_with_shared_capacity() {
+        use sodashitsu_extension_host::registration::RegistrationEditKind;
+        let journal = Journal::default();
+        let owner = Secret::from_bytes([8; 32]);
+        let other = Secret::from_bytes([9; 32]);
+        let descriptor = registration::Descriptor {
+            kind: RegistrationEditKind::Replace,
+            target: registration::Target::Project {
+                workspace_id: id(99),
+            },
+            id: "a".repeat(64),
+        };
+        let key = descriptor.key();
+        let metadata = descriptor.value();
+        assert!(serde_json::to_vec(&metadata).unwrap().len() <= 1024);
+        assert_eq!(metadata["kind"], "registration_replace");
+        assert_eq!(metadata["may_stop_run"], true);
+        for n in 1..=32 {
+            journal
+                .reserve_intent(
+                    &owner,
+                    id(n),
+                    &key,
+                    "1".repeat(64),
+                    Intent::Registration(descriptor.clone()),
+                )
+                .unwrap();
+        }
+        assert_eq!(journal.get(&owner, id(1)), Err(Error::NotFound));
+        assert_eq!(
+            journal.get_registration(&other, id(1)),
+            Err(Error::NotFound)
+        );
+        let value = journal.get_registration(&owner, id(1)).unwrap();
+        assert_eq!(value["change"], metadata);
+        assert_eq!(value["key"], key);
+        assert_eq!(value.as_object().unwrap().len(), 10);
+        assert!(value["change"].get("entry").is_none());
+        assert!(value["change"].get("path").is_none());
+        assert_eq!(reserve(&journal, &owner, 1), Err(Error::Conflict));
+        assert_eq!(reserve(&journal, &owner, 33), Err(Error::Busy));
+        journal.reject_before_write(id(1), Error::Unavailable);
+        assert_eq!(
+            journal.get_registration(&owner, id(1)).unwrap()["error"],
+            "unavailable"
+        );
+        reserve(&journal, &owner, 33).unwrap();
+        assert_eq!(
+            journal.get_registration(&owner, id(1)),
+            Err(Error::NotFound)
+        );
+        assert_eq!(
+            journal.get_registration(&owner, id(33)),
+            Err(Error::NotFound)
+        );
+        assert!(journal.get(&owner, id(33)).is_ok());
+        journal.begin(id(2)).unwrap();
+        journal.interrupt();
+        let uncertain = journal.get_registration(&owner, id(2)).unwrap();
+        assert_eq!(uncertain["status"], "uncertain");
+        assert_eq!(uncertain["effect"], "unknown");
+        assert_eq!(
+            journal.get_registration(&owner, id(3)).unwrap()["status"],
+            "rejected"
+        );
     }
     #[test]
     fn queued_intents_are_session_bound_and_duplicate_ids_never_retarget() {

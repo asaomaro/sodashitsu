@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.34s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 3 tests
+test runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot ... FAILED
+test runtime::extensions::tests::registration::registered_owner_edits_keep_known_results_and_hide_them_from_other_sessions_and_domains ... ok
+test runtime::extensions::tests::registration::full_owner_queue_never_reserves_an_unaccepted_registration_intent ... ok
+
+failures:
+
+---- runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot stdout ----
+
+thread 'runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot' (3756538) panicked at crates/server/src/runtime/extensions/tests/registration.rs:314:67:
+called `Result::unwrap()` on an `Err` value: TargetUnavailable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

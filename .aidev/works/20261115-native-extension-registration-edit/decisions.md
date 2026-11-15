@@ -47,3 +47,9 @@
 - 背景: 02-api T1/T2のproducer→consumerを具体化。readは親HTTP契約で通常Cookie認証の明示読取、editだけ実connection headerが必須。
 - 決定: Controllerのtrusted readは捕捉bindingをIO後にも再確認し、publish/reloadしない。editはscreenとoperation permit、same-fence target再検査から既存write trackerへ渡す。Replace/Removeは受理後の現在desiredを対象predicateでisolateし、同値のdesiredは止めない。Addはisolateしない。
 - 影響: 実file/実processで別rootと無関係runの保持、new digest未承認、失敗したfile保存でも対象runが再起動し得ること、受理後workspace移動でも元rootへ保存することを確認。Coreの登録screen adapter fixtureはHTTP認証の証明とせず、実WS/同sessionは後段で結合検証する。初回compileの引数置換漏れと不要multi-thread test指定を修正し、生出力を残した。
+
+## D10: full Entryはqueueだけに所有し、journalは有界metadataにする
+- 背景: 02-api T3で現在のControl journalへ登録保存を接続。旧応答を変えず、Entryや認証grantを32件保持する必要はない。
+- 決定: IntentはControl(Change)とRegistration(kind/target/id)に分け、後者のmay_stop_runはReplace/Removeでtrueとする。keyはserver生成、digestにはsource versionを置く。domain別getは同sessionでも別domainを404にし、容量/期限/未知状態/実ticketは共有する。editのshape/ID/scopeは現在modelのempty Document planで検証し、Replace/RemoveのEntryMissingだけは正常なpreflightとして扱う。実sourceの存在はstoreが判断する。
+- 影響: Actor readはpublishを除外し、writeは実same-session grantをdequeue/effect ownerで再検査する。read中のsource変更は409、root未解決やIO未確定はunavailableとし、invalid/unreadable/unsafeの固定診断と区別する。既存controlsのfieldを足さず、NDJSON管理権限を追加しない。
+- 検証上の判断: 現在のUUID生成関数とlease dropへ試験を合わせ、readの一時Busyを再確認した。projectがcwdだけのdomainではrootを推測せずgitの現在metadataを必要とするため、fixtureに隔離.git/HEADを置いた。このdefault root検出/lease APIの再確認をunplanned lookup1件として記録する。HTTPと実WSネットワーク結合はT4へ。

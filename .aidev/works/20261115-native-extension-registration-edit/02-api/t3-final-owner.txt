@@ -1,0 +1,25 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 17 tests
+test runtime::extensions::journal::tests::persistence_errors_keep_replaced_unknown_and_cleanup_information ... ok
+test runtime::extensions::journal::tests::registration_condition_errors_keep_effect_and_cleanup_information ... ok
+test runtime::extensions::journal::tests::capacity_preserves_in_progress_and_evicts_only_old_terminal_results ... ok
+test runtime::extensions::journal::tests::queued_intents_are_session_bound_and_duplicate_ids_never_retarget ... ok
+test runtime::extensions::journal::tests::retention_expires_terminal_results_but_never_turns_an_interrupted_start_into_rejection ... ok
+test runtime::extensions::journal::tests::registration_metadata_is_bounded_and_results_are_separate_domains_with_shared_capacity ... ok
+test runtime::extensions::tests::domain_snapshot_preserves_ids_and_native_fields ... ok
+test runtime::extensions::tests::stop_notification_keeps_polled_management_future_until_actual_completion ... ok
+test runtime::extensions::tests::aborted_owner_transfers_lease_until_actual_blocking_io_finishes ... ok
+test runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease ... ok
+test runtime::extensions::tests::registration::registration_read_never_publishes_a_new_unnotified_domain_snapshot ... ok
+test runtime::extensions::tests::empty_registry_starts_no_children_and_releases_lease_after_shutdown ... ok
+test runtime::extensions::tests::registration::registered_owner_edits_keep_known_results_and_hide_them_from_other_sessions_and_domains ... ok
+test runtime::extensions::tests::management_queue_is_bounded_and_rechecks_revoked_credentials_at_dequeue ... ok
+test runtime::extensions::tests::controls::queued_changes_keep_session_binding_and_a_full_queue_does_not_create_a_record ... ok
+test runtime::extensions::tests::registration::full_owner_queue_never_reserves_an_unaccepted_registration_intent ... ok
+test runtime::extensions::tests::shutdown_deadline_does_not_abandon_late_io_and_auth_lease_cleanup ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 10.05s
+

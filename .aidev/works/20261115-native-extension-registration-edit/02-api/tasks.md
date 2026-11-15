@@ -22,7 +22,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   検証: 実fileのread無publish/無初期化、write slotとscreen/target再検査、実ticket/完了時刻/settlement、同値replace/Addで無用なisolateなし、Replace/Remove対象runだけ停止・再読込、project新digest未承認・別root/run保持、受理済みroot不変/停止回収。重要taskcheck後commit。
-- [ ] T3: Host queueと有界journalで登録保存の意図・結果を所有する
+- [x] T3: Host queueと有界journalで登録保存の意図・結果を所有する
   対象: 親research A5 `crates/server/src/runtime/extensions.rs::{Operation,Host::call,run,settle}`、`extensions/control.rs`と新`extensions/registration.rs`、`extensions/journal.rs::{Record,Journal}`、`extensions/tests/controls.rs`と新`extensions/tests/registration.rs`、必要なruntime errorの網羅的consumer
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8
