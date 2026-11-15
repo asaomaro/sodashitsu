@@ -1,0 +1,4 @@
+root rg crates/Cargo.lock/tools/scripts/fixtures: old json_values/feature/ryu refs absent, exit1
+protocol Cargo metadata features: {"default": [], "json": ["dep:serde", "dep:serde_json"]}
+ryu-js direct dependency absent; lock diff removes only its package and protocol edge.
+raw_json retained: config/approval/state consumers pending separate work.

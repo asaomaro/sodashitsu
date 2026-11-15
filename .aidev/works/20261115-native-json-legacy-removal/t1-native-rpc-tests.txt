@@ -1,0 +1,25 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
+     Running tests/reply.rs (target/debug/build/sodashitsu-extension-host/f8187a4011af8c64/out/reply-f8187a4011af8c64)
+
+running 5 tests
+test business_and_unassociated_errors_use_standard_serializer ... ok
+test output_failure_leaves_counter_and_queue_untouched ... ok
+test structural_limits_and_payload_debug_remain_bounded ... ok
+test standard_reply_ids_values_and_missing_or_null_results ... ok
+test native_output_limit_is_exact_and_lf_charged_once ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/requests.rs (target/debug/build/sodashitsu-extension-host/edf6d3abfd9d395f/out/requests-edf6d3abfd9d395f)
+
+running 6 tests
+test counters_reset_on_valid_requests_and_stop_stays_sticky ... ok
+test current_shape_rejects_unknown_duplicate_null_and_bad_types ... ok
+test headers_use_utf8_characters_and_debug_redacts_all_content ... ok
+test native_values_and_integer_ids_remain_owned_and_exact ... ok
+test transport_errors_have_fixed_codes_without_payload ... ok
+test malformed_structurally_large_and_long_input_are_explicit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
