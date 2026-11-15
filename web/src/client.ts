@@ -1,4 +1,6 @@
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
+import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
+  type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, integer, object, packet, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 
@@ -116,27 +118,28 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
+    const maximum=observation.maximum??65536, mutating=Boolean(init.method)&&!observation.readOnly;
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (init.method ? 'outcome_unknown' : 'unavailable'));
+      if (!response.ok) throw new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (mutating ? 'outcome_unknown' : 'unavailable'));
       const reader = response.body?.getReader(); if (!reader) throw new ProtocolError();
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       try {
         for (;;) {
           const { done, value } = await reader.read(); if (done) break;
-          size += value.byteLength; if (size > 65536) throw new ProtocolError();
+          size += value.byteLength; if (size > maximum) throw new ProtocolError();
           raw += decoder.decode(value, { stream: true });
         }
         raw += decoder.decode();
       } finally { await reader.cancel(); }
-      return parseJSON(raw, 65536);
+      return parseJSON(raw, maximum);
     } catch (error) {
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
-      throw new OperationError(init.method ? 'outcome_unknown' : 'unavailable');
+      throw new OperationError(mutating ? 'outcome_unknown' : 'unavailable');
     } finally { finished = true; clearTimeout(timer); }
   }
   private async open(epoch: number): Promise<void> {
@@ -400,6 +403,45 @@ export class Client {
   }
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
+  private async extensionRead(action:string, body:unknown, maximum:number, cancelled?:Promise<void>):Promise<unknown> {
+    this.requireReady(); const epoch=this.epoch;
+    const init:RequestInit=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+    const result=await this.http(`/api/v1/extensions${action}`,init,cancelled,{maximum,readOnly:true});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('unavailable');
+    return result;
+  }
+  async extensions(cancelled?:Promise<void>):Promise<Catalog> {
+    return catalog(await this.extensionRead('',undefined,2*1024*1024,cancelled));
+  }
+  async extensionCandidate(key:string,cancelled?:Promise<void>):Promise<Candidate> {
+    const result=candidate(await this.extensionRead('/candidate',{key:extensionKey(key)},128*1024,cancelled));
+    if(result.key!==key)throw new ProtocolError();return result;
+  }
+  async extensionLog(key:string,cancelled?:Promise<void>):Promise<ExtensionLog> {
+    const result=extensionLog(await this.extensionRead('/log',{key:extensionKey(key)},2*1024*1024,cancelled));
+    if(result.key!==key)throw new ProtocolError();return result;
+  }
+  async extensionOperation(id:UUID,cancelled?:Promise<void>):Promise<OperationRecord> {
+    const result=operationRecord(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024,cancelled));
+    if(result.operation_id!==id)throw new ProtocolError();return result;
+  }
+  async changeExtension(id:UUID,target:Pick<Candidate,'key'|'digest'>,intent:Change):Promise<OperationRecord> {
+    this.requireReady();const epoch=this.epoch,connection=this.connection!;
+    const body={operation_id:uuid(id),key:extensionKey(target.key),digest:digest(target.digest),change:change(intent)};
+    const result=await this.http('/api/v1/extensions/change',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body:JSON.stringify(body)},undefined,{maximum:16*1024});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    const record=operationRecord(result);
+    if(record.operation_id!==id||record.key!==body.key||record.digest!==body.digest||JSON.stringify(record.change)!==JSON.stringify(body.change))throw new ProtocolError();
+    return record;
+  }
+  async reloadExtensions():Promise<void> { await this.extensionAction('/reload'); }
+  async restartExtension(key:string):Promise<void> { await this.extensionAction('/restart',{key:extensionKey(key)}); }
+  private async extensionAction(action:string,body?:unknown):Promise<void> {
+    this.requireReady();const epoch=this.epoch;
+    const result=object(await this.http(`/api/v1/extensions${action}`,{method:'POST',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),['completed']);
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    if(result.completed!==true)throw new ProtocolError();
+  }
   async refreshState(): Promise<void> {
     this.requireReady(); const epoch = this.epoch;
     const value = document(await this.control('state_read'));

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { commit, domain, C, header, P, R, rows, W } from './fixtures';
 import { TerminalModel, type PaneStatus } from '../src/protocol';
+import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -333,4 +334,68 @@ it('retires an in-flight pane while a different pending status read is cancelled
  const removing=f.c.view([],null);
  try{await tick();expect(signal?.aborted).toBe(true);expect(socket.sent.filter(v=>v.method==='pane_unsubscribe').map(v=>v.params!.pane_id)).toEqual([P]);expect(f.c.statuses.size).toBe(0);expect(f.c.phase).toBe('ready');}
  finally{release(Response.json({pane_id:Q,run_id:R,status:'running',pid:1,exit:null,terminal:null,error:null}));paint();await Promise.allSettled([adding,removing]);}
+});
+
+describe('extension HTTP observations and accepted intents',()=>{
+  it('uses the actual captured connection and caller-known UUID without retry',async()=>{
+    const f=fixture();await f.ready();let sent:RequestInit|undefined;
+    f.setHttp((_path,init)=>{sent=init;return Response.json(extensionRecord());});
+    const result=await f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false});
+    expect(result.operation_id).toBe(P);expect(sent!.headers).toMatchObject({'Soda-Connection-Id':C});
+    expect(JSON.parse(String(sent!.body))).toEqual({operation_id:P,key:'user:sample',digest:'a'.repeat(64),change:{kind:'enabled',enabled:false}});
+    expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+  });
+  it('reads maximum log over 64KiB while retaining the ordinary session response limit',async()=>{
+    const f=fixture();await f.ready();
+    f.setHttp(()=>Response.json({key:'user:sample',lines:Array.from({length:200},()=> 'x'.repeat(4096)),dropped:1}));
+    expect((await f.c.extensionLog('user:sample')).lines).toHaveLength(200);
+    f.setHttp(()=>new Response(' '.repeat(65536)+'{"authenticated":true}'));
+    await f.c.start();expect(f.c.phase).toBe('protocol_error');
+  });
+  it('bounds actual response bytes independently for log, candidate and operation',async()=>{
+    const f=fixture();await f.ready();
+    for(const [maximum,read] of [[2*1024*1024,()=>f.c.extensionLog('user:sample')],[128*1024,()=>f.c.extensionCandidate('user:sample')],[16*1024,()=>f.c.extensionOperation(P)]] as const){
+      let cancelled=false;
+      f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){c.enqueue(new Uint8Array(maximum+1).fill(32));},cancel(){cancelled=true;}})));
+      await expect(read()).rejects.toThrow('protocol');expect(cancelled).toBe(true);
+    }
+  });
+  it('cancels read-only POSTs as unavailable and never binds a mutation to dialog cancellation',async()=>{
+    const f=fixture();await f.ready();let cancel!:()=>void;
+    const cancelled=new Promise<void>(resolve=>{cancel=resolve;});let signal:AbortSignal|undefined;
+    f.setHttp((_path,init)=>{signal=init!.signal as AbortSignal;return new Promise<Response>((_resolve,reject)=>signal!.addEventListener('abort',()=>reject(new Error('aborted'))));});
+    const reading=f.c.extensionCandidate('user:sample',cancelled);const rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));
+    cancel();await rejected;expect(signal!.aborted).toBe(true);
+    f.setHttp(()=>Promise.reject(new Error('lost')));
+    await expect(f.c.changeExtension(P,extensionCandidate(),{kind:'approve'})).rejects.toEqual(new OperationError('outcome_unknown'));
+    await tick();expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+  });
+  it('classifies an old-epoch mutation as unknown and uses read only after reconnect',async()=>{
+    const f=fixture();await f.ready();let release!:(v:Response)=>void;
+    f.setHttp(path=>path.endsWith('/change')?new Promise<Response>(r=>{release=r;}):Response.json({authenticated:true}));
+    const accepted=f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false});
+    const rejected=expect(accepted).rejects.toEqual(new OperationError('outcome_unknown'));
+    await f.c.start();f.sockets.at(-1)!.frame({event:'welcome',connection_id:R});await tick();
+    release(Response.json(extensionRecord()));await rejected;
+    f.setHttp(()=>Response.json(extensionRecord()));expect((await f.c.extensionOperation(P)).status).toBe('succeeded');
+    expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+    expect(f.fetches.filter(r=>r.path.endsWith('/operation'))).toHaveLength(1);
+  });
+  it('rejects a response for another target and malformed UTF8 without replaying',async()=>{
+    const f=fixture();await f.ready();f.setHttp(()=>Response.json({...extensionRecord(),key:'user:other'}));
+    await expect(f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false})).rejects.toThrow('protocol');
+    f.setHttp(()=>Response.json({...extensionCandidate(),key:'user:other'}));
+    await expect(f.c.extensionCandidate('user:sample')).rejects.toThrow('protocol');
+    f.setHttp(()=>new Response(new Uint8Array([0xff])));
+    await expect(f.c.extensionLog('user:sample')).rejects.toEqual(new OperationError('unavailable'));
+    expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+  });
+  it('validates catalog and explicit reload/restart completion without automatic retries',async()=>{
+    const f=fixture();await f.ready();f.setHttp(()=>Response.json({ready:true,problem:null,extensions:[extensionRow()],problems:[]}));
+    expect((await f.c.extensions()).extensions[0]!.id).toBe('sample');
+    f.setHttp(()=>Response.json({completed:true}));await f.c.reloadExtensions();await f.c.restartExtension('user:sample');
+    const request=f.fetches.find(r=>r.path.endsWith('/restart'))!;expect(JSON.parse(String(request.init!.body))).toEqual({key:'user:sample'});
+    f.setHttp(()=>new Response('',{status:503}));await expect(f.c.reloadExtensions()).rejects.toEqual(new OperationError('outcome_unknown'));
+    expect(f.fetches.filter(r=>r.path.endsWith('/reload'))).toHaveLength(2);
+  });
 });

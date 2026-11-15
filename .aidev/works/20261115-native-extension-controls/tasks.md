@@ -25,8 +25,8 @@ core契約→server所有/認証→typed client→Vue導線→統合/文書。5t
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9
   検証: 真の接続/同session/失効/closed/架空ID、key/digest/body、queued記録/受理前permit・dup/cap/TTL/evict、ticket分類とcaller取消/stop時lease・失効、Node NDJSON管理unsupported。重要taskcheck後local commit。
-- [ ] T3: bounded typed管理HTTPと既知operation IDの復旧を追加
-  対象: research A5 `web/src/client.ts::{http,requireReady,connection,epoch}`、新規`web/src/extensions.ts`、`web/tests/client.test.ts`/新規`extensions.test.ts`（必要なら新規管理client単体test）
+- [x] T3: bounded typed管理HTTPと既知operation IDの復旧を追加
+  対象: research A5 `web/src/client.ts::{http,requireReady,connection,epoch}`、新規`web/src/extensions.ts`、`web/tests/client.test.ts`/新規`extensions.test.ts`、共通入力`web/tests/extension-fixtures.ts`
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9
   検証: strict current型/metadata/candidate/result、2MiB/128KiB/16KiBと既定64KiB維持、read取消、known UUIDとcaptured epoch/connection、Unknown時readのみ・変更非再送。重要taskcheck後local commit。

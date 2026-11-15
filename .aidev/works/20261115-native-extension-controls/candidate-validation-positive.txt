@@ -1,0 +1,20 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 31 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   13.02 kB │ gzip:   3.50 kB
+dist/assets/app.js   473.59 kB │ gzip: 134.50 kB
+
+✓ built in 464ms
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  04:28:03
+   Duration  235ms (transform 71%, tests 16%, import 12%, worker 2%)
+

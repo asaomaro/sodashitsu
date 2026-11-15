@@ -1,0 +1,10 @@
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  7 passed (7)
+      Tests  108 passed (108)
+   Start at  04:27:33
+   Duration  468ms (transform 59%, tests 23%, import 16%, worker 2%)
+

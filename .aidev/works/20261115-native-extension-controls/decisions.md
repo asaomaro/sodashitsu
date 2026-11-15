@@ -71,3 +71,9 @@
 - 決定: WritePendingをBusyへ対応付け、既存の保留IO実HTTP試験に別operation_idの拒否分類を加えた。
 - 理由・代替案: 正常な単一write制限を障害として扱わない。受理済み先行処理と追加要求の結果を混同しない。
 - 影響: 原ログpending-write-negative/positive.txtに修正だけを戻した実build失敗と厳密復元後成功を保存。
+
+## D13: current登録の文字数と有界値を一致させる
+- 背景: T3 taskcheck R1 must1/should1。説明200文字・title80文字はUTF8 byte数ではなくUnicode scalar数で、サーバは最大4倍bytesを許す。args合計32768bytesと集合制約もcurrent登録値の一部。
+- 決定: description/titleのscalar数とbyte数を両方検査し、args合計・NUL、allow/view集合の重複/空を検査する。表示に必要な全登録JSONは変更せず保持する。
+- 理由・代替案: 正常な日本語や非BMP文字を拒否しない。独自緩和や互換aliasは不要。
+- 影響: 追加3試験とfix-only負対照（実Vue build→3失敗→厳密bytes/SHA復元→build/成功）を保存。現在108 frontend tests成功。
