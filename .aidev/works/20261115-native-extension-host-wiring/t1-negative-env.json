@@ -1,0 +1,6 @@
+{
+  "file": "/workspaces/sodashiitsu-rust/crates/extension-host/src/store/approval.rs",
+  "sha256": "7466038f89edfeda6716b2f7870f15a6483d235e1321c1925d0d958d9f692c08",
+  "negative_exit": 101,
+  "restored_sha256": "7466038f89edfeda6716b2f7870f15a6483d235e1321c1925d0d958d9f692c08"
+}

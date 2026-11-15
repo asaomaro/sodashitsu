@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+   Doc-tests sodashitsu_extension_host
+
+running 3 tests
+test crates/extension-host/src/registration/mod.rs - registration::Entry (line 274) - compile fail ... ok
+test crates/extension-host/src/registration/mod.rs - registration::Entry (line 269) - compile fail ... ok
+test crates/extension-host/src/trust/mod.rs - trust::Document (line 244) - compile fail ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

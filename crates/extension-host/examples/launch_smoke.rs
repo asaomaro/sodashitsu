@@ -2,7 +2,7 @@
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     use sodashitsu_extension_host::{
-        launch::{Context, Environment, Scope, prepare_javascript, prepare_legacy, prepare_native},
+        launch::{Context, Environment, Scope, prepare_javascript, prepare_native},
         lines::LineItem,
         process::{Cause, spawn},
     };
@@ -102,7 +102,7 @@ async fn main() {
         assert!(!report.timed_out);
         assert!(!report.group_signal_error);
     }
-    let spec=prepare_legacy(OsStr::new("test -z \"${SODACTL_TOKEN+x}\" && test \"$SODA_EXTENSION_ID\" = fixture.extension && printf '%s\\n' '{\"legacy\":true}'"),&cwd,&base,&ctx).unwrap();
+    let spec=prepare_native(std::path::Path::new("/bin/sh"),vec!["-c".into(),OsStr::new("test -z \"${SODACTL_TOKEN+x}\" && test \"$SODA_EXTENSION_ID\" = fixture.extension && printf '%s\\n' '{\"explicit_shell\":true}'").into()],&cwd,&base,&ctx).unwrap();
     let mut child = spawn(spec).await.unwrap();
     let mut out = child.take_stdout().unwrap();
     child.close_stdin();
@@ -110,14 +110,14 @@ async fn main() {
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(packet.item(),LineItem::Line{text,..} if text=="{\"legacy\":true}"));
+    assert!(matches!(packet.item(),LineItem::Line{text,..} if text=="{\"explicit_shell\":true}"));
     drop(packet);
     let report = timeout(Duration::from_secs(4), child.wait()).await.unwrap();
     assert_eq!(report.code, Some(0));
     assert_eq!(report.cause, Cause::Exited);
     assert!(!report.timed_out);
     println!(
-        "launch smoke: native, Node PATH resolution and legacy shell; environment, argv, NDJSON and EOF passed"
+        "launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed"
     );
 }
 #[cfg(not(target_os = "linux"))]

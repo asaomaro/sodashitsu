@@ -1,34 +1,69 @@
 #![cfg(all(feature = "store", target_os = "linux"))]
 mod store_common;
-use sodashitsu_extension_host::store::root::{git_config_value, resolve_project_root};
+use sodashitsu_extension_host::store::root::{git_config_bare, resolve_project_root};
 use std::{fs, os::unix::fs::symlink};
 use store_common::{Temp, directory, run};
 #[test]
-fn original_git_config_corner_cases_match() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/config-approval.json"
-    ))
-    .unwrap();
-    for c in fixture["gitConfigCases"].as_array().unwrap() {
+fn standard_git_boolean_and_bounded_no_include_parser() {
+    for value in ["true", "TRUE # comment", "yes", "on", "1", "\"true\""] {
         assert_eq!(
-            git_config_value(c["text"].as_str().unwrap(), "core", "bare"),
-            c["expected"].as_str(),
-            "{c}"
+            git_config_bare(format!("[core]\n bare = {value}\n").as_bytes()),
+            Some(true),
+            "{value}"
         );
     }
+    for value in ["false", "no", "off", "0", "\"\""] {
+        assert_eq!(
+            git_config_bare(format!("[core]\n bare = {value}\n").as_bytes()),
+            Some(false),
+            "{value}"
+        );
+    }
+    assert_eq!(git_config_bare(b"[Core]\n bare\n"), Some(true));
+    assert_eq!(
+        git_config_bare(b"[core]\n bare=false\n bare=yes\n"),
+        Some(true)
+    );
+    assert_eq!(git_config_bare(b"[core \"nested\"]\n bare=true\n"), None);
+    assert_eq!(
+        git_config_bare(b"[include]\n path=/must/not/read\n[core]\n bare=false\n"),
+        Some(false)
+    );
+    for bytes in [
+        b"[broken".as_slice(),
+        b"[core]\n bare=invalid\n",
+        b"",
+        b"[core]\n bare=\"unterminated",
+    ] {
+        assert_eq!(git_config_bare(bytes), None);
+    }
+    assert_eq!(git_config_bare(&vec![b' '; 65537]), None);
+    let wide = format!("{}[core]\n bare=true\n", "[other]\n".repeat(7000));
+    assert!(wide.len() < 65536);
+    assert_eq!(git_config_bare(wide.as_bytes()), Some(true));
 }
 #[tokio::test]
-async fn original_project_roots_and_explicit_bounded_metadata_difference() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/config-approval.json"
-    ))
-    .unwrap();
-    for c in fixture["projectRoots"].as_array().unwrap() {
-        let name = c["name"].as_str().unwrap();
+async fn native_roots_git_pointers_bare_and_finite_metadata() {
+    for name in [
+        "explicit",
+        "not-repo",
+        "git-dir",
+        "nested",
+        "cwd-file",
+        "cwd-symlink",
+        "git-missing-head",
+        "gitdir-relative",
+        "gitdir-absolute",
+        "gitdir-spaces",
+        "gitdir-bom",
+        "gitdir-invalid-utf8",
+        "gitdir-oversized",
+        "malformed-git",
+        "bare-true",
+        "bare-false",
+    ] {
         let temp = Temp::new();
-        let base = temp.0.clone();
-        let root = base.join("root");
-        let shared = base.join("shared");
+        let root = temp.0.join("root");
         directory(&root);
         let mut cwd = root.clone();
         if matches!(
@@ -41,26 +76,27 @@ async fn original_project_roots_and_explicit_bounded_metadata_difference() {
             }
         }
         if name.starts_with("gitdir-") {
+            let target = if name == "gitdir-spaces" {
+                " shared "
+            } else {
+                "shared"
+            };
+            let shared = root.join(target);
             directory(&shared);
             fs::write(shared.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
-            fs::write(
-                root.join(".git"),
-                format!(
-                    "{}gitdir: {}{}\n",
-                    if name == "gitdir-bom" { "\u{feff}" } else { "" },
-                    if name == "gitdir-absolute" {
-                        shared.to_str().unwrap()
-                    } else {
-                        "../shared"
-                    },
-                    if name == "gitdir-oversized" {
-                        " ".repeat(65537)
-                    } else {
-                        String::new()
-                    }
-                ),
-            )
-            .unwrap();
+            let pointer = if name == "gitdir-absolute" {
+                shared.to_str().unwrap()
+            } else {
+                target
+            };
+            let mut bytes = format!("gitdir: {pointer}\r\n").into_bytes();
+            match name {
+                "gitdir-bom" => bytes.splice(0..0, [0xef, 0xbb, 0xbf]).for_each(drop),
+                "gitdir-invalid-utf8" => bytes.push(0xff),
+                "gitdir-oversized" => bytes = vec![b' '; 65537],
+                _ => {}
+            }
+            fs::write(root.join(".git"), bytes).unwrap();
         }
         if name == "malformed-git" {
             fs::write(root.join(".git"), b"wrong").unwrap();
@@ -71,14 +107,7 @@ async fn original_project_roots_and_explicit_bounded_metadata_difference() {
             fs::write(root.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
             fs::write(
                 root.join("config"),
-                format!(
-                    "[core]\n bare = {}\n",
-                    if name == "bare-true" {
-                        "TRUE # yes"
-                    } else {
-                        "false"
-                    }
-                ),
+                format!("[core]\n bare={}\n", name == "bare-true"),
             )
             .unwrap();
         }
@@ -92,38 +121,44 @@ async fn original_project_roots_and_explicit_bounded_metadata_difference() {
                 fs::write(&cwd, b"file").unwrap();
             }
             "cwd-symlink" => {
-                cwd = base.join("link");
+                cwd = temp.0.join("link");
                 symlink(&root, &cwd).unwrap();
             }
             _ => {}
         }
-        let explicit = c["explicit"].as_bool().unwrap();
-        let result = run(move |ctx| resolve_project_root(ctx, &cwd, explicit))
+        let result = run(move |ctx| resolve_project_root(ctx, &cwd, name == "explicit"))
             .await
             .unwrap();
-        let normalized = result.as_ref().map(|path| {
-            path.to_str()
-                .unwrap()
-                .replace(base.to_str().unwrap(), "<CASE>")
-        });
-        if name == "gitdir-oversized" {
-            assert_eq!(c["expected"], "<CASE>/root");
-            assert!(result.is_none(), "bounded root metadata must be rejected");
-        } else {
-            assert_eq!(normalized.as_deref(), c["expected"].as_str(), "{name}");
-        }
+        let accepted = matches!(
+            name,
+            "explicit"
+                | "git-dir"
+                | "nested"
+                | "cwd-file"
+                | "cwd-symlink"
+                | "gitdir-relative"
+                | "gitdir-absolute"
+                | "gitdir-spaces"
+                | "bare-true"
+        );
+        assert_eq!(result, accepted.then_some(root), "{name}");
     }
 }
 #[tokio::test]
-async fn forbidden_non_utf8_and_missing_explicit_paths_are_rejected() {
+async fn native_utf8_paths_accept_unicode_and_reject_controls_or_missing() {
     use std::os::unix::ffi::OsStringExt;
     let temp = Temp::new();
     let root = temp.0.clone();
     run(move |ctx| {
-        let forbidden = root.join("bad\u{200b}");
-        directory(&forbidden);
-        assert!(resolve_project_root(ctx, &forbidden, true)?.is_none());
-        let non_utf8 = root.join(std::ffi::OsString::from_vec(vec![b'x', 0xff]));
+        for name in ["normal ", "bad\u{200b}", &"😀".repeat(40)] {
+            let path = root.join(name);
+            directory(&path);
+            assert_eq!(resolve_project_root(ctx, &path, true)?, Some(path));
+        }
+        let control = root.join("bad\n");
+        directory(&control);
+        assert!(resolve_project_root(ctx, &control, true)?.is_none());
+        let non_utf8 = root.join(std::ffi::OsString::from_vec(b"x\xff".to_vec()));
         directory(&non_utf8);
         assert!(resolve_project_root(ctx, &non_utf8, true)?.is_none());
         assert!(resolve_project_root(ctx, &root.join("missing"), true)?.is_none());
@@ -131,22 +166,6 @@ async fn forbidden_non_utf8_and_missing_explicit_paths_are_rejected() {
     })
     .await
     .unwrap();
-}
-#[tokio::test]
-async fn path_length_is_utf16_units_for_root_discovery() {
-    let temp = Temp::new();
-    let mut root = temp.0.clone();
-    while root.to_str().unwrap().encode_utf16().count() <= 1024 {
-        root.push("😀".repeat(40));
-    }
-    assert!(root.to_str().unwrap().chars().count() < 1024);
-    directory(&root);
-    assert!(
-        run(move |ctx| resolve_project_root(ctx, &root, true))
-            .await
-            .unwrap()
-            .is_none()
-    );
 }
 #[tokio::test]
 async fn cancelled_discovery_propagates_instead_of_non_repository() {

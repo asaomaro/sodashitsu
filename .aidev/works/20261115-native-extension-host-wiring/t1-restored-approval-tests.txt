@@ -1,0 +1,15 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running tests/approval_store.rs (target/debug/build/sodashitsu-extension-host/fd1d3c87e30abaee/out/approval_store-fd1d3c87e30abaee)
+
+running 7 tests
+test invalid_decision_fields_never_create_records ... ok
+test busy_clone_cancelled_lock_wait_cannot_later_write ... ok
+test signature_tracks_access_and_replace_and_errors_keep_effect ... ok
+test native_decisions_reload_and_noop_preserves_inode ... ok
+test invalid_approval_is_never_overwritten ... ok
+test independent_instances_read_latest_under_one_lease ... ok
+test native_capacity_refuses_new_records_without_eviction ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+

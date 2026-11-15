@@ -1,7 +1,7 @@
 //! Pure lifecycle and synchronized authority. No I/O or async work under locks.
 use crate::{
-    approval::Digest,
-    config::{Allow, Scope},
+    registration::{Allow, Scope},
+    trust::Digest,
 };
 use serde_json::Value;
 use sodashitsu_protocol::json::{self as native, Limits, MAX_NODES};
@@ -725,7 +725,7 @@ impl Registry {
                 id: id.clone(),
                 scope: d.scope,
                 root: d.root.clone(),
-                allow: d.entry.entry().allow.clone(),
+                allow: d.entry.allow().to_vec(),
             },
         );
         Ok((

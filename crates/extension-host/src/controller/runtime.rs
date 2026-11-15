@@ -54,7 +54,6 @@ impl From<CheckError> for Error {
     }
 }
 pub enum Executable {
-    Legacy,
     Javascript {
         script: PathBuf,
         args: Vec<OsString>,
@@ -90,10 +89,21 @@ impl Clock for RealClock {
 pub trait LaunchResolver: Send + Sync {
     fn select(&self, entry: &Desired) -> Result<Executable, PrepareError>;
 }
-pub struct Legacy;
-impl LaunchResolver for Legacy {
-    fn select(&self, _: &Desired) -> Result<Executable, PrepareError> {
-        Ok(Executable::Legacy)
+pub struct Registered;
+impl LaunchResolver for Registered {
+    fn select(&self, desired: &Desired) -> Result<Executable, PrepareError> {
+        use crate::registration::Execution;
+        Ok(match desired.entry.execution() {
+            Execution::Native { program, args } => Executable::Native {
+                program: program.into(),
+                args: args.iter().map(OsString::from).collect(),
+            },
+            Execution::Javascript { script, args, node } => Executable::Javascript {
+                script: script.into(),
+                args: args.iter().map(OsString::from).collect(),
+                node: node.as_ref().map(PathBuf::from),
+            },
+        })
     }
 }
 #[derive(Clone)]
@@ -114,7 +124,7 @@ impl Options {
             home_dir,
             base_env: Environment::new(),
             server_url: None,
-            resolver: Arc::new(Legacy),
+            resolver: Arc::new(Registered),
             clock: Arc::new(RealClock::default()),
         }
     }
@@ -237,7 +247,7 @@ pub struct View {
     pub state: RunState,
     pub failures: u32,
     pub run_id: Option<RunId>,
-    pub digest: crate::approval::Digest,
+    pub digest: crate::trust::Digest,
     pub last_exit: Option<LastExit>,
 }
 /// Diagnostic samples of bounded host resources. Counts can change during an
@@ -703,42 +713,24 @@ impl Shared {
             .start(Duration::from_secs(2), move |ctx| {
                 ctx.ensure_live()?;
                 let result = (|| {
-                    let e = d.entry.entry();
-                    let cwd = if d.scope == crate::config::Scope::Project {
+                    let e = &d.entry;
+                    let cwd = if d.scope == crate::registration::Scope::Project {
                         PathBuf::from(
                             d.root
                                 .as_deref()
                                 .ok_or(PrepareError::AbsolutePathRequired)?,
                         )
                     } else {
-                        e.cwd
-                            .as_ref()
-                            .map(|s| {
-                                s.to_string_strict()
-                                    .map(PathBuf::from)
-                                    .map_err(|_| PrepareError::AbsolutePathRequired)
-                            })
-                            .transpose()?
-                            .unwrap_or(options.home_dir)
+                        e.cwd().map(PathBuf::from).unwrap_or(options.home_dir)
                     };
                     let context = launch::Context {
-                        id: e.id.clone(),
+                        id: e.id().to_owned(),
                         scope: d.scope,
                         root: d.root.as_ref().map(PathBuf::from),
                         run_id,
                         server_url: options.server_url,
                     };
                     match options.resolver.select(&d)? {
-                        Executable::Legacy => launch::prepare_legacy(
-                            &OsString::from(
-                                e.command
-                                    .to_string_strict()
-                                    .map_err(|_| PrepareError::AbsolutePathRequired)?,
-                            ),
-                            &cwd,
-                            &options.base_env,
-                            &context,
-                        ),
                         Executable::Native { program, args } => launch::prepare_native(
                             &program,
                             args,
@@ -1037,7 +1029,7 @@ mod generation_tests {
         let file = path.join("extensions.json");
         std::fs::write(
             &file,
-            r#"{"extensions":[{"id":"fixture","command":"exec /bin/sleep 60"}]}"#,
+            r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sleep","args":["60"]}}]}"#,
         )
         .unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -1069,20 +1061,17 @@ mod retained_log_tests {
     use super::*;
     fn controller() -> Controller {
         use crate::{
-            approval::entry_digest,
-            config::{PathFlavor, Scope, parse_extensions_json},
+            registration::{Entry, Scope},
+            trust::fingerprint,
         };
         let root = std::env::temp_dir();
         let c = Controller::new(Options::new(root.clone(), root.clone(), root)).unwrap();
         let mut state = c.shared.state.lock().unwrap();
         for i in 0..40 {
-            let body = format!(r#"{{"extensions":[{{"id":"fixture{i}","command":"noop"}}]}}"#);
-            let entry = parse_extensions_json(&body, PathFlavor::Posix, Scope::User)
-                .entries
-                .remove(0);
+            let entry = Entry::from_value(serde_json::json!({"id":format!("fixture{i}"),"execution":{"kind":"native","program":"/fixture"}}), Scope::User).unwrap();
             state.desired.push(Desired {
                 key: format!("user:fixture{i}"),
-                digest: entry_digest("", entry.entry()),
+                digest: fingerprint(None, &entry).unwrap(),
                 entry,
                 scope: Scope::User,
                 root: None,
@@ -1376,15 +1365,15 @@ impl Shared {
                 .desired
                 .iter()
                 .filter(|d| {
-                    d.scope == crate::config::Scope::Project
+                    d.scope == crate::registration::Scope::Project
                         && !approvals.as_ref().is_some_and(|a| {
                             matches!(
-                                a.lookup(
+                                a.document.lookup(
                                     d.root.as_deref().unwrap_or(""),
-                                    &d.entry.entry().id,
+                                    d.entry.id(),
                                     d.digest
                                 ),
-                                crate::approval::Lookup::Approved
+                                crate::trust::Lookup::Approved
                             )
                         })
                 })
@@ -1606,7 +1595,7 @@ mod maintenance_race_tests {
         let config = root.join("extensions.json");
         std::fs::write(
             &config,
-            r#"{"extensions":[{"id":"fixture","command":"exec /bin/sleep 60"}]}"#,
+            r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sleep","args":["60"]}}]}"#,
         )
         .unwrap();
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();

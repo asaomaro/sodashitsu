@@ -1,0 +1,68 @@
+    Checking smallvec v1.16.5
+    Checking bstr v1.13.1
+    Checking tempfile v3.27.0
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Checking parking_lot_core v0.9.12
+    Checking icu_normalizer v2.4.0
+    Checking parking_lot v0.12.5
+    Checking prodash v31.0.1
+    Checking alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+    Checking gix-error v0.5.2
+    Checking idna_adapter v1.2.2
+    Checking gix-utils v0.5.2
+    Checking gix-validate v0.13.1
+    Checking gix-date v0.18.1
+    Checking idna v1.1.0
+    Checking gix-hash v0.28.1
+    Checking gix-path v0.14.1
+    Checking gix-actor v0.44.1
+    Checking url v2.5.8
+    Checking gix-hashtable v0.18.1
+    Checking gix-fs v0.24.1
+    Checking gix-config-value v0.21.1
+    Checking gix-object v0.66.1
+    Checking gix-tempfile v26.0.1
+    Checking gix-glob v0.29.1
+    Checking gix-lock v26.0.1
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Checking gix-ref v0.69.1
+    Checking gix-config v0.62.2
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates/extension-host/examples/config_smoke.rs:119:19
+    |
+119 |         let key = trust::instance_key(Scope::Project, Some(&root_key), "hello")?;
+    |                   ^^^^^^^^^^^^^^^^^^^                                  ------- unexpected argument #3 of type `&'static str`
+    |
+note: expected `Option<&str>`, found `Scope`
+   --> crates/extension-host/examples/config_smoke.rs:119:39
+    |
+119 |         let key = trust::instance_key(Scope::Project, Some(&root_key), "hello")?;
+    |                                       ^^^^^^^^^^^^^^
+    = note: expected enum `Option<&str>`
+               found enum `sodashitsu_extension_host::launch::Scope`
+note: expected `&Entry`, found `Option<&String>`
+   --> crates/extension-host/examples/config_smoke.rs:119:55
+    |
+119 |         let key = trust::instance_key(Scope::Project, Some(&root_key), "hello")?;
+    |                                                       ^^^^^^^^^^^^^^^
+    = note: expected reference `&sodashitsu_extension_host::registration::Entry`
+                    found enum `Option<&String>`
+note: function defined here
+   --> crates/extension-host/src/trust/mod.rs:136:8
+    |
+136 | pub fn instance_key(root_text: Option<&str>, entry: &Entry) -> Result<String> {
+    |        ^^^^^^^^^^^^
+help: remove the extra argument
+    |
+119 -         let key = trust::instance_key(Scope::Project, Some(&root_key), "hello")?;
+119 +         let key = trust::instance_key(/* Option<&str> */, /* &Entry */)?;
+    |
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `sodashitsu-extension-host` (example "config_smoke") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

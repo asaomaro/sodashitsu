@@ -2,14 +2,16 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use sodashitsu_extension_host::{
-        approval::{self, Lookup},
-        config::{ConfigLoad, Scope},
+        registration::Entry,
         state::StateLoad,
         store::{
             StoreError, StoreResult, WriteOperation, WriteOutcome, WriteReport,
-            approval::ApprovalStore, config::ConfigStore, root::resolve_project_root,
+            approval::ApprovalStore,
+            config::{ConfigLoad, ConfigStore},
+            root::resolve_project_root,
             state::StateStore,
         },
+        trust::{self, Lookup},
     };
     use sodashitsu_persist::{
         Error, Kind, Result, Stage,
@@ -17,7 +19,6 @@ mod linux {
         file::ParentDir,
         operation::{Operation, OperationPool, Outcome},
     };
-    use sodashitsu_protocol::raw_json::Utf16String;
     use std::{
         path::{Path, PathBuf},
         time::Duration,
@@ -51,7 +52,7 @@ mod linux {
         }))
         .await
     }
-    fn entry(mut load: ConfigLoad) -> sodashitsu_extension_host::config::ValidatedEntry {
+    fn entry(mut load: ConfigLoad) -> Entry {
         assert!(load.problem.is_none());
         assert_eq!(load.entries.len(), 1);
         load.entries.remove(0)
@@ -60,12 +61,10 @@ mod linux {
         let root = PathBuf::from(std::env::args_os().nth(1).ok_or("expected isolated root")?);
         let pool = OperationPool::new();
         let config = ConfigStore::new(pool.clone());
-        const BODY: &[u8] = br#"{"extensions":[{"id":"hello","command":"echo fixture-only"}]}"#;
+        const BODY: &[u8] = br#"{"schema_version":1,"extensions":[{"id":"hello","execution":{"kind":"native","program":"/fixture"}}]}"#;
         put(&pool, root.clone(), "extensions.json", BODY).await?;
         assert_eq!(
-            entry(finish(config.load_user(root.join("extensions.json"))).await?)
-                .entry()
-                .id,
+            entry(finish(config.load_user(root.join("extensions.json"))).await?).id(),
             "hello"
         );
         let project = root.join("project");
@@ -80,20 +79,22 @@ mod linux {
         assert!(!loaded.group_writable);
         let validated = entry(loaded.config);
         let root_key = canonical.to_str().ok_or("non UTF8 root")?.to_owned();
-        let digest = approval::entry_digest(&root_key, validated.entry());
+        let digest = trust::fingerprint(Some(&root_key), &validated)?;
         let approvals = ApprovalStore::new(root.clone(), pool.clone());
         assert!(matches!(
             finish(approvals.load())
                 .await?
+                .document
                 .lookup(&root_key, "hello", digest),
-            Lookup::None { .. }
+            Lookup::Pending { .. }
         ));
-        let at = || Utf16String::from("2026-11-14T00:00:00.000Z"); // Injected smoke clock, captured before each operation.
+        let at = || 42; // Injected native clock.
         written(approvals.decide_approved(root_key.clone(), validated.clone(), digest, at()))
             .await?;
         assert!(matches!(
             finish(approvals.load())
                 .await?
+                .document
                 .lookup(&root_key, "hello", digest),
             Lookup::Approved
         ));
@@ -101,13 +102,15 @@ mod linux {
         assert!(matches!(
             finish(approvals.load())
                 .await?
+                .document
                 .lookup(&root_key, "hello", digest),
-            Lookup::Approved
+            Lookup::Denied
         ));
         written(approvals.revoke_approved_only(root_key.clone(), "hello".into())).await?;
         assert!(matches!(
             finish(approvals.load())
                 .await?
+                .document
                 .lookup(&root_key, "hello", digest),
             Lookup::Denied
         ));
@@ -115,10 +118,11 @@ mod linux {
         assert!(matches!(
             finish(approvals.load())
                 .await?
+                .document
                 .lookup(&root_key, "hello", digest),
-            Lookup::None { .. }
+            Lookup::Pending { .. }
         ));
-        let key = approval::instance_key(Scope::Project, Some(&root_key), "hello")?;
+        let key = trust::instance_key(Some(&root_key), &validated)?;
         let state = StateStore::new(root.clone(), pool.clone());
         written(state.set_disabled(key.clone(), true, vec![key.clone()])).await?;
         let StateLoad::Ok(keys) = finish(state.load()).await? else {
@@ -130,13 +134,13 @@ mod linux {
             return Err("state fail closed".into());
         };
         assert!(!keys.contains(&key));
-        const FUTURE: &[u8] = br#"{"version":2,"keep":"future-record"}"#;
+        const FUTURE: &[u8] = br#"{"schema_version":2,"records":[]}"#;
         put(&pool, root.clone(), "extension-approvals.json", FUTURE).await?;
         assert_eq!(
             written(approvals.decide_approved(root_key, validated, digest, at()))
                 .await
                 .unwrap_err(),
-            StoreError::ApprovalFuture
+            StoreError::ApprovalInvalid
         );
         assert_eq!(
             std::fs::read(root.join("extension-approvals.json"))?,

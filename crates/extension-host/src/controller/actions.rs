@@ -1,15 +1,14 @@
 //! Screen-authorized writes with one independently owned settlement tracker.
 use super::{
-    model::{Decision, RunId, Timestamp},
+    model::{Decision, RunId},
     runtime::{Controller, Error, Shared},
 };
 use crate::{
-    approval::Digest,
-    config::Scope,
+    registration::Scope,
     store::{StoreResult, WriteOperation, WriteOutcome, WriteReport},
+    trust::Digest,
 };
 use sodashitsu_persist::operation::Settlement;
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -126,24 +125,19 @@ impl Controller {
         }
         drop(state);
         let root = d.root.ok_or(Error::Scope)?;
-        let ms = self.shared.options.clock.utc_ms().min(253_402_300_799_999);
-        let at: Utf16String = Timestamp::from_epoch_millis(ms)
-            .map_err(|_| Error::Internal)?
-            .to_iso()
-            .as_str()
-            .into();
+        let at_ms = self.shared.options.clock.utc_ms();
         self.shared.start_write(|| {
             if approved {
                 self.shared
                     .files
                     .approvals()
-                    .decide_approved(root, d.entry, digest, at)
+                    .decide_approved(root, d.entry, digest, at_ms)
             } else {
                 self.shared.files.approvals().decide_denied(
                     root,
-                    d.entry.entry().id.clone(),
+                    d.entry.id().to_owned(),
                     digest,
-                    at,
+                    at_ms,
                 )
             }
         })
@@ -162,7 +156,7 @@ impl Controller {
             .shared
             .start_write(|| self.shared.files.approvals().revoke(root.into(), id.into()))?;
         self.shared.isolate(ticket.epoch, |d| {
-            d.root.as_deref() == Some(root) && d.entry.entry().id == id
+            d.root.as_deref() == Some(root) && d.entry.id() == id
         });
         Ok(ticket)
     }

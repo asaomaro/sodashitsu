@@ -51,7 +51,7 @@ impl Harness {
         let p = self.temp.0.join("state/extensions.json");
         fs::write(
             &p,
-            serde_json::json!({"extensions":[{"id":"fixture","command":command}]}).to_string(),
+            serde_json::json!({"schema_version":1,"extensions":[{"id":"fixture","main_view":{"title":command,"display":"fixture"},"execution":{"kind":"native","program":"/fixture"}}]}).to_string(),
         )
         .unwrap();
         mode(p, 0o600);
@@ -191,11 +191,12 @@ async fn last_user_handle_drop_stops_owned_process_even_with_monitor_alive() {
     assert!(r.leader_reaped && r.io_drained && !r.timed_out && !r.group_signal_error);
 }
 #[tokio::test]
-async fn real_legacy_command_normal_exit_and_reload() {
+async fn registered_native_argv_normal_exit_and_reload() {
     let h = Harness::new(Arc::new(
-        sodashitsu_extension_host::controller::runtime::Legacy,
+        sodashitsu_extension_host::controller::runtime::Registered,
     ));
-    h.config("/bin/sleep 0.05; exit 0");
+    fs::write(h.temp.0.join("state/extensions.json"), serde_json::json!({"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sh","args":["-c","/bin/sleep 0.05; exit 0"]}}]}).to_string()).unwrap();
+    mode(h.temp.0.join("state/extensions.json"), 0o600);
     management_available(|| h.controller.start()).await;
     let completion = h.controller.completion("user:fixture");
     if let Some(c) = completion {
@@ -211,20 +212,19 @@ async fn real_legacy_command_normal_exit_and_reload() {
 
 fn capacity_harness(resolver: Arc<dyn LaunchResolver>) -> Harness {
     use sodashitsu_extension_host::{
-        approval::{Approved, Record, entry_digest, records_json},
-        config::{PathFlavor, Scope, parse_extensions_json},
         controller::model::{SessionSnapshot, Workspace},
+        registration::{Document, Scope},
+        trust::{Change, Document as TrustDocument, fingerprint},
     };
-    use sodashitsu_protocol::raw_json::Utf16String;
     let h = Harness::new(resolver);
     let entries = |n: usize| {
-        serde_json::json!({"extensions":(0..n).map(|i|serde_json::json!({"id":format!("fixture{i}"),"command":"fixture-native"})).collect::<Vec<_>>()}).to_string()
+        serde_json::json!({"schema_version":1,"extensions":(0..n).map(|i|serde_json::json!({"id":format!("fixture{i}"),"execution":{"kind":"native","program":"/fixture"}})).collect::<Vec<_>>()}).to_string()
     };
     let user = h.temp.0.join("state/extensions.json");
     fs::write(&user, entries(16)).unwrap();
     mode(user, 0o600);
     let mut workspaces = Vec::new();
-    let mut records = Vec::new();
+    let mut approvals = TrustDocument::default();
     for (index, n) in [16, 1].into_iter().enumerate() {
         let root = h.temp.0.join(format!("project{index}"));
         directory(root.join(".soda"));
@@ -232,18 +232,20 @@ fn capacity_harness(resolver: Arc<dyn LaunchResolver>) -> Harness {
         let config = root.join(".soda/extensions.json");
         fs::write(&config, &body).unwrap();
         mode(config, 0o600);
-        for entry in parse_extensions_json(&body, PathFlavor::Posix, Scope::Project).entries {
-            let e = entry.entry();
-            records.push(Record {
-                root: root.to_str().unwrap().into(),
-                id: e.id.clone(),
-                approved: Some(Approved {
-                    digest: entry_digest(root.to_str().unwrap(), e),
-                    at: Utf16String::from("2026-11-14T00:00:00.000Z"),
-                    entry: e.into(),
-                }),
-                denied: None,
-            });
+        for entry in Document::parse(body.as_bytes(), Scope::Project)
+            .unwrap()
+            .entries()
+        {
+            let root = root.to_str().unwrap();
+            let digest = fingerprint(Some(root), entry).unwrap();
+            approvals = approvals
+                .plan(Change::Approve {
+                    root,
+                    entry,
+                    expected: digest,
+                    at_ms: 42,
+                })
+                .unwrap();
         }
         workspaces.push(Workspace {
             id: format!("00000000-0000-4000-8000-{:012}", index + 1),
@@ -252,7 +254,7 @@ fn capacity_harness(resolver: Arc<dyn LaunchResolver>) -> Harness {
         });
     }
     let approval = h.temp.0.join("session/extension-approvals.json");
-    fs::write(&approval, records_json(&records)).unwrap();
+    fs::write(&approval, approvals.to_json().unwrap()).unwrap();
     mode(approval, 0o600);
     h.controller
         .publish_snapshot(SessionSnapshot {
@@ -389,7 +391,7 @@ async fn controller_pump_native_values_notifications_errors_and_private_log() {
     let config = state.join("extensions.json");
     fs::write(
         &config,
-        r#"{"extensions":[{"id":"fixture","command":"fixture-peer"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/fixture"}}]}"#,
     )
     .unwrap();
     mode(config, 0o600);
@@ -521,7 +523,7 @@ impl LaunchResolver for PerEntryScript {
                 "-c".into(),
                 self.body.clone().into(),
                 "controller-peer".into(),
-                self.directory.join(&d.entry.entry().id).into_os_string(),
+                self.directory.join(d.entry.id()).into_os_string(),
             ],
         })
     }
@@ -539,7 +541,7 @@ async fn controller_request_workers_are_two_and_third_packet_waits_without_loss(
     directory(&state);
     directory(&session);
     let path = state.join("extensions.json");
-    fs::write(&path,serde_json::json!({"extensions":[{"id":"a","command":"peer"},{"id":"b","command":"peer"},{"id":"c","command":"peer"}]}).to_string()).unwrap();
+    fs::write(&path,serde_json::json!({"schema_version":1,"extensions":[{"id":"a","execution":{"kind":"native","program":"/fixture"}},{"id":"b","execution":{"kind":"native","program":"/fixture"}},{"id":"c","execution":{"kind":"native","program":"/fixture"}}]}).to_string()).unwrap();
     mode(path, 0o600);
     let ports = Arc::new(GatePorts::new());
     let mut options = Options::new(state, session, temp.0.clone());
@@ -594,7 +596,7 @@ async fn controller_handler_deadline_revokes_before_delayed_side_effect() {
     let path = state.join("extensions.json");
     fs::write(
         &path,
-        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/fixture"}}]}"#,
     )
     .unwrap();
     mode(path, 0o600);
@@ -691,7 +693,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     let config = state.join("extensions.json");
     fs::write(
         &config,
-        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/fixture"}}]}"#,
     )
     .unwrap();
     mode(config, 0o600);
@@ -799,7 +801,7 @@ async fn bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_re
     let config = state.join("extensions.json");
     fs::write(
         &config,
-        r#"{"extensions":[{"id":"fixture","command":"peer"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/fixture"}}]}"#,
     )
     .unwrap();
     mode(config, 0o600);
@@ -856,7 +858,7 @@ fn action_harness() -> (Temp, Controller, Arc<LogicalClock>) {
 fn write_action_config(path: &std::path::Path) {
     fs::write(
         path,
-        r#"{"extensions":[{"id":"fixture","command":"native"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/fixture"}}]}"#,
     )
     .unwrap();
     mode(path, 0o600);
@@ -909,7 +911,7 @@ async fn screen_actions_disable_enable_and_stale_registration_use_real_stores() 
         .find(|d| d.key != "user:fixture")
         .unwrap();
     assert_eq!(p.decision, Decision::Pending);
-    let wrong = sodashitsu_extension_host::approval::Digest::from_hex(&"0".repeat(64)).unwrap();
+    let wrong = sodashitsu_extension_host::trust::Digest::from_hex(&"0".repeat(64)).unwrap();
     assert!(matches!(
         action_available(|| c.decide("screen", &p.key, wrong, true)).await,
         Err(Error::StaleRegistration)
@@ -1007,7 +1009,18 @@ async fn stopped_write_is_rejected_and_external_approval_loss_revokes_real_child
     ));
     settle_actions(&c).await;
     let child = c.completion(&p.key).unwrap();
-    fs::remove_file(temp.0.join("session/extension-approvals.json")).unwrap();
+    let store = sodashitsu_extension_host::store::approval::ApprovalStore::new(
+        temp.0.join("session"),
+        sodashitsu_persist::operation::OperationPool::new(),
+    );
+    store_common::written(store.decide_denied(
+        project.to_str().unwrap().into(),
+        "fixture".into(),
+        p.digest,
+        0,
+    ))
+    .await
+    .unwrap();
     clock.0.store(5001, Ordering::Release);
     settle_actions(&c).await;
     assert!(
@@ -1023,7 +1036,12 @@ async fn stopped_write_is_rejected_and_external_approval_loss_revokes_real_child
         Err(Error::Stale)
     ));
     assert!(c.pending_write().is_none());
-    assert!(!temp.0.join("session/extension-approvals.json").exists());
+    let bytes = fs::read(temp.0.join("session/extension-approvals.json")).unwrap();
+    let saved = sodashitsu_extension_host::trust::Document::parse(&bytes).unwrap();
+    assert!(matches!(
+        saved.lookup(project.to_str().unwrap(), "fixture", p.digest),
+        sodashitsu_extension_host::trust::Lookup::Denied
+    ));
 }
 #[tokio::test]
 async fn logical_backoff_restarts_and_exhausts_after_five_crashes() {
@@ -1033,7 +1051,7 @@ async fn logical_backoff_restarts_and_exhausts_after_five_crashes() {
     let config = temp.0.join("state/extensions.json");
     fs::write(
         &config,
-        r#"{"extensions":[{"id":"fixture","command":"exit 7"}]}"#,
+        r#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sh","args":["-c","exit 7"]}}]}"#,
     )
     .unwrap();
     mode(config, 0o600);
@@ -1091,52 +1109,34 @@ async fn settle_actions(c: &Controller) {
 #[tokio::test]
 async fn maintenance_prunes_only_approved_missing_roots_and_preserves_denials() {
     use sodashitsu_extension_host::{
-        approval::{Denied, Digest, Record, records_json},
-        config::{PathFlavor, Scope, parse_extensions_json},
+        registration::{Entry, Scope},
         store::approval::ApprovalStore,
+        trust::{Digest, fingerprint},
     };
-    use sodashitsu_protocol::raw_json::Utf16String;
     let (temp, c, _) = action_harness();
     let gone = temp.0.join("gone").to_str().unwrap().to_owned();
-    let entry = parse_extensions_json(
-        r#"{"extensions":[{"id":"fixture","command":"native"}]}"#,
-        PathFlavor::Posix,
+    let entry = Entry::from_value(
+        serde_json::json!({"id":"fixture","execution":{"kind":"native","program":"/fixture"}}),
         Scope::Project,
     )
-    .entries
-    .remove(0);
-    let digest = sodashitsu_extension_host::approval::entry_digest(&gone, entry.entry());
+    .unwrap();
+    let digest = fingerprint(Some(&gone), &entry).unwrap();
     let store = ApprovalStore::new(
         temp.0.join("session"),
         sodashitsu_persist::operation::OperationPool::new(),
     );
-    store_common::written(store.decide_approved(
-        gone.clone(),
-        entry,
-        digest,
-        Utf16String::from("2026-11-14T00:00:00.000Z"),
+    store_common::written(store.decide_approved(gone.clone(), entry, digest, 42))
+        .await
+        .unwrap();
+    store_common::written(store.decide_denied(
+        gone,
+        "other".into(),
+        Digest::from_hex(&"0".repeat(64)).unwrap(),
+        42,
     ))
     .await
     .unwrap();
     let path = temp.0.join("session/extension-approvals.json");
-    let mut records = match sodashitsu_extension_host::approval::parse_approval_json(
-        &fs::read_to_string(&path).unwrap(),
-        PathFlavor::Posix,
-    ) {
-        sodashitsu_extension_host::approval::Read::Loaded(r) => r,
-        _ => panic!(),
-    };
-    records.push(Record {
-        root: gone,
-        id: "other".into(),
-        approved: None,
-        denied: Some(Denied {
-            digest: Digest::from_hex(&"0".repeat(64)).unwrap(),
-            at: "2026-11-14T00:00:00.000Z".into(),
-        }),
-    });
-    fs::write(&path, records_json(&records)).unwrap();
-    mode(&path, 0o600);
     management_available(|| c.start()).await;
     timeout(Duration::from_secs(5), async {
         loop {
@@ -1146,7 +1146,7 @@ async fn maintenance_prunes_only_approved_missing_roots_and_preserves_denials() 
             let read: serde_json::Value =
                 serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
             if read["records"].as_array().unwrap().len() == 1 {
-                assert!(read["records"][0]["denied"].is_object());
+                assert_eq!(read["records"][0]["decision"]["state"], "denied");
                 break;
             }
             tokio::task::yield_now().await;
@@ -1254,8 +1254,8 @@ async fn normal_exit_reclaims_slot_for_over_limit_registration_without_restartin
             &self,
             d: &sodashitsu_extension_host::controller::reconcile::Desired,
         ) -> Result<Executable, PrepareError> {
-            if d.scope == sodashitsu_extension_host::config::Scope::User
-                && d.entry.entry().id == "fixture0"
+            if d.scope == sodashitsu_extension_host::registration::Scope::User
+                && d.entry.id() == "fixture0"
             {
                 Ok(Executable::Native {
                     program: "/bin/sh".into(),

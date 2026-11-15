@@ -5,7 +5,7 @@ use super::{
     reconcile::Desired,
 };
 use crate::{
-    config::{Allow, Scope, Unresponsive},
+    registration::{Allow, Scope, Unresponsive},
     request::Request,
 };
 use serde_json::{Value, json};
@@ -63,11 +63,11 @@ impl RunContext {
         let tag = format!("ext:{}:{}", d.key, authority.run_id().as_str());
         Self {
             authority,
-            id: d.entry.entry().id.clone(),
+            id: d.entry.id().to_owned(),
             scope: d.scope,
             root: d.root.clone(),
-            allow: d.entry.entry().allow.clone(),
-            on_unresponsive: d.entry.entry().on_unresponsive,
+            allow: d.entry.allow().to_vec(),
+            on_unresponsive: d.entry.on_unresponsive(),
             tag,
         }
     }

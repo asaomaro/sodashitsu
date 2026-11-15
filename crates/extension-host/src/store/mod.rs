@@ -38,10 +38,9 @@ pub enum StoreError {
     Persistence(Error),
     Busy,
     ApprovalUnreadable,
-    ApprovalFuture,
+    ApprovalInvalid,
     StateUnreadable,
     StateInvalid,
-    LegacyOrderingRequired,
     InvalidInput,
     TooLarge,
     StateLimit,
@@ -62,12 +61,9 @@ impl std::fmt::Display for StoreError {
             other => f.write_str(match other {
                 Self::Busy => "記録を書いている途中です。しばらくしてからもう一度試してください",
                 Self::ApprovalUnreadable => "承認の記録を読めないので、書き換えませんでした",
-                Self::ApprovalFuture => "新しい版が書いた承認の記録なので、書き換えませんでした",
+                Self::ApprovalInvalid => "承認の記録が不正なので、書き換えませんでした",
                 Self::StateInvalid => "拡張の無効の記録が不正なので、書き換えませんでした",
                 Self::StateUnreadable => "拡張の無効の記録を読めないので、書き換えませんでした",
-                Self::LegacyOrderingRequired => {
-                    "従来の時刻文字列の並べ替えが必要なので、承認の記録を書き換えませんでした"
-                }
                 Self::InvalidInput => "記録する値の形が正しくありません",
                 Self::TooLarge => "記録が保存できる大きさを超えるので、書き換えませんでした",
                 Self::StateLimit => "拡張の無効の記録が件数の上限を超えています",
@@ -192,10 +188,6 @@ fn disk_read_at(
         context,
         BoundedFile::open_at(context, parent, name, ReadPolicy::private(max)?),
     )
-}
-fn utf8(bytes: &[u8]) -> Option<&str> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    Some(text.strip_prefix('\u{feff}').unwrap_or(text))
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signature {

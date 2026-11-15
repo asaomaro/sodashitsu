@@ -1,0 +1,14 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error: the borrowed expression implements the required traits
+   --> crates/extension-host/tests/controller_runtime.rs:526:37
+    |
+526 |                 self.directory.join(&d.entry.id()).into_os_string(),
+    |                                     ^^^^^^^^^^^^^ help: change this to: `d.entry.id()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+    = note: `-D clippy::needless-borrows-for-generic-args` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_borrows_for_generic_args)]`
+
+error: could not compile `sodashitsu-extension-host` (test "controller_runtime") due to 1 previous error

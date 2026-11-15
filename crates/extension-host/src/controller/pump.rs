@@ -655,13 +655,13 @@ mod tests {
 mod scope_send_tests {
     use super::*;
     use crate::{
-        approval::{entry_digest, instance_key},
-        config::{PathFlavor, Scope, parse_extensions_json},
         controller::{
             model::{Folder, Pane, Registry, RootBinding, SessionSnapshot, Workspace},
             reconcile::Desired,
         },
+        registration::{Entry, Scope},
         request::parse_request,
+        trust::{fingerprint, instance_key},
     };
     const WS: &str = "00000000-0000-4000-8000-000000000001";
     const PANE: &str = "00000000-0000-4000-8000-000000000002";
@@ -695,14 +695,12 @@ mod scope_send_tests {
             )]),
         )
         .unwrap();
-        let e = parse_extensions_json(
-            r#"{"extensions":[{"id":"fixture","command":"noop"}]}"#,
-            PathFlavor::Posix,
+        let e = Entry::from_value(
+            serde_json::json!({"id":"fixture","execution":{"kind":"native","program":"/fixture"}}),
             Scope::Project,
         )
-        .entries
-        .remove(0);
-        let key = instance_key(Scope::Project, Some("/repo"), "fixture").unwrap();
+        .unwrap();
+        let key = instance_key(Some("/repo"), &e).unwrap();
         let authority = r
             .register(
                 epoch,
@@ -714,7 +712,7 @@ mod scope_send_tests {
             )
             .unwrap();
         let d = Desired {
-            digest: entry_digest("/repo", e.entry()),
+            digest: fingerprint(Some("/repo"), &e).unwrap(),
             entry: e,
             key,
             scope: Scope::Project,

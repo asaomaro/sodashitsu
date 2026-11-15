@@ -72,19 +72,3 @@ pub async fn written(
         other => panic!("unexpected {other:?}"),
     }
 }
-pub fn text(value: &serde_json::Value) -> sodashitsu_protocol::raw_json::Utf16String {
-    use sodashitsu_protocol::raw_json::{Utf16String, parse_raw};
-    if let Some(value) = value.as_str() {
-        return Utf16String::from(value);
-    }
-    let raw = format!(
-        "\"{}\"",
-        value["$utf16"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|u| format!("\\u{:04x}", u.as_u64().unwrap()))
-            .collect::<String>()
-    );
-    parse_raw(&raw).unwrap().string_utf16(4096).unwrap()
-}

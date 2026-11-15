@@ -1,21 +1,20 @@
 #![cfg(all(feature = "controller", target_os = "linux"))]
 mod store_common;
 use sodashitsu_extension_host::{
-    config::Scope,
     controller::{
         model::{Decision, Registry, SessionSnapshot, Workspace},
         reconcile::{CheckError, Files},
     },
+    registration::Scope,
 };
 use sodashitsu_persist::operation::{OperationPool, Outcome};
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::{fs, sync::mpsc, time::Duration};
 use store_common::{Temp, directory, mode, written};
 const WS: &str = "00000000-0000-4000-8000-000000000001";
 fn config(path: &std::path::Path, command: &str) {
     fs::write(
         path,
-        serde_json::json!({"extensions":[{"id":"fixture","command":command}]}).to_string(),
+        serde_json::json!({"schema_version":1,"extensions":[{"id":"fixture","description":command,"execution":{"kind":"native","program":"/fixture"}}]}).to_string(),
     )
     .unwrap();
     mode(path, 0o600);
@@ -85,7 +84,7 @@ async fn real_user_and_project_config_approval_rechecks() {
         project.root.clone().unwrap(),
         project.entry.clone(),
         project.digest,
-        Utf16String::from("2026-11-14T00:00:00.000Z"),
+        42,
     ))
     .await
     .unwrap();
@@ -157,7 +156,7 @@ async fn rejected_config_is_empty_and_unreadable_approval_is_pending() {
     mode(h.files.approvals().file_path(), 0o600);
     let p = h.files.collect(h.epoch, false).await.unwrap();
     assert_eq!(p.desired[0].decision, Decision::Pending);
-    assert!(p.approvals.records.is_empty());
+    assert!(p.approvals.document.records().is_empty());
     assert!(p.approvals.problem.is_some());
 }
 #[tokio::test]
@@ -178,7 +177,7 @@ async fn busy_io_is_transient_but_approval_is_empty_and_no_none_root_is_cached()
     }
     let p = h.files.collect(h.epoch, false).await.unwrap();
     assert!(p.transient && p.saw_timeout);
-    assert!(p.approvals.records.is_empty());
+    assert!(p.approvals.document.records().is_empty());
     assert!(h.registry.roots().is_empty());
     for op in operations {
         op.cancellation().cancel();
@@ -256,7 +255,7 @@ async fn transient_pass_preserves_user_but_revokes_project_and_prunes_only_missi
         d.root.clone().unwrap(),
         d.entry.clone(),
         d.digest,
-        Utf16String::from("2026-11-14T00:00:00.000Z"),
+        42,
     ))
     .await
     .unwrap();
@@ -271,7 +270,7 @@ async fn transient_pass_preserves_user_but_revokes_project_and_prunes_only_missi
     );
     let mut pass = h.files.collect(h.epoch, false).await.unwrap();
     pass.transient = true;
-    pass.approvals.records.clear();
+    pass.approvals.document = Default::default();
     let effective = pass.effective_desired(&p.desired);
     assert_eq!(effective[0].decision, Decision::Eligible);
     assert_eq!(effective[1].decision, Decision::Pending);

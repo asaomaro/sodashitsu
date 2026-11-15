@@ -8,15 +8,41 @@ use sodashitsu_persist::{
 use std::{fs, os::unix::fs::symlink};
 use store_common::{Temp, directory, mode, run};
 #[tokio::test]
-async fn original_file_load_cases_match_in_owned_directories() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/config-approval.json"
-    ))
-    .unwrap();
-    for case in fixture["fileLoads"].as_array().unwrap() {
-        let name = case["input"]["name"].as_str().unwrap();
-        let kind = case["input"]["kind"].as_str().unwrap();
-        let project = case["input"]["scope"] == "project";
+async fn native_shapes_and_owned_file_permissions() {
+    let common = [
+        "ok",
+        "missing",
+        "bad-utf8",
+        "bom",
+        "old",
+        "unknown",
+        "duplicate",
+        "too-large",
+        "symlink",
+        "directory",
+        "fifo",
+        "readable",
+        "group-write",
+        "other-write",
+    ];
+    let extra = [
+        "soda-file",
+        "soda-symlink",
+        "soda-missing",
+        "soda-group-write",
+        "soda-other-write",
+        "root-group-write",
+        "root-other-write",
+        "ancestor-group-write",
+        "ancestor-other-write",
+        "ancestor-sticky",
+    ];
+    for (project, kind) in [false, true].into_iter().flat_map(|project| {
+        common
+            .into_iter()
+            .chain(extra.into_iter().filter(move |_| project))
+            .map(move |kind| (project, kind))
+    }) {
         let temp = Temp::new();
         let parent = temp.0.join("parent");
         let root = parent.join("root");
@@ -38,7 +64,7 @@ async fn original_file_load_cases_match_in_owned_directories() {
                 _ => directory(&soda),
             }
         }
-        let body = br#"{"extensions":[{"id":"hello","command":"echo hello"}]}"#;
+        let body = br#"{"schema_version":1,"extensions":[{"id":"hello","execution":{"kind":"native","program":"/fixture"}}]}"#;
         if !matches!(kind, "missing" | "soda-file" | "soda-missing") {
             match kind {
                 "symlink" => {
@@ -57,6 +83,11 @@ async fn original_file_load_cases_match_in_owned_directories() {
                         "bad-utf8" => vec![0xff],
                         "bom" => [&[0xef, 0xbb, 0xbf][..], body].concat(),
                         "too-large" => vec![b' '; 65537],
+                        "old" => br#"{"extensions":[]}"#.to_vec(),
+                        "unknown" => br#"{"schema_version":2,"extensions":[]}"#.to_vec(),
+                        "duplicate" => {
+                            br#"{"schema_version":1,"schema_version":1,"extensions":[]}"#.to_vec()
+                        }
                         _ => body.to_vec(),
                     };
                     fs::write(&path, data).unwrap();
@@ -91,11 +122,43 @@ async fn original_file_load_cases_match_in_owned_directories() {
         .await
         .unwrap();
         let (loaded, group) = result;
-        let mut actual = serde_json::json!({"ids":loaded.entries.iter().map(|entry|entry.entry().id.as_str()).collect::<Vec<_>>(),"problem":loaded.problem,"warning":loaded.warning});
+        let allowed = matches!(
+            kind,
+            "ok" | "readable"
+                | "soda-group-write"
+                | "root-group-write"
+                | "ancestor-group-write"
+                | "ancestor-sticky"
+        ) || (project && kind == "group-write");
+        let missing = matches!(kind, "missing" | "soda-missing");
+        assert_eq!(
+            loaded.entries.iter().map(|e| e.id()).collect::<Vec<_>>(),
+            if allowed { vec!["hello"] } else { vec![] },
+            "{project}:{kind}"
+        );
+        assert_eq!(
+            loaded.problem.is_none(),
+            allowed || missing,
+            "{project}:{kind}"
+        );
+        assert_eq!(
+            loaded.warning.is_some(),
+            !project && kind == "readable",
+            "{project}:{kind}"
+        );
         if let Some(group) = group {
-            actual["groupWritable"] = group.into();
+            assert_eq!(
+                group,
+                matches!(
+                    kind,
+                    "group-write"
+                        | "soda-group-write"
+                        | "root-group-write"
+                        | "ancestor-group-write"
+                ),
+                "{kind}"
+            );
         }
-        assert_eq!(actual, case["expected"], "{name}");
     }
 }
 #[tokio::test]
@@ -103,7 +166,11 @@ async fn async_store_uses_shared_pool_and_redacts_project_path() {
     let temp = Temp::new();
     let root = temp.0.clone();
     directory(root.join(".soda"));
-    fs::write(root.join(".soda/extensions.json"), br#"{"extensions":[]}"#).unwrap();
+    fs::write(
+        root.join(".soda/extensions.json"),
+        br#"{"schema_version":1,"extensions":[]}"#,
+    )
+    .unwrap();
     mode(root.join(".soda/extensions.json"), 0o600);
     let store = ConfigStore::new(OperationPool::new());
     let Outcome::Finished(Ok(value)) = store.load_project(root).unwrap().wait().await else {

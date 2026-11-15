@@ -1,139 +1,120 @@
 #![cfg(all(feature = "store", target_os = "linux"))]
 mod store_common;
 use sodashitsu_extension_host::{
-    approval::{Digest, records_json},
-    config::{self, PathFlavor, Scope},
+    registration::{Entry, Scope},
     store::{
         Signature, StoreError, WriteOutcome,
         approval::{ApprovalStore, FILE_NAME},
     },
+    trust::{Digest, Lookup, fingerprint},
 };
 use sodashitsu_persist::{
-    TargetEffect,
     file::ParentDir,
     lock::{LockLease, LockOptions},
     operation::{OperationPool, Outcome},
 };
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::{fs, path::Path, time::Duration};
-use store_common::{Temp, finish, mode, text, written};
-fn fixture() -> serde_json::Value {
-    serde_json::from_str(include_str!(
-        "../../../fixtures/extensions/config-approval.json"
-    ))
-    .unwrap()
-}
-fn at() -> Utf16String {
-    Utf16String::from("2026-11-14T00:00:00.000Z")
-}
+use store_common::{Temp, finish, mode, written};
 fn digest() -> Digest {
     Digest::from_hex(&"a".repeat(64)).unwrap()
 }
-fn entry(value: &serde_json::Value) -> config::ValidatedEntry {
-    let mut value = value.clone();
-    for name in ["description", "cwd"] {
-        if value[name].is_null() {
-            value.as_object_mut().unwrap().remove(name);
-        }
-    }
-    let mut parsed = config::parse_extensions_json(
-        &serde_json::json!({"extensions":[value]}).to_string(),
-        PathFlavor::Posix,
+fn entry() -> Entry {
+    Entry::from_value(
+        serde_json::json!({"id":"hello","execution":{"kind":"native","program":"/fixture"}}),
         Scope::Project,
-    );
-    assert!(parsed.problem.is_none());
-    parsed.entries.remove(0)
+    )
+    .unwrap()
 }
 #[tokio::test]
-async fn original_read_and_mutation_oracles_match_real_files() {
-    let f = fixture();
-    for c in f["approvalReads"].as_array().unwrap() {
-        let temp = Temp::new();
-        fs::write(temp.0.join(FILE_NAME), c["text"].as_str().unwrap()).unwrap();
-        mode(temp.0.join(FILE_NAME), 0o600);
-        let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
-        let set = finish(store.load()).await.unwrap();
-        assert_eq!(
-            serde_json::json!({"records":serde_json::from_str::<serde_json::Value>(&records_json(&set.records)).unwrap()["records"],"problem":set.problem}),
-            c["expected"]
-        );
-    }
+async fn native_decisions_reload_and_noop_preserves_inode() {
     let temp = Temp::new();
     let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
-    for c in f["approvalMutations"].as_array().unwrap() {
-        let root = c["root"].as_str().unwrap().to_owned();
-        let id = c["entry"]["id"].as_str().unwrap().to_owned();
-        let kind = c["op"]["kind"].as_str().unwrap();
-        let op = match kind {
-            "approve" => store.decide_approved(
-                root,
-                entry(&c["entry"]),
-                Digest::from_hex(c["op"]["digest"].as_str().unwrap()).unwrap(),
-                text(&c["at"]),
-            ),
-            "deny" => store.decide_denied(
-                root,
-                id,
-                Digest::from_hex(c["op"]["digest"].as_str().unwrap()).unwrap(),
-                text(&c["at"]),
-            ),
-            "revokeApproved" => store.revoke_approved_only(root, id),
-            "revoke" => store.revoke(root, id),
-            _ => panic!("unknown mutation"),
-        };
-        written(op).await.unwrap();
-        let set = finish(store.load()).await.unwrap();
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&records_json(&set.records)).unwrap()["records"],
-            c["expectedRecords"]
-        );
-        assert!(set.problem.is_none());
-        assert!(!store.is_writing());
-    }
-}
-#[tokio::test]
-async fn future_and_unreadable_are_preserved_and_corrupt_repaired() {
-    let temp = Temp::new();
-    let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
-    let file = temp.0.join(FILE_NAME);
-    let future = b"{\"version\":1e400,\"unknown\":true}";
-    fs::write(&file, future).unwrap();
-    mode(&file, 0o600);
-    assert!(finish(store.load()).await.unwrap().problem.is_some());
+    let e = entry();
+    let hash = fingerprint(Some("/repo"), &e).unwrap();
+    let initial = finish(store.load()).await.unwrap();
+    assert!(initial.problem.is_none());
+    assert!(initial.document.records().is_empty());
+    written(store.decide_approved("/repo".into(), e.clone(), hash, u64::MAX))
+        .await
+        .unwrap();
+    let loaded = finish(store.load()).await.unwrap();
+    assert!(matches!(
+        loaded.document.lookup("/repo", "hello", hash),
+        Lookup::Approved
+    ));
     assert_eq!(
-        written(store.decide_denied("/repo".into(), "hello".into(), digest(), at()))
-            .await
-            .unwrap_err(),
-        StoreError::ApprovalFuture
+        serde_json::from_str::<serde_json::Value>(&loaded.document.to_json().unwrap()).unwrap()["records"]
+            [0]["decision"]["at_ms"],
+        serde_json::json!(u64::MAX)
     );
-    assert_eq!(fs::read(&file).unwrap(), future);
-    let unreadable = b"preserve unreadable";
-    fs::write(&file, unreadable).unwrap();
-    mode(&file, 0o000);
-    assert_eq!(
-        written(store.revoke("/repo".into(), "hello".into()))
-            .await
-            .unwrap_err(),
-        StoreError::ApprovalUnreadable
-    );
-    mode(&file, 0o600);
-    assert_eq!(fs::read(&file).unwrap(), unreadable);
-    assert!(
-        written(store.revoke("/repo".into(), "hello".into()))
-            .await
-            .unwrap()
-            .changed
-    );
-    assert!(finish(store.load()).await.unwrap().problem.is_none());
-    let before = fs::metadata(&file).unwrap();
+    written(store.decide_denied("/repo".into(), "hello".into(), hash, 0))
+        .await
+        .unwrap();
+    written(store.revoke_approved_only("/repo".into(), "hello".into()))
+        .await
+        .unwrap();
+    let loaded = finish(store.load()).await.unwrap();
+    assert!(matches!(
+        loaded.document.lookup("/repo", "hello", hash),
+        Lookup::Denied
+    ));
+    written(store.revoke("/repo".into(), "hello".into()))
+        .await
+        .unwrap();
+    let path = temp.0.join(FILE_NAME);
+    use std::os::unix::fs::MetadataExt;
+    let before = fs::metadata(&path).unwrap().ino();
     assert!(
         !written(store.revoke("/repo".into(), "hello".into()))
             .await
             .unwrap()
             .changed
     );
-    use std::os::unix::fs::MetadataExt;
-    assert_eq!(before.ino(), fs::metadata(&file).unwrap().ino());
+    assert_eq!(before, fs::metadata(path).unwrap().ino());
+}
+#[tokio::test]
+async fn invalid_approval_is_never_overwritten() {
+    let temp = Temp::new();
+    let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
+    let path = temp.0.join(FILE_NAME);
+    for bytes in [
+        b"{".as_slice(),
+        br#"{"version":1,"records":[]}"#,
+        br#"{"schema_version":2,"records":[]}"#,
+        br#"{"schema_version":1,"records":[],"extra":0}"#,
+        b"\xef\xbb\xbf{\"schema_version\":1,\"records\":[]}",
+        b"\xff",
+    ] {
+        fs::write(&path, bytes).unwrap();
+        mode(&path, 0o600);
+        let read = finish(store.load()).await.unwrap();
+        assert!(read.problem.is_some());
+        assert!(read.document.records().is_empty());
+        assert_eq!(
+            written(store.decide_denied("/repo".into(), "hello".into(), digest(), 42))
+                .await
+                .unwrap_err(),
+            StoreError::ApprovalInvalid
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            written(store.revoke("/repo".into(), "hello".into()))
+                .await
+                .unwrap_err(),
+            StoreError::ApprovalInvalid
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    fs::write(&path, b"preserve unreadable").unwrap();
+    mode(&path, 0o000);
+    assert_eq!(
+        written(store.revoke("/repo".into(), "hello".into()))
+            .await
+            .unwrap_err(),
+        StoreError::ApprovalUnreadable
+    );
+    mode(&path, 0o600);
+    assert_eq!(fs::read(path).unwrap(), b"preserve unreadable");
 }
 #[tokio::test]
 async fn independent_instances_read_latest_under_one_lease() {
@@ -141,17 +122,18 @@ async fn independent_instances_read_latest_under_one_lease() {
     let pool = OperationPool::new();
     let a = ApprovalStore::new(temp.0.clone(), pool.clone());
     let b = ApprovalStore::new(temp.0.clone(), pool);
-    let one = a.decide_denied("/repo".into(), "one".into(), digest(), at());
-    let two = b.decide_denied("/repo".into(), "two".into(), digest(), at());
+    let one = a.decide_denied("/repo".into(), "one".into(), digest(), 42);
+    let two = b.decide_denied("/repo".into(), "two".into(), digest(), 42);
     let (one, two) = tokio::join!(written(one), written(two));
     one.unwrap();
     two.unwrap();
     let mut ids = finish(a.load())
         .await
         .unwrap()
-        .records
-        .into_iter()
-        .map(|r| r.id)
+        .document
+        .records()
+        .iter()
+        .map(|r| r.id().to_owned())
         .collect::<Vec<_>>();
     ids.sort();
     assert_eq!(ids, ["one", "two"]);
@@ -177,7 +159,7 @@ async fn busy_clone_cancelled_lock_wait_cannot_later_write() {
     let store = ApprovalStore::new(temp.0.clone(), pool);
     let clone = store.clone();
     let op = store
-        .decide_denied("/repo".into(), "hello".into(), digest(), at())
+        .decide_denied("/repo".into(), "hello".into(), digest(), 42)
         .unwrap();
     assert_eq!(
         clone.revoke("/repo".into(), "hello".into()).unwrap_err(),
@@ -194,45 +176,40 @@ async fn busy_clone_cancelled_lock_wait_cannot_later_write() {
     assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 0);
 }
 #[tokio::test]
-async fn retention_matches_iso_policy_and_legacy_refusal_preserves_bytes() {
-    let f = fixture();
-    for c in f["retentionCases"].as_array().unwrap() {
-        let temp = Temp::new();
-        let records = c["records"].as_array().unwrap();
-        let bytes = serde_json::json!({"version":1,"records":&records[..256]}).to_string();
-        fs::write(temp.0.join(FILE_NAME), &bytes).unwrap();
-        mode(temp.0.join(FILE_NAME), 0o600);
-        let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
-        let last = &records[256];
-        let result = written(store.decide_denied(
-            last["root"].as_str().unwrap().into(),
-            last["id"].as_str().unwrap().into(),
-            digest(),
-            text(&last["approved"]["at"]),
-        ))
-        .await;
-        if c["name"] == "legacy" {
-            assert_eq!(result.unwrap_err(), StoreError::LegacyOrderingRequired);
-            assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes.as_bytes());
-        } else {
-            result.unwrap();
-            let ids = finish(store.load())
-                .await
-                .unwrap()
-                .records
-                .into_iter()
-                .map(|r| r.id)
-                .collect::<Vec<_>>();
-            assert_eq!(serde_json::json!(ids), c["expectedIds"]);
-        }
+async fn native_capacity_refuses_new_records_without_eviction() {
+    use sodashitsu_extension_host::trust::{Change, Document};
+    let temp = Temp::new();
+    let mut doc = Document::default();
+    for i in 0..256 {
+        let id = format!("entry{i}");
+        doc = doc
+            .plan(Change::Deny {
+                root: "/repo",
+                id: &id,
+                digest: digest(),
+                at_ms: i,
+            })
+            .unwrap();
     }
+    let bytes = doc.to_json().unwrap();
+    let path = temp.0.join(FILE_NAME);
+    fs::write(&path, &bytes).unwrap();
+    mode(&path, 0o600);
+    let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
+    assert_eq!(
+        written(store.decide_denied("/repo".into(), "extra".into(), digest(), 0))
+            .await
+            .unwrap_err(),
+        StoreError::TooLarge
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes.as_bytes());
 }
 #[tokio::test]
 async fn signature_tracks_access_and_replace_and_errors_keep_effect() {
     let temp = Temp::new();
     let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
     assert_eq!(finish(store.signature()).await.unwrap(), Signature::Missing);
-    written(store.decide_denied("/repo".into(), "hello".into(), digest(), at()))
+    written(store.decide_denied("/repo".into(), "hello".into(), digest(), 42))
         .await
         .unwrap();
     let first = finish(store.signature()).await.unwrap();
@@ -241,32 +218,42 @@ async fn signature_tracks_access_and_replace_and_errors_keep_effect() {
     assert_ne!(first, second);
     fs::remove_file(temp.0.join(FILE_NAME)).unwrap();
     fs::create_dir(temp.0.join(FILE_NAME)).unwrap();
-    let StoreError::Persistence(error) =
-        written(store.decide_denied("/repo".into(), "hello".into(), digest(), at()))
+    assert_eq!(
+        written(store.decide_denied("/repo".into(), "hello".into(), digest(), 42))
             .await
-            .unwrap_err()
-    else {
-        panic!("expected IO error")
-    };
-    assert_eq!(error.effect, TargetEffect::Unknown);
+            .unwrap_err(),
+        StoreError::ApprovalInvalid
+    );
     assert!(temp.0.join(FILE_NAME).is_dir());
 }
 #[tokio::test]
 async fn invalid_decision_fields_never_create_records() {
     let temp = Temp::new();
     let store = ApprovalStore::new(temp.0.clone(), OperationPool::new());
-    for (root, id, stamp) in [
-        ("relative", "hello", at()),
-        ("/repo", "BAD", at()),
-        ("/repo", "hello", Utf16String::from("")),
-        ("/repo", "hello", Utf16String::from(&"x".repeat(41)[..])),
-    ] {
+    for (root, id) in [("relative", "hello"), ("/repo", "BAD")] {
         assert_eq!(
             store
-                .decide_denied(root.into(), id.into(), digest(), stamp)
+                .decide_denied(root.into(), id.into(), digest(), 42)
                 .unwrap_err(),
             StoreError::InvalidInput
         );
     }
+    assert_eq!(
+        store
+            .decide_approved("/repo".into(), entry(), digest(), 42)
+            .unwrap_err(),
+        StoreError::InvalidInput
+    );
+    let user = Entry::from_value(
+        serde_json::json!({"id":"hello","execution":{"kind":"native","program":"/fixture"}}),
+        Scope::User,
+    )
+    .unwrap();
+    assert_eq!(
+        store
+            .decide_approved("/repo".into(), user, digest(), 42)
+            .unwrap_err(),
+        StoreError::InvalidInput
+    );
     assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 0);
 }

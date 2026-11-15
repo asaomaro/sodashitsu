@@ -2,15 +2,11 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use serde_json::json;
-    use sodashitsu_extension_host::{
-        controller::{
-            Controller, Error, Options,
-            actions::WriteProgress,
-            model::{Decision, Pane, RunState, SessionSnapshot, Workspace},
-            ports::{BusinessError, Features, HandlerFuture, NoServices, Ports, RunContext},
-            runtime::{Executable, LaunchResolver},
-        },
-        launch::PrepareError,
+    use sodashitsu_extension_host::controller::{
+        Controller, Error, Options,
+        actions::WriteProgress,
+        model::{Decision, Pane, RunState, SessionSnapshot, Workspace},
+        ports::{BusinessError, Features, HandlerFuture, NoServices, Ports, RunContext},
     };
     use std::{
         os::unix::fs::{DirBuilderExt, PermissionsExt},
@@ -19,30 +15,6 @@ mod linux {
         time::Duration,
     };
     use tokio::time::{sleep, timeout};
-    struct RuntimeSelection {
-        native: PathBuf,
-        node: PathBuf,
-        script: PathBuf,
-    }
-    impl LaunchResolver for RuntimeSelection {
-        fn select(
-            &self,
-            d: &sodashitsu_extension_host::controller::reconcile::Desired,
-        ) -> Result<Executable, PrepareError> {
-            Ok(if d.entry.entry().id == "native" {
-                Executable::Native {
-                    program: self.native.clone(),
-                    args: vec!["controller".into()],
-                }
-            } else {
-                Executable::Javascript {
-                    script: self.script.clone(),
-                    args: vec![],
-                    node: Some(self.node.clone()),
-                }
-            })
-        }
-    }
     struct Screen(NoServices);
     impl Ports for Screen {
         fn features(&self, c: &RunContext) -> Result<Features, BusinessError> {
@@ -106,14 +78,12 @@ mod linux {
                 .unwrap();
         }
         let config = root.join("state/extensions.json");
-        std::fs::write(&config, r#"{"extensions":[{"id":"native","command":"explicit-native-fixture"},{"id":"node","command":"explicit-node-fixture"}]}"#).unwrap();
+        std::fs::write(&config, json!({"schema_version":1,"extensions":[
+            {"id":"native","execution":{"kind":"native","program":args[0].to_str().unwrap(),"args":["controller"]}},
+            {"id":"node","execution":{"kind":"javascript","script":args[3].to_str().unwrap(),"node":args[2].to_str().unwrap()}}
+        ]}).to_string()).unwrap();
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let mut options = Options::new(root.join("state"), root.join("session"), root.clone());
-        options.resolver = Arc::new(RuntimeSelection {
-            native: args[0].clone().into(),
-            node: args[2].clone().into(),
-            script: args[3].clone().into(),
-        });
+        let options = Options::new(root.join("state"), root.join("session"), root.clone());
         let c =
             Controller::with_ports(options, Arc::new(Screen(NoServices::new().unwrap()))).unwrap();
         const WS: &str = "00000000-0000-4000-8000-000000000001";

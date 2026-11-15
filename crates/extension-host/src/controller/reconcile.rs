@@ -2,15 +2,15 @@
 //! spawns: the controller applies approval revocations even on transient passes.
 use super::model::{Decision, ROOTS_MAX, Registry, RootBinding};
 use crate::{
-    approval::{self, ApprovalSet, Digest, Lookup},
-    config::{Scope, ValidatedEntry},
+    registration::{Entry, Scope},
     state::StateLoad,
     store::{
-        approval::ApprovalStore,
+        approval::{ApprovalLoad, ApprovalStore},
         config::{ConfigStore, ProjectLoad},
         root::resolve_project_root,
         state::StateStore,
     },
+    trust::{self, Decision as TrustDecision, Digest, Lookup},
 };
 use sodashitsu_persist::{
     Kind,
@@ -29,7 +29,7 @@ use std::{
 
 #[derive(Clone)]
 pub struct Desired {
-    pub entry: ValidatedEntry,
+    pub entry: Entry,
     pub key: String,
     pub digest: Digest,
     pub scope: Scope,
@@ -50,34 +50,40 @@ impl fmt::Debug for Desired {
 }
 impl Desired {
     fn new(
-        entry: ValidatedEntry,
+        entry: Entry,
         scope: Scope,
         root: Option<String>,
         path: PathBuf,
         state: &StateLoad,
-        approvals: &ApprovalSet,
+        approvals: &ApprovalLoad,
         group: bool,
-    ) -> Self {
-        let e = entry.entry();
-        let digest = approval::entry_digest(root.as_deref().unwrap_or(""), e);
-        let key = approval::instance_key(scope, root.as_deref(), &e.id)
-            .expect("project root constructed by bounded loader");
+    ) -> Result<Self, trust::Error> {
+        if entry.scope() != scope {
+            return Err(trust::Error::Scope);
+        }
+        let digest = trust::fingerprint(root.as_deref(), &entry)?;
+        let key = trust::instance_key(root.as_deref(), &entry)?;
+        let e = &entry;
         let disabled = match state {
             StateLoad::Fail(_) => true,
             StateLoad::Ok(keys) => keys.contains(&key),
         };
-        let decision = if !e.enabled || disabled {
+        let decision = if !e.enabled() || disabled {
             Decision::Disabled
         } else if scope == Scope::User {
             Decision::Eligible
         } else {
-            match approvals.lookup(root.as_deref().unwrap(), &e.id, digest) {
+            match approvals.document.lookup(
+                root.as_deref().ok_or(trust::Error::Scope)?,
+                e.id(),
+                digest,
+            ) {
                 Lookup::Approved => Decision::Eligible,
                 Lookup::Denied => Decision::Denied,
-                Lookup::None { .. } => Decision::Pending,
+                Lookup::Pending { .. } => Decision::Pending,
             }
         };
-        Self {
+        Ok(Self {
             entry,
             key,
             digest,
@@ -87,7 +93,7 @@ impl Desired {
             decision,
             disabled_by_user: disabled,
             group_writable: group,
-        }
+        })
     }
 }
 #[derive(Clone, Debug)]
@@ -99,7 +105,7 @@ pub struct Problem {
 pub struct Pass {
     pub epoch: u64,
     pub desired: Vec<Desired>,
-    pub approvals: ApprovalSet,
+    pub approvals: ApprovalLoad,
     pub problems: Vec<Problem>,
     pub transient: bool,
     pub state_failed: bool,
@@ -120,14 +126,14 @@ impl Pass {
                     d.decision = Decision::Disabled;
                     d.disabled_by_user = true;
                 } else if d.scope == Scope::Project && d.decision == Decision::Eligible {
-                    d.decision = match self.approvals.lookup(
+                    d.decision = match self.approvals.document.lookup(
                         d.root.as_deref().unwrap_or(""),
-                        &d.entry.entry().id,
+                        d.entry.id(),
                         d.digest,
                     ) {
                         Lookup::Approved => Decision::Eligible,
                         Lookup::Denied => Decision::Denied,
-                        Lookup::None { .. } => Decision::Pending,
+                        Lookup::Pending { .. } => Decision::Pending,
                     };
                 }
                 d
@@ -350,8 +356,6 @@ impl Files {
             .into_iter()
             .cloned()
             .collect();
-        // JavaScript sort compares UTF16, not UTF8 scalar order.
-        root_list.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
         for root in root_list.iter().skip(ROOTS_MAX) {
             problems.push(Problem {
                 scope: Some(Scope::Project),
@@ -436,7 +440,7 @@ impl Files {
                 });
             } else {
                 for e in user.entries {
-                    desired.push(Desired::new(
+                    match Desired::new(
                         e,
                         Scope::User,
                         None,
@@ -444,7 +448,14 @@ impl Files {
                         &state,
                         &approvals,
                         false,
-                    ));
+                    ) {
+                        Ok(entry) => desired.push(entry),
+                        Err(error) => problems.push(Problem {
+                            scope: Some(Scope::User),
+                            path: self.user_path.clone(),
+                            message: error.to_string(),
+                        }),
+                    }
                 }
             }
         }
@@ -462,7 +473,7 @@ impl Files {
                 });
             } else {
                 for e in config.entries {
-                    desired.push(Desired::new(
+                    match Desired::new(
                         e,
                         Scope::Project,
                         Some(root.clone()),
@@ -470,7 +481,14 @@ impl Files {
                         &state,
                         &approvals,
                         group_writable,
-                    ));
+                    ) {
+                        Ok(entry) => desired.push(entry),
+                        Err(error) => problems.push(Problem {
+                            scope: Some(Scope::Project),
+                            path: path.clone(),
+                            message: error.to_string(),
+                        }),
+                    }
                 }
             }
         }
@@ -490,7 +508,7 @@ impl Files {
     pub async fn prune_candidates(
         &self,
         epoch: u64,
-        approvals: &ApprovalSet,
+        approvals: &ApprovalLoad,
     ) -> Result<Vec<(String, String)>, CheckError> {
         use sodashitsu_persist::file;
         let snapshot = self.registry.snapshot();
@@ -504,10 +522,11 @@ impl Files {
         }
         let open: BTreeSet<_> = roots.values().filter_map(|b| b.root.as_deref()).collect();
         let candidates: BTreeSet<_> = approvals
-            .records
+            .document
+            .records()
             .iter()
-            .filter(|r| r.approved.is_some())
-            .map(|r| r.root.as_str())
+            .filter(|r| matches!(r.decision(), TrustDecision::Approved { .. }))
+            .map(|r| r.root())
             .filter(|root| {
                 !open.contains(root)
                     && !snapshot.workspaces.iter().any(|w| {
@@ -542,17 +561,21 @@ impl Files {
             if gone == Some(true) {
                 result.extend(
                     approvals
-                        .records
+                        .document
+                        .records()
                         .iter()
-                        .filter(|r| r.root == root && r.approved.is_some())
-                        .map(|r| (r.root.clone(), r.id.clone())),
+                        .filter(|r| {
+                            r.root() == root
+                                && matches!(r.decision(), TrustDecision::Approved { .. })
+                        })
+                        .map(|r| (r.root().to_owned(), r.id().to_owned())),
                 );
             }
         }
         Ok(result)
     }
     /// Each call reads actual files. Call again after blocking launch preparation.
-    pub async fn recheck(&self, epoch: u64, d: &Desired) -> Result<ValidatedEntry, CheckError> {
+    pub async fn recheck(&self, epoch: u64, d: &Desired) -> Result<Entry, CheckError> {
         self.live(epoch)?;
         if self.write_pending() {
             return Err(CheckError::WritePending);
@@ -584,10 +607,12 @@ impl Files {
         let entry = config
             .entries
             .into_iter()
-            .find(|e| e.entry().id == d.entry.entry().id)
+            .find(|e| e.id() == d.entry.id())
             .filter(|_| config.problem.is_none())
             .ok_or(CheckError::Changed)?;
-        if approval::entry_digest(d.root.as_deref().unwrap_or(""), entry.entry()) != d.digest {
+        if trust::fingerprint(d.root.as_deref(), &entry).map_err(|_| CheckError::Changed)?
+            != d.digest
+        {
             return Err(CheckError::Changed);
         }
         if d.scope == Scope::Project {
@@ -596,7 +621,9 @@ impl Files {
                 .await?
                 .ok_or(CheckError::Approval)?;
             if !matches!(
-                approvals.lookup(d.root.as_deref().unwrap(), &entry.entry().id, d.digest),
+                approvals
+                    .document
+                    .lookup(d.root.as_deref().unwrap(), entry.id(), d.digest),
                 Lookup::Approved
             ) {
                 return Err(CheckError::Approval);

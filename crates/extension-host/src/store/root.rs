@@ -1,5 +1,5 @@
 //! Filesystem-only discovery: never executes git or reads its executable hooks.
-use crate::{config::unicode::has_forbidden_units, store::interrupted};
+use crate::{store::interrupted, trust::ROOT_BYTES};
 use sodashitsu_persist::{
     Error, Result, Stage,
     file::{self, BoundedFile, FileType, Metadata, ReadPolicy},
@@ -8,22 +8,6 @@ use sodashitsu_persist::{
 use std::path::{Component, Path, PathBuf};
 /// Auxiliary .git/config reads are bounded independently of extension JSON.
 pub const METADATA_FILE_BYTES: usize = 65_536;
-fn space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
-fn trim(text: &str) -> &str {
-    text.trim_matches(space)
-}
 fn absolute(context: &Context, path: &Path) -> Result<PathBuf> {
     context.ensure_live()?;
     let base = if path.is_absolute() {
@@ -58,7 +42,7 @@ fn stat(context: &Context, path: &Path) -> Result<Option<Metadata>> {
     };
     maybe(file::metadata(context, &real))
 }
-fn read(context: &Context, path: &Path) -> Result<Option<String>> {
+fn read(context: &Context, path: &Path) -> Result<Option<Vec<u8>>> {
     let Some(real) = maybe(file::canonicalize(context, path))? else {
         return Ok(None);
     };
@@ -74,45 +58,23 @@ fn read(context: &Context, path: &Path) -> Result<Option<String>> {
     else {
         return Ok(None);
     };
-    Ok(maybe(file.read(context))?.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    maybe(file.read(context))
 }
-/// Matches the intentionally simple existing config reader, including first-key
-/// wins and quoted/malformed section headings leaving the previous section active.
-pub fn git_config_value<'a>(text: &'a str, section_name: &str, key: &str) -> Option<&'a str> {
-    let mut in_section = false;
-    for raw in text.split('\n') {
-        let line = trim(raw);
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        let section = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.find(']').map(|end| trim(&rest[..end])))
-            .filter(|s| !s.contains('"'));
-        if let Some(section) = section {
-            in_section = section.eq_ignore_ascii_case(section_name);
-            continue;
-        }
-        if !in_section {
-            continue;
-        }
-        if let Some((left, value)) = line.split_once('=')
-            && trim(left).eq_ignore_ascii_case(key)
-        {
-            let value = trim(value);
-            // The original checks '#' before ';' and returns immediately.
-            for marker in ['#', ';'] {
-                if let Some(i) = value.find(marker)
-                    && i > 0
-                    && value[..i].chars().next_back().is_some_and(space)
-                {
-                    return Some(trim(&value[..i]));
-                }
-            }
-            return Some(value);
-        }
+/// Parse only this bounded metadata buffer; never resolve includes or environment.
+pub fn git_config_bare(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() > METADATA_FILE_BYTES {
+        return None;
     }
-    None
+    let file = gix_config::File::from_bytes_no_includes(
+        bytes,
+        gix_config::file::Metadata::from(gix_config::Source::Local),
+        gix_config::file::init::Options {
+            lossy: true,
+            ..Default::default()
+        },
+    )
+    .ok()?;
+    file.boolean("core.bare").ok().flatten()
 }
 fn bare(context: &Context, path: &Path) -> Result<bool> {
     for (name, kind) in [
@@ -127,8 +89,7 @@ fn bare(context: &Context, path: &Path) -> Result<bool> {
     let Some(config) = read(context, &path.join("config"))? else {
         return Ok(false);
     };
-    Ok(git_config_value(&config, "core", "bare")
-        .is_some_and(|value| value.eq_ignore_ascii_case("true")))
+    Ok(git_config_bare(&config) == Some(true))
 }
 fn git_directory(context: &Context, path: &Path) -> Result<Option<PathBuf>> {
     let dot = path.join(".git");
@@ -137,10 +98,12 @@ fn git_directory(context: &Context, path: &Path) -> Result<Option<PathBuf>> {
             return Ok(Some(dot));
         }
         if meta.file_type == FileType::Regular
-            && let Some(text) = read(context, &dot)?
-            && let Some(target) = trim(&text).strip_prefix("gitdir:")
+            && let Some(bytes) = read(context, &dot)?
+            && let Ok(text) = std::str::from_utf8(&bytes)
+            && let Some(target) = text.trim_end_matches(['\r', '\n']).strip_prefix("gitdir: ")
+            && !target.is_empty()
         {
-            let target = Path::new(trim(target));
+            let target = Path::new(target);
             return Ok(Some(if target.is_absolute() {
                 target.to_owned()
             } else {
@@ -194,10 +157,7 @@ pub fn resolve_project_root(
     let Some(text) = real.to_str() else {
         return Ok(None);
     };
-    if !real.is_absolute() || text.encode_utf16().take(1025).count() > 1024 {
-        return Ok(None);
-    }
-    if has_forbidden_units(&text.encode_utf16().collect::<Vec<_>>()) {
+    if !real.is_absolute() || text.len() > ROOT_BYTES || text.chars().any(char::is_control) {
         return Ok(None);
     }
     Ok(Some(real))

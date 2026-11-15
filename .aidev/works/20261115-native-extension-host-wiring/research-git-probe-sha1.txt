@@ -1,0 +1,20 @@
+    Updating crates.io index
+     Locking 1 package to highest Rust 1.100.0 compatible version
+      Adding sha1dc v0.1.5
+ Downloading crates ...
+  Downloaded sha1dc v0.1.5
+   Compiling sha1dc v0.1.5
+   Compiling gix-date v0.18.1
+   Compiling gix-glob v0.29.1
+   Compiling gix-tempfile v26.0.1
+   Compiling gix-lock v26.0.1
+   Compiling gix-actor v0.44.1
+   Compiling gix-hash v0.28.1
+   Compiling gix-hashtable v0.18.1
+   Compiling gix-object v0.66.1
+   Compiling gix-ref v0.69.1
+   Compiling gix-config v0.62.2
+   Compiling native-git-config-probe v0.0.0 (/tmp/native-git-config-probe-t0r65okm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.10s
+     Running `/tmp/native-git-config-probe-t0r65okm/target/debug/native-git-config-probe`
+pure bounded-by-caller Git config parse: pass (no includes/last value/bool/quoted/section)

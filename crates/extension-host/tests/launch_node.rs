@@ -157,10 +157,8 @@ fn node_in_non_utf8_directory() {
 }
 #[cfg(feature = "process")]
 #[test]
-fn adapters_preserve_argv_and_legacy_command() {
-    use sodashitsu_extension_host::launch::{
-        Context, prepare_javascript, prepare_legacy, prepare_native,
-    };
+fn adapters_preserve_explicit_argv() {
+    use sodashitsu_extension_host::launch::{Context, prepare_javascript, prepare_native};
     use std::ffi::OsStr;
     let t = Temp::new();
     let node = t.executable("bin/node");
@@ -180,9 +178,16 @@ fn adapters_preserve_argv_and_legacy_command() {
     let native = prepare_native(Path::new("/native"), vec![raw.clone()], &t.0, &env, &ctx).unwrap();
     assert_eq!(native.args, vec![raw]);
     let command = OsStr::new("printf '%s' \"quoted $VARIABLE\" | cat");
-    let legacy = prepare_legacy(command, &t.0, &env, &ctx).unwrap();
-    assert_eq!(legacy.program, Path::new("/bin/sh"));
-    assert_eq!(legacy.args, vec![OsStr::new("-c"), command]);
+    let shell = prepare_native(
+        Path::new("/bin/sh"),
+        vec!["-c".into(), command.into()],
+        &t.0,
+        &env,
+        &ctx,
+    )
+    .unwrap();
+    assert_eq!(shell.program, Path::new("/bin/sh"));
+    assert_eq!(shell.args, vec![OsStr::new("-c"), command]);
     assert!(matches!(
         prepare_native(Path::new("relative"), vec![], &t.0, &env, &ctx),
         Err(PrepareError::AbsolutePathRequired)

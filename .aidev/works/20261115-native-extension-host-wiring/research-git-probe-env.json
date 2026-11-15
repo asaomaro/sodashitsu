@@ -1,0 +1,14 @@
+{
+  "probe": "/tmp/native-git-config-probe-t0r65okm",
+  "gix_config": "0.62.2",
+  "features": [
+    "sha1"
+  ],
+  "default_features": false,
+  "probe_lock_sha256": "ae36ee038fb099b94dc2074a538de763329e0e23976cb791c7d8d87362544673",
+  "mode": "from_bytes_no_includes + lossy event trivia filter",
+  "max_input_bytes": 65536,
+  "release_executable_bytes": 646792,
+  "parser_probe_max_rss_kib": 4608,
+  "measurement": "Linux standalone microprobe peak RSS, not application PSS or formal Node comparison"
+}

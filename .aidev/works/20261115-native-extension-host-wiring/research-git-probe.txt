@@ -1,0 +1,353 @@
+    Updating crates.io index
+     Locking 80 packages to highest Rust 1.100.0 compatible versions
+ Downloading crates ...
+  Downloaded defmt-parser v1.1.0
+  Downloaded gix-date v0.18.1
+  Downloaded jiff-static v0.2.45
+  Downloaded unicode-bom v2.0.3
+  Downloaded defmt v0.3.101
+  Downloaded hash32 v0.3.1
+  Downloaded gix-sec v0.16.1
+  Downloaded gix-validate v0.13.1
+  Downloaded gix-actor v0.44.1
+  Downloaded gix-hashtable v0.18.1
+  Downloaded gix-lock v26.0.1
+  Downloaded faster-hex v0.10.1
+  Downloaded defmt-macros v1.2.0
+  Downloaded gix-config-value v0.21.1
+  Downloaded gix-fs v0.24.1
+  Downloaded gix-glob v0.29.1
+  Downloaded gix-hash v0.28.1
+  Downloaded gix-trace v0.3.1
+  Downloaded defmt v1.2.0
+  Downloaded gix-path v0.14.1
+  Downloaded gix-tempfile v26.0.1
+  Downloaded gix-parallel v0.50.1
+  Downloaded gix-utils v0.5.2
+  Downloaded memmap2 v0.9.12
+  Downloaded gix-error v0.5.2
+  Downloaded gix-object v0.66.1
+  Downloaded gix-ref v0.69.1
+  Downloaded heapless v0.8.0
+  Downloaded gix-config v0.62.2
+  Downloaded prodash v31.0.1
+  Downloaded unicode-normalization v0.1.26
+  Downloaded jiff-core v0.1.7
+  Downloaded bstr v1.13.1
+  Downloaded jiff v0.2.45
+   Compiling libc v0.2.191
+   Compiling regex-automata v0.4.18
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling parking_lot_core v0.9.12
+   Compiling scopeguard v1.2.0
+   Compiling getrandom v0.4.3
+   Compiling smallvec v1.16.5
+   Compiling fastrand v2.5.0
+   Compiling tinyvec v1.13.3
+   Compiling bitflags v2.13.2
+   Compiling gix-trace v0.3.1
+   Compiling heapless v0.8.0
+   Compiling autocfg v1.5.1
+   Compiling byteorder v1.5.0
+   Compiling stable_deref_trait v1.2.1
+   Compiling rustix v1.1.6
+   Compiling same-file v1.0.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling jiff-core v0.1.7
+   Compiling itoa v1.0.19
+   Compiling once_cell v1.21.4
+   Compiling hashbrown v0.17.1
+   Compiling unicode-bom v2.0.3
+   Compiling lock_api v0.4.14
+   Compiling gix-parallel v0.50.1
+   Compiling walkdir v2.5.0
+   Compiling hash32 v0.3.1
+   Compiling faster-hex v0.10.1
+   Compiling unicode-normalization v0.1.26
+   Compiling bstr v1.13.1
+   Compiling jiff v0.2.45
+   Compiling gix-error v0.5.2
+   Compiling memmap2 v0.9.12
+   Compiling gix-sec v0.16.1
+   Compiling gix-validate v0.13.1
+   Compiling parking_lot v0.12.5
+   Compiling gix-path v0.14.1
+   Compiling prodash v31.0.1
+   Compiling tempfile v3.27.0
+   Compiling gix-utils v0.5.2
+   Compiling gix-fs v0.24.1
+   Compiling gix-hash v0.28.1
+   Compiling gix-config-value v0.21.1
+error: Please set either the `sha1` or the `sha256` feature flag
+  --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:32:1
+   |
+32 | compile_error!("Please set either the `sha1` or the `sha256` feature flag");
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0665]: `#[derive(Default)]` on enum with no `#[default]`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:154:10
+    |
+154 |   #[derive(Default, PartialEq, Eq, Debug, Hash, Ord, PartialOrd, Clone, Copy)]
+    |            ^^^^^^^
+...
+157 | / pub enum Kind {
+158 | |     /// The SHA1 hash with 160 bits.
+159 | |     #[cfg_attr(feature = "sha1", default)]
+160 | |     #[cfg(feature = "sha1")]
+...   |
+165 | |     Sha256 = 2,
+166 | | }
+    | |_- this enum needs a unit variant marked with `#[default]`
+
+error[E0308]: mismatched types
+  --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:66:31
+   |
+66 |     pub const fn longest() -> Self {
+   |                  -------      ^^^^ expected `Kind`, found `()`
+   |                  |
+   |                  implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+  --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:53:32
+   |
+53 |     pub const fn shortest() -> Self {
+   |                  --------      ^^^^ expected `Kind`, found `()`
+   |                  |
+   |                  implicitly returns `()` as its body has no tail or `return` expression
+
+error[E0308]: mismatched types
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:180:27
+    |
+180 |     pub const fn all() -> &'static [Self] {
+    |                  ---      ^^^^^^^^^^^^^^^ expected `&[Kind]`, found `()`
+    |                  |
+    |                  implicitly returns `()` as its body has no tail or `return` expression
+    |
+    = note: expected reference `&'static [Kind]`
+               found unit type `()`
+
+error[E0004]: non-exhaustive patterns: type `&mut hasher::_impl::Hasher` is non-empty
+  --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/hasher.rs:38:19
+   |
+38 |             match self {
+   |                   ^^^^
+   |
+note: `hasher::_impl::Hasher` defined here
+  --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/hasher.rs:6:14
+   |
+ 6 |     pub enum Hasher {
+   |              ^^^^^^
+   = note: the matched value is of type `&mut hasher::_impl::Hasher`
+   = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+   |
+38 ~             match self {
+39 +                 _ => todo!(),
+40 +             }
+   |
+
+error[E0004]: non-exhaustive patterns: type `&ObjectId` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:115:15
+    |
+115 |         match self {
+    |               ^^^^
+    |
+note: `ObjectId` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:23:10
+    |
+ 23 | pub enum ObjectId {
+    |          ^^^^^^^^
+    = note: the matched value is of type `&ObjectId`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+115 ~         match self {
+116 +             _ => todo!(),
+117 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&ObjectId` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:125:15
+    |
+125 |         match self {
+    |               ^^^^
+    |
+note: `ObjectId` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:23:10
+    |
+ 23 | pub enum ObjectId {
+    |          ^^^^^^^^
+    = note: the matched value is of type `&ObjectId`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+125 ~         match self {
+126 +             _ => todo!(),
+127 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&mut ObjectId` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:135:15
+    |
+135 |         match self {
+    |               ^^^^
+    |
+note: `ObjectId` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:23:10
+    |
+ 23 | pub enum ObjectId {
+    |          ^^^^^^^^
+    = note: the matched value is of type `&mut ObjectId`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+135 ~         match self {
+136 +             _ => todo!(),
+137 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&ObjectId` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:181:15
+    |
+181 |         match self {
+    |               ^^^^
+    |
+note: `ObjectId` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:23:10
+    |
+ 23 | pub enum ObjectId {
+    |          ^^^^^^^^
+    = note: the matched value is of type `&ObjectId`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+181 ~         match self {
+182 +             _ => todo!(),
+183 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&ObjectId` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:273:15
+    |
+273 |         match self {
+    |               ^^^^
+    |
+note: `ObjectId` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/object_id.rs:23:10
+    |
+ 23 | pub enum ObjectId {
+    |          ^^^^^^^^
+    = note: the matched value is of type `&ObjectId`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+273 ~         match self {
+274 +             _ => todo!(),
+275 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&Kind` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:41:15
+    |
+ 41 |         match self {
+    |               ^^^^
+    |
+note: `Kind` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:157:10
+    |
+157 | pub enum Kind {
+    |          ^^^^
+    = note: the matched value is of type `&Kind`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+ 41 ~         match self {
+ 42 +             _ => todo!(),
+ 43 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&Kind` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:92:15
+    |
+ 92 |         match self {
+    |               ^^^^
+    |
+note: `Kind` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:157:10
+    |
+157 | pub enum Kind {
+    |          ^^^^
+    = note: the matched value is of type `&Kind`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+ 92 ~         match self {
+ 93 +             _ => todo!(),
+ 94 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&Kind` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:103:15
+    |
+103 |         match self {
+    |               ^^^^
+    |
+note: `Kind` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:157:10
+    |
+157 | pub enum Kind {
+    |          ^^^^
+    = note: the matched value is of type `&Kind`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+103 ~         match self {
+104 +             _ => todo!(),
+105 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&Kind` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:147:15
+    |
+147 |         match self {
+    |               ^^^^
+    |
+note: `Kind` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:157:10
+    |
+157 | pub enum Kind {
+    |          ^^^^
+    = note: the matched value is of type `&Kind`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+147 ~         match self {
+148 +             _ => todo!(),
+149 +         }
+    |
+
+error[E0004]: non-exhaustive patterns: type `&Kind` is non-empty
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/kind.rs:158:15
+    |
+158 |         match self {
+    |               ^^^^
+    |
+note: `Kind` defined here
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-hash-0.28.1/src/lib.rs:157:10
+    |
+157 | pub enum Kind {
+    |          ^^^^
+    = note: the matched value is of type `&Kind`
+    = note: references are always considered inhabited
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown
+    |
+158 ~         match self {
+159 +             _ => todo!(),
+160 +         }
+    |
+
+Some errors have detailed explanations: E0004, E0308, E0665.
+For more information about an error, try `rustc --explain E0004`.
+error: could not compile `gix-hash` (lib) due to 16 previous errors
+warning: build failed, waiting for other jobs to finish...

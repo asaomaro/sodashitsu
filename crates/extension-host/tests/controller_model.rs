@@ -1,9 +1,9 @@
 #![cfg(feature = "controller")]
 use serde_json::{Value, json};
 use sodashitsu_extension_host::{
-    approval::Digest,
-    config::{Allow, Scope},
     controller::model::*,
+    registration::{Allow, Scope},
+    trust::Digest,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

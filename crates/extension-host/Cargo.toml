@@ -12,11 +12,11 @@ trust = ["registration", "dep:sha2"]
 controller = ["store", "process", "json", "dep:getrandom"]
 process = ["dep:tokio", "dep:nix"]
 json = ["dep:sodashitsu-protocol", "dep:serde_json"]
-config = ["json", "dep:sha2"]
-store = ["config", "dep:sodashitsu-persist", "dep:nix"]
+store = ["trust", "dep:sodashitsu-persist", "dep:nix", "dep:gix-config"]
 test-support = ["process", "json", "dep:serde_json"]
 
 [dependencies]
+gix-config = { version = "=0.62.2", optional = true, default-features = false, features = ["sha1"] }
 serde = { workspace = true, optional = true, features = ["derive"] }
 getrandom = { version = "=0.4.3", optional = true }
 sodashitsu-persist = { workspace = true, optional = true, features = ["io"] }

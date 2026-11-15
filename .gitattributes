@@ -84,3 +84,6 @@ tools/compat/auth/*.json -text
 
 # Native registration initial compiler diagnostics, preserved verbatim.
 .aidev/works/20261115-native-extension-registration/t1-initial-*.txt -text whitespace=-blank-at-eof
+
+# Native host cutover compiler/test/negative-control raw diagnostics.
+.aidev/works/20261115-native-extension-host-wiring/t1-*.txt -text whitespace=-blank-at-eof

@@ -1,10 +1,11 @@
+//! Current native trust records over the host-owned persistence pool.
 use super::{
     DiskRead, Signature, StoreError, StoreResult, WriteOperation, WriteReport, disk_read,
-    disk_read_at, lift, utf8,
+    disk_read_at, lift,
 };
 use crate::{
-    approval::{self, ApprovalSet, Change, Denied, Digest, Read, Record},
-    config::{PathFlavor, ValidatedEntry},
+    registration::Entry,
+    trust::{self, Change, Digest, Document},
 };
 use sodashitsu_persist::{
     Result,
@@ -13,12 +14,16 @@ use sodashitsu_persist::{
     lock::{LockLease, LockOptions},
     operation::{Context, Operation, OperationPool, WriterGate},
 };
-use sodashitsu_protocol::raw_json::Utf16String;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
 pub const FILE_NAME: &str = "extension-approvals.json";
+#[derive(Default, Debug)]
+pub struct ApprovalLoad {
+    pub document: Document,
+    pub problem: Option<String>,
+}
 #[derive(Clone)]
 pub struct ApprovalStore {
     directory: PathBuf,
@@ -35,53 +40,42 @@ impl std::fmt::Debug for ApprovalStore {
     }
 }
 enum Snapshot {
-    Loaded(Vec<Record>),
+    Loaded(Document),
     Missing,
-    Corrupt(&'static str),
-    Future,
-    Unreadable(String),
+    Corrupt,
+    Unreadable,
 }
 fn snapshot(read: DiskRead) -> Snapshot {
     match read {
         DiskRead::Missing => Snapshot::Missing,
-        DiskRead::Corrupt(reason) => Snapshot::Corrupt(reason),
-        DiskRead::Unreadable(reason) => Snapshot::Unreadable(reason),
-        DiskRead::Bytes(bytes) => {
-            match utf8(&bytes).map(|text| approval::parse_approval_json(text, PathFlavor::Posix)) {
-                Some(Read::Loaded(records)) => Snapshot::Loaded(records),
-                Some(Read::Future) => Snapshot::Future,
-                Some(Read::Corrupt(reason)) => Snapshot::Corrupt(reason),
-                None => Snapshot::Corrupt("JSON として読めません"),
-            }
-        }
+        DiskRead::Corrupt(_) => Snapshot::Corrupt,
+        DiskRead::Unreadable(_) => Snapshot::Unreadable,
+        DiskRead::Bytes(bytes) => match Document::parse(&bytes) {
+            Ok(doc) => Snapshot::Loaded(doc),
+            Err(_) => Snapshot::Corrupt,
+        },
     }
 }
-fn as_set(read: Snapshot) -> ApprovalSet {
-    match read {
-        Snapshot::Loaded(records) => Read::Loaded(records).into_set(),
-        Snapshot::Missing => Read::Loaded(Vec::new()).into_set(),
-        Snapshot::Corrupt(reason) => Read::Corrupt(reason).into_set(),
-        Snapshot::Future => Read::Future.into_set(),
-        Snapshot::Unreadable(reason) => ApprovalSet {
-            records: Vec::new(),
-            problem: Some(format!(
-                "{FILE_NAME}: {reason}。承認の記録がないものとして扱います（すべて承認待ちです）"
-            )),
-        },
+fn as_load(snapshot: Snapshot) -> ApprovalLoad {
+    match snapshot {
+        Snapshot::Loaded(document)=>ApprovalLoad{document,problem:None},
+        Snapshot::Missing=>ApprovalLoad::default(),
+        Snapshot::Corrupt=>ApprovalLoad{problem:Some("extension-approvals.json: invalid current state; project extensions require approval".into()),..Default::default()},
+        Snapshot::Unreadable=>ApprovalLoad{problem:Some("extension-approvals.json: unreadable state; project extensions require approval".into()),..Default::default()},
     }
 }
 enum Mutation {
     Approve {
         root: String,
-        entry: Box<ValidatedEntry>,
+        entry: Box<Entry>,
         digest: Digest,
-        at: Utf16String,
+        at_ms: u64,
     },
     Deny {
         root: String,
         id: String,
         digest: Digest,
-        at: Utf16String,
+        at_ms: u64,
     },
     Revoke {
         root: String,
@@ -90,99 +84,66 @@ enum Mutation {
     },
 }
 impl Mutation {
-    fn identity(&self) -> (&str, &str) {
+    fn change(&self) -> Change<'_> {
         match self {
-            Self::Approve { root, entry, .. } => (root, &entry.entry().id),
-            Self::Deny { root, id, .. } | Self::Revoke { root, id, .. } => (root, id),
-        }
-    }
-    fn validate(&self) -> StoreResult<()> {
-        let (root, id) = self.identity();
-        if root.chars().take(1025).count() > 1024 || id.len() > 64 {
-            return Err(StoreError::InvalidInput);
-        }
-        let placeholder = Utf16String::from("1");
-        let at = match self {
-            Self::Approve { at, .. } | Self::Deny { at, .. } => at,
-            Self::Revoke { .. } => &placeholder,
-        };
-        if char::decode_utf16(at.units().iter().copied())
-            .take(41)
-            .count()
-            > 40
-        {
-            return Err(StoreError::InvalidInput);
-        }
-        // Reuse the storage schema for root/id/at instead of a second validator.
-        let probe = Record {
-            root: root.to_owned(),
-            id: id.to_owned(),
-            approved: None,
-            denied: Some(Denied {
-                digest: Digest::from_hex(&"0".repeat(64)).expect("fixed valid digest"),
-                at: at.clone(),
-            }),
-        };
-        if !matches!(
-            approval::parse_approval_json(&approval::records_json(&[probe]), PathFlavor::Posix),
-            Read::Loaded(_)
-        ) {
-            return Err(StoreError::InvalidInput);
-        }
-        Ok(())
-    }
-    fn plan(&self, records: &[Record]) -> StoreResult<Vec<Record>> {
-        let empty = Utf16String::from("1");
-        let (change, at) = match self {
             Self::Approve {
                 root,
                 entry,
                 digest,
-                at,
-            } => (
-                Change::Approve {
-                    root,
-                    entry,
-                    digest: *digest,
-                },
-                at,
-            ),
+                at_ms,
+            } => Change::Approve {
+                root,
+                entry,
+                expected: *digest,
+                at_ms: *at_ms,
+            },
             Self::Deny {
                 root,
                 id,
                 digest,
-                at,
-            } => (
-                Change::Deny {
-                    root,
-                    id,
-                    digest: *digest,
-                },
-                at,
-            ),
+                at_ms,
+            } => Change::Deny {
+                root,
+                id,
+                digest: *digest,
+                at_ms: *at_ms,
+            },
             Self::Revoke {
                 root,
                 id,
                 approved_only: false,
-            } => (Change::Revoke { root, id }, &empty),
+            } => Change::Revoke { root, id },
             Self::Revoke {
                 root,
                 id,
                 approved_only: true,
-            } => (Change::RevokeApproved { root, id }, &empty),
-        };
-        approval::plan_change(records, change, at).map_err(|_| StoreError::LegacyOrderingRequired)
+            } => Change::RevokeApproved { root, id },
+        }
+    }
+    fn validate(&self) -> StoreResult<()> {
+        Document::default()
+            .plan(self.change())
+            .map(|_| ())
+            .map_err(domain_error)
+    }
+    fn plan(&self, document: &Document) -> StoreResult<Document> {
+        document.plan(self.change()).map_err(domain_error)
+    }
+}
+fn domain_error(error: trust::Error) -> StoreError {
+    match error {
+        trust::Error::Limit => StoreError::TooLarge,
+        _ => StoreError::InvalidInput,
     }
 }
 impl ApprovalStore {
     pub fn new(directory: PathBuf, pool: OperationPool) -> Self {
-        Self {
+        Self::with_options(
             directory,
             pool,
-            writer: WriterGate::new(),
-            timeout: Duration::from_secs(2),
-            lock_options: LockOptions::default(),
-        }
+            Duration::from_secs(2),
+            LockOptions::default(),
+        )
     }
     pub fn with_options(
         directory: PathBuf,
@@ -204,14 +165,10 @@ impl ApprovalStore {
     pub fn is_writing(&self) -> bool {
         self.writer.is_busy()
     }
-    pub fn load(&self) -> Result<Operation<ApprovalSet>> {
+    pub fn load(&self) -> Result<Operation<ApprovalLoad>> {
         let path = self.file_path();
         self.pool.start(self.timeout, move |ctx| {
-            Ok(as_set(snapshot(disk_read(
-                ctx,
-                &path,
-                approval::FILE_BYTES,
-            )?)))
+            Ok(as_load(snapshot(disk_read(ctx, &path, trust::FILE_BYTES)?)))
         })
     }
     pub fn signature(&self) -> Result<Operation<Signature>> {
@@ -219,20 +176,19 @@ impl ApprovalStore {
         self.pool
             .start(self.timeout, move |ctx| super::signature(ctx, &path))
     }
-    /// The host supplies its UTC timestamp captured at the user decision, before
-    /// waiting for the lock. Stored legacy timestamps remain supported on read.
+    /// Numeric wall time is captured by the host at the decision, before lock wait.
     pub fn decide_approved(
         &self,
         root: String,
-        entry: ValidatedEntry,
+        entry: Entry,
         digest: Digest,
-        at: Utf16String,
+        at_ms: u64,
     ) -> StoreResult<WriteOperation> {
         self.mutate(Mutation::Approve {
             root,
             entry: Box::new(entry),
             digest,
-            at,
+            at_ms,
         })
     }
     pub fn decide_denied(
@@ -240,13 +196,13 @@ impl ApprovalStore {
         root: String,
         id: String,
         digest: Digest,
-        at: Utf16String,
+        at_ms: u64,
     ) -> StoreResult<WriteOperation> {
         self.mutate(Mutation::Deny {
             root,
             id,
             digest,
-            at,
+            at_ms,
         })
     }
     pub fn revoke(&self, root: String, id: String) -> StoreResult<WriteOperation> {
@@ -289,29 +245,22 @@ fn write(
         context,
         &parent,
         Path::new(FILE_NAME),
-        approval::FILE_BYTES,
+        trust::FILE_BYTES,
     )?);
-    let corrupt = matches!(current, Snapshot::Corrupt(_));
-    let records = match current {
-        Snapshot::Loaded(records) => records,
-        Snapshot::Missing | Snapshot::Corrupt(_) => Vec::new(),
-        Snapshot::Future => return Err(StoreError::ApprovalFuture),
-        Snapshot::Unreadable(_) => return Err(StoreError::ApprovalUnreadable),
+    let document = match current {
+        Snapshot::Loaded(doc) => doc,
+        Snapshot::Missing => Document::default(),
+        Snapshot::Corrupt => return Err(StoreError::ApprovalInvalid),
+        Snapshot::Unreadable => return Err(StoreError::ApprovalUnreadable),
     };
-    let after = mutation.plan(&records)?;
-    if matches!(mutation, Mutation::Revoke { .. }) && !corrupt && after == records {
+    let after = mutation.plan(&document)?;
+    if after == document {
         lease.release()?;
         return Ok(WriteReport { changed: false });
     }
-    let bytes = approval::records_json(&after);
-    if bytes.len() > approval::FILE_BYTES {
+    let bytes = after.to_json().map_err(domain_error)?;
+    if bytes.len() > trust::FILE_BYTES {
         return Err(StoreError::TooLarge);
-    }
-    if !matches!(
-        approval::parse_approval_json(&bytes, PathFlavor::Posix),
-        Read::Loaded(_)
-    ) {
-        return Err(StoreError::InvalidInput);
     }
     lease.verify(context)?;
     PreparedWrite::prepare(context, &parent, Path::new(FILE_NAME), bytes.as_bytes())?

@@ -237,20 +237,3 @@ pub fn prepare_javascript(
         env,
     })
 }
-
-/// For already authorized legacy registrations. Shell syntax is preserved verbatim.
-#[cfg(feature = "process")]
-pub fn prepare_legacy(
-    command: &std::ffi::OsStr,
-    cwd: &std::path::Path,
-    base: &Environment,
-    context: &Context,
-) -> Result<crate::process::LaunchSpec, PrepareError> {
-    prepare_native(
-        std::path::Path::new("/bin/sh"),
-        vec!["-c".into(), command.to_owned()],
-        cwd,
-        base,
-        context,
-    )
-}

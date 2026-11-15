@@ -1,5 +1,5 @@
 //! Extension framing, launch preparation and opt-in process transport.
-//! Registry, authorization and routing controllers are not implemented yet.
+//! Native controller services use trusted Ports and bounded owned IO.
 pub mod flow;
 pub mod launch;
 pub mod lines;
@@ -11,11 +11,6 @@ pub mod process;
 #[cfg(feature = "json")]
 pub mod request;
 
-#[cfg(feature = "config")]
-pub mod config;
-
-#[cfg(feature = "config")]
-pub mod approval;
 #[cfg(feature = "json")]
 pub mod state;
 

@@ -1,5 +1,5 @@
 use crate::{
-    config::{ConfigLoad, FILE_BYTES, PathFlavor, Scope, parse_extensions_json},
+    registration::{Document, Entry, FILE_BYTES, Scope},
     store::{code, interrupted},
 };
 use sodashitsu_persist::{
@@ -11,6 +11,21 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+/// A validated current configuration, never permission to execute.
+#[derive(Default, Debug)]
+pub struct ConfigLoad {
+    pub entries: Vec<Entry>,
+    pub problem: Option<String>,
+    pub warning: Option<String>,
+}
+impl ConfigLoad {
+    pub(crate) fn rejected(reason: impl std::fmt::Display) -> Self {
+        Self {
+            problem: Some(format!("extensions.json: {reason}")),
+            ..Default::default()
+        }
+    }
+}
 /// All clones share the caller-provided host pool. IO errors become safe problems;
 /// cancellation/unsupported backends remain operation errors and cannot be cached as empty.
 #[derive(Clone)]
@@ -77,14 +92,13 @@ fn opened_problem(error: Error) -> String {
     }
 }
 fn decode(bytes: &[u8], scope: Scope) -> ConfigLoad {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return ConfigLoad::rejected("UTF-8 として読めません");
-    };
-    parse_extensions_json(
-        text.strip_prefix('\u{feff}').unwrap_or(text),
-        PathFlavor::Posix,
-        scope,
-    )
+    match Document::parse(bytes, scope) {
+        Ok(document) => ConfigLoad {
+            entries: document.entries().to_vec(),
+            ..Default::default()
+        },
+        Err(error) => ConfigLoad::rejected(error),
+    }
 }
 pub fn load_user(context: &Context, path: &Path) -> Result<ConfigLoad> {
     let policy = ReadPolicy::private(FILE_BYTES)?;
