@@ -44,5 +44,82 @@
   "subtleArchiveSha256": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
   "subtleSourcesMatchArchive": true,
   "chronoArchiveSha256": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327",
-  "chronoSourcesMatchArchive": true
+  "chronoSourcesMatchArchive": true,
+  "oldRegistryVersionsChecksumsUnchanged": true,
+  "newRegistryPackages": [
+    {
+      "name": "autocfg",
+      "version": "1.5.1",
+      "checksum": "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+    },
+    {
+      "name": "chrono",
+      "version": "0.4.45",
+      "checksum": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+    },
+    {
+      "name": "cipher",
+      "version": "0.5.2",
+      "checksum": "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+    },
+    {
+      "name": "cmov",
+      "version": "0.5.4",
+      "checksum": "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
+    },
+    {
+      "name": "const-oid",
+      "version": "0.10.3",
+      "checksum": "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+    },
+    {
+      "name": "ctutils",
+      "version": "0.4.8",
+      "checksum": "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+    },
+    {
+      "name": "hmac",
+      "version": "0.13.0",
+      "checksum": "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+    },
+    {
+      "name": "inout",
+      "version": "0.2.6",
+      "checksum": "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
+    },
+    {
+      "name": "num-traits",
+      "version": "0.2.19",
+      "checksum": "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+    },
+    {
+      "name": "pbkdf2",
+      "version": "0.13.0",
+      "checksum": "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+    },
+    {
+      "name": "salsa20",
+      "version": "0.11.0",
+      "checksum": "2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c"
+    },
+    {
+      "name": "scrypt",
+      "version": "0.12.0",
+      "checksum": "d87af57419b594aa23fa95f09f0e06d80d84ba01c26148c43844cad6ff4485f0"
+    },
+    {
+      "name": "subtle",
+      "version": "2.6.1",
+      "checksum": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+    }
+  ],
+  "t2OwnedSourceSha256": {
+    "crates/server/src/auth/cookies.rs": "a865b811f35745daa98459e8b543dd1f5e97aa055c3fa612c47cbae936ed730e",
+    "crates/server/src/auth/crypto.rs": "f0c72c8a67250d3fded5e98cc3352b2c9d427d799977dc079d3a36f36803a33f",
+    "crates/server/src/auth/data.rs": "181e4cb52dfaee9fcae44f99b3d9f5ff18d7c966d414759f3fdbfc2e286b3819",
+    "crates/server/src/auth/error.rs": "2fddc1b27bbf28238a0d89a33bbe41627d2fbad51454b889011888c23efbbb76",
+    "crates/server/src/auth/mod.rs": "0671a7f49d5e15184eff2ffb90c2eaf2f6e1e5d9f4f4411bbf96ea2541cabdf8",
+    "crates/server/src/auth/secret.rs": "d26bc34780be5c8bff9f02e222ab27e0eb2c06662ad376e4c9ddaeda3461ad47",
+    "crates/server/src/lib.rs": "8b39e285287273ced951903c22ddf25efb238aee60b170c380f515d2bb04588d"
+  }
 }

@@ -18,7 +18,7 @@ source ASTから39scenario106step/cookie38/crypto6以上、AuthFile shape/時刻
       依存: なし
       AC: AC1, AC2, AC4
       点検: fixtureのみcross/final、root source/hash/crypto archive/Node明示parameter比較、local commit
-- [ ] T2: auth value/secret/crypto/Cookie基礎を実装する
+- [x] T2: auth value/secret/crypto/Cookie基礎を実装する
       対象: Cargo.toml/Cargo.lock、crates/server/Cargo.toml/src/lib.rs、src/auth/{mod,data,secret,error,crypto,cookies}.rs、tests/auth_values.rs
       依存: T1
       AC: AC1, AC2, AC3, AC4

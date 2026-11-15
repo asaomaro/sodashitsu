@@ -1,0 +1,44 @@
+   Compiling cmov v0.5.4
+   Compiling const-oid v0.10.3
+   Compiling inout v0.2.6
+   Compiling subtle v2.6.1
+   Compiling libc v0.2.191
+   Compiling num-traits v0.2.19
+   Compiling serde_json v1.0.154
+   Compiling tokio v1.54.1
+   Compiling serde v1.0.229
+   Compiling cipher v0.5.2
+   Compiling ctutils v0.4.8
+   Compiling salsa20 v0.11.0
+   Compiling digest v0.11.3
+   Compiling hmac v0.13.0
+   Compiling sha2 v0.11.1
+   Compiling pbkdf2 v0.13.0
+   Compiling chrono v0.4.45
+   Compiling getrandom v0.4.3
+   Compiling scrypt v0.12.0
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.22s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/6c31790dfff36abe/out/sodashitsu_server-6c31790dfff36abe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/7651b2877fcf46c7/out/auth_values-7651b2877fcf46c7)
+
+running 5 tests
+test auth_file_shape_matches_frozen_zod ... ok
+test cookie_scenarios_and_js_unicode_percent_edges ... ok
+test canonical_timestamp_profile_and_explicit_refusals ... ok
+test value_cookie_input_budgets_and_secret_debug ... ok
+test node_scrypt_vectors_and_constant_length_verification ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.70s
+
+   Doc-tests sodashitsu_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

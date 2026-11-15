@@ -62,3 +62,8 @@ tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
 tools/compat/session/*.json -text
 .aidev/works/20261114-session-domain/*.json -text
 .aidev/works/20261114-session-domain/t2-tests*.txt -text whitespace=-blank-at-eof
+
+# Auth oracle/crypto provenance and raw cargo diagnostics must retain exact bytes.
+tools/compat/auth/*.json -text
+.aidev/works/20261115-server-auth-service/*.json -text
+.aidev/works/20261115-server-auth-service/t2-tests*.txt -text whitespace=-blank-at-eof
