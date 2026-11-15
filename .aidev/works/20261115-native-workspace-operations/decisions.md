@@ -11,3 +11,6 @@
 
 ## D4: 保存失敗は既存fault境界を継続
 rootがstorage::workを再確認し、保存失敗時のfaultを設計へ明記した。失敗後に新startを許すというarchitectureの記述は訂正し、既存のfail-closed/shutdown回収を維持する。architecture R2枠消化後なので追加roundを作らずcross/finalで整合を確認する。境界変更なし。T1 15tests/clippy pass、独立taskcheck R1指摘0件。
+
+## D5: T2受入
+保存待ちでadd/close callerをabortしても完了し、保存前は旧構造/通知なし。fixtureだけCAS不一致を起こすsave障害でadd子をreapし、close構造未公開/faultを確認。shutdownは既存Persistence errorを正しく返すため、初回試験のcomplete期待を訂正した。実装の意味変更/回帰修正ではない。3unit/clippyとT2独立点検R1ゼロでlocal commit。

@@ -26,6 +26,7 @@ pub(super) enum Operation {
         shell: String,
     },
     Remove(Uuid),
+    Edit(sodashitsu_domain::Edit),
     Info(Uuid),
     Status(Uuid),
     Start(Uuid),

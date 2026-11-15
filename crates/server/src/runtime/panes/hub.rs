@@ -1,3 +1,5 @@
+#[path = "topology.rs"]
+mod topology;
 use super::{
     Job, Operation,
     owner::{self, Handle},
@@ -210,6 +212,7 @@ impl State {
     }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
+            Operation::Edit(edit) => self.edit(edit).await,
             Operation::Create { cwd, shell } => {
                 if !valid_path(&cwd) || !valid_path(&shell) {
                     return Err(Error::InvalidInput);

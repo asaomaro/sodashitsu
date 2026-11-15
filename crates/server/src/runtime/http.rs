@@ -266,6 +266,30 @@ async fn create_workspace(
     )
     .await
 }
+async fn workspace_operation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if single(&headers, "content-type").and_then(|value| value.split(';').next())
+        != Some("application/json")
+    {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    let Ok(edit) = serde_json::from_slice::<sodashitsu_domain::Edit>(&body) else {
+        return failure(StatusCode::BAD_REQUEST);
+    };
+    operate(
+        &shared,
+        &headers,
+        super::panes::Operation::Edit(edit),
+        StatusCode::OK,
+    )
+    .await
+}
 async fn remove_workspace(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -464,6 +488,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/state", get(state))
         .route("/api/v1/ws", get(websocket))
         .route("/api/v1/workspaces", post(create_workspace))
+        .route("/api/v1/workspace-operations", post(workspace_operation))
         .route(
             "/api/v1/workspaces/{id}",
             axum::routing::delete(remove_workspace),

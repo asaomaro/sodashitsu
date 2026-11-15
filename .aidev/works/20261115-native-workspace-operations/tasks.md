@@ -8,7 +8,7 @@
   依存: なし
   AC: AC1, AC2, AC3, AC4
   点検: taskcheck。状態・木・順序・プロトコル。検証後local commit。
-- [ ] T2: 既存Hubへaccepted topology intent/PTY/保存を結線し認証済RESTを公開
+- [x] T2: 既存Hubへaccepted topology intent/PTY/保存を結線し認証済RESTを公開
   対象: `crates/server/src/runtime/panes/{mod,hub,topology}.rs`, `runtime/http.rs`, Hub unit; research A2,A3
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6

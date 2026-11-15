@@ -1,0 +1,387 @@
+use super::{Slot, State, now};
+use crate::runtime::{Error, Result};
+use sodashitsu_domain::{Edit, EditError};
+use uuid::Uuid;
+
+impl State {
+    pub(super) async fn edit(&mut self, edit: Edit) -> Result<serde_json::Value> {
+        let expected = self.current()?;
+        let change = expected.plan(edit, now()?).map_err(|error| match error {
+            EditError::InvalidInput => Error::InvalidInput,
+            EditError::NotFound => Error::NotFound,
+            EditError::Limit => Error::Busy,
+            EditError::Entropy => Error::Internal,
+        })?;
+        if self.slots.len() + change.added.len() > 64 {
+            return Err(Error::Busy);
+        }
+        super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
+        // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
+        let runs = change
+            .added
+            .iter()
+            .map(|_| sodashitsu_domain::new_id().map_err(|_| Error::Internal))
+            .collect::<Result<Vec<_>>>()?;
+        let mut launched = Vec::new();
+        for (pane, run) in change.added.iter().zip(runs) {
+            match self.launch(pane).await {
+                Ok(handle) => launched.push((pane.clone(), run, handle)),
+                Err(error) => {
+                    rollback(&mut launched).await?;
+                    return Err(error);
+                }
+            }
+        }
+        // Stop every target before waiting for any one target to settle.
+        for id in &change.removed {
+            if let Some(handle) = self.slots.get(id).and_then(|slot| slot.handle.as_ref()) {
+                handle.stop();
+            }
+        }
+        let mut incomplete = false;
+        for id in &change.removed {
+            match self.slots.get_mut(id) {
+                Some(slot) => incomplete |= slot.retire().await.is_err(),
+                None => incomplete = true,
+            }
+        }
+        if incomplete {
+            rollback(&mut launched).await?;
+            return Err(Error::ShutdownIncomplete);
+        }
+        if let Err(error) = self.publish(expected, change.document.clone()).await {
+            rollback(&mut launched).await?;
+            return Err(error);
+        }
+        for id in change.removed {
+            self.slots.remove(&id);
+        }
+        for (pane, run, handle) in launched {
+            let mut slot = Slot::new(pane);
+            slot.run_id = Some(run);
+            slot.handle = Some(handle);
+            self.slots.insert(slot.pane.id, slot);
+        }
+        for workspace in &change.document.snapshot().workspaces {
+            for tab in &workspace.tabs {
+                for pane in &tab.panes {
+                    if let Some(slot) = self.slots.get_mut(&pane.id) {
+                        slot.pane = pane.clone();
+                    }
+                }
+            }
+        }
+        serde_json::to_value(change.outcome).map_err(|_| Error::Internal)
+    }
+}
+async fn rollback(launched: &mut [(sodashitsu_domain::Pane, Uuid, super::Handle)]) -> Result<()> {
+    for (_, _, handle) in launched.iter() {
+        handle.stop();
+    }
+    let mut incomplete = false;
+    for (_, _, handle) in launched.iter_mut() {
+        incomplete |= match handle.finish().await {
+            Ok(final_pane) => {
+                !final_pane.owner_joined || !super::snapshot::complete(&final_pane.exit)
+            }
+            Err(_) => true,
+        };
+    }
+    if incomplete {
+        Err(Error::ShutdownIncomplete)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::{
+        auth::{Command, Reply, Secret},
+        runtime::{Config, Server, ServerHandle, auth_command},
+    };
+    use serde_json::json;
+    use std::{path::PathBuf, sync::Arc, time::Duration};
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "soda-topology-unit-{}",
+                sodashitsu_domain::new_id().unwrap()
+            ));
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&path)
+                .unwrap();
+            Self(path)
+        }
+        fn config(&self) -> Config {
+            Config {
+                state_dir: self.0.join("state"),
+                listen: "127.0.0.1:0".parse().unwrap(),
+                tls: None,
+            }
+        }
+        fn program(&self) -> String {
+            use std::os::unix::fs::PermissionsExt;
+            let program = self.0.join("child.sh");
+            std::fs::write(
+                &program,
+                format!(
+                    "#!/bin/sh\necho $$ > '{}'\nexec /bin/cat\n",
+                    self.0.join("pid").display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            program.to_str().unwrap().into()
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    async fn setup(temp: &Temp) -> (ServerHandle, Secret, Uuid) {
+        let mut server = Server::start(temp.config()).await.unwrap();
+        let token = server.take_initial_token().unwrap();
+        let Reply::Login {
+            session_id: Some(secret),
+        } = auth_command(&server.shared.auth, Command::Login { token })
+            .await
+            .unwrap()
+        else {
+            panic!("login failed");
+        };
+        let created = server
+            .shared
+            .panes
+            .call(
+                secret.clone(),
+                super::super::super::Operation::Create {
+                    cwd: temp.0.to_str().unwrap().into(),
+                    shell: "/bin/cat".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let workspace = serde_json::from_value(created["workspace_id"].clone()).unwrap();
+        (server, secret, workspace)
+    }
+    async fn wait_pid(temp: &Temp) -> u32 {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(temp.0.join("pid"))
+                    && let Ok(pid) = text.trim().parse()
+                {
+                    return pid;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+    fn dead(pid: u32) -> bool {
+        !std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn accepted_add_and_close_survive_callers_cancelled_while_saving() {
+        let temp = Temp::new();
+        let (server, secret, workspace_id) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let mut changes = shared.panes.changed();
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let caller = {
+            let shared = shared.clone();
+            let secret = secret.clone();
+            let shell = temp.program();
+            let cwd = temp.0.to_str().unwrap().into();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::AddTab {
+                            workspace_id,
+                            cwd,
+                            shell,
+                        }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let pid = wait_pid(&temp).await;
+        assert!(!changes.has_changed().unwrap());
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            1
+        );
+        caller.abort();
+        let _ = caller.await;
+        drop(release);
+        tokio::time::timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let after = shared.panes.current().unwrap();
+        assert_eq!(after.snapshot().workspaces[0].tabs.len(), 2);
+        assert!(!dead(pid));
+        let tab_id = after.snapshot().workspaces[0].tabs[1].id;
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let caller = {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::CloseTab { tab_id }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(dead(pid), "close must reap before publishing deletion");
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            2
+        );
+        caller.abort();
+        let _ = caller.await;
+        drop(release);
+        tokio::time::timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            1
+        );
+        assert!(server.shutdown().await.unwrap().complete);
+        drop(shared);
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn failed_add_save_reaps_spawn_without_publishing_candidate() {
+        let temp = Temp::new();
+        let (server, secret, workspace_id) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let before = shared.panes.current().unwrap();
+        let changes = shared.panes.changed();
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let caller = {
+            let shared = shared.clone();
+            let shell = temp.program();
+            let cwd = temp.0.to_str().unwrap().into();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::AddTab {
+                            workspace_id,
+                            cwd,
+                            shell,
+                        }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let pid = wait_pid(&temp).await;
+        // Change only this fixture's valid on-disk revision to force the existing CAS boundary.
+        let mut disk = serde_json::to_value(&*before).unwrap();
+        disk["snapshot"]["saved_ms"] = json!(u64::MAX);
+        std::fs::write(
+            temp.config().state_dir.join("session.json"),
+            serde_json::to_vec(&disk).unwrap(),
+        )
+        .unwrap();
+        drop(release);
+        assert!(caller.await.unwrap().is_err());
+        assert!(dead(pid));
+        assert_eq!(shared.panes.current().unwrap(), before);
+        assert!(!changes.has_changed().unwrap());
+        assert_eq!(
+            shared.clients.status(),
+            crate::runtime::lifecycle::Status::Fault
+        );
+        assert_eq!(server.shutdown().await, Err(Error::Persistence));
+        drop(shared);
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn failed_close_save_does_not_publish_deleted_structure() {
+        let temp = Temp::new();
+        let (server, secret, workspace_id) = setup(&temp).await;
+        let shared = Arc::clone(&server.shared);
+        let added = shared
+            .panes
+            .call(
+                secret.clone(),
+                super::super::super::Operation::Edit(Edit::AddTab {
+                    workspace_id,
+                    cwd: temp.0.to_str().unwrap().into(),
+                    shell: temp.program(),
+                }),
+            )
+            .await
+            .unwrap();
+        let pid = wait_pid(&temp).await;
+        let tab_id = serde_json::from_value(added["tab_id"].clone()).unwrap();
+        let before = shared.panes.current().unwrap();
+        let changes = shared.panes.changed();
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let caller = {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::CloseTab { tab_id }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(dead(pid));
+        let mut disk = serde_json::to_value(&*before).unwrap();
+        disk["snapshot"]["saved_ms"] = json!(u64::MAX);
+        std::fs::write(
+            temp.config().state_dir.join("session.json"),
+            serde_json::to_vec(&disk).unwrap(),
+        )
+        .unwrap();
+        drop(release);
+        assert!(caller.await.unwrap().is_err());
+        assert_eq!(shared.panes.current().unwrap(), before);
+        assert!(!changes.has_changed().unwrap());
+        assert_eq!(
+            shared.clients.status(),
+            crate::runtime::lifecycle::Status::Fault
+        );
+        assert_eq!(server.shutdown().await, Err(Error::Persistence));
+        drop(shared);
+    }
+}
