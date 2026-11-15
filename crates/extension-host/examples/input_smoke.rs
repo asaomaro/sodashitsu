@@ -88,12 +88,8 @@ async fn main() {
         }
         log.finish();
         let snapshot = log.snapshot();
-        let lines: Vec<_> = snapshot
-            .lines
-            .iter()
-            .map(|s| String::from_utf16(s).unwrap())
-            .collect();
-        assert_eq!(lines, ["fixture diagnostic", "操", "�", "?safe?", "tail"]);
+        let lines = &snapshot.lines;
+        assert_eq!(lines, &["fixture diagnostic", "操", "�", "?safe?", "tail"]);
         assert_eq!(snapshot.dropped, 0);
         let report = timeout(Duration::from_secs(5), child.wait()).await.unwrap();
         assert!(report.leader_reaped);

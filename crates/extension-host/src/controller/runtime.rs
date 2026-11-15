@@ -187,8 +187,8 @@ fn log_bytes(log: &LogSnapshot) -> usize {
     log.lines.iter().fold(
         log.lines
             .capacity()
-            .saturating_mul(std::mem::size_of::<Vec<u16>>()),
-        |n, line| n.saturating_add(line.capacity().saturating_mul(2)),
+            .saturating_mul(std::mem::size_of::<String>()),
+        |n, line| n.saturating_add(line.capacity()),
     )
 }
 pub(super) struct Shared {
@@ -1099,17 +1099,17 @@ mod retained_log_tests {
     fn retained_logs_obey_total_byte_budget_and_report_evicted_lines() {
         let c = controller();
         let mut state = c.shared.state.lock().unwrap();
-        for i in 0..6 {
+        for i in 0..12 {
             state.store_log(
                 format!("user:fixture{i}"),
                 LogSnapshot {
-                    lines: vec![vec![65; 4096]; 200],
+                    lines: vec!["A".repeat(4096); 200],
                     dropped: 7,
                 },
             );
         }
         assert!(state.log_bytes <= 8 * 1024 * 1024);
-        assert_eq!(state.logs.len(), 5);
+        assert_eq!(state.logs.len(), 10);
         drop(state);
         let old = c.log("user:fixture0").unwrap();
         assert!(old.lines.is_empty());
@@ -1124,25 +1124,25 @@ mod retained_log_tests {
                 state.store_log(
                     format!("user:fixture{i}"),
                     LogSnapshot {
-                        lines: vec![vec![i as u16]],
+                        lines: vec![i.to_string()],
                         dropped: 0,
                     },
                 );
             }
         }
-        assert_eq!(c.log("user:fixture0").unwrap().lines, vec![vec![0]]);
+        assert_eq!(c.log("user:fixture0").unwrap().lines, vec!["0"]);
         {
             let mut state = c.shared.state.lock().unwrap();
             state.store_log(
                 "user:fixture32".into(),
                 LogSnapshot {
-                    lines: vec![vec![32]],
+                    lines: vec!["32".into()],
                     dropped: 0,
                 },
             );
             assert_eq!(state.logs.len(), 32);
         }
-        assert_eq!(c.log("user:fixture0").unwrap().lines, vec![vec![0]]);
+        assert_eq!(c.log("user:fixture0").unwrap().lines, vec!["0"]);
         let old = c.log("user:fixture1").unwrap();
         assert!(old.lines.is_empty());
         assert_eq!(old.dropped, 1);

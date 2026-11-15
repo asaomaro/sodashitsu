@@ -1,0 +1,18 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/56de934c3f9588d0/out/sodashitsu_extension_host-56de934c3f9588d0)
+
+running 9 tests
+test process::io::rate_tests::line_budget_keeps_item_and_byte_permit_until_cancel ... ok
+test process::io::rate_tests::non_newline_stdout_is_charged_before_next_read_and_cancelled ... ok
+test process::io::rate_tests::stdout_and_stderr_receiver_close_interrupt_rate_waits ... ok
+test process::io::tests::cleanup_handles_one_reader_finishing_before_the_other ... ok
+test process::io::rate_tests::shared_total_throttles_multiple_actual_readers ... ok
+test process::io::tests::accepted_queue_is_bounded_and_close_rejects ... ok
+test process::io::tests::writer_stall_is_bounded_and_releases_permits ... ok
+test process::io::tests::byte_budget_includes_lf_and_refuses_oversize ... ok
+test process::io::tests::overlong_stdout_marker_fits_permit_and_recovers ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.01s
+

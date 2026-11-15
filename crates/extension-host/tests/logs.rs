@@ -1,77 +1,95 @@
-use serde_json::{Value, json};
-use sodashitsu_extension_host::logs::{LOG_CHUNK_BYTES, LOG_LINES, LOG_UNITS, LogBuffer, LogError};
+use sodashitsu_extension_host::logs::*;
+fn collect(data: &[u8], chunk: usize) -> LogSnapshot {
+    let mut log = LogBuffer::default();
+    for bytes in data.chunks(chunk) {
+        log.push(bytes).unwrap();
+    }
+    log.finish();
+    log.snapshot()
+}
 #[test]
-fn original_stderr_all_steps() {
-    let fixture: Value =
-        serde_json::from_str(include_str!("../../../fixtures/extensions/stderr.json")).unwrap();
-    assert_eq!(
-        fixture["limits"],
-        json!({"lines":LOG_LINES,"utf16Units":LOG_UNITS,"inputChunkBytes":LOG_CHUNK_BYTES})
-    );
-    let traces = fixture["traces"].as_array().unwrap();
-    assert_eq!(traces.len(), 45);
-    for t in traces {
-        let mut log = LogBuffer::default();
-        let ops = t["ops"].as_array().unwrap();
-        let expected = t["expected"].as_array().unwrap();
-        assert_eq!(ops.len(), expected.len());
-        for (index, (op, want)) in ops.iter().zip(expected).enumerate() {
-            match op["kind"].as_str().unwrap() {
-                "push" => {
-                    let hex = op["hex"].as_str().unwrap();
-                    let bytes: Vec<_> = (0..hex.len())
-                        .step_by(2)
-                        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                        .collect();
-                    log.push(&bytes).unwrap();
-                }
-                "end" => log.finish(),
-                kind => panic!("{kind}"),
-            }
-            let s = log.snapshot();
-            assert_eq!(
-                json!({"lines":s.lines,"dropped":s.dropped}),
-                *want,
-                "{} step{index}",
-                t["name"]
-            );
-        }
+fn utf8_and_invalid_decoding_are_independent_of_chunks() {
+    let mut data = "操舵室😀e\u{301}\u{feff}".as_bytes().to_vec();
+    data.extend_from_slice(&[0xf0, 0x80, 0x80, b'A', 0xed, 0xa0, 0x80, 0xff, 0xe6, 0x93]);
+    let expected = String::from_utf8_lossy(&data).to_string();
+    for chunk in 1..=data.len() {
+        assert_eq!(
+            collect(&data, chunk).lines,
+            vec![expected.clone()],
+            "chunk {chunk}"
+        );
     }
 }
 #[test]
-fn oversized_or_finished_push_does_not_mutate() {
+fn controls_safe_display_empty_lines_and_tail() {
+    let data = "\n\n\x1bsafe\u{202e}\r\t\0\ntail";
+    for chunk in 1..=data.len() {
+        assert_eq!(
+            collect(data.as_bytes(), chunk).lines,
+            vec!["", "", "?safe????", "tail"]
+        );
+    }
+}
+#[test]
+fn long_unicode_lines_never_split_characters() {
+    let data = "😀".repeat(1025) + "\n";
+    for chunk in [1, 3, 257, 4096] {
+        let snapshot = collect(data.as_bytes(), chunk);
+        assert_eq!(snapshot.lines, vec!["😀".repeat(1024), "😀".into()]);
+        assert!(snapshot.lines.iter().all(|s| s.len() <= LOG_LINE_BYTES));
+    }
+    let exact = "x".repeat(LOG_LINE_BYTES) + "\n\n";
+    let snapshot = collect(exact.as_bytes(), LOG_CHUNK_BYTES);
+    assert_eq!(
+        snapshot.lines,
+        vec!["x".repeat(LOG_LINE_BYTES), String::new()]
+    );
+}
+#[test]
+fn oversized_or_finished_push_does_not_mutate_and_debug_is_private() {
     let mut log = LogBuffer::default();
-    log.push(b"secret").unwrap();
+    log.push(b"private").unwrap();
     assert_eq!(
         log.push(&vec![b'x'; LOG_CHUNK_BYTES + 1]),
         Err(LogError::TooLarge)
     );
-    assert_eq!(
-        log.snapshot().lines,
-        vec!["secret".encode_utf16().collect::<Vec<_>>()]
-    );
+    assert_eq!(log.snapshot().lines, vec!["private"]);
     log.finish();
     assert_eq!(log.push(b"new"), Err(LogError::Finished));
     log.finish();
-    assert_eq!(log.snapshot().lines.len(), 1);
-    assert!(!format!("{log:?}").contains("secret"));
-    assert!(!format!("{:?}", log.snapshot()).contains("secret"));
+    assert_eq!(log.snapshot().lines, vec!["private"]);
+    assert!(!format!("{log:?} {:?}", log.snapshot()).contains("private"));
 }
 #[test]
-fn full_ring_and_partial_line_have_fixed_unit_bounds() {
+fn full_ring_tail_and_byte_capacities_are_bounded() {
     let mut log = LogBuffer::default();
-    let chunk = vec![b'x'; 4096];
     for _ in 0..300 {
-        log.push(&chunk).unwrap();
+        log.push(&vec![b'x'; LOG_LINE_BYTES]).unwrap();
     }
     log.push(b"tail").unwrap();
-    let s = log.snapshot();
-    assert_eq!(s.dropped, 100);
-    assert_eq!(s.lines.len(), 201);
-    assert_eq!(s.lines.iter().map(Vec::len).sum::<usize>(), 200 * 4096 + 4);
+    let snapshot = log.snapshot();
+    assert_eq!(snapshot.dropped, 100);
+    assert_eq!(snapshot.lines.len(), 201);
+    assert!(
+        snapshot
+            .lines
+            .iter()
+            .all(|s| s.len() <= LOG_LINE_BYTES && s.capacity() <= LOG_LINE_BYTES)
+    );
     log.finish();
-    let s = log.snapshot();
-    assert_eq!(s.dropped, 101);
-    assert_eq!(s.lines.len(), 200);
-    assert!(s.lines.iter().all(|line| line.len() <= 4096));
+    let snapshot = log.snapshot();
+    assert_eq!(snapshot.dropped, 101);
+    assert_eq!(snapshot.lines.len(), 200);
+    assert_eq!(snapshot.lines.last().unwrap(), "tail");
+}
+#[test]
+fn pending_valid_prefix_waits_and_eof_replaces_once() {
+    let mut log = LogBuffer::default();
+    log.push(&[0xf0, 0x9f, 0x98]).unwrap();
+    assert!(log.snapshot().lines.is_empty());
+    log.push(&[0x80]).unwrap();
+    assert_eq!(log.snapshot().lines, vec!["😀"]);
+    log.push(&[0xe6, 0x93]).unwrap();
+    log.finish();
+    assert_eq!(log.snapshot().lines, vec!["😀�"]);
 }

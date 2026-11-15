@@ -66,7 +66,7 @@ mod linux {
                 if log
                     .lines
                     .iter()
-                    .any(|line| String::from_utf16_lossy(line).contains("controller peer verified"))
+                    .any(|line| line.contains("controller peer verified"))
                 {
                     break;
                 }

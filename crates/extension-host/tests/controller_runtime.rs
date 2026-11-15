@@ -476,10 +476,7 @@ async fn controller_pump_hello_panes_raw_values_notifications_errors_and_private
     assert!(ports.nonfinite.load(Ordering::Acquire));
     assert_eq!(ports.stops.load(Ordering::Acquire), 1);
     let log = c.log("user:fixture").unwrap();
-    assert_eq!(
-        log.lines,
-        vec!["private diagnostic".encode_utf16().collect::<Vec<_>>()]
-    );
+    assert_eq!(log.lines, vec!["private diagnostic"]);
     assert_eq!(log.dropped, 0);
     assert!(c.stop().await.complete);
 }

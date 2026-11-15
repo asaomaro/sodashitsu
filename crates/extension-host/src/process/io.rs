@@ -204,6 +204,38 @@ mod tests {
         assert_eq!(p.buffers().input_lines, 0);
     }
     #[tokio::test]
+    async fn overlong_stdout_marker_fits_permit_and_recovers() {
+        use crate::lines::DEFAULT_LINE_MAX_BYTES;
+        let (mut writer, stream) = tokio::io::duplex(64 * 1024);
+        let writing = tokio::spawn(async move {
+            writer
+                .write_all(&vec![b'x'; DEFAULT_LINE_MAX_BYTES + 4096])
+                .await
+                .unwrap();
+            writer.write_all(b"\n{}\n").await.unwrap();
+        });
+        let (tx, mut rx) = mpsc::channel(4);
+        let (_cancel, crx) = watch::channel(false);
+        let (faults, _frx) = mpsc::channel(4);
+        let budget = Budget::new(OUTPUT_BYTES);
+        let observed = budget.clone();
+        let reading = tokio::spawn(stdout(stream, tx, budget, crx, faults, None));
+        let large = timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(large.item(),LineItem::TooLong{bytes}if *bytes==DEFAULT_LINE_MAX_BYTES+1));
+        let next = timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(next.item(),LineItem::Line{text,..}if text=="{}"));
+        drop((large, next));
+        writing.await.unwrap();
+        assert!(reading.await.unwrap());
+        assert_eq!(observed.used(), 0);
+    }
+    #[tokio::test]
     async fn accepted_queue_is_bounded_and_close_rejects() {
         let (p, _w) = channels(1);
         for _ in 0..INPUT_LINES {

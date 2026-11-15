@@ -1,0 +1,11 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/dd2dc9dae69376c9/out/sodashitsu_extension_host-dd2dc9dae69376c9)
+
+running 2 tests
+test controller::runtime::retained_log_tests::reading_a_retained_log_updates_lru_and_count_never_exceeds_32 ... ok
+test controller::runtime::retained_log_tests::retained_logs_obey_total_byte_budget_and_report_evicted_lines ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+

@@ -1,0 +1,21 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.72s
+     Running tests/process.rs (target/debug/build/sodashitsu-extension-host/8361fcc13201d4a4/out/process-8361fcc13201d4a4)
+
+running 13 tests
+test spawn_failures_do_not_become_successful_processes ... ok
+test runtime_shutdown_guard_stops_the_owned_group ... ok
+test dropping_a_receiver_cancels_even_an_idle_child ... ok
+test handle_drop_cleans_up_and_completion_survives ... ok
+test closed_child_stdin_reports_io_failure ... ok
+test ignored_term_and_descendants_are_killed ... ok
+test eof_drains_already_accepted_lines_and_packets_hold_their_budget ... ok
+test partial_utf8_invalid_line_and_partial_eof_are_preserved ... ok
+test natural_exit_sweeps_descendants ... ok
+test native_and_node_echo_share_the_transport ... ok
+test unread_stdin_is_bounded_including_inflight_and_stop_works ... ok
+test held_packets_do_not_hide_receiver_closure_from_permit_waiters ... ok
+test unread_stdout_and_stderr_are_bounded_and_cancellable ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.61s
+
