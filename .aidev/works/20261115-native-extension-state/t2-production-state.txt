@@ -1,0 +1,1 @@
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)

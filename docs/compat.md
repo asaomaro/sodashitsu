@@ -152,13 +152,13 @@ fingerprintはJS相当のUTF16 JSONからSHA256を取り、v/root/id/command/des
 
 承認操作にはhostが決定時のUTC時刻atを渡します。lock待機前にcaptureし、通常は原典同様の固定ISO millisを使います。storeは保存schemaの1–40 code pointsを検証します。256超では比較用stampが全て固定ISOならstableに間引き、原典のUTF16 maxが選んだstampが非ISOなら`LegacyOrderingRequired`でdataを保持します。任意legacy文字列のICU照合順を同等達成したとは扱いません。比較に使われない片側のlegacy atは保持できます。
 
-`StateStore`は128KiB/256の順序付きdisabled keysを読みます。missingは空、その他の不正読込みはFailであり、hostは**全拡張を無効**として扱います。明示変更ではcorrupt（future版を含む）を再作成でき、unreadableは上書きしません。known外のuser等を除去し、unknown projectを維持、超過時だけ古いunknown projectから削ります。sessionの単一writerが前提で、同一storeのcloneはbusyを共有します。別instanceを同じstate pathへ同時に書くことをsession lockの代替にしません。
+`StateStore`は[native無効化状態](extensions-state.md)へ切替済みです。String keyと単一current schemaを使用し、missingだけ空として初期化します。旧形・未知版・不正記録はfail-closedかつ書換拒否です。旧UTF16/重複dedup/自動修復は撤去しました。
 
 writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認します。PendingWriteで最終結果を追い、Persistence errorのeffect/cleanup情報を失わず上位へ渡します。生成JSONにも512/128KiB上限を掛けて保存前に拒否します。[共通persist](#共通persistと保存結果)のpool/lease/取消/atomic/OS制約を継承します。
 
 この層は拡張を起動しません。上位hostは起動直前にcanonical root/現在設定/digest/承認/disabledを再読込して一致を確認する責任があります。未確定writeでは新規起動を見送り、取消対象runは隔離/停止します。scope/routing/pump/restart/package導入は後続です。storeの追加だけでhost全体やserverの完成とは表示しません。
 
-原典fixtureはparser157+edge20、path18、Unicode746ranges、stringify41、digest15/key8/lookup9、approval10/state9のread、approval5/state7のmutation、retention3、実file32/root13/git-config10です。実root12ケースは一致し、巨大.gitの1ケースは上記の明示拒否を確認します。release smokeは独立tempでuser/project/root/digest/approve/deny/revoke/disabled/reload/future保持を通し、登録commandを実行しません。
+この節の原典比較は未整理のconfig/approvalに限る旧証跡です。state read/mutation/retentionは[native試験](extensions-state.md)へ置換済みで、旧state oracleは受入に使いません。原典fixtureはparser157+edge20、path18、Unicode746ranges、stringify41、digest15/key8/lookup9、approval10のread、approval5のmutation、旧approval retention、実file32/root13/git-config10です。実root12ケースは一致し、巨大.gitの1ケースは上記の明示拒否を確認します。release smokeは独立tempでuser/project/root/digest/approve/deny/revoke/disabled/reload/future保持を通し、登録commandを実行しません。
 
 ### JSON値と応答の境界
 

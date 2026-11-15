@@ -24,6 +24,9 @@ case "${1:-}" in
   --streams)
     exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-extension-host --example stream_smoke
     ;;
+  --state)
+    exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-extension-host --features json --example state_smoke
+    ;;
   --rpc)
     exec "$soda_cargo" run --release --locked --quiet -p sodashitsu-extension-host --features json --example rpc_smoke
     ;;
@@ -88,5 +91,5 @@ case "${1:-}" in
     python3 tools/compat/check.py
     python3 tools/perf/protocol.py generate fixtures/perf --check
     ;;
-  *) echo 'smoke: expected --auth, --frames (default), --lines, --streams, --json, --rpc, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty, --session or --contracts' >&2; exit 2 ;;
+  *) echo 'smoke: expected --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty, --session or --contracts' >&2; exit 2 ;;
 esac

@@ -1,0 +1,13 @@
+root audit: state/model/store/tests oldtype/parser/fixture refs absent; only keygrammar strip_prefix remains.
+crates/extension-host/src/state.rs:31:    if let Some(id_text) = key.strip_prefix("user:") {
+crates/extension-host/src/state.rs:34:    let Some((hash, id_text)) = key.strip_prefix("project:").and_then(|s| s.split_once(':')) else {
+
+Remaining UTF16 timestamp in actions and UTF16 root-sort/config/approval is deferred, not claimed removed.
+t1-restored-state-tests.txt
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+t1-restored-controller-tests.txt
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.09s
+t1-restored-controller-lib-tests.txt
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 4.01s

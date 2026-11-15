@@ -1,6 +1,6 @@
 # native JSON値
 
-`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controllerは[native RPC](extensions-rpc.md)へ切替済みです。旧ECMAScript正規化のjson_values module・feature・ryu-js依存・専用oracleは撤去済みです。config/approval/stateが使うraw_jsonは次の整理で置換します。
+`protocol::json`は標準UTF8と`serde_json::Value`を使う有界parser/encoderです。旧RawJson/UTF16/ECMAScript処理へ委譲するadapterを含みません。request/reply/controllerは[native RPC](extensions-rpc.md)へ切替済みです。旧ECMAScript正規化のjson_values module・feature・ryu-js依存・専用oracleは撤去済みです。config/approvalが使うraw_jsonは次の整理で置換します。無効化状態も[native state](extensions-state.md)へ切替済みです。
 
 ```rust
 use sodashitsu_protocol::json::{parse, encode, Limits};

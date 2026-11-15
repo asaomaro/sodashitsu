@@ -70,3 +70,7 @@ required-features = ["test-support", "controller"]
 [[example]]
 name = "rpc_smoke"
 required-features = ["json"]
+
+[[example]]
+name = "state_smoke"
+required-features = ["json"]

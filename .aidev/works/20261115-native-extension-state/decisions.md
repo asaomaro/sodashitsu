@@ -14,3 +14,8 @@
 
 ## D3: T3を後続工程で消化
 - 決定: coding承認tasks_done=2、外部smoke/fresh final/local deliverはtest/review/deliverで実施。
+
+## D4: cross指摘によりJSON core概要も同期
+- 背景: T2対象のcurrent資料に加え、docs/native-json.mdの残存consumer記述が旧stateを含んでいた。
+- 決定: source scopeは増やさず資料の残存consumerと旧fixture一覧だけを正確化。
+- 影響: core紹介の文書1fileをT2へ追加、cross再点検する。
