@@ -1,0 +1,15 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "ee892d3766d0758f4efe834b15fc4fefcbb4cfdc",
+  "scope": "02-api authenticated registration consumer and extension runtime only; full 18 smoke and existing Vue integration deferred to parent",
+  "entrypoints": 1,
+  "config_original_sha256": "92347911751e323885a7b0bab2dc8e9c46150cd0847d51108dddf620907059e2",
+  "isolated_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "root_target": "/workspaces/sodashiitsu-rust/target",
+  "status": "fail",
+  "exit": 4,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "92347911751e323885a7b0bab2dc8e9c46150cd0847d51108dddf620907059e2",
+  "external_status": "",
+  "external_head": "ee892d3766d0758f4efe834b15fc4fefcbb4cfdc"
+}

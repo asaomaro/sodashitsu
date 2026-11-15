@@ -10,3 +10,5 @@ T3 R1: 指摘0件。bounded Descriptor/旧Controlの同一shape、shared capacit
 T4 R1: 指摘0件。新HTTP namespace、限定edit128KiBと本文前の通常認証/実grant検査、native raw JSON/current Entry/ID/scope、他経路8KiB、response128KiB/16KiB、既存control shapeを独立点検。新7+controls7+runtime6=20件で実Rust/Node/HTTP/WS、2project承認/新digest/別run保持を確認。server+sodactl all-target/all-feature clippy/fmt成功。early authとraw nested duplicateの保護を各1点だけ戻す負対照失敗・source bytes/SHA厳密復元・再build正対照成功。
 T5 R1: 指摘0件。canonical workspace UUIDのdeserialize境界修正（T5重要点検へ追加）、実IO保留の応答未読/画面close/期限/foreign lock/stop/lease再利用/no replay、恒久--extensionsとAPI文書/子scope driverを独立点検。新10+旧controls7+runtime6=23件、server+sodactl clippy/fmt/auth-only feature成功。canonical field guard1点だけを戻す負対照失敗・source bytes/SHA厳密復元・再build正対照成功。
 cross R1: 指摘0件。T1–T5間のtarget/root/version/実grant受理順、queue→Starting→same-fence core admission→既存ticket/journal、旧Control/新Registration domain・上限、producer/result・shutdown・文書の整合を独立点検。
+T5 R2: 指摘0件。正式test R1のTCP枠返却競合を修正し、実TCP/handshake保持回帰・瞬間counterチェックだけの負対照失敗/厳密復元/正対照を確認。共通transport変更のためserver全120件、clippy/fmtを実行して成功。
+cross R2: 指摘0件。owner/registryのaccepted IO→transport/state lease、cleanup結果のerror伝播前の資源待ち、10秒期限と独立cleanupの跨責務接続を再点検。

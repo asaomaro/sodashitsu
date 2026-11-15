@@ -118,6 +118,20 @@ async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     // Includes body/handler and an unresponsive reader of the response.
     let _ = tokio::time::timeout(Duration::from_secs(20), serve).await;
 }
+// Upgraded WS tasks can release their client lease before the underlying
+// SocketIo drops its TCP permit. Keep Shared/state ownership until both budgets
+// have actually been returned, rather than treating a sampled count as final.
+async fn wait_transport_resources(slots: &Semaphore, handshakes: &Semaphore) -> Result<()> {
+    let _connections = slots
+        .acquire_many(CONNECTIONS as u32)
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    let _handshakes = handshakes
+        .acquire_many(HANDSHAKES as u32)
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    Ok(())
+}
 pub(super) async fn run(
     listener: TcpListener,
     shared: Arc<Shared>,
@@ -165,13 +179,10 @@ pub(super) async fn run(
         let panes = shared.panes.wait_stopped().await;
         let extensions = shared.extensions.wait_stopped().await;
         let auth = super::finish_auth(&shared.auth, &shared.files).await;
+        wait_transport_resources(&slots, &handshakes).await?;
         panes?;
         extensions?;
         auth?;
-        if slots.available_permits() != CONNECTIONS || handshakes.available_permits() != HANDSHAKES
-        {
-            return Err(Error::ShutdownIncomplete);
-        }
         if shared.clients.status() == Status::Fault {
             return Err(Error::Persistence);
         }
@@ -180,5 +191,58 @@ pub(super) async fn run(
     match tokio::time::timeout(DRAIN_TIMEOUT, &mut drain).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) | Err(_) => Err(Error::ShutdownIncomplete),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained() {
+        let slots = Arc::new(Semaphore::new(CONNECTIONS));
+        let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let socket = accept(&listener, slots.clone()).await.unwrap();
+        let clients = crate::runtime::lifecycle::Clients::new();
+        clients.drained().await;
+        assert_eq!(slots.available_permits(), CONNECTIONS - 1);
+        let handshake = handshakes.clone().acquire_owned().await.unwrap();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let mut draining = tokio::spawn({
+            let slots = slots.clone();
+            let handshakes = handshakes.clone();
+            async move {
+                entered.send(()).unwrap();
+                wait_transport_resources(&slots, &handshakes).await
+            }
+        });
+        ready.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut draining)
+                .await
+                .is_err(),
+            "shutdown returned before the actual TCP resource dropped"
+        );
+        drop(socket);
+        drop(client);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut draining)
+                .await
+                .is_err(),
+            "shutdown returned before the handshake resource dropped"
+        );
+        drop(handshake);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), draining)
+                .await
+                .unwrap()
+                .unwrap(),
+            Ok(())
+        );
+        assert_eq!(slots.available_permits(), CONNECTIONS);
+        assert_eq!(handshakes.available_permits(), HANDSHAKES);
     }
 }

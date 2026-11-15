@@ -4,7 +4,7 @@
 親design/architecture/tasksの02-api境界と01-storeのreview済みpublic契約を継承する。新しいleafへ再分割せず、Vue editor/package/業務serviceは追加しない。既知workspaceの現在bindingを一つのRegistry fenceで捕捉し、同じwrite admissionで再検査する。current保存APIと既存WriteTicket/tracker、Host queue8/journal32へ接続し、新namespaceだけを公開する。既存controlsのwireを維持する。
 
 ## 順序とリスク
-下の依存に従って直列。rootが一次source照合/実装、別contextは独立点検だけ。T1–T4は状態・認可・protocolの重要taskcheck、T5の試験/文書はcrossへ（製品修正が出たら重要taskcheckを追加）。T5でHTTPのcanonical UUID境界を修正したため、T5も重要taskcheckを実施する。各taskの検証後にlocal commitし、途中pushしない。
+下の依存に従って直列。rootが一次source照合/実装、別contextは独立点検だけ。T1–T4は状態・認可・protocolの重要taskcheck、T5の試験/文書はcrossへ（製品修正が出たら重要taskcheckを追加）。T5でHTTPのcanonical UUID境界を修正したため、T5も重要taskcheckを実施する。正式test R1で接続枠解放のshutdown競合を検出したため、T5の修正差分を再点検する。各taskの検証後にlocal commitし、途中pushしない。
 
 任意root/path/cwd fallback、偽のscreen許可、初回引継ぎ/旧format/互換readerを作らない。accepted IOは捕捉したrootへ固定し、後のworkspace変更でretargetしない。保存失敗でも対象runの一時停止があり得ることとfile effectを区別する。projectの新digestを自動承認しない。失効と結果不明を未実行とみなさない。
 
@@ -33,7 +33,7 @@
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   検証: `/api/v1/extension-registrations/{read,edit,operation}`のstrict current shape、任意path/root拒否、auth/Host/Origin/query/connectionを大入力前に検査、editだけ128KiB/他8KiB・5秒/10秒維持、raw nested重複/Unicode/depth/nodes、read128KiB/result16KiB、実HTTP/WS/実Rust・Node peerの保存/再起動/承認・削除/known ID。重要taskcheck後commit。
 - [x] T5: 所有raceの結合試験・恒久smoke・契約文書を仕上げる
-  対象: 親research A6 新`tests/extension_registrations.rs`、`tests/extension_common/mod.rs`、既存`tests/extension_controls.rs`/`extension_runtime.rs`、`scripts/smoke --extensions`、結合点検で発見したcanonical workspace UUIDを守る`runtime/extensions/registration.rs`のHTTP deserialize境界、`docs/server-runtime.md`/`docs/extensions-registration.md`/`docs/extensions-host.md`、子のscoped外部smoke driver/証跡
+  対象: 親research A6 新`tests/extension_registrations.rs`、`tests/extension_common/mod.rs`、既存`tests/extension_controls.rs`/`extension_runtime.rs`、`scripts/smoke --extensions`、結合点検で発見したcanonical workspace UUIDを守る`runtime/extensions/registration.rs`のHTTP deserialize境界、正式testで検出した`runtime/transport.rs`の接続資源解放待ちと実TCP回帰、`docs/server-runtime.md`/`docs/extensions-registration.md`/`docs/extensions-host.md`、子のscoped外部smoke driver/証跡
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   検証: 保留IO/HTTP receiver drop/画面close/session失効/停止/競合と副作用・既知結果、旧management回帰、現在APIの利用手順・権限/競合/結果不明の限界、恒久--extensionsへの追加、cross、scoped外部aidev smoke、独立子review。試験/docsのみはcross、製品修正はtaskcheck追加。local commit。

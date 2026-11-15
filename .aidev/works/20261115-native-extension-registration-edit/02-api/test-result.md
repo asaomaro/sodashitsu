@@ -553,3 +553,120 @@ error: test failed, to rerun pass `-p sodashitsu-server --test extension_registr
 - 同uidでのread不可をroot hostでも強制するOS permission試験は行っていない。unreadable分類はstore固定分岐の読解に依拠する。実invalid/unsafe/競合/lock期限は実fileで検証。
 - 開始済み非中断syscall自体を止められるという保証はしない。configのCOMMITTING中の所有/cleanup/settlementは01-storeの実file gate、product owner/drainは既存blocked IO/停止試験と同じshared pool/worker/WriteTicketの接続を親で照合する。新HTTP固有の保留IOは実協調lock待機で確認。
 - OS sandbox、既存fileに対する無協調same-OS-userの完全CAS、fsync durabilityは保証外。404/切断/record消失を未実行の証拠にせず自動replayしない。
+
+## 正式test R1: 外部release smoke失敗
+
+同commit `ee892d3766d0758f4efe834b15fc4fefcbb4cfdc`、clean外部worktree/独立targetの--extensionsで、64KiB文書read後のshutdownがShutdownIncompleteになった。失敗を合格にせずcodingへ差し戻す。configのbytes/SHA92347911751e323885a7b0bab2dc8e9c46150cd0847d51108dddf620907059e2はfinallyで厳密復元済み。
+
+```text
+$ python3 external-smoke-driver.py ee892d3766d0758f4efe834b15fc4fefcbb4cfdc
+smoke: 20261115-native-extension-registration-edit/02-api
+note: 起動確認は work 全体の性質なので、記録は親 20261115-native-extension-registration-edit に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --extensions
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.10s
+
+
+running 10 tests
+only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget --- FAILED
+.........
+failures:
+
+---- only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget stdout ----
+
+thread 'only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget' (3902615) panicked at crates/server/tests/extension_registrations.rs:480:29:
+called `Result::unwrap()` on an `Err` value: ShutdownIncomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.31s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`
+smoke: fail (exit 101)
+```
+
+### 診断と修正の根拠
+
+単体release再実行は成功したが、並行する登録suiteで診断を付けて再実行すると、clientはdrainedでもTCP枠が63/64のまま停止を即断していた。diagnostic sourceはfinallyでbytes/SHA厳密復元し、外部worktree cleanを確認した。
+
+```text
+$ python3 diagnose-release-stop.py
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 27.13s
+     Running tests/extension_registrations.rs (target/release/build/sodashitsu-server/af28caf808695b61/out/extension_registrations-af28caf808695b61)
+
+running 10 tests
+STOP-DIAG extension report complete=true write=true
+STOP-DIAG extensions ShutdownIncomplete
+test stop_cancels_a_pending_registration_before_lease_reuse_and_restart_never_replays_it ... ok
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+test current_file_diagnostics_never_infer_a_repair_or_overwrite_invalid_sources ... ok
+test large_body_authentication_and_live_same_session_grant_are_checked_before_collection ... ok
+test accepted_registration_survives_an_unread_reply_and_closed_screen_until_io_finishes ... ok
+STOP-DIAG resource slots=63 handshakes=8
+
+thread 'authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries' (3915050) panicked at crates/server/tests/extension_registrations.rs:228:37:
+called `Result::unwrap()` on an `Err` value: ShutdownIncomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries ... FAILED
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... ok
+test registration_lock_deadline_settles_without_deleting_the_foreign_lock_or_replaying ... ok
+test known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running ... ok
+test real_rust_and_node_registrations_can_be_saved_replaced_restarted_and_removed ... ok
+
+failures:
+
+failures:
+    authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`
+```
+
+修正はTCP/TLS枠の返却を実際に待ち、他cleanup結果のerror伝播前にも資源待ちを行う。実TCP socketとhandshake permitを保持する回帰で、単なる観測値チェックへ戻すと失敗した。
+
+```text
+$ python3 negative-stop-resource-wait.py (fix-only rebuilt negative)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.67s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/a0091c6006182c0d/out/sodashitsu_server-a0091c6006182c0d)
+
+running 1 test
+
+thread 'runtime::transport::tests::shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained' (3923374) panicked at crates/server/src/runtime/transport.rs:218:9:
+shutdown returned before the actual TCP resource dropped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::transport::tests::shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained ... FAILED
+
+failures:
+
+failures:
+    runtime::transport::tests::shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+$ rebuilt restored positive
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.68s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/a0091c6006182c0d/out/sodashitsu_server-a0091c6006182c0d)
+
+running 1 test
+test runtime::transport::tests::shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.04s
+
+```
+
+### 正式test R1の修正後検証
+
+共通transportへ手を入れたためサーバー全体を実行し、120 passed / 0 failed / 0 skipped。新private unit43、auth/HTTP/TLS/PTY/stream/topology・拡張の実試験を含む。旧codeの無変更全体再実行ではなく、この停止修正の影響確認。生出力はstop-server-tests.txt、clippy/fmtも成功。TaskT5/cross修正R2は指摘0。正式外部smokeを修正commitで再実行する。

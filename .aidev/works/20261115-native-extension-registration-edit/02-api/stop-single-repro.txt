@@ -1,0 +1,8 @@
+    Finished `release` profile [optimized] target(s) in 0.08s
+     Running tests/extension_registrations.rs (target/release/build/sodashitsu-server/af28caf808695b61/out/extension_registrations-af28caf808695b61)
+
+running 1 test
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.03s
+

@@ -68,3 +68,9 @@
 - 背景: 02-api T5/cross通過。docs/extensions-runtime.mdという予定アンカーは存在せず、現在のdocs/server-runtime.md・extensions-host.md・extensions-registration.mdへ合わせた。
 - 決定: 子の終了smokeはcommitted外部独立targetの--extensionsだけ。全18smoke/既存Vue40/親8ACは親統合で一度実行し、子scopeだけでT7全体を完了にしない。test-resultにはOS/正式性能とread不可実OS条件、非中断syscallの結合確認範囲を明記する。
 - 影響: ドキュメントアンカーの再探索1件を記録し、02-apiのunplanned lookupsは合計3件（T3実registry/root検出1、T4workspace作成応答1、T5文書1）。本文/結果保持の有界性は予算であり実PSS上限と扱わない。
+
+## D14: clientの登録消失と実TCP資源の返却を区別して待つ
+- 背景: 正式test R1の外部release smokeがShutdownIncompleteで失敗。失敗をtest-resultに生記録してcodingへ差し戻した。排他診断でclient registryがdrainedでもTCP枠63/64が残っていたことを確認。診断sourceはbytes/SHA復元し外部worktree clean。
+- 決定: transport cleanupはTCP/TLS全permit返却をacquire_manyで待つ。pane/extension/authのcleanup結果を収集した後、そのerror伝播前にも資源待ちを行い、Shared/state leaseを実解放まで保持する。既存10秒manager deadlineと独立cleanupの所有は維持する。
+- 影響: 実TCP SocketIoとhandshake permitを保持する回帰を追加。旧瞬間counterチェックだけへ戻す実build負対照は指定assert失敗、source bytes/SHA厳密復元、再build正対照成功。共通transport変更でserver全120件/clippy/fmtを確認。T5/crossの修正R2指摘0。根本原因と修正は同じowner/終了scopeに含め、回数上限はresetしない。
+- 探索: transport/WS/client guardの実Drop順と終了経路の一次codeを追加確認したためunplanned lookupを1件加算し、02-api合計4件とする。

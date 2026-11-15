@@ -1,0 +1,31 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 27.13s
+     Running tests/extension_registrations.rs (target/release/build/sodashitsu-server/af28caf808695b61/out/extension_registrations-af28caf808695b61)
+
+running 10 tests
+STOP-DIAG extension report complete=true write=true
+STOP-DIAG extensions ShutdownIncomplete
+test stop_cancels_a_pending_registration_before_lease_reuse_and_restart_never_replays_it ... ok
+test only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget ... ok
+test current_file_diagnostics_never_infer_a_repair_or_overwrite_invalid_sources ... ok
+test large_body_authentication_and_live_same_session_grant_are_checked_before_collection ... ok
+test accepted_registration_survives_an_unread_reply_and_closed_screen_until_io_finishes ... ok
+STOP-DIAG resource slots=63 handshakes=8
+
+thread 'authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries' (3915050) panicked at crates/server/tests/extension_registrations.rs:228:37:
+called `Result::unwrap()` on an `Err` value: ShutdownIncomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries ... FAILED
+test raw_current_json_and_target_shapes_are_rejected_without_saving ... ok
+test registration_lock_deadline_settles_without_deleting_the_foreign_lock_or_replaying ... ok
+test known_project_targets_need_approval_after_content_changes_and_keep_other_roots_running ... ok
+test real_rust_and_node_registrations_can_be_saved_replaced_restarted_and_removed ... ok
+
+failures:
+
+failures:
+    authenticated_current_read_edit_conflicts_and_restart_preserve_other_entries
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`
