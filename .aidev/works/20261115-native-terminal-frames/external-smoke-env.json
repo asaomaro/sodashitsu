@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-frames-external-hw6_lnvg/worktree",
+  "product_head": "43775345e03257ab063f7e85dc268781f24ddba1",
+  "config_original_sha256": "40ddaaf686749b08d25cfcde05723eeb9605c2c632918d459d836cb2358612f1",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 3,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "40ddaaf686749b08d25cfcde05723eeb9605c2c632918d459d836cb2358612f1"
+}

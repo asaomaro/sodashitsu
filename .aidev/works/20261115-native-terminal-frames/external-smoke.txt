@@ -1,0 +1,8 @@
+smoke: 20261115-native-terminal-frames
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+smoke: pass (exit 0, 3 本)

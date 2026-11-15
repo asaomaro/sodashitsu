@@ -13,13 +13,24 @@
 - AC1: pass — UUID16bytes/全byte値/BOM/Unicode/寸法とborrow pointerを検証。
 - AC2: pass — 全header切詰めとmagic/version/type/nil/UTF8/zero寸法、input/output/snapshotのexact4MiB/overを正負試験。
 - AC3: pass — native CLI file/hexとerror区分、IO/usage/16MiB共有境界、debug lineの通常診断、旧compat別名の拒否を検証。
-- AC4: pending — cross、committed外部auth/domain/frame smoke、fresh finalはT3で実施。
+- AC4: pass — cross/fresh final指摘0、committed4377534の外部auth/domain/frame release smoke成功、local task commit済み。親T2は部分完了として次cleanupへ継続。
 
 ## 失敗の証跡
 このラウンドで試験失敗や不具合指摘は発生していない。T1独立taskcheck指摘0。
 
 ## 起動確認（smoke）
-committed外部worktreeで実施予定。
+```text
+smoke: 20261115-native-terminal-frames
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-frames-external-hw6_lnvg/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+smoke: pass (exit 0, 3 本)
+```
+
+HEAD/worktree/config exact bytes復旧hashはexternal-smoke-env.json。
 
 ## 未検証の穴
 JSON/UTF16/ECMA/extension/host lineの旧処理は次leaf、共通旧fixture/索引とterminal/xterm処理は親T3で削除する。現在の受入はnative auth/domain/frameのみ。WebSocket/Vue/実PTY/完全なCLIと正式性能は未完了で親が担当。稼働環境/実state不変更。

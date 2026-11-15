@@ -26,10 +26,10 @@ JSON/UTF16/ECMAScript・拡張config/approval/controller等（親T2の次leaf）
 root実装/一次調査、full/autonomous aidev、重要taskcheck/cross/fresh final、task別local commit、pushは最後。稼働環境・元repo・実state不変更。十数fileのleafで処理、全機能/性能完了は親の受入まで未完了。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: native input/output/snapshotのencode/decodeでUUID・byte列・Unicode/BOM・寸法を正確に保持し、有効値を借用する。
-- [ ] AC2: current version/ID/header/type/寸法/UTF8/容量の境界正負試験が通り、Node TextDecoder再現・旧frame分岐を含まない。
-- [ ] AC3: CLIのnative frame file/hex診断と不正/IO/引数エラー、line診断名の変更が通り、旧比較テストを実行しない。
-- [ ] AC4: scoped/static/release、committed外部auth+domain+frame smoke、cross/fresh final/local着地を通し、残るJSON/extension cleanupへ継続する。
+- [x] AC1: native input/output/snapshotのencode/decodeでUUID・byte列・Unicode/BOM・寸法を正確に保持し、有効値を借用する。
+- [x] AC2: current version/ID/header/type/寸法/UTF8/容量の境界正負試験が通り、Node TextDecoder再現・旧frame分岐を含まない。
+- [x] AC3: CLIのnative frame file/hex診断と不正/IO/引数エラー、line診断名の変更が通り、旧比較テストを実行しない。
+- [x] AC4: scoped/static/release、committed外部auth+domain+frame smoke、cross/fresh final/local着地を通し、残るJSON/extension cleanupへ継続する。
 
 ## 未確定事項 / 調査
 current wire header/version/上限、UUID型/APIとconsumer、診断入力上限と共有line導線、旧fixture共通索引の扱いを調査で確定する。

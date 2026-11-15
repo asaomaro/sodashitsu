@@ -20,7 +20,7 @@ protocol defaultのnative frame正負/借用/UUID/capacityとCLI実行file/hex/e
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: root旧frame参照不在audit、static/workspace check/release、cross、local commit
-- [ ] T3: 外部起動確認・fresh final・local着地（test/review/deliver工程）
+- [x] T3: 外部起動確認・fresh final・local着地（test/review/deliver工程）
       対象: 現work test-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3, AC4
