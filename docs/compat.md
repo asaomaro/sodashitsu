@@ -162,7 +162,7 @@ writeは`WriteOutcome`のFinished/Cancelled/TimedOut/CommitInProgressを確認�
 
 ### JSON値と応答の境界
 
-[native JSON](native-json.md)と[native RPC](extensions-rpc.md)を参照してください。旧json_values共通moduleの物理撤去とconfig/承認/保存/起動は後続整理です。
+[native JSON](native-json.md)と[native RPC](extensions-rpc.md)を参照してください。旧json_values共通module/featureとryu-js、専用oracleは撤去済みです。config/承認/保存/起動とraw_jsonは後続整理です。
 
 ### 拡張ホストのcontroller（opt-in / Linux）
 

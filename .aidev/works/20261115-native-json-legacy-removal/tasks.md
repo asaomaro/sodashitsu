@@ -11,7 +11,7 @@ raw_json/float_roundtrip/標準JSON/frames/RPCは残す。代替API/aliasなし�
       依存: なし
       AC: AC1, AC2
       点検: 公開API/依存削除の重要taskcheck、root全consumer監査、native25試験/workspace compiler、local commit
-- [ ] T2: current資料と親進捗を同期
+- [x] T2: current資料と親進捗を同期
       対象: research A4、docs/native-json.md/extensions-rpc.md/compat.md/migration/progress.md、親native-sodashitsu tasks、現work証跡
       依存: T1
       AC: AC1, AC2
