@@ -21,9 +21,9 @@ native registrationを使う恒久的trust core、標準SHA256フィンガープ
 - F5: full/autonomous aidev、root実装、重要taskcheck/cross/fresh final/外部committed smoke、task別local commit、途中pushなし、実state/稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: scope/root/登録全fieldのfingerprintとnative instance keyを検証し、変更後内容が承認済みと判定されず、旧型/hash/date依存がない。
-- [ ] AC2: native current保存の正負、approve/deny/revoke/revoke-approved-only/previous/数値時刻/重複/予算/immutable/元値保全が試験で通る。
-- [ ] AC3: production trust core・全consumer compiler/static・外部native smoke・独立review/local着地を通し、旧利用側の未接続を明記して直接切替へ継続する。
+- [x] AC1: scope/root/登録全fieldのfingerprintとnative instance keyを検証し、変更後内容が承認済みと判定されず、旧型/hash/date依存がない。
+- [x] AC2: native current保存の正負、approve/deny/revoke/revoke-approved-only/previous/数値時刻/重複/予算/immutable/元値保全が試験で通る。
+- [x] AC3: production trust core・全consumer compiler/static・外部native smoke・独立review/local着地を通し、旧利用側の未接続を明記して直接切替へ継続する。
 
 ## 調査事項
 旧lookup/変更計画の通常用途と欠点、新registrationのprivate型/全fieldのcanonical値、Store/controller切替のconsumer、所有・上限・権限との境界をroot確認する。UI変更なし。

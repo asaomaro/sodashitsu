@@ -16,7 +16,7 @@ root直列、native登録を使う恒久的pure coreの小leaf、subtask不要�
       依存: T1
       AC: AC1, AC2, AC3
       点検: root旧型/reader依存不在audit、trust-only production/static、cross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現worktest-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2, AC3
