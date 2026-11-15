@@ -16,7 +16,7 @@ raw_json/float_roundtrip/標準JSON/frames/RPCは残す。代替API/aliasなし�
       依存: T1
       AC: AC1, AC2
       点検: clippy/fmtとcross、local commit
-- [ ] T3: 外部smoke・fresh final・local着地（test/review/deliver）
+- [x] T3: 外部smoke・fresh final・local着地（test/review/deliver）
       対象: 現work test-result/review/state/metrics、committed外部worktree
       依存: T2
       AC: AC1, AC2

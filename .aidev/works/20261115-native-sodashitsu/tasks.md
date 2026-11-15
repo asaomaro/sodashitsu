@@ -21,7 +21,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T1
       AC: AC2, AC4, AC6, AC7, AC8, AC9, AC16, AC17
       点検: UTF16/ECMA/locale/Legacy adapter除去、current envelope/entry/承認・scope/limitsを重要点検
-      進捗: native-terminal-framesでbinary frameをc6ca71cへ置換、12試験/外部auth+domain+frames smoke/fresh final通過。native-extension-streamsで行/ログを0d9a86cのnative UTF8/byteへ置換、35試験/外部5入口smoke/fresh final通過。native-json-valuesで標準Valueの有界coreをb56a08aに追加、8試験/外部6入口smoke/fresh final通過。request/reply/controllerは67ab0cdで標準Valueへ切替、native9/RPC-controller68試験とRust/Node隔離peer4種成功。RPC外部7入口smoke/fresh final通過、旧ECMA正規化module/feature/ryu-jsと専用oracleを5764003で撤去、native25試験/全consumer compile成功（外部smoke/final進行中）。configのconsumer切替とraw_json削除は未完了
+      進捗: native-terminal-framesでbinary frameをc6ca71cへ置換、12試験/外部auth+domain+frames smoke/fresh final通過。native-extension-streamsで行/ログを0d9a86cのnative UTF8/byteへ置換、35試験/外部5入口smoke/fresh final通過。native-json-valuesで標準Valueの有界coreをb56a08aに追加、8試験/外部6入口smoke/fresh final通過。request/reply/controllerは67ab0cdで標準Valueへ切替、native9/RPC-controller68試験とRust/Node隔離peer4種成功。RPC外部7入口smoke/fresh final通過、旧ECMA正規化module/feature/ryu-jsと専用oracleを5764003で撤去、native25試験/全consumer compile/外部7入口smoke/fresh final通過。configのconsumer切替とraw_json削除は未完了
 - [ ] T3: native terminalへ整理し旧互換検証基盤を全解除する（N0c）
       対象: crates/terminal、owned alacritty/vte、tools/compatと全consumer、smoke/docs
       依存: T2

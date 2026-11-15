@@ -18,8 +18,8 @@ protocol json_values専用module/公開feature/ryu-js依存、専用2試験と�
 - F3: full/autonomous aidev、task別local commit、重要taskcheck/cross/fresh finalと外部committed smoke。途中pushなし、稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: 旧module/feature/専用試験/専用fixture/ryu-js依存がcurrent sourceからなく、残る旧処理の範囲が明記される。
-- [ ] AC2: native JSON/frames/RPC試験と全consumer compiler/static、外部native smoke、独立reviewが成功する。
+- [x] AC1: 旧module/feature/専用試験/専用fixture/ryu-js依存がcurrent sourceからなく、残る旧処理の範囲が明記される。
+- [x] AC2: native JSON/frames/RPC試験と全consumer compiler/static、外部native smoke、独立reviewが成功する。
 
 ## 未確定事項 / 調査
 全consumerとfixture/feature/依存参照をrootが照合し、raw_json等の通常機能を先に削除しない。

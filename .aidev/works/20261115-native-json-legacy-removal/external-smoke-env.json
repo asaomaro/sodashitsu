@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-json-removal-external-ypmvwy8k/worktree",
+  "product_head": "31a23122965ad20f55546dcae7e7a0bc6dd81f49",
+  "config_original_sha256": "5f05792cf17cfa211cc500b07201bfd348879b6f142a107641d60ca5848d2aee",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 7,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "5f05792cf17cfa211cc500b07201bfd348879b6f142a107641d60ca5848d2aee"
+}
