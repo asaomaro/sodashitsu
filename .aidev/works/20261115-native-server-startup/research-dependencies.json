@@ -1,0 +1,62 @@
+{
+  "purpose": "root-read primary registry source; isolated probe, product dependencies not changed yet",
+  "crates": [
+    {
+      "crate": "axum",
+      "version": "0.8.9",
+      "license": "MIT",
+      "rustVersion": "1.80",
+      "archiveSha256": "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90",
+      "rootReadFiles": {
+        "Cargo.toml": "ed35dc0f840f27c8b953d9789fff678c0f5b2f10229c8f50d70a1a5857bdd83f",
+        "src/serve/mod.rs": "063ccc352890e97c82d497b32888cf261921bb99687240120643d1d85c59324a",
+        "src/extract/ws.rs": "1d2145ee8500333c511bbb43ba470f05e0dc65d6be411c0d42bb3bf507d0fdc5"
+      }
+    },
+    {
+      "crate": "hyper",
+      "version": "1.12.0",
+      "license": "MIT",
+      "rustVersion": "1.63",
+      "archiveSha256": "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c",
+      "rootReadFiles": {
+        "Cargo.toml": "dda7caddb7df155f479d2bd4764f201c57311f04969a0e7c893362765857161a",
+        "src/server/conn/http1.rs": "6f84d0e780f49dc8745b9e54125edf1360b1ec54cada21c0a238e5098decf162"
+      }
+    },
+    {
+      "crate": "hyper-util",
+      "version": "0.1.21",
+      "license": "MIT",
+      "rustVersion": "1.85",
+      "archiveSha256": "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff",
+      "rootReadFiles": {
+        "Cargo.toml": "be68258b960525839b23a699362c550c7c5e73934cabd9dfe1b2a3fdebb37a2e",
+        "src/service/glue.rs": "e79b4226013d4b3eaaadaa72b2dc7dc264cd8f5b2267d907a19f4f0e1c1538f0"
+      }
+    },
+    {
+      "crate": "reqwest",
+      "version": "0.13.5",
+      "license": "MIT OR Apache-2.0",
+      "rustVersion": "1.85.0",
+      "archiveSha256": "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029",
+      "rootReadFiles": {
+        "Cargo.toml": "ab36603e15fa21c4fe1f4e9810245dcb06499cdcf6e6b07296e5d2a3c25c69a1",
+        "src/async_impl/client.rs": "5b7e2556d122a75cd8d3ef62a33d45e430c8eff229a33bc3f53fc7e9af2d97de",
+        "src/async_impl/response.rs": "ab12ec2046e4037e0ba370279362c9a8bbc7bcd5f8b08cfff43c86c28e40eaee"
+      }
+    },
+    {
+      "crate": "tokio-tungstenite",
+      "version": "0.29.0",
+      "license": "MIT",
+      "rustVersion": "1.63",
+      "archiveSha256": "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c",
+      "rootReadFiles": {
+        "Cargo.toml": "d106f02523cb6ae0247cc5938369b58e039ae67e8e8ff98e1a7ee2804793662a",
+        "src/lib.rs": "33ad167c6de78cc76f010bffe33f4f8bd254ce843136763be959384031cfb33f"
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.66s
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/94e8490714659d58/out/runtime-94e8490714659d58)
+
+running 6 tests
+test host_origin_method_body_and_schema_are_rejected ... FAILED
+test duplicate_owner_and_drop_keep_normal_process_ownership ... FAILED
+test native_uuid_restart_and_offline_credential_rotation ... FAILED
+test real_http_ws_logout_and_private_native_state ... FAILED
+test pending_and_active_websockets_share_the_finite_client_limit ... FAILED
+test invalid_current_files_permissions_and_symlinks_are_never_repaired ... FAILED
+
+failures:
+
+---- host_origin_method_body_and_schema_are_rejected stdout ----
+
+thread 'host_origin_method_body_and_schema_are_rejected' (992068) panicked at crates/server/tests/runtime.rs:143:76:
+called `Result::unwrap()` on an `Err` value: Internal
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- duplicate_owner_and_drop_keep_normal_process_ownership stdout ----
+
+thread 'duplicate_owner_and_drop_keep_normal_process_ownership' (992067) panicked at crates/server/tests/runtime.rs:107:71:
+called `Result::unwrap()` on an `Err` value: Internal
+
+---- native_uuid_restart_and_offline_credential_rotation stdout ----
+
+thread 'native_uuid_restart_and_offline_credential_rotation' (992070) panicked at crates/server/tests/runtime.rs:90:54:
+called `Result::unwrap()` on an `Err` value: Internal
+
+---- real_http_ws_logout_and_private_native_state stdout ----
+
+thread 'real_http_ws_logout_and_private_native_state' (992072) panicked at crates/server/tests/runtime.rs:54:76:
+called `Result::unwrap()` on an `Err` value: Internal
+
+---- pending_and_active_websockets_share_the_finite_client_limit stdout ----
+
+thread 'pending_and_active_websockets_share_the_finite_client_limit' (992071) panicked at crates/server/tests/runtime.rs:163:76:
+called `Result::unwrap()` on an `Err` value: Internal
+
+---- invalid_current_files_permissions_and_symlinks_are_never_repaired stdout ----
+
+thread 'invalid_current_files_permissions_and_symlinks_are_never_repaired' (992069) panicked at crates/server/tests/runtime.rs:132:71:
+called `Result::unwrap()` on an `Err` value: Internal
+
+
+failures:
+    duplicate_owner_and_drop_keep_normal_process_ownership
+    host_origin_method_body_and_schema_are_rejected
+    invalid_current_files_permissions_and_symlinks_are_never_repaired
+    native_uuid_restart_and_offline_credential_rotation
+    pending_and_active_websockets_share_the_finite_client_limit
+    real_http_ws_logout_and_private_native_state
+
+test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test runtime`

@@ -47,6 +47,18 @@ struct View<'a> {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionDocument(Snapshot);
+impl Serialize for SessionDocument {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        View {
+            schema_version: 1,
+            snapshot: &self.0,
+        }
+        .serialize(serializer)
+    }
+}
 impl SessionDocument {
     pub fn new(snapshot: Snapshot) -> Result<Self> {
         validate::snapshot(&snapshot)?;

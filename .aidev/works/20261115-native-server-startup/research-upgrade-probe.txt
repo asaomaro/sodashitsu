@@ -1,0 +1,13 @@
+   Compiling soda-native-http-probe v0.0.0 (/tmp/soda-native-http-probe-02899s2i)
+warning: unused dependency `reqwest`
+ --> Cargo.toml:9:1
+  |
+9 | reqwest={version="=0.13.5",default-features=false,features=["json"]}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `reqwest`
+warning: `soda-native-http-probe` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.36s
+     Running `/tmp/soda-native-http-probe-02899s2i/target/debug/soda-native-http-probe`
+Error: Protocol(MissingConnectionUpgradeHeader)

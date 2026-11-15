@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub struct Options {
     pub cookie_name: CookieName,
 }
+
 pub enum Command {
     Initialize,
     EnsureToken,
@@ -65,6 +66,11 @@ pub(crate) struct Request {
     pub reply: oneshot::Sender<Result<Reply>>,
     pub _permit: OwnedSemaphorePermit,
 }
+#[derive(Default)]
+struct WorkerJoin {
+    task: Option<tokio::task::JoinHandle<()>>,
+    outcome: Option<Result<()>>,
+}
 struct Inner {
     sender: mpsc::Sender<Request>,
     shared: Arc<Shared>,
@@ -72,6 +78,7 @@ struct Inner {
     env: Arc<dyn Environment>,
     cookies: CookieName,
     sink: Arc<dyn RevocationSink>,
+    worker: tokio::sync::Mutex<WorkerJoin>,
 }
 #[derive(Clone)]
 pub struct AuthService(Arc<Inner>);
@@ -111,9 +118,31 @@ impl AuthService {
             env: env.clone(),
             cookies: options.cookie_name,
             sink: sink.clone(),
+            worker: tokio::sync::Mutex::new(WorkerJoin::default()),
         }));
-        runtime.spawn(worker::run(receiver, shared, storage, sink, env));
+        let task = runtime.spawn(worker::run(receiver, shared, storage, sink, env));
+        handle
+            .0
+            .worker
+            .try_lock()
+            .expect("unpublished worker handle")
+            .task = Some(task);
         Ok(handle)
+    }
+    /// Join the worker after shutdown, including its owned storage and guard Drop.
+    /// Cancelling a waiter leaves the join handle available to the next waiter.
+    pub async fn wait_stopped(&self) -> Result<()> {
+        let mut worker = self.0.worker.lock().await;
+        if let Some(task) = worker.task.as_mut() {
+            let result = task.await;
+            worker.task.take();
+            worker.outcome = Some(result.map_err(|_| Error::Internal));
+        }
+        worker.outcome.unwrap_or(Err(Error::Internal))?;
+        if self.health() != Health::Stopped {
+            return Err(Error::Internal);
+        }
+        Ok(())
     }
     pub fn submit(&self, command: Command) -> Result<Operation> {
         let permit = self
@@ -225,5 +254,48 @@ impl AuthService {
             .lock()
             .map(|s| s.data.clone())
             .map_err(|_| Error::Internal)
+    }
+}
+
+#[cfg(test)]
+mod worker_join_tests {
+    use super::*;
+    struct Storage;
+    impl AuthStorage for Storage {
+        fn load(&self) -> StorageFuture<'_, Option<AuthData>> {
+            Box::pin(async { Ok(None) })
+        }
+        fn save(&self, _: AuthData) -> StorageFuture<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    #[tokio::test]
+    async fn cancelled_join_waiter_preserves_worker_and_joins_storage_drop() {
+        let storage = Arc::new(Storage);
+        let weak = Arc::downgrade(&storage);
+        let auth =
+            AuthService::start(storage, Options::default(), Arc::new(NoopRevocations)).unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), auth.wait_stopped())
+                .await
+                .is_err()
+        );
+        let mut shutdown = auth.submit(Command::Shutdown).unwrap();
+        shutdown.wait().await.unwrap();
+        auth.wait_stopped().await.unwrap();
+        auth.wait_stopped().await.unwrap();
+        assert!(weak.upgrade().is_none());
+    }
+    #[tokio::test]
+    async fn aborted_cold_worker_is_not_reported_successful_by_later_joiners() {
+        let storage = Arc::new(Storage);
+        let weak = Arc::downgrade(&storage);
+        let auth =
+            AuthService::start(storage, Options::default(), Arc::new(NoopRevocations)).unwrap();
+        auth.0.worker.lock().await.task.as_ref().unwrap().abort();
+        assert_eq!(auth.wait_stopped().await, Err(Error::Internal));
+        assert_eq!(auth.wait_stopped().await, Err(Error::Internal));
+        assert!(weak.upgrade().is_none());
+        assert_eq!(auth.health(), Health::Stopped);
     }
 }

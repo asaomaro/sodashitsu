@@ -1,0 +1,210 @@
+use super::{Error, Result};
+use crate::auth::{AuthService, RevocationSink, Secret, Verifier, verifier};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::{Notify, watch};
+use uuid::Uuid;
+
+pub(super) const MAX_CLIENTS: usize = 32;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Status {
+    Running,
+    Stopping,
+    Fault,
+}
+struct Entry {
+    verifier: Verifier,
+    cancelled: watch::Sender<bool>,
+}
+struct State {
+    status: Status,
+    clients: BTreeMap<Uuid, Entry>,
+    login: Window,
+}
+pub(super) struct Clients {
+    state: Mutex<State>,
+    status: watch::Sender<Status>,
+    changed: Notify,
+}
+pub(super) struct Window {
+    since: Instant,
+    count: u32,
+}
+impl Window {
+    pub fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            count: 0,
+        }
+    }
+    pub fn take(&mut self, maximum: u32) -> bool {
+        if self.since.elapsed() >= Duration::from_secs(1) {
+            self.since = Instant::now();
+            self.count = 0;
+        }
+        if self.count >= maximum {
+            return false;
+        }
+        self.count += 1;
+        true
+    }
+}
+impl Clients {
+    pub fn new() -> Arc<Self> {
+        let (status, _) = watch::channel(Status::Running);
+        Arc::new(Self {
+            state: Mutex::new(State {
+                status: Status::Running,
+                clients: BTreeMap::new(),
+                login: Window::new(),
+            }),
+            status,
+            changed: Notify::new(),
+        })
+    }
+    pub fn status(&self) -> Status {
+        *self.status.borrow()
+    }
+    pub fn subscribe(&self) -> watch::Receiver<Status> {
+        self.status.subscribe()
+    }
+    pub fn stop(&self) {
+        self.close(Status::Stopping);
+    }
+    pub fn fault(&self) {
+        self.close(Status::Fault);
+    }
+    fn close(&self, status: Status) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.status == Status::Fault {
+            return;
+        }
+        state.status = status;
+        self.status.send_replace(status);
+        for entry in state.clients.values() {
+            entry.cancelled.send_replace(true);
+        }
+        self.changed.notify_waiters();
+    }
+    pub fn login_allowed(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.status == Status::Running && state.login.take(8)
+    }
+    pub fn register(self: &Arc<Self>, auth: &AuthService, secret: Secret) -> Result<ClientLease> {
+        let mut state = self.state.lock().map_err(|_| Error::Internal)?;
+        if state.status != Status::Running {
+            return Err(Error::Closed);
+        }
+        if state.clients.len() >= MAX_CLIENTS {
+            return Err(Error::Busy);
+        }
+        // Revocation callbacks acquire this mutex only after releasing auth state.
+        if !auth.verify_session(Some(&secret)) {
+            return Err(Error::Unauthorized);
+        }
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        if state.clients.contains_key(&id) {
+            return Err(Error::Internal);
+        }
+        let (cancelled, receiver) = watch::channel(false);
+        state.clients.insert(
+            id,
+            Entry {
+                verifier: verifier(&secret),
+                cancelled,
+            },
+        );
+        Ok(ClientLease {
+            clients: self.clone(),
+            id,
+            secret,
+            receiver,
+        })
+    }
+    pub fn count(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clients
+            .len()
+    }
+    pub async fn drained(&self) {
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.count() == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+impl RevocationSink for Clients {
+    fn revoked(&self, id: &Secret) {
+        let hash = verifier(id);
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        for entry in state
+            .clients
+            .values()
+            .filter(|entry| entry.verifier == hash)
+        {
+            entry.cancelled.send_replace(true);
+        }
+    }
+}
+pub(super) struct ClientLease {
+    clients: Arc<Clients>,
+    id: Uuid,
+    secret: Secret,
+    receiver: watch::Receiver<bool>,
+}
+impl ClientLease {
+    pub fn authorized(&self, auth: &AuthService) -> bool {
+        let state = self.clients.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.status == Status::Running
+            && !*self.receiver.borrow()
+            && state.clients.contains_key(&self.id)
+            && auth.verify_session(Some(&self.secret))
+    }
+    pub async fn cancelled(&mut self) {
+        while !*self.receiver.borrow_and_update() {
+            if self.receiver.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
+impl Drop for ClientLease {
+    fn drop(&mut self) {
+        self.clients
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clients
+            .remove(&self.id);
+        self.clients.changed.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn login_window_and_fault_remain_bounded_and_sticky() {
+        let clients = Clients::new();
+        for _ in 0..8 {
+            assert!(clients.login_allowed());
+        }
+        assert!(!clients.login_allowed());
+        clients.state.lock().unwrap().login.since = Instant::now() - Duration::from_secs(2);
+        assert!(clients.login_allowed());
+        clients.fault();
+        clients.stop();
+        assert_eq!(clients.status(), Status::Fault);
+        assert!(!clients.login_allowed());
+    }
+}

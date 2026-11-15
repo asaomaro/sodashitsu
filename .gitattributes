@@ -89,3 +89,7 @@ third_party/vte/** -text
 # Native terminal compiler/test/negative-control diagnostics remain verbatim.
 .aidev/works/20261115-native-terminal-engine/t*-*.txt -text whitespace=-blank-at-eof
 .aidev/works/20261115-native-terminal-engine/test-result.md whitespace=-blank-at-eof
+
+# Native server startup raw compiler/test/negative-control evidence.
+.aidev/works/20261115-native-server-startup/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261115-native-server-startup/test-result.md whitespace=-blank-at-eof

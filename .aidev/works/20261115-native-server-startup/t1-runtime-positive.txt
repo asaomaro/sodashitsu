@@ -1,0 +1,14 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.74s
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/94e8490714659d58/out/runtime-94e8490714659d58)
+
+running 6 tests
+test invalid_current_files_permissions_and_symlinks_are_never_repaired ... ok
+test duplicate_owner_and_drop_keep_normal_process_ownership ... ok
+test real_http_ws_logout_and_private_native_state ... ok
+test host_origin_method_body_and_schema_are_rejected ... ok
+test native_uuid_restart_and_offline_credential_rotation ... ok
+test pending_and_active_websockets_share_the_finite_client_limit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

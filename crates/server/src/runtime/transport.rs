@@ -1,0 +1,144 @@
+use super::{DRAIN_TIMEOUT, Error, Result, Shared, StopReport, lifecycle::Status};
+use crate::auth::{Command, Health};
+use hyper_util::{
+    rt::{TokioIo, TokioTimer},
+    service::TowerToHyperService,
+};
+use std::{
+    io,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    net::{TcpListener, TcpStream},
+    sync::{OwnedSemaphorePermit, Semaphore},
+    task::JoinSet,
+};
+
+const CONNECTIONS: usize = 64;
+struct SocketIo {
+    stream: TcpStream,
+    _permit: OwnedSemaphorePermit,
+}
+impl AsyncRead for SocketIo {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buffer)
+    }
+}
+impl AsyncWrite for SocketIo {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buffer)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+async fn accept(listener: &TcpListener, slots: Arc<Semaphore>) -> io::Result<SocketIo> {
+    let permit = slots
+        .acquire_owned()
+        .await
+        .map_err(|_| io::Error::other("listener closed"))?;
+    let (stream, _) = listener.accept().await?;
+    stream.set_nodelay(true)?;
+    Ok(SocketIo {
+        stream,
+        _permit: permit,
+    })
+}
+async fn connection(socket: SocketIo, shared: Arc<Shared>) {
+    let mut status = shared.clients.subscribe();
+    let service = TowerToHyperService::new(super::http::router(shared.clone()));
+    let mut builder = hyper::server::conn::http1::Builder::new();
+    builder
+        .timer(TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(5))
+        .max_header_size(16384)
+        .max_headers(64)
+        .max_buf_size(32768)
+        .keep_alive(true);
+    let connection = builder
+        .serve_connection(TokioIo::new(socket), service)
+        .with_upgrades();
+    tokio::pin!(connection);
+    let serve = async {
+        if shared.clients.status() == Status::Running {
+            tokio::select! { biased;
+                _=status.changed()=>(),
+                _=&mut connection=>return,
+            }
+        }
+        connection.as_mut().graceful_shutdown();
+        let _ = connection.await;
+    };
+    // Includes body/handler and an unresponsive reader of the response.
+    let _ = tokio::time::timeout(Duration::from_secs(20), serve).await;
+}
+pub(super) async fn run(listener: TcpListener, shared: Arc<Shared>) -> Result<StopReport> {
+    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let mut status = shared.clients.subscribe();
+    let mut connections = JoinSet::new();
+    let mut health = tokio::time::interval(Duration::from_secs(1));
+    let mut touch = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(300),
+        Duration::from_secs(300),
+    );
+    loop {
+        if shared.clients.status() != Status::Running {
+            break;
+        }
+        tokio::select! { biased;
+            _=status.changed()=>(),
+            result=connections.join_next(), if !connections.is_empty()=>{
+                if matches!(result, Some(Err(_))) { shared.clients.fault(); }
+            },
+            _=health.tick()=>{
+                if shared.auth.health() != Health::Ready { shared.clients.fault(); }
+            },
+            _=touch.tick()=>{ let _=shared.auth.submit(Command::PersistTouched); },
+            socket=accept(&listener, slots.clone())=>{
+                match socket {
+                    Ok(socket)=>{ connections.spawn(connection(socket, shared.clone())); },
+                    Err(_)=>shared.clients.fault(),
+                }
+            },
+        }
+    }
+    drop(listener);
+    let drain = async {
+        while let Some(result) = connections.join_next().await {
+            if result.is_err() {
+                shared.clients.fault();
+            }
+        }
+        shared.clients.drained().await;
+        super::finish_auth(&shared.auth, &shared.files).await?;
+        if slots.available_permits() != CONNECTIONS {
+            return Err(Error::ShutdownIncomplete);
+        }
+        if shared.clients.status() == Status::Fault {
+            return Err(Error::Persistence);
+        }
+        Ok(StopReport { complete: true })
+    };
+    match tokio::time::timeout(DRAIN_TIMEOUT, drain).await {
+        Ok(result) => result,
+        Err(_) => {
+            connections.abort_all();
+            Err(Error::ShutdownIncomplete)
+        }
+    }
+}

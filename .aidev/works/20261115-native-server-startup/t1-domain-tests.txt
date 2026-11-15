@@ -1,0 +1,34 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.80s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-domain/75feafaa1a3f9f0b/out/sodashitsu_domain-75feafaa1a3f9f0b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (target/debug/build/sodashitsu-domain/8067750f383bf243/out/session-8067750f383bf243)
+
+running 10 tests
+test dangling_and_cross_scope_references_are_rejected ... ok
+test layout_requires_exact_pane_set_and_finite_ratio ... ok
+test ids_are_globally_unique_and_non_nil ... ok
+test malformed_json_and_nul_errors_do_not_expose_input ... ok
+test multiple_workspaces_and_tabs_preserve_local_focus ... ok
+test layout_depth_boundary ... ok
+test native_creation_uuid_and_roundtrip_preserve_state ... ok
+test nullable_current_fields_are_required_even_when_empty ... ok
+test required_fields_unknown_fields_and_types_are_rejected ... ok
+test byte_text_entity_and_json_depth_limits ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+   Doc-tests sodashitsu_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

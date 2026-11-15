@@ -1,0 +1,94 @@
+   Compiling futures-core v0.3.34
+   Compiling smallvec v1.16.5
+   Compiling http v1.5.0
+   Compiling futures-task v0.3.34
+   Compiling futures-sink v0.3.34
+   Compiling slab v0.4.12
+   Compiling tower-service v0.3.3
+   Compiling percent-encoding v2.3.2
+   Compiling tower-layer v0.3.3
+   Compiling once_cell v1.21.4
+   Compiling try-lock v0.2.5
+   Compiling serde_core v1.0.229
+   Compiling httparse v1.10.1
+   Compiling zerocopy v0.8.63
+   Compiling futures-macro v0.3.34
+   Compiling generic-array v0.14.7
+   Compiling getrandom v0.3.4
+   Compiling thiserror-impl v2.0.21
+   Compiling tokio v1.54.1
+   Compiling atomic-waker v1.1.2
+   Compiling cpufeatures v0.2.17
+   Compiling httpdate v1.0.3
+   Compiling sync_wrapper v1.0.2
+   Compiling want v0.3.2
+   Compiling memchr v2.8.3
+   Compiling futures-channel v0.3.34
+   Compiling ipnet v2.12.2
+   Compiling base64 v0.23.1
+   Compiling data-encoding v2.11.1
+   Compiling tracing-core v0.1.36
+   Compiling form_urlencoded v1.2.2
+   Compiling mime v0.3.18
+   Compiling matchit v0.8.4
+   Compiling icu_normalizer v2.4.0
+   Compiling rand_core v0.9.5
+   Compiling tracing v0.1.44
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling idna_adapter v1.2.2
+   Compiling digest v0.10.7
+   Compiling idna v1.1.0
+   Compiling sha1 v0.10.7
+   Compiling http-body v1.1.0
+   Compiling http-body-util v0.1.5
+   Compiling futures-util v0.3.34
+   Compiling url v2.5.8
+   Compiling axum-core v0.5.6
+   Compiling thiserror v2.0.21
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling serde_path_to_error v0.1.20
+   Compiling uuid v1.29.2
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.9.0
+   Compiling rand v0.9.5
+   Compiling tower v0.5.3
+   Compiling hyper v1.12.0
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling tungstenite v0.29.0
+   Compiling tower-http v0.6.11
+   Compiling tokio-tungstenite v0.29.0
+   Compiling hyper-util v0.1.21
+   Compiling axum v0.8.9
+   Compiling reqwest v0.13.5
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0599]: no associated function or constant named `new_v4` found for struct `Uuid` in the current scope
+   --> crates/server/tests/runtime.rs:13:91
+    |
+ 13 |         let root = std::env::temp_dir().join(format!("soda-native-server-{}", uuid::Uuid::new_v4()));
+    |                                                                                           ^^^^^^ associated function or constant not found in `Uuid`
+    |
+note: if you're trying to build a new `Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl Uuid>::nil
+      uuid::builder::<impl Uuid>::max
+      uuid::builder::<impl Uuid>::from_fields
+      uuid::builder::<impl Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `sodashitsu-server` (test "runtime") due to 1 previous error

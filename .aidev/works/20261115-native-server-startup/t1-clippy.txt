@@ -1,0 +1,56 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Checking futures-util v0.3.34
+    Checking sync_wrapper v1.0.2
+    Checking try-lock v0.2.5
+    Checking once_cell v1.21.4
+    Checking serde v1.0.229
+    Checking thiserror v2.0.21
+    Checking futures-channel v0.3.34
+    Checking ipnet v2.12.2
+    Checking base64 v0.23.1
+    Checking form_urlencoded v1.2.2
+    Checking tokio v1.54.1
+    Checking icu_normalizer v2.4.0
+    Checking want v0.3.2
+    Checking axum-core v0.5.6
+    Checking tungstenite v0.29.0
+    Checking tracing-core v0.1.36
+    Checking idna_adapter v1.2.2
+    Checking tracing v0.1.44
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking idna v1.1.0
+    Checking url v2.5.8
+    Checking hyper v1.12.0
+    Checking tower v0.5.3
+    Checking tokio-tungstenite v0.29.0
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking tower-http v0.6.11
+    Checking hyper-util v0.1.21
+    Checking axum v0.8.9
+    Checking reqwest v0.13.5
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this `if` statement can be collapsed
+  --> crates/server/src/runtime/http.rs:50:5
+   |
+50 | /     if let Some(authority) = request.uri().authority() {
+51 | |         if authority.as_str() != shared.authority || request.uri().scheme_str() != Some("http") {
+52 | |             return false;
+53 | |         }
+54 | |     }
+   | |_____^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+   = note: `-D clippy::collapsible-if` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+   |
+50 ~     if let Some(authority) = request.uri().authority()
+51 ~         && (authority.as_str() != shared.authority || request.uri().scheme_str() != Some("http")) {
+52 |             return false;
+53 ~         }
+   |
+
+error: could not compile `sodashitsu-server` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error
