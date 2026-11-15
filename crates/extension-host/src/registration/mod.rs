@@ -1,6 +1,8 @@
 //! Native registration values. Parsing grants no permission to load or execute.
+mod edit;
 mod wire;
 pub use crate::launch::Scope;
+pub use edit::{EditError, RegistrationEdit, RegistrationEditKind};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use sodashitsu_protocol::json::{self as native, Limits};

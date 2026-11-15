@@ -1,0 +1,11 @@
+schema: 11
+slug: 02-api
+parent: 20261115-native-extension-registration-edit
+current: tasks
+approved: []
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [01-store]
+harnessRev: 197e65302d9d

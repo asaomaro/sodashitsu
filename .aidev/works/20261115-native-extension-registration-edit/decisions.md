@@ -1,0 +1,28 @@
+# 決定記録
+
+## D1: full/autonomousでbackend境界から進める
+- 背景: 利用者はaidevで全残taskを確認不要の間自律継続し、各task local commit/最後だけpushするよう明示。直前のcontrolsは27ece2cでdeliver済み。
+- 決定: 親T7の設定編集を、保存/controller/HTTP→Vue編集フォームのleafへ分割し、今回は前者をfullで扱う。ユーザー判断を要する事案は現時点でない。
+- 理由・代替案: actual保存・承認・失効の重要境界をUIと同時に大きくしない。既存current APIを保持しながら有界なproducerを先に完成させる。
+- 影響: 事実/IO/所有/認証/既存UIへの影響はresearchで確認し、20filesを超えそうならcoding前にさらに分割する。実装はroot、独立contextは点検のみ。旧形式互換や本体converterは作らない。
+
+## D2: 保存coreとcontroller/HTTPの2subtaskに分割する
+- 背景: research F4–F14で、pinned child初期化/安定read/commit直前の条件、current編集plan/store、target確定/write所有、HTTP request上限/結果journalを同時に扱うと26–32files程度を見込む。直前leafの規模超過を繰り返さない。
+- 決定: 親design/architectureで契約を固定し、tasks時点で01-store（persist/current model/store）、02-api（controller/Host/HTTP/実peer）のsubtaskへ分ける。Vue editorは別leafのまま。各子はtasks→coding→test→reviewでlocal task commit、親で結合test/fresh final/deliverを行う。
+- 理由・代替案: 保存のproducerとAPIのconsumerは高結合だが点検/試験の境界が明確。実装を別agentへ委譲せずrootが直列で行い、独立contextは点検に限定する。
+- 影響: parent/childの実装完了と全体受入を区別し、子単体で未検証の結合は親testに明記。no-compat/no-pushの利用者方針は継続する。
+
+## D3: 受理後・ticket前の拒否もHostが確定する
+- 背景: architecture doccheck R1 should1。予約したjournalからcore ticketへ移る前の既知拒否の所有が構造文書で明示されていなかった。
+- 決定: grant/target/単一write等の既知拒否はHostが同recordをrejected/effect noneへ確定し、Starting異常はunknown、queued停止はclosedとして既存の保持/guard規則を使う。
+- 影響: architectureへ最小追記。既存のcontrols所有方式と同じであり、新observerや取消による仕事の破棄は追加しない。
+
+## D4: 親T3は統合test/review/deliverで消化する
+- 背景: subtask分割した親はcodingを持たず、子review後に統合testへ戻る。
+- 決定: 親T1/T2は各子review完了でrootがチェックし、親T3は親test/review/deliver工程で消化する。子の終了smokeはscope限定・config厳密復元とし、全18本/既存Vue40は親で一度実行する。
+- 影響: 子のscopeを拡張せず、各test-resultの未結合を親で閉じる。子01の新保存は恒久--config、子02のHTTPは--extensionsへ結線し新表面の確認漏れを防ぐ。
+
+## D5: Editの大きいEntry payloadをBoxで所有する
+- 背景: T1の公開Rust値の具体化。RemoveにもEntry variantの最大固定サイズを負わせる必要はない。
+- 決定: Add/ReplaceはBox<Entry>を所有し、add/replace constructorは検証済みEntryをそのまま受ける。public kind/id/entry getterを持ち、Debugはkindだけ。ID/scopeはplanで再検査する。
+- 影響: parent designの表現を具体化。機能/scope/JSON wireは不変更。future consumerはconstructorを使い、private Entryの検証を迂回しない。

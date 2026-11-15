@@ -340,3 +340,162 @@ fn canonical_default_expansion_is_bounded_even_for_valid_input_shape() {
         Error::Limit
     );
 }
+
+#[test]
+fn current_edit_plans_preserve_other_entries_order_and_original_document() {
+    let first = entry(raw()).unwrap();
+    let node = entry(json!({"id":"js","execution":{"kind":"javascript","script":program(),"args":["$(literal)","日本語🦀"]},"allow":["script-html"]})).unwrap();
+    let empty = Document::empty();
+    assert_eq!(
+        empty.to_value(),
+        json!({"schema_version":1,"extensions":[]})
+    );
+    let one = empty
+        .plan_edit(Scope::User, &RegistrationEdit::add(first.clone()))
+        .unwrap();
+    let two = one
+        .plan_edit(Scope::User, &RegistrationEdit::add(node.clone()))
+        .unwrap();
+    let before = two.to_json().unwrap();
+    let mut replacement = raw();
+    replacement["description"] = json!("日".repeat(200));
+    replacement["main_view"] = json!({"title":"🦀".repeat(80),"display":"Main"});
+    replacement["views"] =
+        json!([{"id":"details","title":"内容","placements":["right","band-top"]}]);
+    let replacement = entry(replacement).unwrap();
+    let replaced = two
+        .plan_edit(
+            Scope::User,
+            &RegistrationEdit::replace("demo", replacement.clone()),
+        )
+        .unwrap();
+    assert_eq!(replaced.entries(), &[replacement.clone(), node.clone()]);
+    assert_eq!(two.to_json().unwrap(), before);
+    assert_eq!(doc(replaced.to_value(), Scope::User).unwrap(), replaced);
+    assert_eq!(
+        replaced
+            .plan_edit(Scope::User, &RegistrationEdit::replace("demo", replacement))
+            .unwrap(),
+        replaced
+    );
+    let removed = replaced
+        .plan_edit(Scope::User, &RegistrationEdit::remove("demo"))
+        .unwrap();
+    assert_eq!(removed.entries(), &[node]);
+    assert_eq!(
+        removed
+            .plan_edit(Scope::User, &RegistrationEdit::remove("js"))
+            .unwrap(),
+        empty
+    );
+    assert_eq!(one.entries(), &[first]);
+}
+#[test]
+fn current_edit_conflicts_and_mismatched_identifiers_do_not_mutate_truth() {
+    let current = Document::empty()
+        .plan_edit(Scope::User, &RegistrationEdit::add(entry(raw()).unwrap()))
+        .unwrap();
+    let before = current.to_json().unwrap();
+    let mut other = raw();
+    other["id"] = json!("other");
+    for (edit, expected) in [
+        (
+            RegistrationEdit::add(entry(raw()).unwrap()),
+            EditError::EntryExists,
+        ),
+        (
+            RegistrationEdit::replace(
+                "missing",
+                entry({
+                    let mut v = raw();
+                    v["id"] = json!("missing");
+                    v
+                })
+                .unwrap(),
+            ),
+            EditError::EntryMissing,
+        ),
+        (RegistrationEdit::remove("missing"), EditError::EntryMissing),
+        (
+            RegistrationEdit::replace("demo", entry(other).unwrap()),
+            EditError::InvalidInput,
+        ),
+        (
+            RegistrationEdit::remove("../PRIVATE_EDIT_SECRET"),
+            EditError::InvalidInput,
+        ),
+    ] {
+        assert!(!format!("{edit:?}").contains("PRIVATE_EDIT_SECRET"));
+        assert_eq!(current.plan_edit(Scope::User, &edit).unwrap_err(), expected);
+        assert_eq!(current.to_json().unwrap(), before);
+    }
+}
+#[test]
+fn current_edit_scopes_cannot_mix_and_valid_project_documents_roundtrip() {
+    let user = entry(raw()).unwrap();
+    let project = Entry::from_value(raw(), Scope::Project).unwrap();
+    let empty = Document::empty();
+    assert_eq!(
+        empty
+            .plan_edit(Scope::Project, &RegistrationEdit::add(user.clone()))
+            .unwrap_err(),
+        EditError::Scope
+    );
+    let user_doc = empty
+        .plan_edit(Scope::User, &RegistrationEdit::add(user))
+        .unwrap();
+    assert_eq!(
+        user_doc
+            .plan_edit(
+                Scope::Project,
+                &RegistrationEdit::replace("demo", project.clone())
+            )
+            .unwrap_err(),
+        EditError::Scope
+    );
+    let project_doc = empty
+        .plan_edit(Scope::Project, &RegistrationEdit::add(project))
+        .unwrap();
+    assert_eq!(
+        doc(project_doc.to_value(), Scope::Project).unwrap(),
+        project_doc
+    );
+    assert_eq!(
+        project_doc
+            .plan_edit(Scope::User, &RegistrationEdit::remove("demo"))
+            .unwrap_err(),
+        EditError::Scope
+    );
+}
+#[test]
+fn current_edit_checks_whole_document_entry_count_and_canonical_byte_budget() {
+    let mut full = Document::empty();
+    for index in 0..ENTRIES_MAX {
+        let mut value = raw();
+        value["id"] = json!(format!("e{index}"));
+        full = full
+            .plan_edit(Scope::User, &RegistrationEdit::add(entry(value).unwrap()))
+            .unwrap();
+    }
+    assert_eq!(
+        full.plan_edit(Scope::User, &RegistrationEdit::add(entry(raw()).unwrap()))
+            .unwrap_err(),
+        EditError::Limit
+    );
+    let mut heavy = raw();
+    heavy["execution"]["args"] = json!(vec!["x".repeat(ARG_BYTES); 4]);
+    let first = Document::empty()
+        .plan_edit(
+            Scope::User,
+            &RegistrationEdit::add(entry(heavy.clone()).unwrap()),
+        )
+        .unwrap();
+    heavy["id"] = json!("second");
+    assert_eq!(
+        first
+            .plan_edit(Scope::User, &RegistrationEdit::add(entry(heavy).unwrap()))
+            .unwrap_err(),
+        EditError::Limit
+    );
+    assert_eq!(first.entries().len(), 1);
+}
