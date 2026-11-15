@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+mod client;
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::{FRAME_VERSION, Frame, decode_frame};
 use std::{
@@ -10,7 +11,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url http://LOOPBACK:PORT\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -105,6 +106,12 @@ fn inspect(bytes: &[u8]) -> Result<Value, Failure> {
 
 fn run() -> Result<(), Failure> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|arg| arg == "login" || arg == "session" || arg == "state" || arg == "logout")
+    {
+        return client::run(&args);
+    }
     let mut stdout = io::stdout().lock();
     if args.len() == 1 && args[0] == "--help" {
         writeln!(stdout, "{USAGE}").map_err(Failure::io)?;

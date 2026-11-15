@@ -15,3 +15,8 @@
 - 背景: 初回runtime6試験がstartup Internalで失敗。rootがwith_limit本文を開き直し、current APIは1..=2を受理することを確認。researchでsignatureだけを拾いlimit4を仮定したのが誤り。
 - 決定: new runtimeのpoolを2に訂正し、既存primitivesの上限を広げない。Tokio blocking上限4は別の実行executor予算として維持。
 - 影響: unplanned_lookups=2。designを実物へ訂正、startup回帰の正対照後にこの1行だけlimit4へ戻す負対照/復元を行う。初回失敗rawを保持。
+
+## D4: CLI secretのcanonical検査とmanager失敗後のwaitを修正
+- 背景: T2 R1で43文字alphabetだけでは非zero padding bitsを受理する点を指摘。rootはbinary結線中にServerHandle.waitがJoinError時にcompleted handleを残し、二度目waitでpanicする点も確認。
+- 決定: clientはbase64url厳密decode32bytes/再encode一致を検査（既存base64 0.22.1を直接使用）。envは通信前exit2、Set-Cookieは不正responseとしてexit1。ServerHandleはawait前にtakeせず、completion後はJoinErrorでもtakeして二度目をClosedにする。
+- 影響: T2のproducer runtime/mod.rsと専用unitを追加、unplanned_lookups=3。両方fix-only負対照101/exact復元/再build正対照0。重要T2再点検に修正差分を含める。

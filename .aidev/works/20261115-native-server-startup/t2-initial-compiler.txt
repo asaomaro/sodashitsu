@@ -1,0 +1,7 @@
+    Checking tower v0.5.3
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking hyper-util v0.1.21
+    Checking tokio-tungstenite v0.29.0
+    Checking axum v0.8.9
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.10s

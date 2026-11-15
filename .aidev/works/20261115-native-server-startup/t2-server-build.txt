@@ -1,0 +1,19 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling sync_wrapper v1.0.2
+   Compiling futures-util v0.3.34
+   Compiling tokio v1.54.1
+   Compiling thiserror v2.0.21
+   Compiling serde v1.0.229
+   Compiling axum-core v0.5.6
+   Compiling tungstenite v0.29.0
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tokio-tungstenite v0.29.0
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling hyper-util v0.1.21
+   Compiling axum v0.8.9
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.47s

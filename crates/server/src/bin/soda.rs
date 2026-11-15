@@ -1,0 +1,160 @@
+use sodashitsu_server::runtime::{Config, Error, Server};
+use std::{
+    ffi::OsString,
+    io::{self, Write},
+    net::SocketAddr,
+    path::PathBuf,
+    process::ExitCode,
+    time::Duration,
+};
+
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen LOOPBACK_IP:PORT]\n       soda token reset --state-dir ABS\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TUI and TLS/LAN are not implemented yet.";
+enum Action {
+    Serve(Config),
+    Reset(PathBuf),
+    Help,
+}
+fn parse(args: &[OsString]) -> Result<Action, ()> {
+    if args == [OsString::from("--help")] {
+        return Ok(Action::Help);
+    }
+    let (serve, rest) = match args {
+        [command, rest @ ..] if command == "serve" => (true, rest),
+        [command, reset, rest @ ..] if command == "token" && reset == "reset" => (false, rest),
+        _ => return Err(()),
+    };
+    let mut directory = None;
+    let mut listen = None;
+    let mut rest = rest.iter();
+    while let Some(flag) = rest.next() {
+        let value = rest.next().ok_or(())?;
+        if flag == "--state-dir" && directory.is_none() {
+            directory = Some(PathBuf::from(value));
+        } else if serve && flag == "--listen" && listen.is_none() {
+            let address = value
+                .to_str()
+                .ok_or(())?
+                .parse::<SocketAddr>()
+                .map_err(|_| ())?;
+            if !address.ip().is_loopback() {
+                return Err(());
+            }
+            listen = Some(address);
+        } else {
+            return Err(());
+        }
+    }
+    let directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
+    Ok(if serve {
+        Action::Serve(Config {
+            state_dir: directory,
+            listen: listen.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()),
+        })
+    } else {
+        Action::Reset(directory)
+    })
+}
+#[cfg(unix)]
+struct Signals {
+    interrupt: tokio::signal::unix::Signal,
+    terminate: tokio::signal::unix::Signal,
+}
+#[cfg(unix)]
+impl Signals {
+    fn new() -> Result<Self, Error> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(Self {
+            interrupt: signal(SignalKind::interrupt()).map_err(|_| Error::Internal)?,
+            terminate: signal(SignalKind::terminate()).map_err(|_| Error::Internal)?,
+        })
+    }
+    async fn wait(&mut self) {
+        tokio::select! { _=self.interrupt.recv()=>(), _=self.terminate.recv()=>() }
+    }
+}
+#[cfg(not(unix))]
+struct Signals;
+#[cfg(not(unix))]
+impl Signals {
+    fn new() -> Result<Self, Error> {
+        Ok(Self)
+    }
+    async fn wait(&mut self) {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+async fn run(action: Action) -> Result<(), Error> {
+    let mut signals = Signals::new()?;
+    match action {
+        Action::Serve(config) => {
+            let mut server = Server::start(config).await?;
+            tokio::select! { biased;
+                _=signals.wait()=>{server.shutdown().await?;},
+                result=async {
+                    if let Some(token)=server.take_initial_token() {
+                        writeln!(io::stderr().lock(),"{}",serde_json::json!({"event":"token_created","token":token.expose()})).map_err(|_| Error::Internal)?;
+                        io::stderr().flush().map_err(|_| Error::Internal)?;
+                    }
+                    writeln!(io::stdout().lock(),"{}",serde_json::json!({"event":"ready","api_version":1,"url":server.url()})).map_err(|_| Error::Internal)?;
+                    io::stdout().flush().map_err(|_| Error::Internal)?;
+                    server.wait().await.map(|_| ())
+                }=>{ result?; },
+            }
+            Ok(())
+        }
+        Action::Reset(directory) => {
+            let token = Server::reset_token(directory).await?;
+            writeln!(io::stdout().lock(), "{}", token.expose()).map_err(|_| Error::Internal)?;
+            io::stdout().flush().map_err(|_| Error::Internal)
+        }
+        Action::Help => Ok(()),
+    }
+}
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let action = match parse(&args) {
+        Ok(Action::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(action) => action,
+        Err(()) => {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "{}",
+                serde_json::json!({"error":{"code":"invalid_arguments","message":USAGE}})
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(_) => {
+            eprintln!("{{\"error\":{{\"code\":\"runtime_unavailable\"}}}}");
+            return ExitCode::from(1);
+        }
+    };
+    let result = runtime.block_on(run(action));
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let code = match error {
+                Error::InvalidConfig => 2,
+                Error::StateInUse => 4,
+                _ => 1,
+            };
+            let _ = writeln!(
+                io::stderr().lock(),
+                "{}",
+                serde_json::json!({"error":{"code":format!("{error:?}"),"message":error.to_string()}})
+            );
+            ExitCode::from(code)
+        }
+    }
+}

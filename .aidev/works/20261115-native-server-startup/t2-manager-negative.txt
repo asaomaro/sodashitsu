@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/cc4b93585545d9a0/out/sodashitsu_server-cc4b93585545d9a0)
+
+running 1 test
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... FAILED
+
+failures:
+
+---- runtime::tests::failed_manager_join_is_consumed_before_another_wait stdout ----
+
+thread 'runtime::tests::failed_manager_join_is_consumed_before_another_wait' (1041295) panicked at /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/runtime/task/core.rs:427:22:
+JoinHandle polled after completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tests::failed_manager_join_is_consumed_before_another_wait
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -11,8 +11,8 @@ accepted actor/IOとserver lease、pending upgrade/失効/closing、Host-Origin/
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5
       点検: private state/lease/実IO/nonoverwrite/normal restart/UUID/actor accepted intent、実HTTP/WS認可とlimits/失効/pending callback/stop、全consumer compile/適切な静的検査、重要taskcheck/local commit
-- [ ] T2: soda binaryとsodactl current clientを追加
-      対象: architecture binary/CLI、server Cargo.toml/new bin/soda.rs、sodactl Cargo.toml/src/main.rs/new client.rs、必要なCLI正負試験/実process smoke準備
+- [x] T2: soda binaryとsodactl current clientを追加
+      対象: architecture binary/CLI、server Cargo.toml/new bin/soda.rs、runtime/mod.rs wait error消費/専用unit（D4）、sodactl Cargo.toml/src/main.rs/new client.rs、必要なCLI正負試験/実process smoke準備
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
       点検: exact flag/secret env/URL/期限/response cap、ready/first token/normal restart/offline reset/duplicate owner/signalsとdebug既存機能、重要taskcheck/local commit

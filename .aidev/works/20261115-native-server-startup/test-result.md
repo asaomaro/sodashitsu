@@ -43,3 +43,85 @@ SHA256 b53dc38b5803e62902a683234798b96a285b913044692231cbd095a5e6852392
 ```
 
 HTTP結合gateの追加/formatはこの復元後の別変更で、復元証跡のhashは当時のsourceを示す。
+
+## T2 binary / current CLI
+- soda serve/token reset、sodactl login/session/state/logoutを実装。current helpに直接更新、既存debugを維持。CLI全11件/binary引数境界1件/manager error新規unit成功。allconsumer compile/clippy/fmt成功。
+- debug binをsourceから再buildし、別processのserve/ready/CLI全操作/no-proxy/normal restart/offline rotation/duplicate owner/admin拒否/SIGTERM/crash再起動/不正非上書き/LAN拒否が成功（t2-final-process-smoke.txt）。/tmp/soda-native-cli-smoke.pyはT3でproduction scriptへ一般化する。実state/稼働serverは不変更。
+- T2 R1should1はcanonical base64url検査不足。32bytes decode/再encode一致へ修正しenv不正は通信前exit2、Set-Cookie不正はexit1。R2ゼロ。root発見のmanager JoinError後再wait panicも修正。
+
+## T2 canonical secret fix-only負対照
+厳密検査だけを旧alphabet検査へ戻し、再build CLI回帰101（実mock endpoint接触/exit3、期待2）。exact復元、再build正対照0。
+
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: unused imports: `Engine` and `engine::general_purpose::URL_SAFE_NO_PAD`
+ --> crates/sodactl/src/client.rs:2:14
+  |
+2 | use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+  |              ^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodactl` (bin "sodactl") generated 1 warning (run `cargo fix --bin "sodactl" -p sodactl` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running tests/server_client.rs (target/debug/build/sodactl/64b8f8fe2f29f996/out/server_client-64b8f8fe2f29f996)
+
+running 1 test
+test noncanonical_environment_and_set_cookie_secrets_are_rejected ... FAILED
+
+failures:
+
+---- noncanonical_environment_and_set_cookie_secrets_are_rejected stdout ----
+
+thread 'noncanonical_environment_and_set_cookie_secrets_are_rejected' (1040791) panicked at crates/sodactl/tests/server_client.rs:71:5:
+assertion `left == right` failed
+  left: Some(3)
+ right: Some(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    noncanonical_environment_and_set_cookie_secrets_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --test server_client`
+```
+
+```text
+exact bytes restored
+SHA256 0610ffd5da97dbae408124a1e411ccaa53f1fd56d6c9e3611c09dd772f5ad6fd
+```
+
+## T2 manager wait fix-only負対照
+Errでもcompleted handleをtakeする修正だけを戻し、再build unit101（JoinHandle polled after completion）。exact復元、再build正対照0。両負対照は他build/test/編集/reviewer作業を並行しない。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/cc4b93585545d9a0/out/sodashitsu_server-cc4b93585545d9a0)
+
+running 1 test
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... FAILED
+
+failures:
+
+---- runtime::tests::failed_manager_join_is_consumed_before_another_wait stdout ----
+
+thread 'runtime::tests::failed_manager_join_is_consumed_before_another_wait' (1041295) panicked at /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/runtime/task/core.rs:427:22:
+JoinHandle polled after completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tests::failed_manager_join_is_consumed_before_another_wait
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+exact bytes restored
+SHA256 7dc41d3411cd0776aaac698d43c9526883e5df561f51d1b4d90c36bdfaa47bc9
+```

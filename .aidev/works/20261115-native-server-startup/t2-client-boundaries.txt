@@ -1,0 +1,11 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running tests/server_client.rs (target/debug/build/sodactl/c779206b3cc0ae5b/out/server_client-c779206b3cc0ae5b)
+
+running 3 tests
+test login_does_not_follow_redirects_to_another_listener ... ok
+test oversized_declared_or_streamed_responses_are_closed_before_waiting_for_the_body_end ... ok
+test endpoint_and_environment_validation_never_echo_credentials ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

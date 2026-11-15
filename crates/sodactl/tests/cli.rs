@@ -120,7 +120,7 @@ fn invalid_hex_usage_and_io_have_distinct_errors() {
     let o = invoke(&["--help"]);
     assert!(o.status.success());
     assert!(o.stderr.is_empty());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("Development diagnostic only"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("Development diagnostics"));
 }
 #[test]
 fn bounded_file_input_accepts_limit_and_rejects_one_more() {

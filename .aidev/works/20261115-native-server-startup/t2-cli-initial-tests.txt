@@ -1,0 +1,53 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on shared package cache
+    Blocking waiting for file lock on build directory
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling serde_derive v1.0.229
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling getrandom v0.4.3
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling icu_normalizer v2.4.0
+   Compiling futures-util v0.3.34
+   Compiling tokio v1.54.1
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.8
+   Compiling serde v1.0.229
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.21
+   Compiling reqwest v0.13.5
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.38s
+     Running unittests src/main.rs (target/debug/build/sodactl/b4e3e4cfecbb8b98/out/sodactl-b4e3e4cfecbb8b98)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/sodactl/2d59134d88d1900d/out/cli-2d59134d88d1900d)
+
+running 4 tests
+test bad_frame_is_explicit_and_old_command_is_not_an_alias ... ok
+test hex_and_file_inspect_current_frames ... ok
+test invalid_hex_usage_and_io_have_distinct_errors ... ok
+test bounded_file_input_accepts_limit_and_rejects_one_more ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/lines.rs (target/debug/build/sodactl/28d038ccaff614dd/out/lines-28d038ccaff614dd)
+
+running 3 tests
+test file_reports_native_lines ... ok
+test hex_reports_utf8_errors_and_unfinished_tail ... ok
+test parser_and_input_limits_are_shared ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

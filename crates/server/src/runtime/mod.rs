@@ -191,14 +191,9 @@ impl ServerHandle {
     }
     /// Cancelling this wait does not remove the manager or abandon its cleanup.
     pub async fn wait(&mut self) -> Result<StopReport> {
-        let result = self
-            .manager
-            .as_mut()
-            .ok_or(Error::Closed)?
-            .await
-            .map_err(|_| Error::Internal)?;
+        let result = self.manager.as_mut().ok_or(Error::Closed)?.await;
         self.manager.take();
-        result
+        result.map_err(|_| Error::Internal)?
     }
     pub async fn shutdown(mut self) -> Result<StopReport> {
         self.shared.clients.stop();
@@ -216,6 +211,27 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn failed_manager_join_is_consumed_before_another_wait() {
+        let directory = std::env::temp_dir().join(format!(
+            "soda-manager-error-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let mut server = Server::start(Config {
+            state_dir: directory.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+        })
+        .await
+        .unwrap();
+        server.manager.as_ref().unwrap().abort();
+        assert_eq!(server.wait().await, Err(Error::Internal));
+        assert_eq!(server.wait().await, Err(Error::Closed));
+        finish_auth(&server.shared.auth, &server.shared.files)
+            .await
+            .unwrap();
+        drop(server);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn disconnected_http_login_and_shutdown_keep_accepted_save_and_lease() {
         let directory = std::env::temp_dir().join(format!(

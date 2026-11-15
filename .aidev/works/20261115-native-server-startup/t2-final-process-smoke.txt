@@ -1,0 +1,1 @@
+native process smoke: serve/ready, CLI login/session/state/logout, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass

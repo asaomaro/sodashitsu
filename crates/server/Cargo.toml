@@ -37,3 +37,8 @@ futures-util = { version = "=0.3.34", features = ["sink"] }
 [[example]]
 name = "auth_smoke"
 required-features = ["auth"]
+
+[[bin]]
+name = "soda"
+path = "src/bin/soda.rs"
+required-features = ["runtime"]
