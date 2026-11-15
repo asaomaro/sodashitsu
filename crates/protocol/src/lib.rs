@@ -171,3 +171,6 @@ pub mod raw_json;
 
 #[cfg(feature = "json-values")]
 pub mod json_values;
+
+#[cfg(feature = "json")]
+pub mod json;

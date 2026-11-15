@@ -14,7 +14,7 @@ json-values = ["json", "dep:ryu-js"]
 uuid = { workspace = true }
 ryu-js = { version = "=1.0.3", optional = true, default-features = false }
 serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true, features = ["raw_value"] }
+serde_json = { workspace = true, optional = true, features = ["raw_value", "float_roundtrip"] }
 
 [dev-dependencies]
 serde_json.workspace = true
