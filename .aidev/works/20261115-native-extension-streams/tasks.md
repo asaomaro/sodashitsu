@@ -15,7 +15,7 @@ native全split・1byte chunkの行/ログ正負、exact/over/ring/tail/refuse/De
       依存: なし
       AC: AC1, AC2, AC3
       点検: schema/分割/上限/retention/permitのtaskcheck、native正負/process/retention scoped tests、local commit
-- [ ] T2: production native導線と資料を同期
+- [x] T2: production native導線と資料を同期
       対象: extension-host/examples/stream_smoke.rs（新規）、scripts/smoke_lines.py/smoke、.aidev/config.yml、docs/extensions-streams.md（新規）/compat.md line/log節、docs/migration/progress.md、native親tasks、現work証跡 / research A4/A6
       依存: T1
       AC: AC1, AC2, AC3, AC4

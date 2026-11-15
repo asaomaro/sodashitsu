@@ -3,6 +3,8 @@ smokeCommands:
   - ./scripts/smoke --auth
   - ./scripts/smoke --session
   - ./scripts/smoke --frames
+  - ./scripts/smoke --lines
+  - ./scripts/smoke --streams
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

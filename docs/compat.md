@@ -4,26 +4,7 @@
 
 ## 拡張NDJSONの行診断
 
-```sh
-./target/release/sodactl debug line-inspect --hex 7b7d0aff0a
-# {"bytes":2,"kind":"line","text":"{}"}
-# {"bytes":1,"kind":"bad_utf8"}
-./target/release/sodactl debug line-inspect --file /path/to/extension-stdout.bin
-./scripts/smoke --lines
-```
-
-stdoutは行ごとのframingイベントを1行JSONで返す。既定の行上限は4 MiB。
-不正UTF8/長すぎる行も診断結果としてexit0。hex/IO/引数の失敗はframe-inspectと同じ終了コード。
-この入口では入力fileを1chunkとして扱う。未完成の末尾はEOFでflushせず、結果を出さない。
-BOMを除去するがbytesには含める。CRLFはCR除去後の行長を数える。
-
-[行fixture](../fixtures/extension-lines.json) は現行LineReaderの148ケース/2,199ステップ。
-Rustテストではpush/next/drainごとの結果とheldBytesを照合し、分割で変わる境界挙動も維持する。
-`capture-oracle.mjs`（extension-line-codec work）でhashを確認して再採取できる。
-
-既定featureのextension-host crateは行codec、launchの環境/Node探索、flowの同期rate/outboxを公開する。opt-inのprocess transportは次節を参照。
-JSONのメソッド別検証、設定済み拡張の承認/scope/流量/coalesce/再起動を担うhost controllerは未実装。
-完成行のqueue全体をこのcodecだけで制限するものではない。基本のqueue制限・process起動/停止は次節のprocess featureで扱う。設定済み拡張の承認/scope/rate/coalesce/restartは上位host controllerの後続実装で扱う。
+行framingとログは[native stream形式](extensions-streams.md)へ置換済みです。旧Node一致/UTF16の受入は廃止しました。
 
 ## Linux の拡張process transport
 
@@ -119,7 +100,7 @@ paramsは元の行を借用したraw JSONです。overflow→null等のJS string
 
 低level `spawn`は以前通りrate無指定です。将来の承認済みhostは必ずstandard policyと共有totalを選ぶ責任があり、登録/承認controllerは未実装です。`ReadLimits::new`/`SharedInput::with_rate`は明示調整用で、製品設定の自動解決ではありません。待機はcancel/receiver閉鎖を監視し、mutexをawait中に保持しません。byte permitは既存通りpacket保持中も予約します。EOFまでのrate待機が既存の200ms drain期限に収まらない場合はio_drained=falseを確認し、読残しなしと表示しないでください。
 
-std `logs::LogBuffer`はStderrPacketを保持したまま`push(bytes)`し、EOFで`finish()`してからsnapshotを取ります。push上限4096bytes、ログ200行・1行4096 UTF16 units、途中行も表示、古い行はdroppedへ加算。制御文字/DEL/bidiを?へ置換します。元JSは名前MAX_BYTESと異なりUTF16 unitsで切るため、surrogateペアを跨ぐ切断も維持します。snapshotはUTF16 unitsであり、将来のJSON/表示境界で対応が必要です。BOMを保持し、Node StringDecoderと同じ時点で未完バイトを保留/EOF復号します。45原典traceを全step比較しています。Debugには本文を出しません。
+`logs::LogBuffer`はUTF8 Stringとバイト容量へ置換済みです。上限・標準UTF8復号・controller保持の現在仕様は[native stream](extensions-streams.md)を参照してください。
 
 ```sh
 ./scripts/smoke --input

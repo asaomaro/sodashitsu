@@ -1,0 +1,30 @@
+[
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "rg",
+      "-n",
+      "LOG_UNITS|StringDecoder|trailing_incomplete|from_utf16|encode_utf16|stderr.json|extension-lines.json",
+      "crates/extension-host/src/lines.rs",
+      "crates/extension-host/src/logs.rs",
+      "crates/extension-host/tests/lines.rs",
+      "crates/extension-host/tests/logs.rs",
+      "crates/extension-host/examples/input_smoke.rs",
+      "crates/extension-host/examples/controller_smoke.rs",
+      "scripts/smoke_lines.py",
+      "scripts/smoke"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": ""
+  }
+]
