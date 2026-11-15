@@ -151,3 +151,55 @@ AssertionError: ('login', 1, '{"error":{"message":"server request failed or resp
 exact bytes restored
 SHA256 0610ffd5da97dbae408124a1e411ccaa53f1fd56d6c9e3611c09dd772f5ad6fd
 ```
+
+## T4 committed外部起動確認
+HEAD d5d96d6、/tmp/soda-native-server-external-kqkus7sq/worktree、shared target。15入口すべてexit0。root configはfinally exact bytes復元、前後SHA256 9d5d92c3446788d16dc211de894fa99d294b2cddbc2846da8636e2ecfde65f46。
+
+```text
+smoke: 20261115-native-server-startup
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+$ cd /tmp/soda-native-server-external-kqkus7sq/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+smoke: pass (exit 0, 15 本)
+```
+
+## AC判定
+- AC1 pass: release soda/currentCLI/実HTTPWS/ready/loopback拒否、外部production smoke。
+- AC2 pass: native private IO/UUID/current restart/単一所有/不正非上書き/試験crash後再起動。
+- AC3 pass: login/session/state/logout/offline reset、Host-Origin/cookie/WS失効/finite limits、CLI/SetCookie canonical正負。
+- AC4 pass: privateworker取消lease保持、実HTTP待機切断+shutdown+accepted auth saveのgated結合、auth worker join/manager error回帰/正常停止。
+- AC5: compile/static/実負対照/各task独立再点検/cross/local task commits/外部15smoke完了。fresh final待ち。
+
+## 未検証の穴
+本leafはLinux loopback/read-only slice。親T4のLAN/TLS、T5 livePTY/mutation/再接続、T6 Vue、T7以後のservices/TUI/desktop/media/OS/正式性能は継続。atomic renameはpower-lossのfsync耐久性を保証しない。開始済OS syscallの強制停止と10秒超drainは未完了として扱う。初期化/変換/互換の旧入口は作らない。
+
+最終判定: fresh finalゼロ、AC1–5 pass。Linux loopback/read-only sliceをlocal着地。親T4はTLS/LANが残り未完了、次sliceへ継続する。

@@ -14,3 +14,6 @@
 - R1 should: production no-proxy試験がNO_PROXY/no_proxyを継承していたので空へ固定。proxy大小文字6変数を、試験がbindして保持する未listen loopback portへ固定。実proxyへ接触せず例外による偽成功を防ぐ。[conv:-]
 
 - cross R2 native_rpc_taskcheck: CHECK: ok / FINDINGS: 0。隔離proxy条件と検出力/復元の修正差分を確認。
+
+## ラウンド1（fresh final）
+独立native_server_final: CHECK: ok / FINDINGS: 0。全27product file差分/現在要件/所有・認可・停止・資料と証跡を全5観点で点検、未解決指摘なし。rootはAC1–5/current直接結線と未検証境界を照合、coverage5/5 gap0。

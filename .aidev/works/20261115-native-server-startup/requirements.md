@@ -27,11 +27,11 @@ Linuxでsoda server起動・明示state-dir/listen・ready表示・private curre
 - F7: full/autonomous aidev、root実装/一次source照合、重要taskcheck/cross/fresh final/committed外部smoke、各task local commit。全task完了までpushしない。元repo/固定参照/実資格情報/state/稼働processは変更しない。
 
 ## 完了条件
-- [ ] AC1: release sodaが隔離state/loopback動的portでreadyとなり、current CLI/実HTTP/WSから利用できる。非loopbackはTLS未実装として拒否。
-- [ ] AC2: private current auth/domain保存・不正非上書き・missing初期化・UUID維持・単一所有・通常停止/再起動を実process/IOで確認。
-- [ ] AC3: login/read/logout/credential更新と失効、Host/Origin/認可/limitsの正負をHTTP/WS/CLIで確認。旧adapter不在。
-- [ ] AC4: accepted intent/保存の取消・切断/停止とsettlement・connection回収を検証し、未確定結果を成功扱いしない。
-- [ ] AC5: compile/static/適切な回帰負対照/実release外部smoke/独立点検・review/タスク別local着地とdocsを揃え、親T4残りTLSと次PTY/Vueを明記して継続。
+- [x] AC1: release sodaが隔離state/loopback動的portでreadyとなり、current CLI/実HTTP/WSから利用できる。非loopbackはTLS未実装として拒否。
+- [x] AC2: private current auth/domain保存・不正非上書き・missing初期化・UUID維持・単一所有・通常停止/再起動を実process/IOで確認。
+- [x] AC3: login/read/logout/credential更新と失効、Host/Origin/認可/limitsの正負をHTTP/WS/CLIで確認。旧adapter不在。
+- [x] AC4: accepted intent/保存の取消・切断/停止とsettlement・connection回収を検証し、未確定結果を成功扱いしない。
+- [x] AC5: compile/static/適切な回帰負対照/実release外部smoke/独立点検・review/タスク別local着地とdocsを揃え、親T4残りTLSと次PTY/Vueを明記して継続。
 
 ## 調査へ送る事項
 current HTTP/WS依存とfeature/MSRV/ライセンス/有界性、AuthStorage実IO/単一所有とshutdown、API shape/transport認可とCLI、実process検証の具体境界をrootが一次資料とactualsourceで調べる。複数責務/非同期所有を跨ぐためresearch/architectureを実施する。数十file以内の実装sliceに限定し、必要なら明確な独立seamで追加workへ分ける。

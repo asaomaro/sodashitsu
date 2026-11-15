@@ -21,7 +21,7 @@ accepted actor/IOとserver lease、pending upgrade/失効/closing、Host-Origin/
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5
       点検: release bin/CLI/HTTPWS/保存/初期化/拒否/停止/通常restart、current15smoke入口、source/旧adapter監査/静的検査、cross/local commit
-- [ ] T4: 外部smoke/fresh final/タスク別local着地（test/review/deliver）
+- [x] T4: 外部smoke/fresh final/タスク別local着地（test/review/deliver）
       対象: committed隔離worktree、現work test-result/review/state/metrics、親T4進捗
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5

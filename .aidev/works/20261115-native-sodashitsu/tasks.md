@@ -33,7 +33,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC8, AC15, AC16, AC17
       点検: isolated state/portの実起動、token/session/Origin/TLS、current schema save/restore、read-only API
-      進捗: 3a5c43fでprivate native state/auth actor/HTTP1/WS/lease/停止を接続、35server+10domain試験。60f6ff7でsoda起動/offline token reset/current CLIを追加、実processと境界試験・負対照・taskcheck成功。release15入口/外部smoke/fresh finalを現leafで進行中。最初はloopbackのみ、TLS/LANを次sliceに実装するまで親T4は未完了。PTY/Vueはその後に結線
+      進捗: 3a5c43fでprivate native state/auth actor/HTTP1/WS/lease/停止を接続、35server+10domain試験。60f6ff7でsoda起動/offline token reset/current CLIを追加、実processと境界試験・負対照・taskcheck成功。d5d96d6でrelease/committed外部15smoke/fresh finalゼロを確認、startup slice完了。最初はloopbackのみ、TLS/LANを次sliceに実装するまで親T4は未完了。PTY/Vueはその後に結線
 - [ ] T5: live PTY/terminalとdomain mutation/再接続を結線する（N2）
       対象: server、pty、terminal、イベント/保存/入力所有
       依存: T4
