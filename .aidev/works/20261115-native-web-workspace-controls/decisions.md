@@ -34,3 +34,19 @@ T3のkeyboard試験でpane selectorから前側のmoveボタンへTabで一周�
 
 ## D11: coding受入と外部smokeへ
 全72unitと全16browser（skip0）成功、compiled asset照合、workspace all-target check/fmt成功。390px screenshotをrootが目視し、横overflowなし/全操作/端末出力を確認。cross R1ゼロ、form error修正の再点検を含む。T3では予定したtest/docに加えD10の4行のproduct修正が必要になったが、taskcheck上限を迂回する新taskは作らずcross/finalで確認する。新UIは既存--webが全16caseを実起動するためsmoke入口は17のまま。各task local commit、親T6は未完了、途中pushなし。
+
+## D12: test工程受入
+Root72unit+16browser=88unique、external release topology3を合わせ91unique。committed5d37a29の17smoke全pass、config eb7779f5 exact復元、external clean/専用target確認。AC1〜5/I1〜5完了、AC6のfresh final/local deliverは後工程へ。次は実装と別contextの最終review。
+
+
+## D13: final R1の確認集合をRustまで保証
+最終review R1 must1を記録しreview→codingへ差し戻し、test/coding承認をCLIで取り消して再開始した。確認を開いた後に他clientがsplitすると、古い件数で新端末までcloseする実不具合。close_tabへ必須nullable `expected_pane_ids`を追加し、UIはcaptureした完全集合を送る。nullは現在の全tabを閉じる明示global操作であり、missing fieldは拒否する。旧format/互換fallbackは追加しない。Rust domain/既存Hub actorが副作用前に現行集合と照合し、違えばConflict409。通知が先に届けばRootが送信前に確認更新、通知が未着なら409後にWS state_readで確認更新する。どちらも再確定まで変更要求を再送しない。
+
+## D14: 契約修正の実証と点検の配分
+T1のtyped契約にdomain/serverの現在契約を追加。新しいtask IDや上限拡張はせず、残るT1 R2で契約/予算/actorの点検、T2 UIはcross R2/fresh final R2で再点検する。domain17、新Hub queued-closeと実HTTP topology4、通知済み/通知未着の2browser成功。Rust集合比較だけ外すとdomain/実browserが失敗し、Rootの409確認更新だけ外しても別のbrowser失敗。source/assets exact SHA復元→Vue/Rust再build→正対照成功（close-set-restoration.json / 各fix.patch/raw）。追加refresh queryが後続通知を巻き戻さないunitも成功。テストはES2022方針を維持しtoSortedではなくcopy+sortへ修正、最初の型失敗rawも残す。
+
+## D15: 古いnative closeイベントを新dialogへ適用しない
+R1修正後の全18browserでは17成功、keyboard経路で1失敗。失敗screenshotはnative dialogがopenのままmodal stateだけnullとなり、見出しが既定create/本文がcloseの混在状態だった（r1-stale-close-failure.png）。取消直後の再openに、以前のcloseイベントが遅れて届き無条件modal=nullで新しい確認を消していた。RootがHTML Standardのclose stepsを一次確認し、closeイベントがuser interaction taskへqueueされることも確認（https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog）。event.targetが現在のdialogで、実際にopen=falseの場合だけstateを消す。nativeの最初のcloseを保留して再open後に解放する実browserを追加。fix-only revert→Vue/Rust再buildで見出し/確認維持に失敗→source/assets exact SHA復元→再build positive成功、keyboard経路も成功。独自quirk再現ではなく現在のnative dialogイベントの所有を修正する。T1契約点検はR2ゼロ、Root UIのこの修正もcross R2/final R2へ渡す。
+
+## D16: R1修正cycleの検証完了
+domain17/server61/frontend74/browser19=171unique（skip0）。追加の同数・異なるUUIDの集合も拒否するdomain case成功。Rust all-target clippy/workspace check/fmt成功。T1 R2/cross R2はいずれもゼロ。native closeイベント修正は決定的負対照/完全復元に加え全19browserで確認。今回のunplanned lookupはclose契約をdependencyのdomain/serverへ広げた1件。修正commit後にcommitted外部17smokeとfresh final R2へ進む。

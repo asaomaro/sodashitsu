@@ -11,6 +11,8 @@ research F1〜F5: client.ts::select/clear/publish/http、App.vue::choose/confirm
 
 ## インターフェース / データ構造
 - `web/src/workspace.ts`: current WorkspaceEdit discriminated union（add_tab/split_pane/close_pane/close_tab/rename_tab/rename_pane/move_tab）とresponse parser。strict keys/UUID/true marker、成功ID重複を拒否。focus/zoom/ratio APIはこのUIでは呼ばない。
+- close_tabのcurrent JSONには`expected_pane_ids`を必須のnullable UUID配列として追加する。UIは確認した配列を送り、明示global操作だけnullを使う。Rust domainが現在の完全な集合と比較し、差異はConflict/HTTP409。duplicate/nil/不正IDは拒否し、比較はPTY停止・保存の前に既存Hub actor上で行う。SessionDocument schemaは変更しない。
+- `Client.refreshState()`: 既存WS state_readを通して現在の厳密documentを取得・公開し、mutationを再送しない。
 - `Client.edit(edit)`: requireReady→単発HTTP POST /api/v1/workspace-operations→typed outcome検証。post中epochが変わったら現在UIへ自動適用せずoutcome_unknown、再送なし。status/stateを新しい結果だと推測しない。
 - `WorkspaceTabs`: props tabs/active/disabled、emit select(tab_id)。tablistとtabbutton、roving focus、手動確定、左右循環/Home/End。選択とkeyboard focusのstyleを分離する。
 - App: current workspace/tab/paneから選択を導出。root selectionRevisionで操作確定後の別選択を識別。dialogは開いた時の対象UUID/表示名をcapture（背景通知で対象をすり替えない）、確定時にcurrent stateへ存在確認。明示cwd/programは開いた時のpane記録を入力初期値にする。
@@ -22,6 +24,7 @@ research F1〜F5: client.ts::select/clear/publish/http、App.vue::choose/confirm
 - add/splitはcwd/program form、renameは名称form（pane空白入力はnull、tab空文字は空文字）。closeは対象短ID/名称とtab全pane数、最後の場合workspaceも閉じる旨を示し、初期focusは取消。
 - Esc/取消: 未送信なら変更なし。送信中なら「閉じる」でdialogだけ閉じ、Root pendingは完了まで保持。全mutationとdialog新規openをpending中disabled、TerminalPaneもpending/dialog中blocked。
 - 成功後add/split: 同じselectionRevisionとreadyで、dialogが開いているか閉鎖後に別focusへ動いていない場合にだけ新paneを選ぶ。後から利用者が別paneを選んでいれば選択を奪わず完了通知。closeは現行items watchにより残存paneまたは空sessionへ。rename/reorderは選択を維持。dialogが閉じていれば再表示しない。
+- close_tabは確認時pane IDsをcaptureする。確定時に既知の集合が変わっていれば要求を送らず、件数/IDsを更新して再確定を要求する。通知が遅れた場合もRustの集合条件で409となり、新しい端末を停止しない。409後はstate_readで再取得して確認を更新し、もう一度利用者が確定するまで再送しない。
 - 外部state_changedで選択が消えた場合のみ後継へ。背景focus変更は追随しない。消えたdialog対象は送信前に失敗通知。遅い成功対象のstatusが404なら、同じ選択要求が最新のときだけ残存する直前pane/先頭paneへ1回だけ修復し、さらに404ならnullへ戻す。新IDを古い一覧だけで不存在と推測しない。request結果unknownは新しい一覧/再接続で確認させ、operationを再送しない。
 - dialog閉鎖後: 未送信取消/renameはopenerが現存かつ有効なら戻す。reorder成功は選択tabへ戻し、HTTP応答後のWSによるkeyed DOM移動でも同じtabのfocusを維持する。add/split確定は同じselectionRevisionかつreadyで新paneを選択した場合だけ初回paint後に端末へ戻す。別選択済みならその操作focusを維持し、dialog閉鎖で復帰が必要なら現存openerかUIの後継へ戻す。非ready/結果不明なら新paneを推測せず、現存openerか再接続/ログイン等の利用可能なUIへ。closeは残存pane初回paint後または新規workspace buttonへ。新tabをkeyboard確定しただけでは端末へfocusを奪わない。
 - 390px幅: tab行は横scroll（focus tabをscrollIntoView）、actionsはwrap、pane選択はnative select、viewport横overflowなし。dialog/操作キーはPTYへ漏らさない。

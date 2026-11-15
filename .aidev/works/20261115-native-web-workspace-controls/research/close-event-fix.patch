@@ -1,0 +1,19 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -62,6 +62,7 @@
+  void nextTick().then(()=>{dialog.value?.showModal();if(launching.value)cwdInput.value?.focus();else if(renaming.value){nameInput.value?.focus();nameInput.value?.select();}else cancelButton.value?.focus();});
+ }
+ function closeModal(restore=true){dialog.value?.close();modal.value=null;cwd.value='';shell.value='/bin/sh';label.value='';if(restore)restoreOpener();closedFocusRevision=focusRevision;}
++function dialogClosed(event:Event){if(event.target===dialog.value&&!dialog.value?.open)modal.value=null;}
+ function currentTarget(t:Target,kind:Modal):boolean{
+  if(kind==='delete')return workspaces.value.some(w=>w.id===t.workspace);
+  if(kind==='add_tab')return workspaces.value.some(w=>w.id===t.workspace);
+@@ -162,7 +163,7 @@
+         </section>
+       </main>
+     </div>
+-    <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="modal=null">
++    <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="dialogClosed">
+       <form @submit.prevent="confirm">
+         <h2 id="operation-title">{{modalTitle}}</h2>
+         <p v-if="notice" class="error" role="alert">{{notice}}</p>

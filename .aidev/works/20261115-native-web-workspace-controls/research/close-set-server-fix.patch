@@ -1,0 +1,13 @@
+--- a/crates/domain/src/operations.rs
++++ b/crates/domain/src/operations.rs
+@@ -358,7 +358,9 @@
+                     }
+                     let actual: BTreeSet<_> =
+                         s.workspaces[w].tabs[t].panes.iter().map(|p| p.id).collect();
+-                    let _ = actual;
++                    if set != actual {
++                        return Err(EditError::Conflict);
++                    }
+                 }
+                 removed = remove_tab(&mut s, w, t);
+                 repair_focus(&mut s);

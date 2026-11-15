@@ -8,6 +8,7 @@ impl State {
         let expected = self.current()?;
         let change = expected.plan(edit, now()?).map_err(|error| match error {
             EditError::InvalidInput => Error::InvalidInput,
+            EditError::Conflict => Error::Conflict,
             EditError::NotFound => Error::NotFound,
             EditError::Limit => Error::Busy,
             EditError::Entropy => Error::Internal,
@@ -244,7 +245,10 @@ mod tests {
                     .panes
                     .call(
                         secret,
-                        super::super::super::Operation::Edit(Edit::CloseTab { tab_id }),
+                        super::super::super::Operation::Edit(Edit::CloseTab {
+                            tab_id,
+                            expected_pane_ids: None,
+                        }),
                     )
                     .await
             })
@@ -356,7 +360,10 @@ mod tests {
                     .panes
                     .call(
                         secret,
-                        super::super::super::Operation::Edit(Edit::CloseTab { tab_id }),
+                        super::super::super::Operation::Edit(Edit::CloseTab {
+                            tab_id,
+                            expected_pane_ids: None,
+                        }),
                     )
                     .await
             })
@@ -382,6 +389,80 @@ mod tests {
             crate::runtime::lifecycle::Status::Fault
         );
         assert_eq!(server.shutdown().await, Err(Error::Persistence));
+        drop(shared);
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn queued_close_checks_latest_pane_set_before_any_process_cleanup() {
+        let temp = Temp::new();
+        let (server, secret, _) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let doc = shared.panes.current().unwrap();
+        let tab = &doc.snapshot().workspaces[0].tabs[0];
+        let tab_id = tab.id;
+        let pane_id = tab.panes[0].id;
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let split = {
+            let shared = shared.clone();
+            let secret = secret.clone();
+            let shell = temp.program();
+            let cwd = temp.0.to_str().unwrap().into();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::SplitPane {
+                            pane_id,
+                            direction: sodashitsu_domain::Direction::Right,
+                            ratio: 0.5,
+                            cwd,
+                            shell,
+                        }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let close = {
+            let shared = shared.clone();
+            let secret = secret.clone();
+            tokio::spawn(async move {
+                shared
+                    .panes
+                    .call(
+                        secret,
+                        super::super::super::Operation::Edit(Edit::CloseTab {
+                            tab_id,
+                            expected_pane_ids: Some(vec![pane_id]),
+                        }),
+                    )
+                    .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while shared.panes.send.capacity() == 32 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(release);
+        let split = split.await.unwrap().unwrap();
+        assert_eq!(close.await.unwrap(), Err(Error::Conflict));
+        let second = serde_json::from_value(split["pane_id"].clone()).unwrap();
+        for pane in [pane_id, second] {
+            let info = shared
+                .panes
+                .call(secret.clone(), super::super::super::Operation::Status(pane))
+                .await
+                .unwrap();
+            assert_eq!(info["status"], "running");
+            assert!(!dead(info["pid"].as_u64().unwrap() as u32));
+        }
+        assert!(server.shutdown().await.unwrap().complete);
         drop(shared);
     }
 }

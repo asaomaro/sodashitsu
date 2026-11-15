@@ -1,0 +1,16 @@
+{
+  "before": {
+    "web/src/App.vue": "6dbc2fd924e7310db8eaa95afd4435144236d150f0acb31f30f1cc06645eb183",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "c63dc4306bb3160914e78046c5d4afe21546629fc5dabfb439bd967f211392c2"
+  },
+  "negative_exit": 1,
+  "restored": {
+    "web/src/App.vue": "6dbc2fd924e7310db8eaa95afd4435144236d150f0acb31f30f1cc06645eb183",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "c63dc4306bb3160914e78046c5d4afe21546629fc5dabfb439bd967f211392c2"
+  },
+  "exact_restored": true
+}

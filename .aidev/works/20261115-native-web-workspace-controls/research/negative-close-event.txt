@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2613525) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation
+  1) tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('heading', { name: 'ペインを閉じますか？', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('heading', { name: 'ペインを閉じますか？', exact: true }) with timeout 8000ms
+      - waiting for getByRole('heading', { name: 'ペインを閉じますか？', exact: true })
+
+
+      285 |  await page.getByRole('dialog').evaluate(element=>{Reflect.set(window,'__isolatedCloseHeld',false);element.addEventListener('close',event=>{if(!Reflect.get(window,'__isolatedCloseHeld')){Reflect.set(window,'__isolatedCloseHeld',true);event.stopImmediatePropagation();}},true);});
+      286 |  await page.keyboard.press('Escape');await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__isolatedCloseHeld'))).toBe(true);await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();
+    > 287 |  await page.getByRole('dialog').evaluate(element=>element.dispatchEvent(new Event('close')));await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveJSProperty('open',true);await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();
+          |                                                                                                                                                                     ^
+      288 |  await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).not.toBeVisible();
+      289 | });
+      290 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:287:165
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-a-delayed-native-c-38352-newly-reopened-confirmation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-a-delayed-native-c-38352-newly-reopened-confirmation/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:283:1 › a delayed native close event cannot clear a newly reopened confirmation 

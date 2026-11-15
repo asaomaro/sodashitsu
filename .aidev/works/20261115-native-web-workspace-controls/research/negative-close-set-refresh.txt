@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2565182) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+  1) tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog').getByRole('alert')
+    Expected substring: "対象の端末が変わりました"
+    Received string:    "実行状態が変わりました。対象を選び直してください。"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog').getByRole('alert') with timeout 8000ms
+      - waiting for getByRole('dialog').getByRole('alert')
+        20 × locator resolved to <p role="alert" class="error">実行状態が変わりました。対象を選び直してください。</p>
+           - unexpected value "実行状態が変わりました。対象を選び直してください。"
+
+
+      275 |  const split=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'split_pane',pane_id:p1,direction:'down',ratio:0.5,cwd:soda.project,shell:'/bin/sh'}});expect(split.status()).toBe(200);const p2=(await split.json() as {pane_id:string}).pane_id;const before=await state(page,soda);
+      276 |  await expect.poll(()=>delayed!==null).toBe(true);await expect(page.locator('[role=tab]')).toContainText('1端末');
+    > 277 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('対象の端末が変わりました');await expect(page.getByRole('dialog')).toContainText('このタブの2端末');await expect(page.getByRole('button',{name:'終了して閉じる',exact:true})).toBeEnabled();expect(closes).toHaveLength(1);expect(closes[0]!.expected_pane_ids).toEqual([p1]);
+          |                                                                                                                               ^
+      278 |  expect(await state(page,soda)).toEqual(before);for(const pane of [p1,p2])expect((await status(page,soda,pane)).status).toBe('running');
+      279 |  hold=false;const pending=delayed as {route:WebSocketRoute;data:string|Buffer}|null;if(pending)pending.route.send(pending.data);
+      280 |  await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();expect(closes).toHaveLength(2);expect((closes[1]!.expected_pane_ids as string[]).slice().sort()).toEqual([p1,p2].slice().sort());
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:277:127
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-the-server-rejects-9b344-exits-and-the-UI-asks-again/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again 

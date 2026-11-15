@@ -4,7 +4,7 @@
 単一current UI契約で12程度のproduct files。中規模なのでsubtask化せず3task直列。rootが実装/一次照合、独立contextは点検のみ。T1/T2は重要taskcheck、試験・文書のみT3はcross/fresh final。
 
 - [x] T1: typed構造操作/応答検証と単発HTTP client、失敗/epoch/再送なしのunit
-  対象: `web/src/workspace.ts`（追加）, `client.ts::http/requireReady/create`, `web/tests/workspace.test.ts`（追加）, `client.test.ts::fixture`; research A1/A3
+  対象: `web/src/workspace.ts`（追加）, `client.ts::http/requireReady/create`, `web/tests/workspace.test.ts`（追加）, `client.test.ts::fixture`; research A1/A3。最終review修正では `crates/domain/src/operations.rs::CloseTab` / domain tests / server topology Error写像・実試験 / Client.refreshState を追加対象（D13）
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC6
   点検: 公開protocol/通信所有のためtaskcheck。検証後local commit。

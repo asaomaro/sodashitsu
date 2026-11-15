@@ -1,0 +1,9 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.71s
+     Running tests/operations.rs (target/debug/build/sodashitsu-domain/b069c841292db2bd/out/operations-b069c841292db2bd)
+
+running 1 test
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+

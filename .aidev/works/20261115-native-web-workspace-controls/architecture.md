@@ -15,7 +15,8 @@ flowchart LR
 
 ## コンポーネント / モジュール
 - workspace.ts: current構造Editと厳密outcome parser、通信/DOMなし。
-- Client: auth/epoch/body予算の既存経路で単発要求。結果を推測/再送しない。
+- Client: auth/epoch/body予算の既存経路で単発要求。409後のstate_readは状態の取得のみで、結果を推測/変更要求を再送しない。
+- Rust domain/Hub: close_tabの確認pane集合を現在の集合とactor実行時に照合し、違えばIO前に409。UIの通知到着順だけを安全条件にしない。nullable配列fieldはcurrent明示global(null)と条件付きcloseを区別し、旧wireを推測して救済しない。
 - WorkspaceTabs: propsからtab/roleを表示、左右/Home/Endによるfocusとclick/Enter/Space確定。RootへIDを通知するだけ。
 - App: dialog開始時に対象とopenerをcapture、確定時にtarget/revisionを確認。accepted promiseはdialog close後もRootが保持する。
 - TerminalPane: initial paint readinessを維持し、選択経路に応じたautoFocus指定に従う。blockedはdialogまたはpending。

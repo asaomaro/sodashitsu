@@ -1,0 +1,27 @@
+{
+  "before": {
+    "crates/domain/src/operations.rs": "99e4ae6af98171bbb8e4e58b9a65f80b05c17bc2d08bbd671015fa29cf9b37bb",
+    "web/src/App.vue": "7d484a235d618dfbf2f818665e7db707690449aa7e98ad74c2096548bc95b199",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "4625b061035b83191fde97117afc076512a0740659fe160db1deb6496e821813"
+  },
+  "cases": [
+    {
+      "case": "close-set-server",
+      "exit": 1
+    },
+    {
+      "case": "close-set-refresh",
+      "exit": 1
+    }
+  ],
+  "exact_restored": true,
+  "restored": {
+    "crates/domain/src/operations.rs": "99e4ae6af98171bbb8e4e58b9a65f80b05c17bc2d08bbd671015fa29cf9b37bb",
+    "web/src/App.vue": "7d484a235d618dfbf2f818665e7db707690449aa7e98ad74c2096548bc95b199",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "4625b061035b83191fde97117afc076512a0740659fe160db1deb6496e821813"
+  }
+}

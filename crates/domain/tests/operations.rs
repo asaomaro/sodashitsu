@@ -116,6 +116,7 @@ fn cascade_closes_exact_process_set_without_recreating_workspace() {
         .plan(
             Edit::CloseTab {
                 tab_id: tab(&doc).id,
+                expected_pane_ids: None,
             },
             5,
         )
@@ -351,4 +352,77 @@ fn wire_requires_exact_fields_and_canonical_identifiers() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn conditional_close_requires_the_exact_confirmed_set_before_deletion() {
+    let (doc, _, tab_id, p1) = initial();
+    let changed = split(&doc, p1, Direction::Right);
+    let p2 = changed.added[0].id;
+    let before = changed.document.to_json().unwrap();
+    for expected in [
+        vec![p1],
+        vec![p2],
+        vec![],
+        vec![p1, p2, new_id().unwrap()],
+        vec![p1, new_id().unwrap()],
+    ] {
+        assert!(matches!(
+            changed.document.plan(
+                Edit::CloseTab {
+                    tab_id,
+                    expected_pane_ids: Some(expected)
+                },
+                4
+            ),
+            Err(EditError::Conflict)
+        ));
+    }
+    for expected in [vec![p1, p1], vec![Uuid::nil()]] {
+        assert!(matches!(
+            changed.document.plan(
+                Edit::CloseTab {
+                    tab_id,
+                    expected_pane_ids: Some(expected)
+                },
+                4
+            ),
+            Err(EditError::InvalidInput)
+        ));
+    }
+    assert_eq!(changed.document.to_json().unwrap(), before);
+    let closed = changed
+        .document
+        .plan(
+            Edit::CloseTab {
+                tab_id,
+                expected_pane_ids: Some(vec![p2, p1]),
+            },
+            4,
+        )
+        .unwrap();
+    assert_eq!(closed.removed, vec![p1, p2]);
+    assert!(closed.document.snapshot().workspaces.is_empty());
+}
+#[test]
+fn close_wire_requires_explicit_nullable_expectation_and_strict_ids() {
+    let (_, _, tab_id, pane_id) = initial();
+    let value = serde_json::json!({"op":"close_tab","tab_id":tab_id,"expected_pane_ids":[pane_id]});
+    assert!(serde_json::from_value::<Edit>(value.clone()).is_ok());
+    let mut missing = value.clone();
+    missing.as_object_mut().unwrap().remove("expected_pane_ids");
+    assert!(serde_json::from_value::<Edit>(missing).is_err());
+    for bad in [
+        serde_json::json!(["p-1"]),
+        serde_json::json!([pane_id.to_string().replace('-', "")]),
+        serde_json::json!([Uuid::nil()]),
+        serde_json::json!(true),
+    ] {
+        let mut invalid = value.clone();
+        invalid["expected_pane_ids"] = bad;
+        assert!(serde_json::from_value::<Edit>(invalid).is_err());
+    }
+    let mut global = value;
+    global["expected_pane_ids"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<Edit>(global).is_ok());
 }

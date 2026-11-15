@@ -1,0 +1,13 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1a4d9732631a80d5/out/sodashitsu_server-1a4d9732631a80d5)
+
+running 4 tests
+test runtime::panes::hub::topology::tests::queued_close_checks_latest_pane_set_before_any_process_cleanup ... ok
+test runtime::panes::hub::topology::tests::failed_add_save_reaps_spawn_without_publishing_candidate ... ok
+test runtime::panes::hub::topology::tests::failed_close_save_does_not_publish_deleted_structure ... ok
+test runtime::panes::hub::topology::tests::accepted_add_and_close_survive_callers_cancelled_while_saving ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.43s
+

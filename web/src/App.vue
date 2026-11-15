@@ -7,12 +7,12 @@ import LoginView from './components/LoginView.vue';
 import TerminalPane from './components/TerminalPane.vue';
 import WorkspaceTabs from './components/WorkspaceTabs.vue';
 type Modal='create'|'delete'|'stop'|'add_tab'|'split_right'|'split_down'|'rename_tab'|'rename_pane'|'close_tab'|'close_pane';
-interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;lastTab:boolean}
+interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean}
 const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),status=shallowRef<PaneStatus|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false),title=ref(''),autoFocus=ref(true);
 const terminal=ref<InstanceType<typeof TerminalPane>>(),createButton=ref<HTMLButtonElement>(),dialog=ref<HTMLDialogElement>(),cwdInput=ref<HTMLInputElement>(),nameInput=ref<HTMLInputElement>(),cancelButton=ref<HTMLButtonElement>();
 const modal=ref<Modal|null>(null),target=ref<Target|null>(null),cwd=ref(''),shell=ref('/bin/sh'),label=ref('');
 let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRevision=0,closedFocusRevision=0;
-const messages:Record<string,string>={invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
+const messages:Record<string,string>={target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 const client=new Client({phase:value=>{phase.value=value;},state:value=>{state.value=value;},status:value=>{status.value=value;},notice:show,render:async snapshot=>{
  title.value=snapshot.header.metadata.title;await nextTick();await terminal.value?.apply(snapshot);
@@ -57,16 +57,24 @@ function openModal(kind:Modal){
  if(!ready.value||pending.value||kind!=='create'&&!current.value)return;
  opener=document.activeElement as HTMLElement;notice.value='';modal.value=kind;
  const c=current.value;
- target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(c.pane.label||c.pane.shell),count:c.tab.panes.length,lastTab:c.workspace.tabs.length===1}:null;
+ target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(c.pane.label||c.pane.shell),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1}:null;
  cwd.value=kind==='create'?'':c?.pane.cwd??'';shell.value=kind==='create'?'/bin/sh':c?.pane.shell??'/bin/sh';label.value=kind==='rename_tab'?c?.tab.label??'':c?.pane.label??'';
  void nextTick().then(()=>{dialog.value?.showModal();if(launching.value)cwdInput.value?.focus();else if(renaming.value){nameInput.value?.focus();nameInput.value?.select();}else cancelButton.value?.focus();});
 }
 function closeModal(restore=true){dialog.value?.close();modal.value=null;cwd.value='';shell.value='/bin/sh';label.value='';if(restore)restoreOpener();closedFocusRevision=focusRevision;}
+function dialogClosed(event:Event){if(event.target===dialog.value&&!dialog.value?.open)modal.value=null;}
 function currentTarget(t:Target,kind:Modal):boolean{
  if(kind==='delete')return workspaces.value.some(w=>w.id===t.workspace);
  if(kind==='add_tab')return workspaces.value.some(w=>w.id===t.workspace);
  if(kind==='close_tab'||kind==='rename_tab')return items.value.some(i=>i.tab.id===t.tab);
  return items.value.some(i=>i.pane.id===t.pane);
+}
+function updateCloseTarget(t:Target):boolean {
+ const workspace=workspaces.value.find(w=>w.id===t.workspace),tab=workspace?.tabs.find(tab=>tab.id===t.tab);
+ if(!workspace||!tab)return false;
+ const ids=tab.panes.map(p=>p.id),same=ids.length===t.paneIds.length&&ids.every(id=>t.paneIds.includes(id));
+ if(!same&&target.value?.tab===t.tab)target.value={...t,count:ids.length,paneIds:ids,lastTab:workspace.tabs.length===1};
+ return same;
 }
 async function confirm(){
  if(!modal.value||pending.value||!ready.value)return;
@@ -75,6 +83,7 @@ async function confirm(){
  pending.value=true;notice.value='';
  try{
   if(kind!=='create'&&(!t||!currentTarget(t,kind)))throw new OperationError('not_found');
+  if(kind==='close_tab'&&!updateCloseTarget(t!))throw new OperationError('target_changed');
   let pane:UUID|null=null;
   if(kind==='create'){pane=(await client.create(createCwd,createShell)).pane_id;}
   else if(kind==='delete'){await client.remove(t!.workspace);}
@@ -86,7 +95,7 @@ async function confirm(){
     case 'split_right':case 'split_down':edit={op:'split_pane',pane_id:t!.pane,direction:kind==='split_right'?'right':'down',ratio:0.5,cwd:createCwd,shell:createShell};break;
     case 'rename_tab':edit={op:'rename_tab',tab_id:t!.tab,label:name};break;
     case 'rename_pane':edit={op:'rename_pane',pane_id:t!.pane,label:name===''?null:name};break;
-    case 'close_tab':edit={op:'close_tab',tab_id:t!.tab};break;
+    case 'close_tab':edit={op:'close_tab',tab_id:t!.tab,expected_pane_ids:[...t!.paneIds]};break;
     case 'close_pane':edit={op:'close_pane',pane_id:t!.pane};break;
    }
    const result=await client.edit(edit);if('pane_id' in result)pane=result.pane_id;
@@ -95,7 +104,11 @@ async function confirm(){
   if(wasOpen)closeModal(false);
   if(pane&&revision===selectionRevision&&ready.value&&(wasOpen||focusRevision===closedFocusRevision)){autoFocus.value=true;focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
   else if(!wasOpen)notice.value='操作が完了しました。一覧を更新しました。';
- }catch(error){client.report(error);}
+ }catch(error){
+  if(kind==='close_tab'&&t&&error instanceof OperationError&&error.code==='conflict'){
+   try{await client.refreshState();updateCloseTarget(t);show('target_changed');}catch(refreshError){client.report(refreshError);}
+  }else client.report(error);
+ }
  finally{
   pending.value=false;await nextTick();
   if(modal.value===kind&&dialog.value?.open&&!dialog.value.contains(document.activeElement)){
@@ -150,7 +163,7 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
         </section>
       </main>
     </div>
-    <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="modal=null">
+    <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="dialogClosed">
       <form @submit.prevent="confirm">
         <h2 id="operation-title">{{modalTitle}}</h2>
         <p v-if="notice" class="error" role="alert">{{notice}}</p>

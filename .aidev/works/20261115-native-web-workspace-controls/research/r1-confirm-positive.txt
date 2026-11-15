@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:2555566) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:258:1 › closing a tab rechecks a changed confirmation set before sending any close
+[2/2] tests/browser.spec.ts:269:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+  2 passed (3.4s)

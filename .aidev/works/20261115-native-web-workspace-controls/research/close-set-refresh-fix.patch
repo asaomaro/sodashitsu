@@ -1,0 +1,13 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -104,7 +104,9 @@
+   if(pane&&revision===selectionRevision&&ready.value&&(wasOpen||focusRevision===closedFocusRevision)){autoFocus.value=true;focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
+   else if(!wasOpen)notice.value='操作が完了しました。一覧を更新しました。';
+  }catch(error){
+-  client.report(error);
++  if(kind==='close_tab'&&t&&error instanceof OperationError&&error.code==='conflict'){
++   try{await client.refreshState();updateCloseTarget(t);show('target_changed');}catch(refreshError){client.report(refreshError);}
++  }else client.report(error);
+  }
+  finally{
+   pending.value=false;await nextTick();

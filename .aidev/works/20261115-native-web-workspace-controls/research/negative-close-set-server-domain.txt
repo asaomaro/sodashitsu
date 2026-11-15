@@ -1,0 +1,24 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running tests/operations.rs (target/debug/build/sodashitsu-domain/b069c841292db2bd/out/operations-b069c841292db2bd)
+
+running 1 test
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... FAILED
+
+failures:
+
+---- conditional_close_requires_the_exact_confirmed_set_before_deletion stdout ----
+
+thread 'conditional_close_requires_the_exact_confirmed_set_before_deletion' (2561840) panicked at crates/domain/tests/operations.rs:364:9:
+assertion failed: matches!(changed.document.plan(Edit::CloseTab
+    { tab_id, expected_pane_ids: Some(expected) }, 4),
+    Err(EditError::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    conditional_close_requires_the_exact_confirmed_set_before_deletion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test operations`

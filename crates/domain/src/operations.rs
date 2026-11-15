@@ -1,6 +1,7 @@
 //! Current native topology intents. Planning has no process or filesystem effects.
 use crate::*;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 fn id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Uuid, D::Error> {
@@ -15,6 +16,20 @@ fn optional_id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Uu
     #[derive(Deserialize)]
     struct Id(#[serde(deserialize_with = "id")] Uuid);
     Ok(Option::<Id>::deserialize(d)?.map(|v| v.0))
+}
+fn expected_ids<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Vec<Uuid>>, D::Error> {
+    #[derive(Deserialize)]
+    struct Id(#[serde(deserialize_with = "id")] Uuid);
+    let values = Option::<Vec<Id>>::deserialize(d)?;
+    if values
+        .as_ref()
+        .is_some_and(|values| values.len() > MAX_ENTITIES)
+    {
+        return Err(serde::de::Error::custom("expected pane budget"));
+    }
+    Ok(values.map(|values| values.into_iter().map(|v| v.0).collect()))
 }
 fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
     Option::<String>::deserialize(d)
@@ -43,6 +58,8 @@ pub enum Edit {
     CloseTab {
         #[serde(deserialize_with = "id")]
         tab_id: Uuid,
+        #[serde(deserialize_with = "expected_ids")]
+        expected_pane_ids: Option<Vec<Uuid>>,
     },
     FocusPane {
         #[serde(deserialize_with = "id")]
@@ -79,6 +96,7 @@ pub enum Edit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditError {
     InvalidInput,
+    Conflict,
     NotFound,
     Limit,
     Entropy,
@@ -325,8 +343,25 @@ impl SessionDocument {
                 repair_focus(&mut s);
                 outcome = EditOutcome::Closed { closed: true };
             }
-            Edit::CloseTab { tab_id } => {
+            Edit::CloseTab {
+                tab_id,
+                expected_pane_ids,
+            } => {
                 let (w, t) = tab_at(&s, tab_id)?;
+                if let Some(expected) = expected_pane_ids {
+                    if expected.len() > MAX_ENTITIES {
+                        return Err(EditError::Limit);
+                    }
+                    let set: BTreeSet<_> = expected.iter().copied().collect();
+                    if set.len() != expected.len() || set.contains(&Uuid::nil()) {
+                        return Err(EditError::InvalidInput);
+                    }
+                    let actual: BTreeSet<_> =
+                        s.workspaces[w].tabs[t].panes.iter().map(|p| p.id).collect();
+                    if set != actual {
+                        return Err(EditError::Conflict);
+                    }
+                }
                 removed = remove_tab(&mut s, w, t);
                 repair_focus(&mut s);
                 outcome = EditOutcome::Closed { closed: true };

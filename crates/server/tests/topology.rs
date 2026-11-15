@@ -266,7 +266,12 @@ async fn actual_topology_io_notifications_reap_and_current_restart() {
     assert_eq!(layout["id"], s1["split_id"]);
     assert_eq!(layout["ratio"], 0.7);
     assert_eq!(layout["second"]["pane_id"], *p3);
-    edit(&server, &cookie, json!({"op":"close_tab","tab_id":t2})).await;
+    edit(
+        &server,
+        &cookie,
+        json!({"op":"close_tab","tab_id":t2,"expected_pane_ids":null}),
+    )
+    .await;
     assert!(dead(&i4["pid"]));
     let saved = get(&server, &cookie, "/api/v1/state").await;
     assert_eq!(saved["snapshot"]["focus"]["pane_id"], *p1);
@@ -302,7 +307,12 @@ async fn actual_topology_io_notifications_reap_and_current_restart() {
     assert_eq!(response.status(), 200);
     let running = title(&server, &cookie, p1, "ready").await;
     assert_ne!(running["run_id"], i1["run_id"]);
-    edit(&server, &cookie, json!({"op":"close_tab","tab_id":t1})).await;
+    edit(
+        &server,
+        &cookie,
+        json!({"op":"close_tab","tab_id":t1,"expected_pane_ids":null}),
+    )
+    .await;
     assert!(dead(&running["pid"]));
     let empty = get(&server, &cookie, "/api/v1/state").await;
     assert_eq!(empty["snapshot"]["workspaces"], json!([]));
@@ -449,5 +459,51 @@ async fn full_configured_capacity_rejects_new_process_before_spawn() {
         json!({"op":"add_tab","workspace_id":wid,"cwd":temp.0,"shell":"/bin/cat"}),
     )
     .await;
+    assert!(server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conditional_tab_close_rejects_changed_set_without_stopping_any_pane() {
+    let temp = Temp::new();
+    let shell = temp.program();
+    let mut server = Server::start(temp.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    let created = create(&server, &cookie, &temp, &shell).await;
+    let p1 = &created["pane_id"];
+    let i1 = title(&server, &cookie, p1, "ready").await;
+    let split=edit(&server,&cookie,json!({"op":"split_pane","pane_id":p1,"direction":"right","ratio":0.5,"cwd":temp.0,"shell":shell})).await;
+    let p2 = &split["pane_id"];
+    let i2 = title(&server, &cookie, p2, "ready").await;
+    let before = doc(&temp);
+    let response = edit_response(
+        &server,
+        &cookie,
+        json!({"op":"close_tab","tab_id":created["tab_id"],"expected_pane_ids":[p1]}),
+    )
+    .await;
+    assert_eq!(response.status(), 409);
+    assert_eq!(doc(&temp), before);
+    for (pane, info) in [(p1, i1), (p2, i2)] {
+        assert!(!dead(&info["pid"]));
+        assert_eq!(
+            get(
+                &server,
+                &cookie,
+                &format!("/api/v1/panes/{}/status", pane.as_str().unwrap())
+            )
+            .await["status"],
+            "running"
+        );
+    }
+    edit(
+        &server,
+        &cookie,
+        json!({"op":"close_tab","tab_id":created["tab_id"],"expected_pane_ids":[p2,p1]}),
+    )
+    .await;
+    assert_eq!(
+        get(&server, &cookie, "/api/v1/state").await["snapshot"]["workspaces"],
+        json!([])
+    );
     assert!(server.shutdown().await.unwrap().complete);
 }

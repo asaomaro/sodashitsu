@@ -306,6 +306,12 @@ export class Client {
   }
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
+  async refreshState(): Promise<void> {
+    this.requireReady(); const epoch = this.epoch;
+    const value = document(await this.control('state_read'));
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+    this.publish(value);
+  }
   async edit(edit: WorkspaceEdit): Promise<WorkspaceOutcome> {
     this.requireReady();
     const epoch = this.epoch, body = JSON.stringify(edit);

@@ -202,3 +202,18 @@ it('rejects oversized topology input before HTTP and reports explicit validation
  f.setHttp(()=>new Response('',{status:400}));await expect(f.c.edit({op:'close_pane',pane_id:P})).rejects.toEqual(new OperationError('invalid_input'));
  expect(f.fetches.filter(v=>v.path==='/api/v1/workspace-operations')).toHaveLength(1);
 });
+
+it('sends the confirmed close set once and refreshes state after a conflict without replaying deletion',async()=>{
+ const f=fixture();await f.selected();f.setHttp(()=>new Response('',{status:409}));
+ await expect(f.c.edit({op:'close_tab',tab_id:domain().snapshot.workspaces[0]!.tabs[0]!.id,expected_pane_ids:[P]})).rejects.toEqual(new OperationError('conflict'));
+ const operation=f.fetches.filter(v=>v.path==='/api/v1/workspace-operations');expect(operation).toHaveLength(1);expect(JSON.parse(operation[0]!.init!.body as string).expected_pane_ids).toEqual([P]);
+ const socket=f.sockets[0]!,handler=socket.handler,fresh=domain();fresh.snapshot.workspaces[0]!.label='refreshed';
+ socket.handler=value=>{if(value.method==='state_read')queueMicrotask(()=>socket.reply(value.id,fresh));else handler(value);};
+ await f.c.refreshState();expect(f.c.state?.snapshot.workspaces[0]!.label).toBe('refreshed');expect(f.c.status?.pane_id).toBe(P);expect(f.fetches.filter(v=>v.path==='/api/v1/workspace-operations')).toHaveLength(1);
+});
+it('does not roll back a newer notification when a state-read continuation runs later',async()=>{
+ const f=fixture();await f.ready();const socket=f.sockets[0]!,handler=socket.handler,read=domain(),later=domain();
+ read.snapshot.workspaces[0]!.label='read';later.snapshot.workspaces[0]!.label='later';
+ socket.handler=value=>{if(value.method==='state_read')queueMicrotask(()=>{socket.reply(value.id,read);socket.frame({event:'state_changed',state:later});});else handler(value);};
+ await f.c.refreshState();await tick();expect(f.c.state?.snapshot.workspaces[0]!.label).toBe('later');
+});

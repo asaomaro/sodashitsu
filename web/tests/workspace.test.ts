@@ -6,7 +6,7 @@ const split:WorkspaceEdit={op:'split_pane',pane_id:P,direction:'right',ratio:0.5
 it('accepts current typed identities and exact true outcomes',()=>{
  expect(workspaceOutcome(add,{tab_id:T,pane_id:P})).toEqual({tab_id:T,pane_id:P});
  expect(workspaceOutcome(split,{pane_id:R,split_id:C})).toEqual({pane_id:R,split_id:C});
- for(const edit of [{op:'close_pane',pane_id:P},{op:'close_tab',tab_id:T}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{closed:true})).toEqual({closed:true});
+ for(const edit of [{op:'close_pane',pane_id:P},{op:'close_tab',tab_id:T,expected_pane_ids:null}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{closed:true})).toEqual({closed:true});
  for(const edit of [{op:'rename_pane',pane_id:P,label:null},{op:'rename_tab',tab_id:T,label:''},{op:'move_tab',tab_id:T,before_id:null}] satisfies WorkspaceEdit[])expect(workspaceOutcome(edit,{updated:true})).toEqual({updated:true});
 });
 it('rejects missing, unknown, old identities, collisions and coerced success',()=>{

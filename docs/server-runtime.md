@@ -173,7 +173,7 @@ readyのURLからRustに埋め込まれたVue画面を利用できる。現在�
 | add_tab | workspace_id, cwd, shell | {tab_id,pane_id} |
 | split_pane | pane_id, direction, ratio, cwd, shell | {pane_id,split_id} |
 | close_pane | pane_id | {closed:true} |
-| close_tab | tab_id | {closed:true} |
+| close_tab | tab_id, expected_pane_ids（UUID配列かnull） | {closed:true} |
 | focus_pane | pane_id | {updated:true} |
 | rename_tab | tab_id, label | {updated:true} |
 | rename_pane | pane_id, label（stringかnull） | {updated:true} |
@@ -192,3 +192,6 @@ move_tabは同workspaceの現行before_id直前へ移動、nullなら末尾。�
 不正shape/UUID/比率/名前は400、対象/anchor不存在404、容量429、起動/保存失敗503。保存失敗は既存のfault停止へ移り、新mutationを拒否する。削除の保存に失敗した場合は旧構造を公開したまま、対象PTYは既に停止している場合がある。成功を偽らずshutdownで回収を完了する。通常再起動は保存された同UUID/構造を読み、paneはnot_running、明示startで新runを起こす。Node版の設定や実行中プロセスは取り込まない。
 
 検証は `cargo test --locked -p sodashitsu-domain`、`cargo test --locked -p sodashitsu-server`、`./scripts/smoke --topology`。Vueのタブバー/空間分割表示への接続は後続工程。
+
+
+`close_tab`の`expected_pane_ids`は必須のnullable field。配列を送ると現在のtab内pane UUID集合と完全一致する場合だけ閉じる（並び順は問わない）。増減していれば409で、PTY停止/保存を行わない。重複/nil/不正UUIDは拒否する。nullは現行tab全体を閉じる明示global操作。Webの確認画面は必ず確認した集合を送る。通知が遅れていても、キュー内の先行split等が完了した後の現在集合で照合する。409後の状態再取得は操作の再送ではない。SessionDocumentの保存schemaは変更しない。

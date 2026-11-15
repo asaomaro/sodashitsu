@@ -33,3 +33,6 @@
 
 ## designへの申し送り
 UIは明示button/手動tab/native dialog、dragや新popup menuなし。前後移動はrelative before_idへ変換。pane選択はnative select（全tabを一度に何十個もfocus対象にしない）。複数pane同時表示/ratio/zoomは別leafのまま。
+
+## R1修正時の追加一次確認
+HTML Standard close steps（上記HTML URLの#close-the-dialog）はcloseイベントをuser interaction taskへqueueする。再open後に以前のcloseが届く順序はnativeイベントモデルで起こり得る。Rootが11/16 JSTに再読し、実browserの再現/現在dialogのopen条件に依拠した（D15）。

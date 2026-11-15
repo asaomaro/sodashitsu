@@ -1,0 +1,6 @@
+$ vue-tsc --noEmit && vite build
+tests/browser.spec.ts(266,231): error TS2550: Property 'toSorted' does not exist on type 'string[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2023' or later.
+tests/browser.spec.ts(266,259): error TS2550: Property 'toSorted' does not exist on type 'string[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2023' or later.
+tests/browser.spec.ts(280,231): error TS2550: Property 'toSorted' does not exist on type 'string[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2023' or later.
+tests/browser.spec.ts(280,259): error TS2550: Property 'toSorted' does not exist on type 'string[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2023' or later.
+[ELIFECYCLE] Command failed with exit code 2.

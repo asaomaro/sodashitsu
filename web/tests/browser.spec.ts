@@ -202,7 +202,7 @@ test('a delayed created pane deleted by another client never leaves the browser 
  await page.route('**/api/v1/workspace-operations',async route=>{if(route.request().postDataJSON().op!=='add_tab'){await route.continue();return;}const response=await route.fetch();accept();await gate;await route.fulfill({response});});
  await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await accepted;
  await expect(page.locator('[role=tab]')).toHaveCount(2);const created=(await state(page,soda)).snapshot.workspaces[0]!.tabs.find(t=>t.id!==originalTab)!;
- const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:created.id}});expect(response.status()).toBe(200);
+ const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:created.id,expected_pane_ids:null}});expect(response.status()).toBe(200);
  await expect(page.locator('[role=tab]')).toHaveCount(1);release();await expect(page.getByRole('dialog')).not.toBeVisible();
  await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',`tab-${originalTab}`);await expect(output(page)).toContainText('KEEP_EXISTING_PANE');await expect(page.getByRole('alert')).toContainText('操作対象がなくなりました');
  await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeEnabled();
@@ -237,7 +237,7 @@ test('stale dialog targets and malformed topology replies stay visible without r
  await login(page,soda);await create(page,soda);await command(page,"printf 'UNCHANGED_ORIGINAL\\n'",'UNCHANGED_ORIGINAL');
  await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await expect(input(page)).toBeFocused();
  const current=(await state(page,soda)).snapshot.workspaces[0]!.tabs[1]!;let browserPosts=0;page.on('request',request=>{if(request.url().endsWith('/api/v1/workspace-operations'))browserPosts++;});
- await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();const removed=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:current.id}});expect(removed.status()).toBe(200);await expect(page.locator('[role=tab]')).toHaveCount(1);
+ await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();const removed=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:current.id,expected_pane_ids:null}});expect(removed.status()).toBe(200);await expect(page.locator('[role=tab]')).toHaveCount(1);
  await page.getByLabel('新しい名前').fill('must-not-retarget');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('操作対象がなくなりました');expect(browserPosts).toBe(0);await expect.poll(()=>page.getByRole('dialog').evaluate(element=>element.contains(document.activeElement))).toBe(true);
  await page.getByRole('button',{name:'取り消し',exact:true}).click();await expect(output(page)).toContainText('UNCHANGED_ORIGINAL');
  await page.route('**/api/v1/workspace-operations',async route=>{await route.fulfill({status:200,contentType:'application/json',body:'{"updated":"true"}'});});
@@ -253,4 +253,37 @@ test('a failed late reply keeps a different tab focus and never resends an accep
  await page.route('**/api/v1/workspace-operations',async route=>{posts++;await route.fetch();accept();await gate;await route.fulfill({status:503,contentType:'application/json',body:'{"error":"service_unavailable"}'});});
  await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await accepted;await expect(page.locator('[role=tab]')).toHaveCount(3);await page.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toBeFocused();await page.keyboard.press('Home');const inactive=page.locator(`#tab-${first}`);await expect(inactive).toBeFocused();
  release();await expect(page.getByRole('alert')).toContainText('操作結果を確認できませんでした');await expect(page.getByRole('button',{name:'＋ タブ追加',exact:true})).toBeEnabled();await expect(inactive).toBeFocused();await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',selectedId!);expect(posts).toBe(1);
+});
+
+test('closing a tab rechecks a changed confirmation set before sending any close',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);const w=(await state(page,soda)).snapshot.workspaces[0]!,tab=w.tabs[0]!,p1=tab.panes[0]!.id;
+ const closes:Record<string,unknown>[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/workspace-operations')&&request.method()==='POST'){const body=request.postDataJSON() as Record<string,unknown>;if(body.op==='close_tab')closes.push(body);}});
+ await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('このタブの1端末');
+ const split=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'split_pane',pane_id:p1,direction:'right',ratio:0.5,cwd:soda.project,shell:'/bin/sh'}});expect(split.status()).toBe(200);const p2=(await split.json() as {pane_id:string}).pane_id;
+ await expect(page.locator('[role=tab]')).toContainText('2端末');await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();
+ await expect(page.getByRole('dialog').getByRole('alert')).toContainText('対象の端末が変わりました');await expect(page.getByRole('dialog')).toContainText('このタブの2端末');expect(closes).toHaveLength(0);
+ for(const pane of [p1,p2])expect((await status(page,soda,pane)).status).toBe('running');
+ await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();expect(closes).toHaveLength(1);expect((closes[0]!.expected_pane_ids as string[]).slice().sort()).toEqual([p1,p2].slice().sort());
+});
+
+test('the server rejects an unseen changed close set before any pane exits and the UI asks again',async({page,soda})=>{
+ let hold=false,delayed:{route:WebSocketRoute;data:string|Buffer}|null=null;
+ await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{const frame=JSON.parse(String(message)) as {event?:string};if(hold&&frame.event==='state_changed')delayed={route,data:message};else route.send(message);});});
+ await login(page,soda);await create(page,soda);const w=(await state(page,soda)).snapshot.workspaces[0]!,tab=w.tabs[0]!,p1=tab.panes[0]!.id;
+ const closes:Record<string,unknown>[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/workspace-operations')&&request.method()==='POST'){const body=request.postDataJSON() as Record<string,unknown>;if(body.op==='close_tab')closes.push(body);}});
+ await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();hold=true;
+ const split=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'split_pane',pane_id:p1,direction:'down',ratio:0.5,cwd:soda.project,shell:'/bin/sh'}});expect(split.status()).toBe(200);const p2=(await split.json() as {pane_id:string}).pane_id;const before=await state(page,soda);
+ await expect.poll(()=>delayed!==null).toBe(true);await expect(page.locator('[role=tab]')).toContainText('1端末');
+ await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('対象の端末が変わりました');await expect(page.getByRole('dialog')).toContainText('このタブの2端末');await expect(page.getByRole('button',{name:'終了して閉じる',exact:true})).toBeEnabled();expect(closes).toHaveLength(1);expect(closes[0]!.expected_pane_ids).toEqual([p1]);
+ expect(await state(page,soda)).toEqual(before);for(const pane of [p1,p2])expect((await status(page,soda,pane)).status).toBe('running');
+ hold=false;const pending=delayed as {route:WebSocketRoute;data:string|Buffer}|null;if(pending)pending.route.send(pending.data);
+ await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();expect(closes).toHaveLength(2);expect((closes[1]!.expected_pane_ids as string[]).slice().sort()).toEqual([p1,p2].slice().sort());
+});
+
+test('a delayed native close event cannot clear a newly reopened confirmation',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();
+ await page.getByRole('dialog').evaluate(element=>{Reflect.set(window,'__isolatedCloseHeld',false);element.addEventListener('close',event=>{if(!Reflect.get(window,'__isolatedCloseHeld')){Reflect.set(window,'__isolatedCloseHeld',true);event.stopImmediatePropagation();}},true);});
+ await page.keyboard.press('Escape');await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__isolatedCloseHeld'))).toBe(true);await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();
+ await page.getByRole('dialog').evaluate(element=>element.dispatchEvent(new Event('close')));await expect(page.getByRole('heading',{name:'ペインを閉じますか？',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveJSProperty('open',true);await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();
+ await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).not.toBeVisible();
 });
