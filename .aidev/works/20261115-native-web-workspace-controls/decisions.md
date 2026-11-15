@@ -24,3 +24,13 @@ T2 R1 must1を記録してから修正。HTTP replyよりstate通知が先でも
 
 ## D8: 成功replyも閉鎖後の別focusを奪わない
 pending dialogを閉じた後、tab focusだけをHomeで移し選択は確定しなかった場合も、遅いadd成功で新paneへ飛ばさない。dialogが開いたまま、または閉鎖後に別focusへ動いていない場合だけ新paneを適用する。選択適用待ちの別focusでもautoFocus/最終focusを抑止。手動tab focus→reply解放の実browserを追加し、このattention条件だけを外す別の負対照でも失敗→exact復元→positiveを確認（created-restoration.json）。D7/D8で2新case成功。copyや履歴の既存keyboard試験は操作欄による行高/Tab順変化へ追随し、固定KEY_HISTORY_40をDOMで前へscrollした比較に変えtarget成功。初回失敗rawはt2-browser.txtに残す。
+
+
+## D9: 端末Tabを画面操作へ流用しない
+T3のkeyboard試験でpane selectorから前側のmoveボタンへTabで一周しようとすると、途中で端末へ入りTabが端末入力になった。これは意図した製品境界。UI側へShift+Tabで戻る試験へ直し、端末からはCtrl+Shift+Mを使う。390pxでtab手動確定/下分割/rename/選択/順序/closeを実keyboardだけで通し、UIキーがPTYへ増えないことを確認する。
+
+## D10: 開いたformでの非同期失敗後のfocus
+新T3試験がmalformed成功replyの後にfocusがbodyへ落ちる実不具合を検出した。pendingで送信元button/inputを無効化するとfocusを失う。確定時の送信元をcaptureし、同じmodalが開いていて内部にfocusが無い場合だけ有効な送信元/適切な初期欄へ戻す。別focusが内部にあれば維持し、閉鎖済み/別modalには介入しない。fix-only revertのVue/Rust再buildで実browser失敗、source/assets exact SHA復元→再build positive成功（dialog-error-focus-restoration.json、対応patch/rawログ）。T2の2round上限は増やさず、この後続修正の独立再点検はcross/fresh finalへ渡す。初期失敗rawはt3-browser-initial.txt、試験だけのTab経路訂正とproductのform focus修正を区別する。
+
+## D11: coding受入と外部smokeへ
+全72unitと全16browser（skip0）成功、compiled asset照合、workspace all-target check/fmt成功。390px screenshotをrootが目視し、横overflowなし/全操作/端末出力を確認。cross R1ゼロ、form error修正の再点検を含む。T3では予定したtest/docに加えD10の4行のproduct修正が必要になったが、taskcheck上限を迂回する新taskは作らずcross/finalで確認する。新UIは既存--webが全16caseを実起動するためsmoke入口は17のまま。各task local commit、親T6は未完了、途中pushなし。

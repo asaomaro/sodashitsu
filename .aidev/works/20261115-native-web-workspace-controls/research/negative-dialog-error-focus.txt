@@ -1,0 +1,36 @@
+
+Running 1 test using 1 worker
+
+(node:2469445) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+  1) tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      242 |  await page.getByRole('button',{name:'取り消し',exact:true}).click();await expect(output(page)).toContainText('UNCHANGED_ORIGINAL');
+      243 |  await page.route('**/api/v1/workspace-operations',async route=>{await route.fulfill({status:200,contentType:'application/json',body:'{"updated":"true"}'});});
+    > 244 |  await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();await page.getByLabel('新しい名前').fill('invalid-result');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('画面の更新を検証できませんでした');await expect(page.getByRole('button',{name:'名前を保存',exact:true})).toBeEnabled();await expect.poll(()=>page.getByRole('dialog').evaluate(element=>element.contains(document.activeElement))).toBe(true);expect(browserPosts).toBe(1);
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^
+      245 |  await page.getByRole('button',{name:'取り消し',exact:true}).click();await page.unroute('**/api/v1/workspace-operations');expect((await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.label).toBe('');
+      246 |  await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByLabel('起動するプログラム').fill(join(soda.directory,'no-program'));await page.getByRole('button',{name:'作成して起動',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('操作結果を確認できませんでした');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeEnabled();expect((await state(page,soda)).snapshot.workspaces[0]!.tabs).toHaveLength(1);await page.getByRole('button',{name:'取り消し',exact:true}).click();
+      247 | });
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:244:466
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-stale-dialog-targe-6197a--without-retargeting-a-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-stale-dialog-targe-6197a--without-retargeting-a-pane/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane 

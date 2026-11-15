@@ -13,7 +13,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   点検: 選択/取消/非同期focus/操作routingのためtaskcheck。build/typecheck/基本実browser後local commit。
-- [ ] T3: 実browserの遅延/取消/選択変更/破損応答/keyboard/mobileを拡充し利用手順/親進捗を同期
+- [x] T3: 実browserの遅延/取消/選択変更/破損応答/keyboard/mobileを拡充し利用手順/親進捗を同期
   対象: `web/tests/browser.spec.ts::fixture/frames/state`, `docs/web.md`, `docs/migration/progress.md`, 親tasks, aidev受入記録; research A3/A4
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

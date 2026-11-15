@@ -1,0 +1,81 @@
+
+Running 3 tests using 1 worker
+
+(node:2457721) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/browser.spec.ts:222:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+  1) tests/browser.spec.ts:222:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: 'タブを後へ', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: 'タブを後へ', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: 'タブを後へ', exact: true })
+        20 × locator resolved to <button class="quiet">タブを後へ</button>
+           - unexpected value "inactive"
+
+
+      34 | function frames(page:Page){const sent:Record<string,unknown>[]=[],received:Record<string,unknown>[]=[];page.on('websocket',ws=>{ws.on('framesent',event=>{try{sent.push(JSON.parse(String(event.payload)));}catch{}});ws.on('framereceived',event=>{try{received.push(JSON.parse(String(event.payload)));}catch{}});});return {sent,received,bytes:()=>sent.filter(f=>f.method==='pane_input').map(f=>Buffer.from((f.params as {data_base64:string}).data_base64,'base64url')).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))};}
+      35 | async function command(page:Page,command:string,marker:string){await input(page).pressSequentially(command,{delay:8});await input(page).press('Enter');await expect(output(page)).toContainText(marker);}
+    > 36 | async function tabTo(page:Page,target:Locator){await expect(target).toBeVisible();for(let i=0;i<40;i++){if(await target.evaluate(element=>document.activeElement===element))return;await page.keyboard.press('Tab');}await expect(target).toBeFocused();}
+         |                                                                                                                                                                                                                                           ^
+      37 |
+      38 |
+      39 | test('login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry',async({page,context,soda},info)=>{
+        at tabTo (/workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:36:235)
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:231:2
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-keyboard-alone-man-75ee3-ort-without-leaking-UI-keys/error-context.md
+
+
+(node:2459089) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/3] tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+  2) tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      242 |  await page.getByRole('button',{name:'取り消し',exact:true}).click();await expect(output(page)).toContainText('UNCHANGED_ORIGINAL');
+      243 |  await page.route('**/api/v1/workspace-operations',async route=>{await route.fulfill({status:200,contentType:'application/json',body:'{"updated":"true"}'});});
+    > 244 |  await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();await page.getByLabel('新しい名前').fill('invalid-result');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('画面の更新を検証できませんでした');await expect(page.getByRole('button',{name:'名前を保存',exact:true})).toBeEnabled();await expect.poll(()=>page.getByRole('dialog').evaluate(element=>element.contains(document.activeElement))).toBe(true);expect(browserPosts).toBe(1);
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^
+      245 |  await page.getByRole('button',{name:'取り消し',exact:true}).click();await page.unroute('**/api/v1/workspace-operations');expect((await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.label).toBe('');
+      246 |  await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByLabel('起動するプログラム').fill(join(soda.directory,'no-program'));await page.getByRole('button',{name:'作成して起動',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('操作結果を確認できませんでした');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeEnabled();expect((await state(page,soda)).snapshot.workspaces[0]!.tabs).toHaveLength(1);await page.getByRole('button',{name:'取り消し',exact:true}).click();
+      247 | });
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:244:466
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-stale-dialog-targe-6197a--without-retargeting-a-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-stale-dialog-targe-6197a--without-retargeting-a-pane/error-context.md
+
+
+(node:2460432) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/3] tests/browser.spec.ts:249:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+  2 failed
+    tests/browser.spec.ts:222:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys 
+    tests/browser.spec.ts:236:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane 
+  1 passed (34.9s)

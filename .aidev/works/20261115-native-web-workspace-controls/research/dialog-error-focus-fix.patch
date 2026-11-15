@@ -1,0 +1,22 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -70,7 +70,7 @@
+ }
+ async function confirm(){
+  if(!modal.value||pending.value||!ready.value)return;
+- const kind=modal.value,t=target.value,revision=selectionRevision,initialFocus=focusRevision;
++ const kind=modal.value,t=target.value,revision=selectionRevision,initialFocus=focusRevision,submittedFrom=document.activeElement as HTMLElement;
+  const createCwd=cwd.value,createShell=shell.value,name=label.value;let focusResult:UUID|null=null,focusResultRevision=0,completed=false;
+  pending.value=true;notice.value='';
+  try{
+@@ -98,6 +98,10 @@
+  }catch(error){client.report(error);}
+  finally{
+   pending.value=false;await nextTick();
++  if(modal.value===kind&&dialog.value?.open&&!dialog.value.contains(document.activeElement)){
++   if(usable(submittedFrom)&&dialog.value.contains(submittedFrom))submittedFrom.focus();
++   else (launching.value?cwdInput.value:renaming.value?nameInput.value:cancelButton.value)?.focus();
++  }
+   if(modal.value===null){
+    if(focusResult&&selected.value===focusResult&&revision===selectionRevision&&focusRevision===focusResultRevision)terminal.value?.focus();
+    else if(completed&&(kind==='close_tab'||kind==='close_pane'||kind==='delete')&&revision===selectionRevision&&ready.value&&focusRevision===closedFocusRevision){if(selected.value)terminal.value?.focus();else focusUI();}
