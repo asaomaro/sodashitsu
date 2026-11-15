@@ -51,6 +51,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T5, T6
       AC: AC1, AC6, AC7, AC8, AC9, AC16, AC17
       点検: 実Node/nativeプロセス、package path/permission/承認・scope/失効、単一schema
+      進捗: native-extension-runtimeの4542f19/4f483ab/95bb45cで実サーバ起動/終了所有・read-only pane・認証付き一覧/log/reload/restartを接続。92server+27browser・committed外部18smoke・fresh final R1ゼロで当該slice完了。設定編集/承認UI/current package/配布・業務service routingは未完了としてこのtaskに残す。
 - [ ] T8: workspace/agent/連携サービスを機能別workで実装する（N5）
       対象: workspace tree/search/editor/Git、agent hooks/fork/subagents/usage/conversation/graph、ask/display/pluginCLI/work、schedules/machines/remote preview/desktop等
       依存: T5, T6, T7
