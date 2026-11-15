@@ -30,64 +30,60 @@ fn invoke(args: &[&str]) -> Output {
         .output()
         .unwrap()
 }
-fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../../fixtures/binary-frames.json")).unwrap()
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap())
-        .collect()
-}
-fn check_case(c: &Value, output: Output) {
-    if c.get("error").is_some() {
-        assert_eq!(output.status.code(), Some(2), "{}", c["name"]);
-        assert!(output.stdout.is_empty());
-        let value: Value = serde_json::from_slice(&output.stderr).unwrap();
-        assert_eq!(value["error"], c["error"], "{}", c["name"]);
-    } else {
-        assert!(
-            output.status.success(),
-            "{}: {}",
-            c["name"],
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(output.stderr.is_empty());
-        assert_eq!(
-            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
-            c["expected"],
-            "{}",
-            c["name"]
-        );
-    }
+fn native_cases() -> Vec<(Vec<u8>, Value)> {
+    use sodashitsu_protocol::*;
+    let id = uuid::Uuid::from_bytes([17; 16]);
+    vec![
+        (
+            encode_output_frame(id, &[0, 255, 128, 10]).unwrap(),
+            serde_json::json!({"version":FRAME_VERSION,"type":1,"paneId":id,"chunk":[0,255,128,10]}),
+        ),
+        (
+            encode_input_frame(id, &[]).unwrap(),
+            serde_json::json!({"version":FRAME_VERSION,"type":3,"paneId":id,"bytes":[]}),
+        ),
+        (
+            encode_snapshot_frame(id, 80, 24, "\u{feff}日本語😀").unwrap(),
+            serde_json::json!({"version":FRAME_VERSION,"type":2,"paneId":id,"cols":80,"rows":24,"text":"\u{feff}日本語😀"}),
+        ),
+    ]
 }
 #[test]
-fn hex_matches_entire_external_oracle() {
-    for c in fixture()["cases"].as_array().unwrap() {
-        check_case(
-            c,
-            invoke(&[
-                "compat",
-                "frame-inspect",
-                "--hex",
-                c["hex"].as_str().unwrap(),
-            ]),
-        );
-    }
-}
-#[test]
-fn file_reads_raw_bytes_and_snapshot() {
+fn hex_and_file_inspect_current_frames() {
     let t = Temp::new();
-    for c in fixture()["cases"].as_array().unwrap().iter().take(10) {
-        let p = t.0.join("frame.bin");
-        fs::write(&p, bytes(c["hex"].as_str().unwrap())).unwrap();
-        check_case(
-            c,
-            invoke(&["compat", "frame-inspect", "--file", p.to_str().unwrap()]),
+    for (frame, expected) in native_cases() {
+        let path = t.0.join("frame.bin");
+        fs::write(&path, &frame).unwrap();
+        for o in [
+            invoke(&["debug", "frame-inspect", "--hex", &hex(&frame)]),
+            invoke(&["debug", "frame-inspect", "--file", path.to_str().unwrap()]),
+        ] {
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            assert!(o.stderr.is_empty());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&o.stdout).unwrap(),
+                expected
+            );
+        }
+    }
+}
+#[test]
+fn bad_frame_is_explicit_and_old_command_is_not_an_alias() {
+    for frame in [
+        vec![],
+        vec![0; 20],
+        vec![83, 68, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ] {
+        assert_error(
+            &["debug", "frame-inspect", "--hex", &hex(&frame)],
+            2,
+            "FrameError",
         );
     }
+    assert_error(&["compat", "frame-inspect", "--hex", ""], 2, "InputError");
 }
 fn assert_error(args: &[&str], code: i32, name: &str) {
     let o = invoke(args);
@@ -99,13 +95,13 @@ fn assert_error(args: &[&str], code: i32, name: &str) {
 #[test]
 fn invalid_hex_usage_and_io_have_distinct_errors() {
     for hex in ["a", "gg", "01 00", "é0"] {
-        assert_error(&["compat", "frame-inspect", "--hex", hex], 2, "InputError");
+        assert_error(&["debug", "frame-inspect", "--hex", hex], 2, "InputError");
     }
     for args in [
         vec![],
-        vec!["compat"],
-        vec!["compat", "frame-inspect", "--other", "00"],
-        vec!["compat", "frame-inspect", "--hex", "0100", "extra"],
+        vec!["debug"],
+        vec!["debug", "frame-inspect", "--other", "00"],
+        vec!["debug", "frame-inspect", "--hex", "0100", "extra"],
     ] {
         assert_error(&args, 2, "InputError");
     }
@@ -113,7 +109,7 @@ fn invalid_hex_usage_and_io_have_distinct_errors() {
     let missing = t.0.join("missing");
     assert_error(
         &[
-            "compat",
+            "debug",
             "frame-inspect",
             "--file",
             missing.to_str().unwrap(),
@@ -137,9 +133,9 @@ fn bounded_file_input_accepts_limit_and_rejects_one_more() {
     f.set_len(16 * 1024 * 1024).unwrap();
     drop(f);
     assert_error(
-        &["compat", "frame-inspect", "--file", p.to_str().unwrap()],
+        &["debug", "frame-inspect", "--file", p.to_str().unwrap()],
         2,
-        "RangeError",
+        "FrameError",
     );
     File::options()
         .write(true)
@@ -148,7 +144,7 @@ fn bounded_file_input_accepts_limit_and_rejects_one_more() {
         .set_len(16 * 1024 * 1024 + 1)
         .unwrap();
     assert_error(
-        &["compat", "frame-inspect", "--file", p.to_str().unwrap()],
+        &["debug", "frame-inspect", "--file", p.to_str().unwrap()],
         2,
         "InputError",
     );

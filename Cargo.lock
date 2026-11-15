@@ -703,6 +703,7 @@ dependencies = [
  "serde_json",
  "sodashitsu-extension-host",
  "sodashitsu-protocol",
+ "uuid",
 ]
 
 [[package]]
@@ -744,6 +745,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

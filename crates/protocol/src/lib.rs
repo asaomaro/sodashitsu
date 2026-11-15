@@ -1,76 +1,99 @@
-//! Existing Sodashitsu terminal frame format. Domain UUID validation is separate.
-use std::{borrow::Cow, error::Error, fmt};
-
+//! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
+use std::{error::Error, fmt};
+use uuid::Uuid;
+pub const FRAME_VERSION: u8 = 1;
+pub const HEADER_BYTES: usize = 20;
+pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const OUTPUT: u8 = 1;
 pub const SNAPSHOT: u8 = 2;
 pub const INPUT: u8 = 3;
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Frame<'a> {
     Output {
-        pane_id: Cow<'a, str>,
+        pane_id: Uuid,
         chunk: &'a [u8],
     },
     Snapshot {
-        pane_id: Cow<'a, str>,
+        pane_id: Uuid,
         cols: u16,
         rows: u16,
-        text: Cow<'a, str>,
+        text: &'a str,
     },
     Input {
-        pane_id: Cow<'a, str>,
+        pane_id: Uuid,
         bytes: &'a [u8],
     },
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
-    TooShort,
-    TruncatedPaneId,
+    LimitExceeded,
+    TruncatedHeader,
+    InvalidMagic,
+    UnsupportedVersion,
+    UnknownType,
+    InvalidPaneId,
     TruncatedSnapshotHeader,
-    UnknownType(u8),
+    InvalidDimensions,
+    InvalidUtf8,
 }
-
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooShort => f.write_str("frame too short"),
-            Self::TruncatedPaneId => f.write_str("frame truncated (pane id)"),
-            Self::TruncatedSnapshotHeader => f.write_str("frame truncated (snapshot header)"),
-            Self::UnknownType(kind) => write!(f, "unknown frame type: {kind}"),
-        }
+        f.write_str(match self {
+            Self::LimitExceeded => "frame exceeds byte budget",
+            Self::TruncatedHeader => "truncated frame header",
+            Self::InvalidMagic => "invalid frame magic",
+            Self::UnsupportedVersion => "unsupported frame version",
+            Self::UnknownType => "unknown frame type",
+            Self::InvalidPaneId => "invalid pane UUID",
+            Self::TruncatedSnapshotHeader => "truncated snapshot header",
+            Self::InvalidDimensions => "invalid snapshot dimensions",
+            Self::InvalidUtf8 => "invalid snapshot UTF-8",
+        })
     }
 }
 impl Error for DecodeError {}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EncodeError {
-    pane_id: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeError {
+    LimitExceeded,
+    InvalidPaneId,
+    InvalidDimensions,
 }
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "pane id too long for frame header: {}", self.pane_id)
+        f.write_str(match self {
+            Self::LimitExceeded => "frame exceeds byte budget",
+            Self::InvalidPaneId => "invalid pane UUID",
+            Self::InvalidDimensions => "invalid snapshot dimensions",
+        })
     }
 }
 impl Error for EncodeError {}
-
-// Match JavaScript's default TextDecoder: consume one leading UTF-8 BOM,
-// replace malformed sequences. Raw PTY bodies never pass through this function.
-fn decode_text(bytes: &[u8]) -> Cow<'_, str> {
-    String::from_utf8_lossy(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
-}
-
 pub fn decode_frame(frame: &[u8]) -> Result<Frame<'_>, DecodeError> {
-    if frame.len() < 2 {
-        return Err(DecodeError::TooShort);
+    if frame.len() > MAX_FRAME_BYTES {
+        return Err(DecodeError::LimitExceeded);
     }
-    let body_start = 2 + usize::from(frame[1]);
-    if frame.len() < body_start {
-        return Err(DecodeError::TruncatedPaneId);
+    if frame.len() < HEADER_BYTES {
+        return Err(DecodeError::TruncatedHeader);
     }
-    let pane_id = decode_text(&frame[2..body_start]);
-    let body = &frame[body_start..];
-    match frame[0] {
+    if &frame[..2] != b"SD" {
+        return Err(DecodeError::InvalidMagic);
+    }
+    if frame[2] != FRAME_VERSION {
+        return Err(DecodeError::UnsupportedVersion);
+    }
+    if ![OUTPUT, SNAPSHOT, INPUT].contains(&frame[3]) {
+        return Err(DecodeError::UnknownType);
+    }
+    let pane_id = Uuid::from_bytes(
+        frame[4..HEADER_BYTES]
+            .try_into()
+            .expect("fixed UUID header"),
+    );
+    if pane_id.is_nil() {
+        return Err(DecodeError::InvalidPaneId);
+    }
+    let body = &frame[HEADER_BYTES..];
+    match frame[3] {
         OUTPUT => Ok(Frame::Output {
             pane_id,
             chunk: body,
@@ -83,44 +106,60 @@ pub fn decode_frame(frame: &[u8]) -> Result<Frame<'_>, DecodeError> {
             if body.len() < 4 {
                 return Err(DecodeError::TruncatedSnapshotHeader);
             }
+            let cols = u16::from_le_bytes([body[0], body[1]]);
+            let rows = u16::from_le_bytes([body[2], body[3]]);
+            if cols == 0 || rows == 0 {
+                return Err(DecodeError::InvalidDimensions);
+            }
+            let text = std::str::from_utf8(&body[4..]).map_err(|_| DecodeError::InvalidUtf8)?;
             Ok(Frame::Snapshot {
                 pane_id,
-                cols: u16::from_le_bytes([body[0], body[1]]),
-                rows: u16::from_le_bytes([body[2], body[3]]),
-                text: decode_text(&body[4..]),
+                cols,
+                rows,
+                text,
             })
         }
-        kind => Err(DecodeError::UnknownType(kind)),
+        _ => unreachable!("validated frame type"),
     }
 }
-
-fn header(kind: u8, pane_id: &str) -> Result<Vec<u8>, EncodeError> {
-    let length = u8::try_from(pane_id.len()).map_err(|_| EncodeError {
-        pane_id: pane_id.into(),
-    })?;
-    let mut bytes = Vec::with_capacity(2 + pane_id.len());
-    bytes.extend_from_slice(&[kind, length]);
-    bytes.extend_from_slice(pane_id.as_bytes());
-    Ok(bytes)
+fn header(kind: u8, pane_id: Uuid, body_len: usize) -> Result<Vec<u8>, EncodeError> {
+    if pane_id.is_nil() {
+        return Err(EncodeError::InvalidPaneId);
+    }
+    let len = HEADER_BYTES
+        .checked_add(body_len)
+        .filter(|len| *len <= MAX_FRAME_BYTES)
+        .ok_or(EncodeError::LimitExceeded)?;
+    let mut frame = Vec::with_capacity(len);
+    frame.extend_from_slice(b"SD");
+    frame.extend_from_slice(&[FRAME_VERSION, kind]);
+    frame.extend_from_slice(pane_id.as_bytes());
+    Ok(frame)
 }
-
-pub fn encode_output_frame(pane_id: &str, chunk: &[u8]) -> Result<Vec<u8>, EncodeError> {
-    let mut frame = header(OUTPUT, pane_id)?;
+pub fn encode_output_frame(pane_id: Uuid, chunk: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    let mut frame = header(OUTPUT, pane_id, chunk.len())?;
     frame.extend_from_slice(chunk);
     Ok(frame)
 }
-pub fn encode_input_frame(pane_id: &str, bytes: &[u8]) -> Result<Vec<u8>, EncodeError> {
-    let mut frame = header(INPUT, pane_id)?;
+pub fn encode_input_frame(pane_id: Uuid, bytes: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    let mut frame = header(INPUT, pane_id, bytes.len())?;
     frame.extend_from_slice(bytes);
     Ok(frame)
 }
 pub fn encode_snapshot_frame(
-    pane_id: &str,
+    pane_id: Uuid,
     cols: u16,
     rows: u16,
     text: &str,
 ) -> Result<Vec<u8>, EncodeError> {
-    let mut frame = header(SNAPSHOT, pane_id)?;
+    if cols == 0 || rows == 0 {
+        return Err(EncodeError::InvalidDimensions);
+    }
+    let len = text
+        .len()
+        .checked_add(4)
+        .ok_or(EncodeError::LimitExceeded)?;
+    let mut frame = header(SNAPSHOT, pane_id, len)?;
     frame.extend_from_slice(&cols.to_le_bytes());
     frame.extend_from_slice(&rows.to_le_bytes());
     frame.extend_from_slice(text.as_bytes());

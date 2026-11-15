@@ -23,17 +23,9 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn unhex(h: &str) -> Vec<u8> {
-    h.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap())
-        .collect()
-}
 fn invoke(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_sodactl"))
-        .args(["compat", "line-inspect"])
+        .args(["debug", "line-inspect"])
         .args(args)
         .output()
         .unwrap()
@@ -46,44 +38,30 @@ fn output(bytes: &[u8]) -> Vec<Value> {
         .collect()
 }
 #[test]
-fn file_matches_default_limit_oracle() {
-    let f: Value =
-        serde_json::from_str(include_str!("../../../fixtures/extension-lines.json")).unwrap();
+fn file_reports_native_lines() {
     let t = Temp::new();
-    for case in f["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["maxBytes"].is_null())
-    {
-        let step = &case["steps"][0];
-        let mut bytes =
-            unhex(step["hex"].as_str().unwrap()).repeat(step["repeat"].as_u64().unwrap() as usize);
-        if let Some(s) = step["suffix"].as_str() {
-            bytes.extend(unhex(s));
-        }
-        let file = t.0.join("input.bin");
-        fs::write(&file, bytes).unwrap();
-        let r = invoke(&["--file", file.to_str().unwrap()]);
-        assert!(r.status.success());
-        assert!(r.stderr.is_empty());
-        assert_eq!(
-            json!(output(&r.stdout)),
-            case["steps"][1]["items"],
-            "{}",
-            case["name"]
-        );
-    }
-}
-#[test]
-fn hex_reports_lines_utf8_bom_and_ignores_unfinished_tail() {
-    let r = invoke(&["--hex", "efbbbf7b7d0d0aff0a200a7b"]);
+    let file = t.0.join("input.bin");
+    fs::write(&file, b"{}\ninvalid-but-utf8\n").unwrap();
+    let r = invoke(&["--file", file.to_str().unwrap()]);
     assert!(r.status.success());
     assert!(r.stderr.is_empty());
     assert_eq!(
         output(&r.stdout),
         vec![
-            json!({"kind":"line","text":"{}","bytes":5}),
+            json!({"kind":"line","text":"{}","bytes":2}),
+            json!({"kind":"line","text":"invalid-but-utf8","bytes":16})
+        ]
+    );
+}
+#[test]
+fn hex_reports_utf8_errors_and_unfinished_tail() {
+    let r = invoke(&["--hex", "7b7d0d0aff0a200a7b"]);
+    assert!(r.status.success());
+    assert!(r.stderr.is_empty());
+    assert_eq!(
+        output(&r.stdout),
+        vec![
+            json!({"kind":"line","text":"{}","bytes":2}),
             json!({"kind":"bad_utf8","bytes":1})
         ]
     );

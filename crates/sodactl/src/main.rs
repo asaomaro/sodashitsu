@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
-use sodashitsu_protocol::{Frame, decode_frame};
+use sodashitsu_protocol::{FRAME_VERSION, Frame, decode_frame};
 use std::{
     env,
     ffi::OsString,
@@ -10,7 +10,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl compat frame-inspect --hex HEX\n       sodactl compat frame-inspect --file PATH\n       sodactl compat line-inspect --hex HEX\n       sodactl compat line-inspect --file PATH";
+const USAGE: &str = "Development diagnostic only (not the complete sodactl CLI).\nUsage: sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -36,7 +36,7 @@ impl Failure {
 
 fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
     if args.len() != 4
-        || args[0] != "compat"
+        || args[0] != "debug"
         || (args[1] != "frame-inspect" && args[1] != "line-inspect")
     {
         return Err(Failure::input(USAGE));
@@ -81,19 +81,25 @@ fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
 
 fn inspect(bytes: &[u8]) -> Result<Value, Failure> {
     let frame = decode_frame(bytes).map_err(|e| Failure {
-        name: "RangeError",
+        name: "FrameError",
         message: e.to_string(),
         code: 2,
     })?;
     Ok(match frame {
-        Frame::Output { pane_id, chunk } => json!({"type":1,"paneId":pane_id,"chunk":chunk}),
-        Frame::Input { pane_id, bytes } => json!({"type":3,"paneId":pane_id,"bytes":bytes}),
+        Frame::Output { pane_id, chunk } => {
+            json!({"version":FRAME_VERSION,"type":1,"paneId":pane_id,"chunk":chunk})
+        }
+        Frame::Input { pane_id, bytes } => {
+            json!({"version":FRAME_VERSION,"type":3,"paneId":pane_id,"bytes":bytes})
+        }
         Frame::Snapshot {
             pane_id,
             cols,
             rows,
             text,
-        } => json!({"type":2,"paneId":pane_id,"cols":cols,"rows":rows,"text":text}),
+        } => {
+            json!({"version":FRAME_VERSION,"type":2,"paneId":pane_id,"cols":cols,"rows":rows,"text":text})
+        }
     })
 }
 
