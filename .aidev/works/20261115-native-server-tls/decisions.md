@@ -16,3 +16,6 @@
 
 ## D4: 実process TLS試験の配置
 - T2のactualprocess受入用scriptをscripts/smoke_server_tls.pyへ置き、debug binaryで確認。T3では同じscriptをrelease入口へ結線し重複した試験実装を作らない。調査A4の範囲内で追加探索なし。
+
+## D5: testメトリクスの標準キーへの訂正
+- test承認の初回でtests_passed/tests_failed/tests_skippedと誤ったキーを渡した。CLI approve test passed=54 failed=0 skipped=0で標準キーを記録し直した。raw試験は再実行せず、server42/CLI12のunique合計54を報告する。

@@ -28,12 +28,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       AC: AC2, AC5, AC14, AC16, AC17
       点検: compact Cell保持、xterm profile/quirk除去、native byte/応答/状態、残存compat処理inventoryを独立点検
       進捗: 320a510でWidthProfile/Config.width/table/kernel hookを削除、通常unicode-widthへ。Rust8/Python13試験/全consumer static/release端末・3scenario native probe成功。Cell16byteと応答OwnerReplica維持。幅leaf外部14smoke/fresh final通過。d8fbec4でstate/query/parser/metadataの旧経路・aliasを削除しnative型へ直接接続。current34試験/Cell所有9/全consumer compile/clippyとpixel積/画面消去の負対照・復元、T1再点検成功。native engine leafも35試験/外部14入口+LNM修正端末再smoke/fresh final R2ゼロで完了。80151e9で性能toolの旧依存を解除。未使用旧tools/fixture/hashpatchは物理削除済み、cf2544aの全consumer監査/外部14smoke/fresh finalゼロを確認。N0c/親T3完了、起動server T4へ継続
-- [ ] T4: 新規起動できるnative serverを実装する（N1）
+- [x] T4: 新規起動できるnative serverを実装する（N1）
       対象: server binary、domain/persist/auth、HTTP/WS、ready/CLI/bootstrap/current config
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC8, AC15, AC16, AC17
       点検: isolated state/portの実起動、token/session/Origin/TLS、current schema save/restore、read-only API
-      進捗: 3a5c43fでprivate native state/auth actor/HTTP1/WS/lease/停止を接続、35server+10domain試験。60f6ff7でsoda起動/offline token reset/current CLIを追加、実processと境界試験・負対照・taskcheck成功。d5d96d6でrelease/committed外部15smoke/fresh finalゼロを確認、startup slice完了。最初はloopbackのみ、ea24fd7で有界TLS/Host-Origin/Secure、4e9e31dで起動設定/HTTPS CLIを実装。release plain/TLS成功、独立cross/外部smoke/fresh final確認まで親T4は未完了。PTY/Vueはその後に結線
+      進捗: 3a5c43fでprivate native state/auth actor/HTTP1/WS/lease/停止を接続、35server+10domain試験。60f6ff7でsoda起動/offline token reset/current CLIを追加、実processと境界試験・負対照・taskcheck成功。d5d96d6でrelease/committed外部15smoke/fresh finalゼロを確認、startup slice完了。最初はloopbackのみ、ea24fd7で有界TLS/Host-Origin/Secure、4e9e31dで起動設定/HTTPS CLIを実装。d1758d9でrelease plain/TLS・全consumer静的検査・server42/CLI12試験とcommitted外部15smoke成功、fresh finalゼロ。新規readonly server/CLIの親T4完了。実LAN/他OS/正式性能は親T11で検証する。PTY/Vueはその後に結線
 - [ ] T5: live PTY/terminalとdomain mutation/再接続を結線する（N2）
       対象: server、pty、terminal、イベント/保存/入力所有
       依存: T4

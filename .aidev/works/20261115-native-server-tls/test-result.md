@@ -16,3 +16,81 @@ release --serverがplain/TLS両方成功。全consumer all-features/all-targets 
 
 ## 計数の訂正
 T1の初稿はdefault実行でfeature必須auth_lifecycleも走ると誤って数えた。rawでは0件だったため、T3で--features test-support --test auth_lifecycleを実行して17件成功を確認した。rawは改変せず保存。最終unique数はserver42/CLI12=54。
+
+## 受け入れ基準ごとの判定
+- AC1: pass — release plain/HTTPS/WSS/readyと通常restart、非TLS LAN拒否。
+- AC2: pass — Host/Origin/Secure、異常PEM/key/permission/link/容量/current保存の非上書き。
+- AC3: pass — 明示CA認証、wrong CA/hostname/未指定CA拒否、WS失効。
+- AC4: pass — 8handshake/5s/full拒否、stop2s以内・全permit返却/current accepted保存所有回帰。
+- AC5: pass — 全consumer/static/taskcheck/cross/committed外部15smoke、最終reviewへ。
+
+## 起動確認（smoke）
+```text
+smoke: 20261115-native-server-tls
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation passed; no extension executed
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+$ cd /tmp/soda-native-tls-external-6piq0l1d/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite
+smoke: pass (exit 0, 15 本)
+```
+外部committed d1758d9、config exact復元はexternal-smoke-env.json。
+
+## 失敗の証跡
+fix-only revertの再build失敗raw（先に直した新規host判定の負対照）:
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/9201a6357814af7f/out/tls-9201a6357814af7f)
+
+running 1 test
+test invalid_material_and_public_names_do_not_create_or_repair_state ... FAILED
+
+failures:
+
+---- invalid_material_and_public_names_do_not_create_or_repair_state stdout ----
+
+thread 'invalid_material_and_public_names_do_not_create_or_repair_state' (1179702) panicked at crates/server/tests/tls.rs:322:41:
+called `Result::unwrap_err()` on an `Ok` value: ServerHandle { address: 0.0.0.0:44319, status: Running, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    invalid_material_and_public_names_do_not_create_or_repair_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test tls`
+```
+exact復元・再build正はhost-restoration.json/t1-positive-host.txt。
+
+## 未検証の穴
+実LAN環境/他OS/正式性能/PTY/Vueは親後続。本leafは0.0.0.0 bindと所有loopback実transportで検証、旧Nodeや稼働server/実資格情報は使っていない。証明書の自動発行/配布は対象外。

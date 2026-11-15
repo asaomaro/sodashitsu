@@ -26,11 +26,11 @@ Linux native runtimeにHTTPS/WSS、明示certificate chain/private key/公開名
 - F6: current native保存/UUID/auth generation/APIは維持。current Configのproducer/consumerを同時に直接更新し、旧Config reader/defaultで救済しない。各task local commit、途中pushなし、重要taskcheck/cross/fresh final/committed外部smoke。root実装/一次source照合、ユーザー判断不要なら次PTY/Vueまで自律継続。
 
 ## 完了条件
-- [ ] AC1: release soda/currentCLIで隔離HTTPS/WSSが起動し、明示公開名/実port/ready/通常再起動とplain loopbackの両方を確認。非TLS LANは拒否。
-- [ ] AC2: certificate/key/public name/Host-Origin/Secure cookieの正負、不正TLS素材非漏洩・非fallback、既存current保存/UUID非上書きを確認。
-- [ ] AC3: CLIのCA/hostname/chain検証、認証済みHTTP/WS/失効を実transportで確認。wrong CA/hostname/insecure設定を成功にしない。
-- [ ] AC4: finite handshake/FD/接続枠とcold/drop/cancel/shutdown/accepted保存所有を検証し、不明な結果を成功にしない。
-- [ ] AC5: allconsumer/static/必要な回帰負対照/production外部smoke/独立review/local task着地とdocsを揃え、親T4を評価して次T5へ継続。正式他OS/性能・製品全体は未完了として残す。
+- [x] AC1: release soda/currentCLIで隔離HTTPS/WSSが起動し、明示公開名/実port/ready/通常再起動とplain loopbackの両方を確認。非TLS LANは拒否。
+- [x] AC2: certificate/key/public name/Host-Origin/Secure cookieの正負、不正TLS素材非漏洩・非fallback、既存current保存/UUID非上書きを確認。
+- [x] AC3: CLIのCA/hostname/chain検証、認証済みHTTP/WS/失効を実transportで確認。wrong CA/hostname/insecure設定を成功にしない。
+- [x] AC4: finite handshake/FD/接続枠とcold/drop/cancel/shutdown/accepted保存所有を検証し、不明な結果を成功にしない。
+- [x] AC5: allconsumer/static/必要な回帰負対照/production外部smoke/独立review/local task着地とdocsを揃え、親T4を評価して次T5へ継続。正式他OS/性能・製品全体は未完了として残す。
 
 ## 調査へ送る事項
 現行Rust TLS/PEM/client trust依存の公式API/feature/ライセンス/MSRVと既存runtime IO/Config/Host-Origin/CLI producer、有限handshakeの所有をrootが一次資料とactual sourceで確認する。新TLS state/transport境界を跨ぐためresearch/architectureを実施。概ね数十file以内の独立sliceへ分解する。
