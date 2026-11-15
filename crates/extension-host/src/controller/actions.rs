@@ -1,6 +1,6 @@
 //! Screen-authorized writes with one independently owned settlement tracker.
 use super::{
-    model::{Decision, RunId},
+    model::{Decision, RunId, WriteCondition},
     runtime::{Controller, Error, Shared},
 };
 use crate::{
@@ -37,6 +37,15 @@ pub struct WriteTicket {
     pub(super) epoch: u64,
 }
 impl WriteTicket {
+    #[cfg(test)]
+    pub(super) fn test_ticket(epoch: u64) -> Self {
+        Self {
+            id: RunId::new().unwrap(),
+            changed: watch::channel(WriteProgress::Running).1,
+            completed_at: Arc::new(Mutex::new(None)),
+            epoch,
+        }
+    }
     pub fn id(&self) -> &RunId {
         &self.id
     }
@@ -216,10 +225,12 @@ impl Shared {
         };
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         self.files.reserve_write()?;
-        let op = match self
-            .registry
-            .admit_write(epoch, ticket.clone(), prune_root, start)
-        {
+        let op = match self.registry.admit_write(
+            epoch,
+            ticket.clone(),
+            prune_root.map_or(WriteCondition::Control, WriteCondition::PruneRoot),
+            start,
+        ) {
             Ok(op) => op,
             Err(error) => {
                 self.files.release_write();

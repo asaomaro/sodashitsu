@@ -447,7 +447,80 @@ impl Default for Registry {
         Self::new()
     }
 }
+pub(super) enum WriteCondition<'a> {
+    Control,
+    PruneRoot(&'a str),
+    #[allow(dead_code)] // Consumer is connected in the following controller action task.
+    Registration(&'a super::registration::BoundRegistration),
+}
+impl Fence {
+    fn registration_target(
+        &self,
+        target: &super::registration::RegistrationTarget,
+    ) -> Result<super::registration::BoundRegistration, super::runtime::Error> {
+        use super::{
+            registration::{BoundRegistration, RegistrationTarget},
+            runtime::Error,
+        };
+        target.validate()?;
+        if self.stopped || !self.snapshot_valid {
+            return Err(Error::Stale);
+        }
+        let (folder, root) = match target {
+            RegistrationTarget::User => (None, None),
+            RegistrationTarget::Project { workspace_id } => {
+                let workspace = self
+                    .workspace_index
+                    .get(workspace_id)
+                    .and_then(|i| self.snapshot.workspaces.get(*i))
+                    .ok_or(Error::NotFound)?;
+                let folder = workspace.folder();
+                let binding = self
+                    .roots
+                    .get(workspace_id)
+                    .filter(|binding| binding.folder == folder)
+                    .ok_or(Error::TargetUnavailable)?;
+                let root = binding.root.clone().ok_or(Error::TargetUnavailable)?;
+                if root.len() > 4096
+                    || !std::path::Path::new(&root).is_absolute()
+                    || root.chars().any(char::is_control)
+                {
+                    return Err(Error::Scope);
+                }
+                (Some(folder), Some(root))
+            }
+        };
+        Ok(BoundRegistration {
+            epoch: self.epoch,
+            target: target.clone(),
+            folder,
+            root,
+        })
+    }
+    fn check_registration_target(
+        &self,
+        expected: &super::registration::BoundRegistration,
+    ) -> Result<(), super::runtime::Error> {
+        let actual = self.registration_target(&expected.target)?;
+        if &actual != expected {
+            return Err(super::runtime::Error::StaleRegistration);
+        }
+        Ok(())
+    }
+}
 impl Registry {
+    /// Capture snapshot membership and resolved root under the same authority fence.
+    /// A later write admission must recheck this exact binding.
+    pub fn registration_target(
+        &self,
+        target: &super::registration::RegistrationTarget,
+    ) -> Result<super::registration::BoundRegistration, super::runtime::Error> {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .registration_target(target)
+    }
     pub fn new() -> Self {
         Self(Arc::new(RegistryInner(
             Mutex::new(Fence {
@@ -470,7 +543,7 @@ impl Registry {
         &self,
         epoch: u64,
         ticket: super::actions::WriteTicket,
-        prune_root: Option<&str>,
+        condition: WriteCondition<'_>,
         start: impl FnOnce() -> crate::store::StoreResult<crate::store::WriteOperation>,
     ) -> Result<crate::store::WriteOperation, super::runtime::Error> {
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -480,7 +553,7 @@ impl Registry {
         if f.write.is_some() {
             return Err(super::runtime::Error::Busy);
         }
-        if let Some(root) = prune_root {
+        if let WriteCondition::PruneRoot(root) = condition {
             let prefix = format!("{}/", root.trim_end_matches('/'));
             if f.snapshot.workspaces.iter().any(|w| {
                 w.cwd == root
@@ -493,6 +566,9 @@ impl Registry {
             }) {
                 return Err(super::runtime::Error::Scope);
             }
+        }
+        if let WriteCondition::Registration(binding) = condition {
+            f.check_registration_target(binding)?;
         }
         let op = start().map_err(super::runtime::Error::Store)?;
         f.write = Some((ticket, op.cancellation()));
@@ -929,6 +1005,213 @@ mod revision_tests {
             cwd: "/repo".into(),
             project_dir: None,
         }
+    }
+    fn bound_registry() -> Registry {
+        let r = Registry::new();
+        r.publish(SessionSnapshot {
+            workspaces: vec![workspace()],
+            panes: vec![],
+        })
+        .unwrap();
+        let epoch = r.begin().unwrap();
+        r.publish_roots(
+            epoch,
+            BTreeMap::from([(
+                workspace().id,
+                RootBinding {
+                    folder: workspace().folder(),
+                    root: Some("/repo".into()),
+                },
+            )]),
+        )
+        .unwrap();
+        r
+    }
+    fn target() -> super::super::registration::RegistrationTarget {
+        super::super::registration::RegistrationTarget::project(workspace().id).unwrap()
+    }
+    fn attempted(
+        r: &Registry,
+        condition: WriteCondition<'_>,
+    ) -> (bool, super::super::runtime::Error) {
+        let mut called = false;
+        let error = r
+            .admit_write(
+                r.epoch(),
+                super::super::actions::WriteTicket::test_ticket(r.epoch()),
+                condition,
+                || {
+                    called = true;
+                    Err(crate::store::StoreError::InvalidInput)
+                },
+            )
+            .unwrap_err();
+        (called, error)
+    }
+    #[test]
+    fn registration_target_requires_current_membership_and_a_coherent_resolved_binding() {
+        use super::super::{registration::RegistrationTarget, runtime::Error};
+        let r = bound_registry();
+        let bound = r.registration_target(&target()).unwrap();
+        assert_eq!(bound.target(), &target());
+        assert_eq!(bound.root(), Some("/repo"));
+        assert!(!format!("{bound:?}").contains("/repo"));
+        assert!(
+            r.registration_target(&RegistrationTarget::User)
+                .unwrap()
+                .root()
+                .is_none()
+        );
+        assert!(matches!(
+            r.registration_target(&RegistrationTarget::Project {
+                workspace_id: "bad".into()
+            }),
+            Err(Error::Scope)
+        ));
+        assert!(matches!(
+            r.registration_target(
+                &RegistrationTarget::project("00000000-0000-4000-8000-000000000099").unwrap()
+            ),
+            Err(Error::NotFound)
+        ));
+        r.publish_roots(
+            r.epoch(),
+            BTreeMap::from([(
+                workspace().id,
+                RootBinding {
+                    folder: workspace().folder(),
+                    root: None,
+                },
+            )]),
+        )
+        .unwrap();
+        assert!(matches!(
+            r.registration_target(&target()),
+            Err(Error::TargetUnavailable)
+        ));
+        r.publish_roots(
+            r.epoch(),
+            BTreeMap::from([(
+                workspace().id,
+                RootBinding {
+                    folder: workspace().folder(),
+                    root: Some("relative".into()),
+                },
+            )]),
+        )
+        .unwrap();
+        assert!(matches!(
+            r.registration_target(&target()),
+            Err(Error::Scope)
+        ));
+        r.publish_roots(
+            r.epoch(),
+            BTreeMap::from([(
+                workspace().id,
+                RootBinding {
+                    folder: Folder::new("/other".into(), None),
+                    root: Some("/other".into()),
+                },
+            )]),
+        )
+        .unwrap();
+        assert!(matches!(
+            r.registration_target(&target()),
+            Err(Error::TargetUnavailable)
+        ));
+        r.stop();
+        assert!(matches!(
+            r.registration_target(&RegistrationTarget::User),
+            Err(Error::Stale)
+        ));
+    }
+    #[test]
+    fn registration_admission_rechecks_same_epoch_binding_before_starting_any_write() {
+        use super::super::runtime::Error;
+        for change in ["root", "folder", "removed", "epoch"] {
+            let r = bound_registry();
+            let bound = r.registration_target(&target()).unwrap();
+            let epoch = r.epoch();
+            match change {
+                "root" => r
+                    .publish_roots(
+                        epoch,
+                        BTreeMap::from([(
+                            workspace().id,
+                            RootBinding {
+                                folder: workspace().folder(),
+                                root: Some("/different".into()),
+                            },
+                        )]),
+                    )
+                    .unwrap(),
+                "folder" => {
+                    let mut w = workspace();
+                    w.project_dir = Some("/repo".into());
+                    r.publish(SessionSnapshot {
+                        workspaces: vec![w.clone()],
+                        panes: vec![],
+                    })
+                    .unwrap();
+                    r.publish_roots(
+                        epoch,
+                        BTreeMap::from([(
+                            w.id.clone(),
+                            RootBinding {
+                                folder: w.folder(),
+                                root: Some("/repo".into()),
+                            },
+                        )]),
+                    )
+                    .unwrap();
+                }
+                "removed" => r.publish(SessionSnapshot::default()).unwrap(),
+                "epoch" => {
+                    r.stop();
+                    r.begin().unwrap();
+                }
+                _ => unreachable!(),
+            }
+            if change != "epoch" {
+                assert_eq!(r.epoch(), epoch);
+            }
+            let (called, error) = attempted(&r, WriteCondition::Registration(&bound));
+            assert!(!called, "{change}");
+            assert!(
+                matches!(error, Error::StaleRegistration | Error::NotFound),
+                "{change}: {error:?}"
+            );
+        }
+    }
+    #[test]
+    fn registration_admission_does_not_block_unrelated_control_or_prune_rules() {
+        use super::super::{registration::RegistrationTarget, runtime::Error};
+        let r = bound_registry();
+        let project = r.registration_target(&target()).unwrap();
+        let user = r.registration_target(&RegistrationTarget::User).unwrap();
+        for condition in [
+            WriteCondition::Control,
+            WriteCondition::Registration(&project),
+            WriteCondition::Registration(&user),
+            WriteCondition::PruneRoot("/unused"),
+        ] {
+            let (called, error) = attempted(&r, condition);
+            assert!(called);
+            assert!(matches!(
+                error,
+                Error::Store(crate::store::StoreError::InvalidInput)
+            ));
+        }
+        let (called, error) = attempted(&r, WriteCondition::PruneRoot("/repo"));
+        assert!(!called);
+        assert!(matches!(error, Error::Scope));
+        r.publish(SessionSnapshot::default()).unwrap();
+        let (called, error) = attempted(&r, WriteCondition::Registration(&user));
+        assert!(called);
+        assert!(matches!(
+            error,
+            Error::Store(crate::store::StoreError::InvalidInput)
+        ));
     }
     #[test]
     fn exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp() {

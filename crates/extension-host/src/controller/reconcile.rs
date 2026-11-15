@@ -7,6 +7,7 @@ use crate::{
     store::{
         approval::{ApprovalLoad, ApprovalStore},
         config::{ConfigStore, ProjectLoad},
+        edit::{ConfigEditStore, ConfigLocation},
         root::resolve_project_root,
         state::StateStore,
     },
@@ -173,6 +174,7 @@ pub struct Files {
     registry: Registry,
     pool: OperationPool,
     config: ConfigStore,
+    edits: ConfigEditStore,
     approvals: ApprovalStore,
     state: StateStore,
     user_path: PathBuf,
@@ -192,11 +194,24 @@ impl Files {
             registry,
             pool: pool.clone(),
             config: ConfigStore::new(pool.clone()),
+            edits: ConfigEditStore::new(pool.clone()),
             approvals: ApprovalStore::new(session_root, pool.clone()),
             state: StateStore::new(state_dir.clone(), pool),
             user_path: state_dir.join("extensions.json"),
             write_pending: Arc::default(),
         })
+    }
+    pub fn registration_store(&self) -> &ConfigEditStore {
+        &self.edits
+    }
+    pub fn user_registration_location(&self) -> ConfigLocation {
+        ConfigLocation::User {
+            directory: self
+                .user_path
+                .parent()
+                .expect("absolute user file parent")
+                .to_owned(),
+        }
     }
     pub fn approvals(&self) -> &ApprovalStore {
         &self.approvals
@@ -211,6 +226,7 @@ impl Files {
         self.write_pending.load(Ordering::Acquire)
             || self.approvals.is_writing()
             || self.state.is_writing()
+            || self.edits.is_writing()
     }
     pub fn reserve_write(&self) -> Result<(), CheckError> {
         self.write_pending

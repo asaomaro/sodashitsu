@@ -40,6 +40,7 @@ pub enum Error {
     Internal,
     ScreenRequired,
     StaleRegistration,
+    TargetUnavailable,
     Store(crate::store::StoreError),
 }
 impl fmt::Display for Error {

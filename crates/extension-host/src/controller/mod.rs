@@ -8,3 +8,5 @@ pub mod ports;
 mod pump;
 
 pub mod actions;
+
+pub mod registration;

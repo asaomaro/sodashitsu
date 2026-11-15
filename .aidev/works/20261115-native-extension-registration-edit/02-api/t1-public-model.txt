@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/1cf9735cd036caf2/out/controller_model-1cf9735cd036caf2)
+
+running 10 tests
+test invalid_snapshot_closes_scope_and_does_not_partially_publish ... ok
+test invalid_snapshot_revokes_non_pane_authority_and_blocks_admission ... ok
+test native_exit_backoff_retry_and_success_transitions ... ok
+test native_folder_scope_and_standard_utc ... ok
+test registration_selectors_only_accept_canonical_non_nil_workspace_uuids ... ok
+test registry_admission_is_finite_and_authorities_do_not_keep_domain_alive ... ok
+test stale_run_and_folder_changes_revoke_mutation ... ok
+test stop_serializes_after_guarded_mutation_and_then_rejects_late_work ... ok
+test uuid_v4_entropy_and_format ... ok
+test native_snapshot_rejects_aggregate_nodes_nil_and_payload_depth ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

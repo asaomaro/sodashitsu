@@ -355,3 +355,20 @@ fn native_snapshot_rejects_aggregate_nodes_nil_and_payload_depth() {
     input.panes[0].value["extra"] = Value::Array(vec![Value::Array(vec![value])]);
     assert!(input.validate().is_err());
 }
+
+#[test]
+fn registration_selectors_only_accept_canonical_non_nil_workspace_uuids() {
+    use sodashitsu_extension_host::controller::registration::RegistrationTarget;
+    assert_eq!(RegistrationTarget::User.scope(), Scope::User);
+    let project = RegistrationTarget::project(WS).unwrap();
+    assert_eq!(project.scope(), Scope::Project);
+    for invalid in [
+        "",
+        "bad",
+        "00000000-0000-0000-0000-000000000000",
+        "00000000-0000-4000-8000-0000000000AA",
+        "/arbitrary/root",
+    ] {
+        assert!(RegistrationTarget::project(invalid).is_err());
+    }
+}

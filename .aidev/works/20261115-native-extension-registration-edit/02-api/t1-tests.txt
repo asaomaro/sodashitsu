@@ -1,0 +1,18 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/da2c5d40980aa040/out/sodashitsu_extension_host-da2c5d40980aa040)
+
+running 4 tests
+test controller::model::revision_tests::exhausted_scope_revision_fails_closed_instead_of_reusing_a_stamp ... ok
+test controller::model::revision_tests::registration_admission_does_not_block_unrelated_control_or_prune_rules ... ok
+test controller::model::revision_tests::registration_target_requires_current_membership_and_a_coherent_resolved_binding ... ok
+test controller::model::revision_tests::registration_admission_rechecks_same_epoch_binding_before_starting_any_write ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+     Running tests/controller_model.rs (target/debug/build/sodashitsu-extension-host/1cf9735cd036caf2/out/controller_model-1cf9735cd036caf2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
