@@ -56,3 +56,6 @@ c2c7190の外部smoke後、rootへ戻ってVue変更をbuildしてもcargoが0.0
 
 ## D19: R1修正の独立点検と工程記録
 既存T2/crossの2round上限を増やさずfrontend修正はfresh final R2へ渡す。producer側の追加差分はT1の実targetで、T1 R2枠が残るため重要taskcheckを実施する。今回のcoding差し戻しcycleのunplanned lookupはCargo depfileのcache原因とowned kernelのwide編集の2回（前coding cycleの4とは別に記録）。Rootがfrontend/producer修正をそれぞれ別々に外し、unit/browser負対照→exact source/assets復元→最新Vue/Rust再build/asset一致確認→正対照を行う。
+
+## D20: user指定のlocal deliverと継続
+userの各task local commit/全親task完了までpush・PR無し/履歴維持/leafで停止しない指示を優先し、今回もlocalのみで着地する。tracker none/backlog刻印なしでissue/PR操作は行わない。実装はab927f8/cea5c1c/0581754/c2c7190/2721b03、着地metadataは追加commitへ。規模はwork開始base3f3d6a2からstage済みfinal treeまでのproduct累計（.aidev除外）で測り、task commit済み分を0扱いしない。原repo/frozen/稼働stateは不変更、formal performanceは未測定。親T6の次のnative UI機能へ停止せず進む。

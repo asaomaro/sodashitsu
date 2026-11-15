@@ -33,7 +33,7 @@ Vue維持。Nodeはfrontendのbuild/test toolと通常JS拡張のみに使用し
 - [x] AC2: 実workspace/paneの作成/選択/削除、停止/明示start新run、通常server restart後の同UUID/not_runningを画面操作と保存結果で確認する。
 - [x] AC3: 実PTYの手製Unicode/SGR/履歴/alt/cursor/input modes、連続snapshot/差分/ACK、キー/IME/テキストpaste/copy/resizeの結果をbrowser DOM/画面と実process側の両方で確認する。
 - [x] AC4: 切断→新connectionで再接続snapshot、旧入力不再送、失効/不正shape/容量/failed/exitを明示し、別tab/clientのPTYや有効接続を壊さない。
-- [ ] AC5: scoped/static/必要な正負対照/browser E2E/release+committed外部smoke/独立review/docs/local commitを記録。画像等の未受入featureを親計画に残しT6全体完了を主張しない。
+- [x] AC5: scoped/static/必要な正負対照/browser E2E/release+committed外部smoke/独立review/docs/local commitを記録。画像等の未受入featureを親計画に残しT6全体完了を主張しない。
 
 ## 相互作用の受け入れ基準
 - [x] AC-I1: ログインは送信ボタン/Enter、新規workspaceと削除確認は専用ボタンで開く。閉じる/取り消し/Escapeは未送信入力を確定せず元画面へ戻る。処理中のaccepted操作は成功/失敗を観測する。

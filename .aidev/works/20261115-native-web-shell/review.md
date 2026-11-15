@@ -16,3 +16,9 @@
 fresh context web_shell_finalが全work差分を点検。
 - [should] native列幅と継続セルの対応を検証しないため、cols2/text界X/cells[14,5]やtextX/cells[0,5]をcommit/描画/ACKできる。width2直後のwidth0継続と孤立width0を検証する。根拠: web/src/protocol.ts row [conv:-]
 - T1 R2: 最終R1の修正に伴うsemantic producerのpartial-wide空白projectionを独立点検。計測/生成pass、row stamp/cache/chargeとraw状態不変更を確認しCHECK ok / FINDINGS 0。frontend側の2行のstrict検証とこの結合はfresh final R2へ渡す。
+
+## 最終レビュー R2
+fresh context web_shell_final_fixがR1指摘解消とc2c7190→2721b03の修正差分を再点検。strict continuation、producer計測/生成の同一projection、stamp/cache/charge、source/asset一致と実browser正負を確認しCHECK ok / FINDINGS 0。R1 should1は解消済み。最終review通算 must0/should1/nit0、coding taskcheck指摘とは別集計。
+
+## rootの要件・価値・規約確認
+AC10項目のtask coverage gap0。新規利用者はRustのURLからlogin/作成/実shell/停止・再起動・削除/clipboard/IME/再接続を操作でき、HTTP手操作を必須としない。Rustだけがapp VTを解析し、current schemaとUUID/run/CID、accepted所有/no replayを維持。旧Node引継ぎ/互換reader/旧width profileは追加していない。basic1paneを超える親T6全体、他OS/実機font/正式performanceは未完了として台帳に残す。外部worktreeのtargetを分離し、実配信asset一致も含め199unique/16smokeを確認した。

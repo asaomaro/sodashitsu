@@ -1,0 +1,13 @@
+{
+  "external_worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "committed_head": "2721b03ec396b43866d641ebc5c493a4530c4af1",
+  "external_tracked_and_untracked_clean": true,
+  "commands": 16,
+  "exit": 0,
+  "config_exact_restored": true,
+  "sha256_before": "dbf8d1a0f1b1404fc6677840ee00f15fa34b793d748ccd86f4724341df87b71f",
+  "sha256_after": "dbf8d1a0f1b1404fc6677840ee00f15fa34b793d748ccd86f4724341df87b71f",
+  "isolated_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "root_target_not_shared": true,
+  "browser_checks_http_js_equals_worktree_dist": true
+}
