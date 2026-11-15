@@ -1,0 +1,48 @@
+{
+  "rootPrimaryVerified": true,
+  "referenceHead": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "sources": [
+    {
+      "path": "packages/server/src/persist/AuthFile.ts",
+      "sha256": "3f0bfb6218a32b15a15b3cf3aeea74b1c918cd240b91bb6cbae2868c34c88c48",
+      "symbols": [
+        "emptyAuthFileData"
+      ]
+    },
+    {
+      "path": "packages/server/src/auth/AuthService.ts",
+      "sha256": "a28c7574ee57c341f32e9f1e5c5710198d6df1903755985c7949326ceab36f9b",
+      "symbols": [
+        "SESSION_COOKIE_NAME",
+        "TOKEN_BYTES",
+        "SESSION_ID_BYTES",
+        "SCRYPT_KEYLEN",
+        "SESSION_TTL_MS",
+        "TOUCH_PERSIST_INTERVAL_MS",
+        "sessionCookieName",
+        "DefaultAuthService",
+        "sha256Hex"
+      ]
+    }
+  ],
+  "oracleSha256": "108d5c564047deec6d1e89387b3c64d4d4b8b457e365096859480f84ecb15557",
+  "scryptArchiveSha256": "d87af57419b594aa23fa95f09f0e06d80d84ba01c26148c43844cad6ff4485f0",
+  "scryptSourcesMatchArchive": true,
+  "nodeDefaultMatchesExplicit": {
+    "logN": 14,
+    "r": 8,
+    "p": 1,
+    "bytes": 32
+  },
+  "scenarios": 39,
+  "steps": 106,
+  "cookieCases": 38,
+  "cryptoVectors": 6,
+  "timestampCases": 10,
+  "authSchemaCases": 36,
+  "trackedClean": true,
+  "subtleArchiveSha256": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
+  "subtleSourcesMatchArchive": true,
+  "chronoArchiveSha256": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327",
+  "chronoSourcesMatchArchive": true
+}

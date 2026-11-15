@@ -1,0 +1,4440 @@
+{
+  "referenceHead": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "node": "v26.13.1",
+  "dummyCredentialsOnly": true,
+  "sources": [
+    {
+      "path": "packages/server/src/persist/AuthFile.ts",
+      "sha256": "3f0bfb6218a32b15a15b3cf3aeea74b1c918cd240b91bb6cbae2868c34c88c48",
+      "symbols": [
+        "emptyAuthFileData"
+      ]
+    },
+    {
+      "path": "packages/server/src/auth/AuthService.ts",
+      "sha256": "a28c7574ee57c341f32e9f1e5c5710198d6df1903755985c7949326ceab36f9b",
+      "symbols": [
+        "SESSION_COOKIE_NAME",
+        "TOKEN_BYTES",
+        "SESSION_ID_BYTES",
+        "SCRYPT_KEYLEN",
+        "SESSION_TTL_MS",
+        "TOUCH_PERSIST_INTERVAL_MS",
+        "sessionCookieName",
+        "DefaultAuthService",
+        "sha256Hex"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "lifecycle",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "initialize"
+        },
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "login"
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "verify"
+        },
+        {
+          "type": "verify",
+          "unknown": true
+        },
+        {
+          "type": "logout",
+          "unknown": true
+        },
+        {
+          "type": "logout"
+        },
+        {
+          "type": "verify"
+        }
+      ],
+      "results": [
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "created": true,
+            "token": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "created": false
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": false
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": false,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [
+            "unknown-dummy-session"
+          ],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 3,
+          "revoked": [
+            "unknown-dummy-session",
+            "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          ],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": false,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 3,
+          "revoked": [
+            "unknown-dummy-session",
+            "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          ],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        }
+      ]
+    },
+    {
+      "name": "ttl-1209600000",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "advance",
+          "ms": 1209600000
+        },
+        {
+          "type": "verify"
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "created": true,
+            "token": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": 1795910400000,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        }
+      ]
+    },
+    {
+      "name": "ttl-1209600001",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "advance",
+          "ms": 1209600001
+        },
+        {
+          "type": "verify"
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "created": true,
+            "token": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": 1795910400001,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": false,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        }
+      ]
+    },
+    {
+      "name": "touch-persist",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "issue"
+        },
+        {
+          "type": "advance",
+          "ms": 299999
+        },
+        {
+          "type": "verify"
+        },
+        {
+          "type": "flush"
+        },
+        {
+          "type": "advance",
+          "ms": 1
+        },
+        {
+          "type": "flush"
+        },
+        {
+          "type": "advance",
+          "ms": 300000
+        },
+        {
+          "type": "flush"
+        }
+      ],
+      "results": [
+        {
+          "result": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": 1794701099999,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": 1794701100000,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": 1794701400000,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:04:59.999Z"
+              }
+            ]
+          },
+          "writeCount": 3,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "reset",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "reset"
+        },
+        {
+          "type": "verify"
+        },
+        {
+          "type": "login",
+          "correct": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "created": true,
+            "token": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              },
+              {
+                "idHash": "ed3d85c35308f23ee907fa7c319f06ad5666521f95ba5a26e5cc71320d6b2135",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              },
+              {
+                "idHash": "ed3d85c35308f23ee907fa7c319f06ad5666521f95ba5a26e5cc71320d6b2135",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 3,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": "WFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5v",
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 4,
+          "revoked": [
+            "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_",
+            "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX"
+          ],
+          "version": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb"
+        },
+        {
+          "result": false,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 4,
+          "revoked": [
+            "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_",
+            "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX"
+          ],
+          "version": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "de791e8c2bad2a73685225ff421b3dbe3ec3bf08eff249a6318a172be7b14202",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "707172737475767778797a7b7c7d7e7f",
+              "hash": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "de791e8c2bad2a73685225ff421b3dbe3ec3bf08eff249a6318a172be7b14202",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 5,
+          "revoked": [
+            "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_",
+            "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX"
+          ],
+          "version": "234a85754c6b98438bf979163978c1c3c43df8fa4fff38a4be0ce5a98e91b0cb"
+        }
+      ]
+    },
+    {
+      "name": "initialize-prune",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "lastSeenAt": "2026-11-01T00:00:00.000Z"
+          },
+          {
+            "idHash": "old",
+            "createdAt": "2026-10-01T00:00:00.000Z",
+            "lastSeenAt": "2026-10-01T00:00:00.000Z"
+          }
+        ]
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "initialize"
+        },
+        {
+          "type": "issue"
+        }
+      ],
+      "results": [
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "2026-11-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "2026-11-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "2026-11-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "2026-11-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "bffcb3cc4ae9b1be18646be4a2902233285f09e73e64b88a821c94fedf788462",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-6",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "abc123"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "abc123"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-7",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "a+b"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "a+b"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-8",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "日本"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "日本"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-9",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-10",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-11",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "first"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "first"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-12",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "default"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "default"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-13",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "😀"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "😀"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-14",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "a+b"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "a+b"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-15",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-16",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-17",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-18",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-19",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-20",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-21",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-22",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "parsed": "named"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure",
+            "parsed": "named"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-23",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-24",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-25",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "work",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_work=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_work=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-26",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "abc123",
+          "header": "other=1; soda_session=abc123",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-27",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "a+b",
+          "header": "soda_session=a%2Bb",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=a%2Bb; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-28",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "Japanese 日本 !()*~",
+          "header": " soda_session = %E6%97%A5%E6%9C%AC ",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=Japanese%20%E6%97%A5%E6%9C%AC%20!()*~; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-29",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%E0%A4%A",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-30",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-31",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=first; soda_session=second",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-32",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session_work=named; soda_session=default",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-33",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%F0%9F%98%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-34",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=a+b",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "cookie-35",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": "A.b-c_1",
+      "ops": [
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": false
+        },
+        {
+          "type": "cookie",
+          "value": "x",
+          "header": "soda_session=%ED%A0%80",
+          "secure": true
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": {
+            "set": "soda_session_A.b-c_1=x; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600; Secure",
+            "clear": "soda_session_A.b-c_1=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+          },
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": []
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "restart",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "ensure"
+        },
+        {
+          "type": "login",
+          "correct": true
+        },
+        {
+          "type": "restart"
+        },
+        {
+          "type": "verify"
+        }
+      ],
+      "results": [
+        {
+          "result": {
+            "created": true,
+            "token": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": []
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": {
+            "ok": true,
+            "sessionId": "KCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_"
+          },
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": {
+              "salt": "18191a1b1c1d1e1f2021222324252627",
+              "hash": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e",
+              "createdAt": "2026-11-15T00:00:00.000Z"
+            },
+            "sessions": [
+              {
+                "idHash": "bb49fb9072e01eb6aaa7c938c9ecc1dc509beca92559341604298ddcc5ed808c",
+                "createdAt": "2026-11-15T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 2,
+          "revoked": [],
+          "version": "737a0749e53615439d1486ffe1230fcf66a5ce9d5d2ca51782d01aaeaaee573e"
+        }
+      ]
+    },
+    {
+      "name": "epoch-zero",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+            "createdAt": "1970-01-01T00:00:00.000Z",
+            "lastSeenAt": "1970-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "initialize"
+        },
+        {
+          "type": "verify",
+          "value": "restored-dummy-session"
+        },
+        {
+          "type": "advance",
+          "ms": 300000
+        },
+        {
+          "type": "flush"
+        }
+      ],
+      "results": [
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": 1794701100000,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "1970-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "1970-01-01T00:00:00.000Z",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    },
+    {
+      "name": "duplicate-session-records",
+      "initial": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+            "createdAt": "first",
+            "lastSeenAt": "2026-10-01T00:00:00.000Z"
+          },
+          {
+            "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+            "createdAt": "last",
+            "lastSeenAt": "2026-11-14T00:00:00.000Z"
+          }
+        ]
+      },
+      "sessionName": null,
+      "ops": [
+        {
+          "type": "initialize"
+        },
+        {
+          "type": "verify",
+          "value": "restored-dummy-session"
+        },
+        {
+          "type": "advance",
+          "ms": 300000
+        },
+        {
+          "type": "flush"
+        }
+      ],
+      "results": [
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": true,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": 1794701100000,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "first",
+                "lastSeenAt": "2026-10-01T00:00:00.000Z"
+              },
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-14T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 0,
+          "revoked": [],
+          "version": ""
+        },
+        {
+          "result": null,
+          "data": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "memory": {
+            "schema": 1,
+            "token": null,
+            "sessions": [
+              {
+                "idHash": "44a98087942d45aad368c7cc18670e9e5ba7040d7f5bd3505d64110a1f2bd805",
+                "createdAt": "last",
+                "lastSeenAt": "2026-11-15T00:00:00.000Z"
+              }
+            ]
+          },
+          "writeCount": 1,
+          "revoked": [],
+          "version": ""
+        }
+      ]
+    }
+  ],
+  "cookieCases": [
+    {
+      "name": "trim-9",
+      "header": "\tsoda_session\t=\tdummy\t",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-a",
+      "header": "\nsoda_session\n=\ndummy\n",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-b",
+      "header": "\u000bsoda_session\u000b=\u000bdummy\u000b",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-c",
+      "header": "\fsoda_session\f=\fdummy\f",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-d",
+      "header": "\rsoda_session\r=\rdummy\r",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-20",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-85",
+      "header": "soda_session=dummy",
+      "parsed": null
+    },
+    {
+      "name": "trim-a0",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-1680",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-180e",
+      "header": "᠎soda_session᠎=᠎dummy᠎",
+      "parsed": null
+    },
+    {
+      "name": "trim-2000",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2001",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2002",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2003",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2004",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2005",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2006",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2007",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2008",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2009",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-200a",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2028",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-2029",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-202f",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-205f",
+      "header": " soda_session = dummy ",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-3000",
+      "header": "　soda_session　=　dummy　",
+      "parsed": "dummy"
+    },
+    {
+      "name": "trim-feff",
+      "header": "﻿soda_session﻿=﻿dummy﻿",
+      "parsed": "dummy"
+    },
+    {
+      "name": "decode-27",
+      "header": "soda_session=%; soda_session=later",
+      "parsed": null
+    },
+    {
+      "name": "decode-28",
+      "header": "SODA_SESSION=x",
+      "parsed": null
+    },
+    {
+      "name": "decode-29",
+      "header": "soda_session",
+      "parsed": null
+    },
+    {
+      "name": "decode-30",
+      "header": "soda_session=",
+      "parsed": ""
+    },
+    {
+      "name": "decode-31",
+      "header": "soda_session=%00",
+      "parsed": "\u0000"
+    },
+    {
+      "name": "decode-32",
+      "header": "soda_session=%C0%80",
+      "parsed": null
+    },
+    {
+      "name": "decode-33",
+      "header": "soda_session=%F4%90%80%80",
+      "parsed": null
+    },
+    {
+      "name": "decode-34",
+      "header": "soda_session=%EF%BB%BF",
+      "parsed": "﻿"
+    },
+    {
+      "name": "decode-35",
+      "header": "soda_session=%E2%82%AC",
+      "parsed": "€"
+    },
+    {
+      "name": "decode-36",
+      "header": "other=x; soda_session=a=b=c",
+      "parsed": "a=b=c"
+    },
+    {
+      "name": "decode-37",
+      "header": "soda_session=%2520",
+      "parsed": "%20"
+    }
+  ],
+  "timestampCases": [
+    {
+      "input": "2026-11-14T00:00:00.000Z",
+      "sourceParsedMs": 1794614400000,
+      "sourceEffectiveAtEpoch": 1794614400000,
+      "rustSupported": true
+    },
+    {
+      "input": "1970-01-01T00:00:00.000Z",
+      "sourceParsedMs": 0,
+      "sourceEffectiveAtEpoch": 1794700800000,
+      "rustSupported": true
+    },
+    {
+      "input": "1969-12-31T23:59:59.999Z",
+      "sourceParsedMs": -1,
+      "sourceEffectiveAtEpoch": -1,
+      "rustSupported": true
+    },
+    {
+      "input": "garbage",
+      "sourceParsedMs": null,
+      "sourceEffectiveAtEpoch": 1794700800000,
+      "rustSupported": false
+    },
+    {
+      "input": "",
+      "sourceParsedMs": null,
+      "sourceEffectiveAtEpoch": 1794700800000,
+      "rustSupported": false
+    },
+    {
+      "input": "2026-11-14",
+      "sourceParsedMs": 1794614400000,
+      "sourceEffectiveAtEpoch": 1794614400000,
+      "rustSupported": false
+    },
+    {
+      "input": "2026-11-14T00:00:00Z",
+      "sourceParsedMs": 1794614400000,
+      "sourceEffectiveAtEpoch": 1794614400000,
+      "rustSupported": false
+    },
+    {
+      "input": "2026-11-14T00:00:00.000+00:00",
+      "sourceParsedMs": 1794614400000,
+      "sourceEffectiveAtEpoch": 1794614400000,
+      "rustSupported": false
+    },
+    {
+      "input": "2026-02-30T00:00:00.000Z",
+      "sourceParsedMs": 1772409600000,
+      "sourceEffectiveAtEpoch": 1772409600000,
+      "rustSupported": false
+    },
+    {
+      "input": "Sun, 01 Nov 2026 00:00:00 GMT",
+      "sourceParsedMs": 1793491200000,
+      "sourceEffectiveAtEpoch": 1793491200000,
+      "rustSupported": false
+    }
+  ],
+  "schemaCases": [
+    {
+      "name": "empty",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": true,
+      "output": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      }
+    },
+    {
+      "name": "unknown-root",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [],
+        "unknown": "remove"
+      },
+      "accepted": true,
+      "output": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      }
+    },
+    {
+      "name": "full",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "hash": "",
+          "createdAt": "",
+          "unknown": 1
+        },
+        "sessions": [
+          {
+            "idHash": "",
+            "createdAt": "",
+            "lastSeenAt": "",
+            "unknown": 2
+          }
+        ]
+      },
+      "accepted": true,
+      "output": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "hash": "",
+          "createdAt": ""
+        },
+        "sessions": [
+          {
+            "idHash": "",
+            "createdAt": "",
+            "lastSeenAt": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing-schema",
+      "input": {
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-null",
+      "input": {
+        "schema": null,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-42",
+      "input": {
+        "schema": 42,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-false",
+      "input": {
+        "schema": false,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-\"\"",
+      "input": {
+        "schema": "",
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-{}",
+      "input": {
+        "schema": {},
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "schema-[]",
+      "input": {
+        "schema": [],
+        "token": null,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "missing-token",
+      "input": {
+        "schema": 1,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-null",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": true,
+      "output": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      }
+    },
+    {
+      "name": "token-42",
+      "input": {
+        "schema": 1,
+        "token": 42,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-false",
+      "input": {
+        "schema": 1,
+        "token": false,
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-\"\"",
+      "input": {
+        "schema": 1,
+        "token": "",
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-{}",
+      "input": {
+        "schema": 1,
+        "token": {},
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-[]",
+      "input": {
+        "schema": 1,
+        "token": [],
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "missing-sessions",
+      "input": {
+        "schema": 1,
+        "token": null
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-null",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": null
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-42",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": 42
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-false",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": false
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-\"\"",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": ""
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-{}",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": {}
+      },
+      "accepted": false
+    },
+    {
+      "name": "sessions-[]",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      },
+      "accepted": true,
+      "output": {
+        "schema": 1,
+        "token": null,
+        "sessions": []
+      }
+    },
+    {
+      "name": "token-missing-salt",
+      "input": {
+        "schema": 1,
+        "token": {
+          "hash": "",
+          "createdAt": ""
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-number-salt",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": 1,
+          "hash": "",
+          "createdAt": ""
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-missing-hash",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "createdAt": ""
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-number-hash",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "hash": 1,
+          "createdAt": ""
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-missing-createdAt",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "hash": ""
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "token-number-createdAt",
+      "input": {
+        "schema": 1,
+        "token": {
+          "salt": "",
+          "hash": "",
+          "createdAt": 1
+        },
+        "sessions": []
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-missing-idHash",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "createdAt": "",
+            "lastSeenAt": ""
+          }
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-number-idHash",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": 1,
+            "createdAt": "",
+            "lastSeenAt": ""
+          }
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-missing-createdAt",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "",
+            "lastSeenAt": ""
+          }
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-number-createdAt",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "",
+            "createdAt": 1,
+            "lastSeenAt": ""
+          }
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-missing-lastSeenAt",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "",
+            "createdAt": ""
+          }
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "name": "session-number-lastSeenAt",
+      "input": {
+        "schema": 1,
+        "token": null,
+        "sessions": [
+          {
+            "idHash": "",
+            "createdAt": "",
+            "lastSeenAt": 1
+          }
+        ]
+      },
+      "accepted": false
+    }
+  ],
+  "vectors": [
+    {
+      "password": "dummy-token",
+      "salt": "000102030405060708090a0b0c0d0e0f",
+      "hash": "c3847c90207b2c2ef1265634c903661a76e3d1c0b80a46edab53766aba0d6e00",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    },
+    {
+      "password": "日本語-dummy",
+      "salt": "ffffffffffffffffffffffffffffffff",
+      "hash": "1e83d8342e95f0f2670ffbabdd79e9261d60c06c1278654c9efb00c1645aba22",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    },
+    {
+      "password": "",
+      "salt": "",
+      "hash": "d72c87d0f077c7766f2985dfab30e8955c373a13a1e93d315203939f542ff86e",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    },
+    {
+      "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "salt": "0123456789abcdef",
+      "hash": "50a3cbce6b94480c754619a1f5e4ba4652caa5775efecd2c564c452474c7d04f",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    },
+    {
+      "password": "dummy-odd-hex",
+      "salt": "a12",
+      "hash": "7c7a46832332117c251bedb52fb7fab7b5dd3ec0bafab18acce0e7963f74e96f",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    },
+    {
+      "password": "dummy-prefix-hex",
+      "salt": "a1z2",
+      "hash": "dee4190456688b099e36c5a8f03e134b83bce73e0c4110e1da0b082dfba57ed4",
+      "logN": 14,
+      "r": 8,
+      "p": 1,
+      "keyBytes": 32
+    }
+  ]
+}
