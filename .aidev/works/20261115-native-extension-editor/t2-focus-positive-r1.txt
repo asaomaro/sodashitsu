@@ -1,0 +1,42 @@
+
+Running 5 tests using 1 worker
+
+(node:4097515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/registrations-browser.spec.ts:65:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[2/5] tests/registrations-browser.spec.ts:82:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[3/5] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[4/5] tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+  1) tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      129 |  await page.route('**/api/v1/extension-registrations/edit',async route=>{const response=await route.fetch(),value=await response.json();await route.fulfill({json:{...value,status:'queued',write_id:null,changed:null,error:null,effect:'none',cleanup_incomplete:false}});});
+      130 |  await page.route('**/api/v1/extension-registrations/operation',async route=>{reads++;if(reads===1){await route.fulfill({status:404,contentType:'application/json',body:'{}'});return;}const response=await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({response});});
+    > 131 |  await confirm(page);await expect(result(page)).toContainText('未実行の証明ではありません');await editor(page).getByRole('button',{name:'結果を再確認',exact:true}).click();await expect.poll(()=>held).toBe(true);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);release();await succeeded(page);expect(reads).toBe(2);
+          |                                                                                                                                                                                                                                                                            ^
+      132 | });
+      133 |
+      134 | test('connection loss during confirmation returns to a disabled copyable draft with focus still inside',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:131:268
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/error-context.md
+
+
+(node:4097793) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[5/5] tests/registrations-browser.spec.ts:134:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+  1 failed
+    tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+  4 passed (6.1s)

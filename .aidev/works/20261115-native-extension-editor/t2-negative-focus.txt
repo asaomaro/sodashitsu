@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:4096104) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+  1) tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      121 | test('acknowledging a result or discarding a draft leaves keyboard focus inside the editor',async({page,soda})=>{
+      122 |  await login(page,soda);await open(page);await fill(page,native('focus',false));await confirm(page);await succeeded(page);
+    > 123 |  await acknowledge(page);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+          |                                                                                                     ^
+      124 |  await editor(page).getByRole('button',{name:'編集 focus',exact:true}).click();await editor(page).getByRole('button',{name:'入力を破棄して読み直す',exact:true}).click();await expect(editor(page).getByRole('button',{name:'Rustの登録を追加',exact:true})).toBeEnabled();expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+      125 | });
+      126 |
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:123:101
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 

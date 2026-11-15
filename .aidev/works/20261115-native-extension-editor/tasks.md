@@ -15,7 +15,7 @@ T1とT2はprotocol/非同期所有/入力安全の重要taskで独立taskcheck�
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC6
   点検: 重要taskcheck。source/recordのpositive/contradiction/unknown/limit/domain、raw duplicate/overflow/Unicodeのexact body保持、immutable ID/対象/version、実connection header/epoch/読取取消/応答喪失・無再送、既存Control regressionをfrontend unit/typecheckで確認。
-- [ ] T2: editorとAppの入力所有を接続し実操作を検証する
+- [x] T2: editorとAppの入力所有を接続し実操作を検証する
   対象: research A4/A5/A6/A8、design「editor」「所有」「focus」、architecture Editor/App、web/src/components/RegistrationEditor.vue（新規）/App.vue/style.css、web/tests/registrations-browser.spec.ts（新規）、web/playwright.config.ts
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

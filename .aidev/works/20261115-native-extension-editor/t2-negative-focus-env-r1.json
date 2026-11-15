@@ -1,0 +1,12 @@
+{
+  "original_sha256": "7ed60dc6aa06eb3fb118eca8aa1bed1e3e6d01ee2bec600d9e7f69916c23b5e0",
+  "protection": "readSource rescues focus only from a removed or disabled owner",
+  "negative_web_build": 0,
+  "negative_server_build": 0,
+  "negative_test": 1,
+  "exact_bytes_restored": true,
+  "restored_sha256": "7ed60dc6aa06eb3fb118eca8aa1bed1e3e6d01ee2bec600d9e7f69916c23b5e0",
+  "positive_web_build": 0,
+  "positive_server_build": 0,
+  "positive_test": 1
+}

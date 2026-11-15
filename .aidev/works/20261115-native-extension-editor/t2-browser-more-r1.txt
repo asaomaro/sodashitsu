@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:4087577) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/registrations-browser.spec.ts:82:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[2/4] tests/registrations-browser.spec.ts:93:1 › a closed pending source read is aborted and cannot overwrite a later draft or steal focus
+[3/4] tests/registrations-browser.spec.ts:101:1 › automatic result reads stop cumulatively at thirty across reopening and manual reads never restart them
+[4/4] tests/registrations-browser.spec.ts:114:1 › session revocation removes private draft and retained registration outcomes before a new login
+  4 passed (1.1m)

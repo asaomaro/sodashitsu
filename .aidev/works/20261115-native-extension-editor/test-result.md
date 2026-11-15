@@ -57,3 +57,249 @@ AssertionError: expected '{"operation_id":"11111111-1111-4111-8…' to contain '
 
 ## 未検証の穴
 T2 editor/実browser/入力・focus/結果観測、T3文書・全体回帰・外部smoke/fresh finalは未完了。
+
+## T2 browser R1: restart fixtureのログイン前提の誤り
+実Rust/Node CRUD等の後、通常restartで有効なCookieを維持して自動ログイン済みになるのに、fixtureのlogin helperで再度token欄を待ってtimeout。製品はログイン済みで、他5件は成功。修正前の生出力:
+
+```text
+$ SODA_TEST_EXTENSION_BIN=target/release/soda-extension-fixture SODA_SERVER_BIN=target/release/soda pnpm --dir web exec playwright test registrations-browser.spec.ts
+
+Running 6 tests using 1 worker
+
+(node:4081031) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/6] tests/registrations-browser.spec.ts:18:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart
+  1) tests/registrations-browser.spec.ts:18:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.fill: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByLabel('ログイントークン')
+
+
+       at harness.ts:24
+
+      22 |  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
+      23 | }});
+    > 24 | export async function login(page:Page,soda:Harness){await page.goto(soda.url);await page.getByLabel('ログイントークン').fill(soda.token);await page.getByRole('button',{name:'ログイン',exact:true}).click();await expect(page.getByRole('status')).toHaveText('接続済み');}
+         |                                                                                                                 ^
+      25 | export async function create(page:Page,soda:Harness,shell='/bin/sh'){
+      26 |  await page.getByRole('button',{name:'ワークスペースを作成',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();
+      27 |  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);await page.getByLabel('起動するプログラム').fill(shell);await page.getByRole('button',{name:'作成して起動'}).click();
+        at login (/workspaces/sodashiitsu-rust/web/tests/harness.ts:24:113)
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:31:75
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-actu-4e8e6-nd-order-remove-and-restart/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-actu-4e8e6-nd-order-remove-and-restart/error-context.md
+
+
+(node:4083006) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/6] tests/registrations-browser.spec.ts:36:1 › project registration shows the resolved destination and still needs separate approval
+[3/6] tests/registrations-browser.spec.ts:48:1 › manual source changes conflict without overwrite or replay and retain the submitted input for copying
+[4/6] tests/registrations-browser.spec.ts:57:1 › duplicate keys reach native validation unchanged and a malformed source is never repaired by the UI
+[5/6] tests/registrations-browser.spec.ts:65:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[6/6] tests/registrations-browser.spec.ts:72:1 › keyboard cancellation, narrow layout and text input stay inside the editor without PTY keys
+  1 failed
+    tests/registrations-browser.spec.ts:18:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart 
+  5 passed (1.2m)
+```
+
+## T2 focus回帰: 結果了承でfocusがdialog外へ落ちる
+実browser追加検証で、結果了承のbuttonを取り除いた後、activeElementがdialog内にないことを確認。修正前の生出力:
+
+```text
+$ SODA_TEST_EXTENSION_BIN=target/release/soda-extension-fixture SODA_SERVER_BIN=target/release/soda pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'acknowledging a result'
+
+Running 1 test using 1 worker
+
+(node:4091424) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+  1) tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      121 | test('acknowledging a result or discarding a draft leaves keyboard focus inside the editor',async({page,soda})=>{
+      122 |  await login(page,soda);await open(page);await fill(page,native('focus',false));await confirm(page);await succeeded(page);
+    > 123 |  await acknowledge(page);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+          |                                                                                                     ^
+      124 |  await editor(page).getByRole('button',{name:'編集 focus',exact:true}).click();await editor(page).getByRole('button',{name:'入力を破棄して読み直す',exact:true}).click();await expect(editor(page).getByRole('button',{name:'Rustの登録を追加',exact:true})).toBeEnabled();expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+      125 | });
+      126 |
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:123:101
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 
+```
+
+## T2 focus正対照 R1: 手動照会button無効化の遅いblur
+readSourceの削除後focus救済は成功したが、遅い手動照会でdisabledにしたbuttonのblurがnextTickより後に起き、dialog外へ落ちる新試験が失敗した。source bytes/SHAは既に厳密復元済み、正対照の失敗は成功扱いしない。生出力:
+
+```text
+$ SODA_TEST_EXTENSION_BIN=target/release/soda-extension-fixture SODA_SERVER_BIN=target/release/soda pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'acknowledging a result|manual result read|loss during confirmation|connection renewal|lost reply'
+
+Running 5 tests using 1 worker
+
+(node:4097515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/registrations-browser.spec.ts:65:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[2/5] tests/registrations-browser.spec.ts:82:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[3/5] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[4/5] tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+  1) tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      129 |  await page.route('**/api/v1/extension-registrations/edit',async route=>{const response=await route.fetch(),value=await response.json();await route.fulfill({json:{...value,status:'queued',write_id:null,changed:null,error:null,effect:'none',cleanup_incomplete:false}});});
+      130 |  await page.route('**/api/v1/extension-registrations/operation',async route=>{reads++;if(reads===1){await route.fulfill({status:404,contentType:'application/json',body:'{}'});return;}const response=await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({response});});
+    > 131 |  await confirm(page);await expect(result(page)).toContainText('未実行の証明ではありません');await editor(page).getByRole('button',{name:'結果を再確認',exact:true}).click();await expect.poll(()=>held).toBe(true);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);release();await succeeded(page);expect(reads).toBe(2);
+          |                                                                                                                                                                                                                                                                            ^
+      132 | });
+      133 |
+      134 | test('connection loss during confirmation returns to a disabled copyable draft with focus still inside',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:131:268
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/error-context.md
+
+
+(node:4097793) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[5/5] tests/registrations-browser.spec.ts:134:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+  1 failed
+    tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+  4 passed (6.1s)
+```
+
+## T2 修正後の検証
+- 新規13種類の各scenarioの成功をscoped runで確認（R1の不変4、fixture訂正R2の2、追加4、focus修正後5の重複を加算しない）。最新codeの全13単一runは正式testへ残す。
+- 最新web/vue-tsc/Viteとnative埋込serverの実build成功、frontend全119成功。rawはt2-build.txt/t2-server-build.txt/t2-tests.txt。
+- focus修正後は応答喪失非奪取・再接続草稿・結果了承/草稿破棄・手動照会・確認中切断の5件を再検証し成功。t2-focus-positive.txt。
+- readSource救済と手動aria-disabledを一つずつ戻す2つの負対照は、各web/native実build後に指定assertが失敗。各source bytes/SHA厳密復元、最終再build/正対照5成功。t2-negative-focus-env.json。
+- 初回focus負対照後の正対照R1のmanual失敗は上記とt2-focus-positive-r1.txt/t2-negative-focus-env-r1.jsonに保持し、後の成功へ置き換えない。
+
+意図的な保護1点の負対照（それぞれ別build）:
+
+```text
+$ pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'acknowledging a result'
+
+Running 1 test using 1 worker
+
+(node:4102731) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+  1) tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      121 | test('acknowledging a result or discarding a draft leaves keyboard focus inside the editor',async({page,soda})=>{
+      122 |  await login(page,soda);await open(page);await fill(page,native('focus',false));await confirm(page);await succeeded(page);
+    > 123 |  await acknowledge(page);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+          |                                                                                                     ^
+      124 |  await editor(page).getByRole('button',{name:'編集 focus',exact:true}).click();await editor(page).getByRole('button',{name:'入力を破棄して読み直す',exact:true}).click();await expect(editor(page).getByRole('button',{name:'Rustの登録を追加',exact:true})).toBeEnabled();expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);
+      125 | });
+      126 |
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:123:101
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-ackn-a132b-ard-focus-inside-the-editor/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor 
+```
+
+```text
+$ pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'manual result read'
+
+Running 1 test using 1 worker
+
+(node:4104144) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+  1) tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      129 |  await page.route('**/api/v1/extension-registrations/edit',async route=>{const response=await route.fetch(),value=await response.json();await route.fulfill({json:{...value,status:'queued',write_id:null,changed:null,error:null,effect:'none',cleanup_incomplete:false}});});
+      130 |  await page.route('**/api/v1/extension-registrations/operation',async route=>{reads++;if(reads===1){await route.fulfill({status:404,contentType:'application/json',body:'{}'});return;}const response=await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({response});});
+    > 131 |  await confirm(page);await expect(result(page)).toContainText('未実行の証明ではありません');await editor(page).getByRole('button',{name:'結果を再確認',exact:true}).click();await expect.poll(()=>held).toBe(true);expect(await editor(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);release();await succeeded(page);expect(reads).toBe(2);
+          |                                                                                                                                                                                                                                                                            ^
+      132 | });
+      133 |
+      134 | test('connection loss during confirmation returns to a disabled copyable draft with focus still inside',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:131:268
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-a-ma-e34f9-ed-and-the-reply-is-delayed/error-context.md
+
+
+  1 failed
+    tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed 
+```
+
+正対照:
+
+```text
+$ pnpm --dir web exec playwright test registrations-browser.spec.ts --grep 'acknowledging a result|manual result read|loss during confirmation|connection renewal|lost reply'
+
+Running 5 tests using 1 worker
+
+(node:4105611) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/registrations-browser.spec.ts:65:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[2/5] tests/registrations-browser.spec.ts:82:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[3/5] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[4/5] tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+[5/5] tests/registrations-browser.spec.ts:134:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+  5 passed (5.5s)
+```

@@ -23,3 +23,27 @@
 - 決定: pure registrations module、既存Client内API、独立Vue editor（最大1Observedとread所有）、Appの入力blockingへ分ける。新しいglobal store/worker/backend actorは作らない。表示と非同期観測の責務が跨るためarchitectureを実施する。
 - 理由・代替案: 既存承認managerに登録編集を混在させる巨大state、旧namespaceのvalidator緩和を避ける。小〜中規模なのでsubtaskは作らずtaskごと段階commit。
 - 影響: T1 pure wire/client、T2 editor/App/実browser、T3追加browser/docs/全体検証を想定。途中レビューや全体testを理由なく重複しない。
+
+## D5: 失敗した入力をコピーできる1件の控えを保持する
+- 背景: T2のUI結線で、送信時に全草稿を消すだけではbackendのcurrent validationが拒否した入力を直すための控えが失われる。
+- 決定: Observedの最大1件に送信したraw（または削除した元Entry）を最大64KiBで保持し、結果regionのdetailsからコピー可能にする。新versionへ再bind/自動再送はしない。明示結果了承/readかauth失効で破棄する。
+- 理由・代替案: 無制限の履歴や自動mergeは不要。送信時にsource/draft/confirmationを解放するため、保持全体はdesignの約212KiBのUI値予算を超えない（実PSS保証ではない）。
+- 影響: 失敗時のコピーと結果了承をbrowserで検証し、旧format/新backend機能は足さない。
+
+## D6: 通常restartの有効Cookieとブラウザ観測を正しく検証する
+- 背景: T2 browser R1で新規6件中5件成功、実CRUD/restartの末尾だけlogin token欄待ちでtimeout。有効なCookieはportに依存せず通常restart後に自動認証できていた。失敗生出力を先に記録した。
+- 決定: restart後は新URLへのgotoと実画面の接続済みを確認する。新しい認証入力を要求しない。keyboard試験のframe observerはlogin前に登録し、実state_readが捕捉されたことも前提assertにする。
+- 理由・代替案: 製品を変更してfixtureの誤った再ログイン前提へ合わせない。遅れて登録したobserverで空bytes同士を比較する見落としを防ぐ。
+- 影響: 製品変更なし。変更した2試験だけを再実行し、他4件はR1成功を保持する。正式testでは新規全数/既存全数を外部worktreeで確認する。
+
+## D7: UI要素の削除/無効化によるfocus喪失を同じ条件で救済する
+- 背景: T2実browser回帰で結果了承後のactiveElementがdialog外へ落ちるassert失敗。修正前の生出力/画像を保存した。
+- 決定: readSourceで結果/草稿を外す・read buttonを無効化する場合、manual observeで照会buttonを無効化する場合、invalidateで確認buttonを外す場合を列挙し、操作元が利用不能になりfocusがbodyへ落ちた時だけgeneration/open付きでh2へ救済する。遅いHTTP結果そのものではfocusを動かさない。
+- 理由・代替案: 全結果更新でfocusを移すと後のユーザー操作を奪う。要素が残る/現在focusが別にある場合は変更しない。既存textarea focus保持とclose/reopenの非奪取も回帰確認する。
+- 影響: 1点保護を戻す実build負対照→厳密復元→再build/browser正対照を追加。T2重要taskcheckと全体crossへ含める。
+
+## D8: 手動照会中のbuttonはaria-disabledと受付guardでfocusを保つ
+- 背景: D7のreadSource正対照は成功したが、manual observeのdisabled buttonはblurがnextTickより後になり救済条件を外れる実browser失敗。R1失敗出力/env/画像を保持した。
+- 決定: 手動結果照会と一覧の明示source read buttonはaria-disabledを使い、関数入口でloading/ready等を再検査して重複受付を防ぐ。native disabledによる遅いblurを起こさずfocusを維持する。DOMから外す結果/草稿や確認の救済はD7の限定条件を維持。
+- 理由・代替案: setTimeoutでblurを追い掛けると遅いfocus奪取を増やす。guardで実行可否を所有し、見えているbuttonのfocusを残す。
+- 影響: aria-disabled保護1点を戻す負対照とreadSource保護1点の負対照を別々に実buildで失敗確認し、exact復元/再build後の正対照を行う。

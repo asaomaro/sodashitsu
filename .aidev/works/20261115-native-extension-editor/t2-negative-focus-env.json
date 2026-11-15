@@ -1,0 +1,25 @@
+{
+  "original_sha256": "e806977381e20090020519cbe9abfd3bdfa990dd6404cd1d6947bc12d472ad7c",
+  "negatives": [
+    {
+      "protection": "removed-owner",
+      "web_build": 0,
+      "server_build": 0,
+      "test": 1,
+      "exact_bytes_restored": true,
+      "restored_sha256": "e806977381e20090020519cbe9abfd3bdfa990dd6404cd1d6947bc12d472ad7c"
+    },
+    {
+      "protection": "manual-aria",
+      "web_build": 0,
+      "server_build": 0,
+      "test": 1,
+      "exact_bytes_restored": true,
+      "restored_sha256": "e806977381e20090020519cbe9abfd3bdfa990dd6404cd1d6947bc12d472ad7c"
+    }
+  ],
+  "final_source_exact": true,
+  "positive_web_build": 0,
+  "positive_server_build": 0,
+  "positive_test": 0
+}
