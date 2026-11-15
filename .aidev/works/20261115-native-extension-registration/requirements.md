@@ -20,9 +20,9 @@ Nodeとnative Rust拡張の実行先・権限・表示定義を、旧コマン�
 - F4: full/autonomous aidev、root実装、重要taskcheck/cross/fresh final/外部committed smoke、task別local commit、途中pushなし、実state/稼働環境不変更。
 
 ## 完了条件
-- [ ] AC1: native registrationでNode/nativeと通常の表示/権限/作業フォルダを表現し、旧shape/alias/UTF16/旧module依存がない。
-- [ ] AC2: strict shape/重複/標準JSON/limits/scope/immutable型の手製正負と全consumer compiler/staticが通る。
-- [ ] AC3: production登録core入口・外部native smoke/独立レビュー/local着地を通し、旧consumer残存と次の承認・結線workを明記する。
+- [x] AC1: native registrationでNode/nativeと通常の表示/権限/作業フォルダを表現し、旧shape/alias/UTF16/旧module依存がない。
+- [x] AC2: strict shape/重複/標準JSON/limits/scope/immutable型の手製正負と全consumer compiler/staticが通る。
+- [x] AC3: production登録core入口・外部native smoke/独立レビュー/local着地を通し、旧consumer残存と次の承認・結線workを明記する。
 
 ## 調査事項
 実行設定/主画面と追加ビューの通常機能、上限とnative型の不変条件、feature/全consumer結線の分割をrootで確認する。UI変更なし。

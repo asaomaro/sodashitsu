@@ -1,0 +1,12 @@
+{
+  "root": "/workspaces/sodashiitsu-rust",
+  "worktree": "/tmp/soda-native-registration-external-_541ky8f/worktree",
+  "product_head": "87cee0027ff4b286d2c6e52b84882e9794829b76",
+  "config_original_sha256": "646de93fd2c4304d0fcf3dc89a06bfd61aaf2b64afbff32b07167c7c4789328a",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "entrypoints": 9,
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "646de93fd2c4304d0fcf3dc89a06bfd61aaf2b64afbff32b07167c7c4789328a"
+}
