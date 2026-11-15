@@ -16,7 +16,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck（CLI入力/secret/certtrust/有限read、actualprocess）。hostname/CA負試験とplainloopback継続、currentCLI回帰
-- [ ] T3: release production TLS smoke・利用手順・親T4受入
+- [x] T3: release production TLS smoke・利用手順・親T4受入
       対象: research A4 scripts/smoke_server.pyとsmoke入口、docs/server-runtime.md/server-auth.md/README、親tasks/docs/migration/progress、leaf試験台帳
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5

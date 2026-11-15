@@ -1,0 +1,45 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.95s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/4af3c9563878827d/out/sodashitsu_server-4af3c9563878827d)
+
+running 1 test
+test runtime::tls::tests::public_names_are_canonical_and_default_https_port_is_allowed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running unittests src/bin/soda.rs (target/debug/build/sodashitsu-server/a1031ed4558b7dd5/out/soda-a1031ed4558b7dd5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/5694ce9bf2fab0a7/out/auth_lifecycle-5694ce9bf2fab0a7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/049d3da2066f3977/out/auth_values-049d3da2066f3977)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/binary_args.rs (target/debug/build/sodashitsu-server/af51602a0158d74f/out/binary_args-af51602a0158d74f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/a8fdb2ccedfa6416/out/runtime-a8fdb2ccedfa6416)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/9201a6357814af7f/out/tls-9201a6357814af7f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+

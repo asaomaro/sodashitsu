@@ -15,7 +15,8 @@ case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 case "${1:-}" in
   --server)
     "$soda_cargo" build --release --locked --quiet --bins -p sodashitsu-server -p sodactl
-    exec python3 scripts/smoke_server.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    python3 scripts/smoke_server.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    exec python3 scripts/smoke_server_tls.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     ;;
   ""|--frames)
     "$soda_cargo" build --release --locked --quiet -p sodactl

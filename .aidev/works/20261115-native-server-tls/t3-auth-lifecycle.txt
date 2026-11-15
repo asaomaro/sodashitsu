@@ -1,0 +1,25 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.70s
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/b17c44a2012b1242/out/auth_lifecycle-b17c44a2012b1242)
+
+running 17 tests
+test invalid_storage_never_creates_fresh_auth ... ok
+test failed_logout_still_notifies_invalidated_session ... ok
+test reply_consumption_and_input_rejection_are_explicit ... ok
+test queued_rotations_never_reactivate_between_saves ... ok
+test native_restart_touch_expiry_and_secret_non_disclosure ... ok
+test failed_rotation_stays_closed_until_a_successful_rotation ... ok
+test queue_bound_rejects_without_revoking_and_shutdown_drains ... ok
+test runtime_abort_active_logout_notifies ... ok
+test reset_accepted_before_load_cannot_restore_old_authority ... ok
+test runtime_abort_active_reset_notifies ... ok
+test sink_panic_fails_service_closed ... ok
+test runtime_shutdown_invalidates_loaded_authority ... ok
+test dropped_reset_ticket_still_saves_and_revokes ... ok
+test accepted_work_drains_after_all_callers_drop ... ok
+test runtime_abort_queued_reset_notifies ... ok
+test reset_admission_revokes_during_older_save_and_keeps_write_order ... ok
+test native_session_limit_and_generation_fence ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

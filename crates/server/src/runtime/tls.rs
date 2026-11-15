@@ -177,3 +177,45 @@ pub(super) async fn prepare(config: Option<TlsConfig>) -> Result<Option<Prepared
     };
     result.map(Some)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn public_names_are_canonical_and_default_https_port_is_allowed() {
+        for host in ["localhost", "soda.example.test", "127.0.0.1", "::1"] {
+            assert!(valid_host(host));
+        }
+        for host in [
+            "",
+            "*.test",
+            "127.00.0.1",
+            "LOCALHOST",
+            "-bad.test",
+            "bad-.test",
+            "[::1]",
+            "soda.test:443",
+        ] {
+            assert!(!valid_host(host));
+        }
+        let mut tls =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let tls = PreparedTls {
+            acceptor: TlsAcceptor::from(Arc::new(tls)),
+            hosts: vec!["soda.test".into(), "::1".into()],
+        };
+        let access = Access::new("[::]:443".parse().unwrap(), Some(&tls));
+        assert_eq!(access.origin, "https://soda.test");
+        assert_eq!(
+            access.authorities,
+            ["soda.test:443", "soda.test", "[::1]:443", "[::1]"]
+        );
+        assert!(access.origins.contains(&"https://[::1]".to_owned()));
+        assert!(!access.authorities.contains(&"[::]:443".to_owned()));
+    }
+}
