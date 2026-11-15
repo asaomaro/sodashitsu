@@ -1,0 +1,4 @@
+root targeted source/test audit: no oldtype/parser/config/approval/legacy-launch dependency. rg exit1.
+Scope type is the ordinary shared launch::Scope enum; no launch/IO/approval action is performed.
+Public Entry/Document have no Deserialize and only borrowed getters; compile-fail docs verify barriers.
+Old modules/consumers remain pending nextnativeapproval and directwiring, not claimed removed.

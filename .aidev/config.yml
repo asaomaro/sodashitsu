@@ -8,6 +8,7 @@ smokeCommands:
   - ./scripts/smoke --json
   - ./scripts/smoke --rpc
   - ./scripts/smoke --state
+  - ./scripts/smoke --registration
 smokeTimeoutSec: 180
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

@@ -11,7 +11,7 @@ private validated型のDeserialize bypass/可変公開を避ける。実行先�
       依存: なし
       AC: AC1, AC2
       点検: 公開型/shape/scope/budget/Debugの重要taskcheck、native境界/正負、全consumer compile、local commit
-- [ ] T2: production入口とcurrent資料/親進捗を同期
+- [x] T2: production入口とcurrent資料/親進捗を同期
       対象: research A6、examples/registration_smoke.rs（新規）/Cargo、scripts/smoke/.aidev/config.yml、docs/extensions-registration.md（新規）/migration/progress.md、native親tasksと現work証跡
       依存: T1
       AC: AC1, AC2, AC3
