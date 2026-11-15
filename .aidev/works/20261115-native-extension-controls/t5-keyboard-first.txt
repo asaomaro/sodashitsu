@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3416362) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/extensions-browser.spec.ts:138:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+  1) tests/extensions-browser.spec.ts:138:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('button', { name: '無効にする', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('button', { name: '無効にする', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('button', { name: '無効にする', exact: true })
+        20 × locator resolved to <button>無効にする</button>
+           - unexpected value "inactive"
+
+
+      141 |  await tabTo(page,manager(page).locator('[data-extension-key="user:rust"]'));await page.keyboard.press('Space');await expect(manager(page).locator('.extension-registration')).toBeVisible();
+      142 |  await tabTo(page,manager(page).getByRole('button',{name:'ログを見る',exact:true}));await page.keyboard.press('Enter');await expect(manager(page).getByRole('region',{name:'拡張のログ'})).toContainText('verified');
+    > 143 |  const disable=manager(page).getByRole('button',{name:'無効にする',exact:true});await tabTo(page,disable);await page.keyboard.press('Space');await expect(manager(page).getByRole('button',{name:'取消',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(disable).toBeFocused();
+          |                                                                                                                                                                                                                                                                                       ^
+      144 |  await page.keyboard.press('Enter');await expect(manager(page).getByRole('button',{name:'取消',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(manager(page).getByRole('button',{name:'確認した内容で確定'})).toBeFocused();await page.keyboard.press('Space');await succeeded(page);
+      145 |  expect(wire.bytes().length).toBe(before);await page.keyboard.press('Escape');await expect(entry).toBeFocused();
+      146 | });
+        at /workspaces/sodashiitsu-rust/web/tests/extensions-browser.spec.ts:143:279
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/extensions-browser-keyboar-4c0d4-s-without-leaking-PTY-input/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/extensions-browser-keyboar-4c0d4-s-without-leaking-PTY-input/error-context.md
+
+
+  1 failed
+    tests/extensions-browser.spec.ts:138:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input 

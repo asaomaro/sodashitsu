@@ -22,6 +22,9 @@ function usable(e:HTMLElement|null):e is HTMLElement{return !!e?.isConnected&&!!
 function stopRead(){generation++;if(timer)clearTimeout(timer);timer=null;cancelRead?.();cancelRead=null;loading.value=false;}
 function still(g:number){return !disposed&&props.open&&ready.value&&generation===g;}
 async function focusHeading(g=generation){await nextTick();if(!disposed&&props.open&&g===generation)heading.value?.focus();}
+async function focusRemoved(owner:HTMLElement|null,g=generation){
+ await nextTick();if(!disposed&&props.open&&g===generation&&owner&&!owner.isConnected&&document.activeElement===document.body)heading.value?.focus();
+}
 function updateRecord(op:Observed,record:OperationRecord){
  if(record.operation_id!==op.id||record.key!==op.target.key||record.digest!==op.target.digest||JSON.stringify(record.change)!==JSON.stringify(op.change))throw new ProtocolError();
  if(observed.value===op)observed.value={...op,record,error:''};
@@ -62,10 +65,12 @@ async function cycle(g:number,full=false){
 function refresh(full=false){stopRead();if(props.open&&ready.value)void cycle(generation,full);}
 async function select(key:string){stopRead();selected.value=key;candidate.value=null;log.value=null;confirmation.value=null;stage.value='detail';message.value='';void focusHeading();if(ready.value)void cycle(generation,true);}
 async function back(){
- const key=selected.value;confirmation.value=null;stage.value=stage.value==='confirm'&&key?'detail':'list';
+ const key=selected.value,action=confirmation.value?.action;
+ const returnLabel=action?(action==='reload'?'設定を再読込':actionLabel(action)):null;
+ confirmation.value=null;stage.value=stage.value==='confirm'&&key?'detail':'list';
  if(stage.value==='list'){selected.value=null;candidate.value=null;log.value=null;}message.value='';refresh();const g=generation;await nextTick();
  if(!props.open||disposed||g!==generation)return;
- const button=stage.value==='list'?[...dialog.value!.querySelectorAll<HTMLElement>('[data-extension-key]')].find(e=>e.dataset.extensionKey===key):null;
+ const button=returnLabel?[...dialog.value!.querySelectorAll<HTMLElement>('button')].find(e=>e.textContent?.trim()===returnLabel):stage.value==='list'?[...dialog.value!.querySelectorAll<HTMLElement>('[data-extension-key]')].find(e=>e.dataset.extensionKey===key):null;
  if(usable(button??null))button!.focus();else heading.value?.focus();
 }
 function ask(action:Action){
@@ -78,7 +83,8 @@ const actionLabel=(action:Action)=>typeof action==='string'?({reload:'再読込'
 async function submit(){
  const intent=confirmation.value;if(!intent||!ready.value||changeBlocked.value)return;
  if(intent.target&&(!candidate.value||candidate.value.key!==intent.target.key||candidate.value.digest!==intent.target.digest)){confirmation.value=null;stage.value='detail';message.value='対象が変わりました。もう一度確認してください。';return;}
- const action=intent.action;sending.value=true;message.value='';transient.value='';confirmation.value=null;stage.value=intent.target?'detail':'list';
+ const owner=document.activeElement as HTMLElement|null;
+ const action=intent.action;sending.value=true;message.value='';transient.value='';confirmation.value=null;stage.value=intent.target?'detail':'list';void focusRemoved(owner);
  if(typeof action==='string'){
   try{if(action==='reload')await props.client.reloadExtensions();else await props.client.restartExtension(intent.target!.key);if(!disposed)transient.value=`${actionLabel(action)}を完了しました。`;}
   catch(error){if(!disposed)transient.value=`${actionLabel(action)}: ${errorText(error)}`;}
@@ -89,7 +95,7 @@ async function submit(){
  catch(error){if(!disposed&&observed.value===op)observed.value={...op,error:errorText(error)};}
  finally{if(!disposed){const current=observed.value;if(current?.id===op.id)observed.value={...current,settled:true};sending.value=false;if(props.open)refresh();}}
 }
-function clearObserved(){if(!busy.value){observed.value=null;transient.value='';confirmation.value=null;refresh();}}
+function clearObserved(){if(!busy.value){const owner=document.activeElement as HTMLElement|null;observed.value=null;transient.value='';confirmation.value=null;refresh();void focusRemoved(owner);}}
 function discardConfirmation(){confirmation.value=null;stage.value='list';selected.value=null;candidate.value=null;log.value=null;message.value='';}
 function close(){stopRead();discardConfirmation();emit('close');}
 function closed(event:Event){if(event.target===dialog.value&&!dialog.value?.open&&props.open)close();}
@@ -126,7 +132,7 @@ onBeforeUnmount(()=>{disposed=true;stopRead();dialog.value?.close();observed.val
   </section>
   <div class="extension-content" :aria-busy="loading">
    <template v-if="stage==='list'">
-    <div class="extension-actions"><button :disabled="!ready||changeBlocked" @click="ask('reload')">設定を再読込</button><button class="quiet" :disabled="!ready||loading" @click="refresh(true)">状態を更新</button><span v-if="loading" role="status">取得中…</span></div>
+    <div class="extension-actions"><button :disabled="!ready||changeBlocked" @click="ask('reload')">設定を再読込</button><button class="quiet" :disabled="!ready" @click="refresh(true)">状態を更新</button><span v-if="loading" role="status">取得中…</span></div>
     <p v-if="catalog&&!catalog.ready">拡張実行基盤を準備しています。</p><p v-if="catalog?.problem" class="error">{{catalog.problem}}</p>
     <ul v-if="catalog?.problems.length" class="extension-problems"><li v-for="(problem,index) in catalog.problems" :key="index">{{problem.scope??'設定'}} · {{problem.path}}: {{problem.message}}</li></ul>
     <p v-if="catalog?.extensions.length===0">拡張機能は登録されていません。</p>
@@ -134,7 +140,7 @@ onBeforeUnmount(()=>{disposed=true;stopRead();dialog.value?.close();observed.val
    </template>
    <template v-else>
     <button v-if="stage!=='confirm'" class="quiet" @click="back">一覧へ戻る</button>
-    <button v-if="stage!=='confirm'&&selected" class="quiet" :disabled="!ready||loading" @click="refresh(true)">登録内容を更新</button>
+    <button v-if="stage!=='confirm'&&selected" class="quiet" :disabled="!ready" @click="refresh(true)">登録内容を更新</button>
     <template v-if="stage==='confirm'&&confirmation">
      <h3>{{actionLabel(confirmation.action)}}を実行しますか？</h3>
      <p v-if="confirmation.action==='reload'">現在の設定を読み直します。内容が変わった拡張は停止・再起動する場合があります。</p>

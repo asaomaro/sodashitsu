@@ -1,0 +1,50 @@
+
+Running 4 tests using 1 worker
+
+(node:3404023) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+  1) tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('heading', { name: '拡張機能', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('heading', { name: '拡張機能', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '拡張機能', exact: true }).getByRole('heading', { name: '拡張機能', exact: true })
+        20 × locator resolved to <h2 tabindex="-1" id="extensions-title">拡張機能</h2>
+           - unexpected value "inactive"
+
+
+       95 |  await manager(page).getByRole('button',{name:'登録内容を更新'}).click();await expect(manager(page).locator('.extension-registration')).toContainText('更新された登録です');
+       96 |  await manager(page).getByRole('button',{name:'登録内容を更新'}).focus();await configure(soda,[]);await reload(page,soda);
+    >  97 |  await expect(manager(page)).toContainText('対象の登録がなくなりました');await expect(manager(page).getByRole('heading',{name:'拡張機能',exact:true})).toBeFocused();await expect(manager(page)).toContainText('拡張機能は登録されていません');expect(changes).toBe(0);
+          |                                                                                                                                       ^
+       98 | });
+       99 |
+      100 | test('a renewed real connection reads a known accepted result after a lost HTTP reply without replay',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/extensions-browser.spec.ts:97:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/extensions-browser-a-chang-81039-back-to-the-manager-heading/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/extensions-browser-a-chang-81039-back-to-the-manager-heading/error-context.md
+
+
+(node:3404605) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/4] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+[3/4] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[4/4] tests/extensions-browser.spec.ts:123:1 › session revocation clears private candidates and operation results from the UI
+  1 failed
+    tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading 
+  3 passed (22.2s)

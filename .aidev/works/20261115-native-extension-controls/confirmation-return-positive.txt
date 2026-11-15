@@ -1,0 +1,22 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 33 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   14.37 kB │ gzip:   3.84 kB
+dist/assets/app.js   488.37 kB │ gzip: 138.83 kB
+
+✓ built in 442ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.70s
+
+Running 1 test using 1 worker
+
+(node:3419683) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/extensions-browser.spec.ts:138:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+  1 passed (3.7s)

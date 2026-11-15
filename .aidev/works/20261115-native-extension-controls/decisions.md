@@ -89,3 +89,15 @@
 - 決定: close時に確認と選択stageを破棄し、accepted operation ID/promiseは保持。backは元登録button、消滅時headingへ。catalogのdigest変更で確認/古い候補を無効にし、登録本文は選択/明示更新時だけ取得する。通常監視はdecision/disabled等metadataを更新する。
 - 理由・代替案: 不要な定期JSON clone/転送を減らし、古い確認の復活や誤った対象へのfocusを防ぐ。body更新は利用者が明示確認する。
 - 影響: 実browser3回帰と修正だけを戻した負対照/実build/厳密復元/正対照を保存。既存27+初期4browserは2.5分で31件成功済み、修正後は影響7browserのみを再検証し最終外部smokeで全体を再検証する。
+
+## D16: 背景読取でfocusを失わせず、消える確定・結果buttonの戻り先を保つ
+- 背景: T5の実browserで、定期readのloadingにより選択中の更新buttonをdisabledにして焦点を失い、登録削除後のfallbackが働かなかった。追加assertで、確定buttonがDOMから消えた直後にもdialog外のbodyへ焦点が落ちることを検出。
+- 決定: 明示read更新buttonは背景loadingでは無効にせず、再選択は旧readを取消して直列loopを更新する。確定/結果破棄では削除された操作buttonの焦点だけを次tickに見出しへ戻す。新しいfocusやclose/世代変更の後では復元しない。
+- 理由・代替案: Tab trapをbody許容へ弱めず、キーボード利用を継続する。背景観測の完了を待たせるためにfocusを捨てない。
+- 影響: T5は製品focus修正とshared smoke config変更を含む重要taskとして独立taskcheck。既存31browserだけで150秒を要し、追加8件とbuildが180秒枠を超える見込みのため全smoke commandのdeadlineを240秒へ変更（各browserの30秒/期待8秒は不変更、追加smoke本数なし）。config SHAを更新して外部driverは厳密復元する。外部smokeはcommitted T5をtest工程で実行する。
+
+## D17: 確認の取消は元の操作buttonへ戻す
+- 背景: T5のキーボードのみの実browserで取消後がheadingへ戻り、元の有効/無効buttonへ戻らなかった（AC-I4）。
+- 決定: 確認のactionから現在表示中の同じ操作buttonへ戻す。対象や操作buttonが消えた場合だけheadingへfallback。過去のDOM nodeを無理に復元しない。
+- 理由・代替案: Enter/Space/Tab/Shift+Tab/Escapeで操作を継続でき、古いfocus intentで新しいfocusを奪わない。
+- 影響: 実browser失敗、focus復元の該当選択分岐だけを戻したVue/Rust再buildの負対照失敗、厳密復元・再build正対照成功を保存。T5の予期しない探索は背景loadingと消える確定/結果buttonの2箇所（work累計5）。当初25files見込からfixture共有・既存端末fixture補正・dist/設定入口を含め約33product filesへ増えたが、新しい機能scopeは追加せず各重要taskを独立点検・local commitで分けた。以後の登録編集/package/serviceは別leafに残す。

@@ -1,0 +1,13 @@
+
+Running 5 tests using 1 worker
+
+(node:3411068) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+[2/5] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+[3/5] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[4/5] tests/extensions-browser.spec.ts:123:1 › session revocation clears private candidates and operation results from the UI
+[5/5] tests/extensions-browser.spec.ts:132:1 › dismissing a completed result retains a keyboard focus inside the modal
+  5 passed (16.5s)

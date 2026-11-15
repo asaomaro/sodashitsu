@@ -15,7 +15,7 @@ Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指�
 
 state directoryはサーバのprivate directory（0700）、設定ファイルは所有者だけが変更できるregular file（推奨0600）にします。省略したuser登録のcwdはstate directoryです。別の作業場所が必要なら登録の`cwd`へ絶対パスを指定します。childへ渡す通常環境はPATH/LANG/LC_ALL/TZ、HOMEはstate directory。現在の`SODA_SERVER_URL`と拡張ID/scope/run IDはホストが注入します。一般のAPIキーやサーバ認証tokenは継承しません。別プロセスはOS sandboxではありません。
 
-workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。承認を作るUI/APIと設定編集・配布パッケージ操作はまだ未実装です。未承認を自動許可する入口はありません。
+workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。画面からの承認・拒否・取り消しと有効/無効に対応します。設定ファイルの編集・配布パッケージ操作はまだ未実装です。未承認を自動許可する入口はありません。
 
 現在提供する拡張要求は`ext.features`と`ext.panes`です。pane一覧には`id/workspaceId/tabId/label/cwd/shell`があり、project拡張には同rootのpaneだけを返します。paneのUUIDは保存されたものを使い、PTYのrun状態は含みません。追加・削除は通知へ反映しますが、管理処理中は追従が遅れることがあります。pane変更・display・ask・agent等の業務サービスは後続実装です。機能一覧は利用可能な2要求だけを広告します。
 
@@ -27,8 +27,11 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 | POST `/api/v1/extensions/log` | JSON `{"key":"user:my-rust"}` | `key/lines/dropped` |
 | POST `/api/v1/extensions/reload` | bodyなし | `completed:true` |
 | POST `/api/v1/extensions/restart` | JSON `{"key":"user:my-rust"}` | `completed:true` |
+| POST `/api/v1/extensions/candidate` | JSON `{"key":"user:my-rust"}` | 現在の全登録JSON、scope/root/digestと判断 |
+| POST `/api/v1/extensions/change` | `operation_id/key/digest/change`、実画面の`Soda-Connection-Id` | 受理した操作の結果record |
+| POST `/api/v1/extensions/operation` | JSON `{"operation_id":"UUID"}` | 同sessionの保持中record（読取のみ） |
 
-一覧の各項目は`key/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
+一覧の各項目は`key/id/scope/configured_enabled/disabled_by_user/group_writable/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
 
 管理待ち行列は8件で、満杯やホストbusyは429、対象なし404、不正入力400、未認証/実行前に失効した認証は401、停止/内部失敗は503です。共通上限はbody8KiB、handler待機10秒。再起動・再読込の受理後は接続を閉じても処理を続けるため、timeout/切断を取消成功と扱わず一覧のrunを確認してください。reload完了は読込処理の完了であり、不正登録が有効になった意味ではありません。診断を併せて確認します。
 
@@ -38,7 +41,22 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 ./scripts/smoke --extensions
 ```
 
-この終了する隔離試験は、試験専用Rust binaryとNode.js scriptを使い、実サーバの認証HTTP・NDJSON・scope・登録更新・再起動・終了を検証します。製品に試験binaryを同梱しません。`cargo test --features test-support --test extension_runtime -p sodashitsu-server`を直接実行する場合は、build済みRust peerへの絶対パスを`SODA_TEST_EXTENSION_BIN`に設定します。
+この終了する隔離試験は、試験専用Rust binaryとNode.js scriptを使い、実サーバの認証HTTP・NDJSON・scope・登録更新・再起動・終了を検証します。製品に試験binaryを同梱しません。`cargo test --features test-support --test extension_runtime --test extension_controls -p sodashitsu-server`を直接実行する場合は、build済みRust peerへの絶対パスを`SODA_TEST_EXTENSION_BIN`に設定します。
+
+## 画面での管理
+
+1. ログイン後、ヘッダーの「拡張機能」を開きます。一覧でuser/project、実行状態、承認待ち、設定自体の無効と利用者による無効を区別できます。
+2. 登録を選ぶと、key・scope・プロジェクトroot・digest・実行先/引数/cwd/allowを含む全登録JSONと、現在run/最終終了を表示します。「ログを見る」で標準エラー出力を読みます。通常監視は開いている間だけ2秒間隔、登録本文は選択時と「登録内容を更新」で取得します。
+3. 有効/無効、再起動、設定の再読込には確認画面があります。プロジェクトの承認・拒否・取り消しでは、rootと登録全文を確認して確定してください。設定ファイル自身の`enabled:false`は画面から解除しません。有効にする操作だけで未承認projectを実行可能にすることはありません。
+4. 登録のdigestが変わると確認を破棄します。内容を明示更新して確認し直してください。閉じる/Escapeは未送信の確認を破棄します。送信済み変更は継続し、再表示すると保持している操作IDから結果を確認します。ログアウト・session失効ではprivate表示を消します。
+
+永続変更の`change`は`{"kind":"enabled","enabled":false}`、`{"kind":"approve"}`、`{"kind":"deny"}`、`{"kind":"revoke"}`です。毎回新しいcanonical nonnil UUIDのoperation_idと確認した小文字hex64桁のdigestを送ります。実native WebSocketで登録された同sessionの画面接続を必要とし、固定文字列のIDや別sessionの接続では許可しません。拡張自身のNDJSONにはこれらの管理要求を公開しません。この境界は完全なユーザー資格情報を盗んだプログラムや同じOSユーザーを隔離するものではありません。
+
+結果recordは`operation_id/write_id/key/digest/change/status/changed/error/effect/cleanup_incomplete`です。statusはqueued/running/uncertain/succeeded/failed/rejected/cancelled/timed_out、effectはnone/unknown/replaced。write_idは開始直前や結果不明の段階でもnullの場合があります。保存の成功・拒否・取消・不明と後処理未完了を区別します。処理中の追加保存はbusyです。画面を閉じたりHTTP応答を失っても、受理したIOと回収の所有は破棄しません。
+
+結果はサーバメモリ内で最大32件、確定後5分です。処理中は削除せず、満杯時は古い確定結果から削除します。同IDの重複拒否は保持中だけ。別session/未知/期限切れ/削除は404、サーバ再起動でも記録は消えます。**404や通信断は「未実行」の証明ではありません。**変更は自動再送せず、現在の保存済み状態を確認してから、新しい明示確認と新規IDで次の操作を行います。再接続後は同じsessionで結果を読めます。reload/restartの結果が不明なら一覧の現在runを確認します。
+
+画面の応答読取は一覧/logが各2MiB、候補128KiB、操作record16KiB、他の既定HTTPは64KiBです。サイズ超過や不正な応答は診断し、上限を無制限に引き上げません。閉じると定期監視と読取だけを止めます。確認画面内ではTab/Shift+Tabが循環し、キー入力は背面の端末へ送りません。
 
 ## 拡張NDJSONの行診断
 

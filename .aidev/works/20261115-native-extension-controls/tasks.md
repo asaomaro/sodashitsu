@@ -35,11 +35,11 @@ core契約→server所有/認証→typed client→Vue導線→統合/文書。5t
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 既存Rust/Node peerによる一覧/候補/operation表示、全JSON/root/許可、確認/取消/close、認証切替、keyboard/focus、read loop close停止、390pxと背面PTY非漏洩、既存27browser維持。重要taskcheck後local commit。
-- [ ] T5: 信頼・保存・相互作用の競合試験と利用者文書を仕上げる
-  対象: research A7 `server/tests/extension_controls.rs` と既存`extension_runtime*`、`web/tests/extensions-browser.spec.ts`/fixture、`docs/extensions-host.md`/`docs/migration/progress.md`と親T7進捗、work証跡/外部smoke driver
+- [x] T5: 信頼・保存・相互作用の競合試験と利用者文書を仕上げる
+  対象: research A7 `server/tests/extension_controls.rs` と既存`extension_runtime*`、`web/tests/extensions-browser.spec.ts`/fixture、`docs/extensions-host.md`/`docs/migration/progress.md`と親T7進捗、work証跡/外部smoke driver、`web/src/components/ExtensionManager.vue`のfocus補正・`.aidev/config.yml`のcommand deadline・`web/tests/harness.ts`のEOF整形
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-  検証: stale候補/別root/有効化は未承認迂回不可、承認/拒否/取り消しと通常restart、caller応答喪失/再接続readのみ・TTL、IO失敗/進行中shutdown、late結果/対象消滅/再open/login、実screenshot。test/docのみはcrossへ、製品修正は個別taskcheck追加。local commit。
+  検証: stale候補/別root/有効化は未承認迂回不可、承認/拒否/取り消しと通常restart、caller応答喪失/再接続readのみ・TTL、IO失敗/進行中shutdown、late結果/対象消滅/再open/login、実screenshot。背景read/submit/result破棄のfocus修正とsmoke全体deadline調整を含むため重要taskcheckを追加（D16）。外部committed smokeはtest工程のゲートで実行し、task自体はscoped検証/文書後local commit。
 
 ## 全体ゲート
 全task後crossでHTTP→grant→core→journal→UIの受理/失効/結果/focusを横断点検。test工程で外部committed own-target smoke、fresh context final、必要な差し戻しと再test/差分再review、strict verify、local deliver。親T7全体とT13を本leafだけで完了にしない。

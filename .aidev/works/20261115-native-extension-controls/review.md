@@ -14,3 +14,6 @@ T3 R2: 指摘0件。Unicode/登録値検査の修正差分と108件・build/負�
 
 T4 R1: must1（close時に未送信confirmation保持）、should2（一覧の元buttonへのfocus、full JSONの周期再取得）。close時に未送信stage/candidateだけ破棄しaccepted observedは保持、backは同key button/消滅時heading、通常監視はcatalog metadataだけ・full JSONは選択/明示更新。3回帰のfix-only負対照でVue/Rust双方の実build後3件失敗、厳密復元/再build正対照3件成功。初回負対照のif(true)がTypeScript narrowingを失わせcompile失敗したため原ログを保存し、同じ実行条件を変数式で復元した負対照へ修正。
 T4 R2: 指摘0件。修正後の拡張browser7件成功、既存27件は直前の31件全体で成功。通常幅/390px screenshotをrootが目視。
+
+T5のroot回帰補正: 背景readのdisabledと消える確定/結果buttonの焦点喪失を実browserで検出。修正3箇所の負対照3件失敗/厳密復元/正対照成功。取消後の元actionへのfocusもキーボード試験で検出し、該当分岐だけ戻した負対照失敗/厳密復元/正対照成功。重要taskcheck対象へ昇格。
+T5 R1: 指摘0件。製品focus補正/追加競合・keyboard試験/利用者文書とdeadlineを独立点検。修正後の拡張browser13件成功。外部committed18smokeはtest工程のゲートとして実行する（D16）。

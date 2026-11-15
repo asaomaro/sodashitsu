@@ -1,0 +1,41 @@
+
+Running 4 tests using 1 worker
+
+(node:3407405) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+[2/4] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+  1) tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      105 |  page.on('request',r=>{if(r.url().endsWith('/api/v1/extensions/operation'))reads++;});
+      106 |  await page.route('**/api/v1/extensions/change',async route=>{changes++;await route.fetch();held=true;await new Promise<void>(resolve=>{release=resolve;});await route.fulfill({status:503,contentType:'application/json',body:'{}'});});
+    > 107 |  await confirm(page,'無効にする');await expect.poll(()=>held).toBe(true);expect(await manager(page).evaluate(d=>d.contains(document.activeElement))).toBe(true);const id=await manager(page).getByRole('region',{name:'変更結果'}).locator('dd').last().innerText();
+          |                                                                                                                                                 ^
+      108 |  await manager(page).getByRole('button',{name:'拡張機能を閉じる'}).click();
+      109 |  (current as import('@playwright/test').WebSocketRoute|null)?.close({code:1012,reason:'isolated connection renewal'});
+      110 |  await expect.poll(()=>wire.received.filter(f=>f.event==='welcome').length).toBeGreaterThanOrEqual(2);await expect(page.locator('.connection')).toHaveText('接続済み');await open(page);
+        at /workspaces/sodashiitsu-rust/web/tests/extensions-browser.spec.ts:107:145
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/extensions-browser-a-renew-3400b-t-HTTP-reply-without-replay/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/extensions-browser-a-renew-3400b-t-HTTP-reply-without-replay/error-context.md
+
+
+(node:3407732) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/4] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[4/4] tests/extensions-browser.spec.ts:123:1 › session revocation clears private candidates and operation results from the UI
+  1 failed
+    tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay 
+  3 passed (14.3s)
