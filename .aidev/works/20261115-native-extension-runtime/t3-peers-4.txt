@@ -1,0 +1,12 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/ce08b4f86a853d94/out/extension_runtime-ce08b4f86a853d94)
+
+running 4 tests
+test extension_http_auth_origin_input_and_current_registry_diagnostics ... ok
+test peers::logs_are_bounded_and_spawn_failure_does_not_stop_other_extensions ... ok
+test peers::project_extensions_require_current_approval_and_only_observe_their_root ... ok
+test peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.53s
+

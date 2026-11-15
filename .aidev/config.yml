@@ -15,6 +15,7 @@ smokeCommands:
   - ./scripts/smoke --launch
   - ./scripts/smoke --terminal
   - ./scripts/smoke --server
+  - ./scripts/smoke --extensions
   - ./scripts/smoke --web
   - ./scripts/smoke --topology
 smokeTimeoutSec: 180

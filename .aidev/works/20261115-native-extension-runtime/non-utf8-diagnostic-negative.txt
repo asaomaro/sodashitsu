@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.21s
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/ce08b4f86a853d94/out/extension_runtime-ce08b4f86a853d94)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3095777) panicked at crates/server/src/runtime/extensions.rs:199:85:
+called `Result::unwrap()` on an `Err` value: Error("path contains invalid UTF-8 characters", line: 0, column: 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'non_utf8_state_directory_reports_configuration_problem_without_panicking' (3095775) panicked at crates/server/tests/extension_runtime.rs:85:10:
+called `Result::unwrap()` on an `Err` value: reqwest::Error { kind: Request, url: "http://127.0.0.1:35595/api/v1/extensions", source: hyper_util::client::legacy::Error(SendRequest, hyper::Error(IncompleteMessage)) }
+test non_utf8_state_directory_reports_configuration_problem_without_panicking ... FAILED
+
+failures:
+
+failures:
+    non_utf8_state_directory_reports_configuration_problem_without_panicking
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_runtime`

@@ -1,7 +1,7 @@
 # タスク: サーバ拡張ランタイム
 
 ## 方針 / 順序
-3taskを直列実装。中規模・共同結線で30product files未満を見込むためsubtask化しない。rootが実装と一次source確認、独立contextは点検だけ。T1/T2は状態・権限・終了所有を変えるのでtaskcheck、T3はtest/doc中心なのでcrossにまとめる（製品修正が必要なら記録してtaskcheck対象へ変更）。全task個別local commit、途中pushなし。leaf後も親T7の残作業へ継続する。
+3taskを直列実装。中規模・共同結線で30product files未満を見込むためsubtask化しない。rootが実装と一次source確認、独立contextは点検だけ。T1/T2は状態・権限・終了所有を変えるのでtaskcheck、T3は当初test/doc中心だったがcross R1とroot点検の製品修正を含むため、D9/D10に従い重要taskcheckも実施する。全task個別local commit、途中pushなし。leaf後も親T7の残作業へ継続する。
 
 ## リスク / 留意点
 HTTP接続取消で管理futureをdropしない。停止/abortでもcontroller IOが残る間state leaseを保持する。watchのeventual性を業務副作用認可へ転用しない。Nodeなし時nativeを巻き込まない。実HOME/state/稼働server/参照repoは不変更。
@@ -20,11 +20,11 @@ scoped Rust server/host tests、fmt/clippy。T1は空登録の起動停止・sna
   依存: T1
   AC: AC2, AC4, AC5, AC6, AC7
   検証: 正常/未認証/失効/Host/Origin/query/body/unknown fields/key、一覧/log上限・busy・caller取消。重要taskcheck後local commit。
-- [ ] T3: 実native/Nodeとscope・終了の統合検証、文書・smoke
-  対象: research A6/A7 `crates/server/tests/extension_runtime.rs`、`crates/extension-host/src/bin/fixture.rs`に製品汎用pane観測peer mode、新規`fixtures/process/server-extension.mjs`、`scripts/smoke`新規extensionsモード、`.aidev/config.yml` smoke追加、`docs/extensions-{host,rpc}.md`・`docs/migration/progress.md`と親T7残範囲、本work証跡
+- [x] T3: 実native/Nodeとscope・終了の統合検証、文書・smoke
+  対象: research A6/A7 `crates/server/tests/extension_runtime.rs`/`extension_runtime/peers.rs`（D6の明示test-support）、`crates/extension-host/src/bin/fixture.rs`に製品汎用pane観測peer mode、新規`fixtures/process/server-extension.mjs`、`scripts/smoke`新規extensionsモード、`.aidev/config.yml` smoke追加、`docs/extensions-{host,rpc}.md`・`docs/migration/progress.md`と親T7残範囲、本work証跡
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7
-  検証: 実binary/current登録・hello/features/panes/unsupported、user/project scope・pending、reload追加/変更/削除、対象runのみrestart、管理取消/終了reap。T3 test/docのみなら個別点検せずcrossへ。local commit。
+  検証: 実binary/current登録・hello/features/panes/unsupported、user/project scope・pending、reload追加/変更/削除、対象runのみrestart、管理取消/終了reap。D9/D10のLog副作用除去・非UTF8診断を`runtime/extensions.rs`で修正し、負対照/重要taskcheck後cross R2へ。local commit。
 
 ## 全体ゲート
 crossは認証再検査・accepted operation/停止/lease・domain scopeの横断不変条件だけを点検。test→外部committed worktree smoke→fresh final review→修正時はtestと差分再review→strict verify→local deliver。親T7全体は設定/承認/配布/業務サービス完了まで未完のまま。

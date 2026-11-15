@@ -199,7 +199,7 @@ impl Host {
         let problems: Vec<_> = self.controller.problems().into_iter().map(|problem| json!({
             "scope":problem.scope.map(|scope| match scope { sodashitsu_extension_host::launch::Scope::User => "user",
                 sodashitsu_extension_host::launch::Scope::Project => "project" }),
-            "path":problem.path,"message":problem.message,
+            "path":problem.path.to_string_lossy(),"message":problem.message,
         })).collect();
         json!({"ready":startup.ready,"problem":startup.problem,"extensions":extensions,"problems":problems})
     }
@@ -256,7 +256,7 @@ async fn run(
                 let Some(job) = job else { clients.stop(); break; };
                 let result = if clients.status() != Status::Running { Err(Error::Closed) }
                 else if !auth.verify_session(Some(&job.secret)) { Err(Error::Unauthorized) }
-                else if publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
+                else if !matches!(&job.operation, Operation::Log(_)) && publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
                 else { match job.operation {
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),

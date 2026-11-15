@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.68s
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/ce08b4f86a853d94/out/extension_runtime-ce08b4f86a853d94)
+
+running 3 tests
+test extension_http_auth_origin_input_and_current_registry_diagnostics ... ok
+test peers::logs_are_bounded_and_spawn_failure_does_not_stop_other_extensions ... ok
+test peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown ... FAILED
+
+failures:
+
+---- peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown stdout ----
+
+thread 'peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown' (3068450) panicked at crates/server/tests/extension_runtime/peers.rs:166:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    peers::rust_and_node_peers_follow_panes_reloads_restart_cancellation_and_shutdown
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_runtime`

@@ -1,0 +1,9 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.47s
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/ce08b4f86a853d94/out/extension_runtime-ce08b4f86a853d94)
+
+running 1 test
+test peers::log_observation_does_not_reload_changed_registration_or_replace_its_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 8.64s
+

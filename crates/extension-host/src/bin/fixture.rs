@@ -7,6 +7,10 @@ fn main() {
         time::Duration,
     };
     let mode = std::env::args().nth(1).unwrap_or_else(|| "echo".into());
+    if mode == "server" {
+        server_peer();
+        return;
+    }
     if mode == "controller" {
         controller_peer();
         return;
@@ -257,4 +261,65 @@ fn controller_peer() {
     }
     eprintln!("controller peer verified");
     while input.next().is_some() {}
+}
+
+#[cfg(target_os = "linux")]
+fn server_peer() {
+    use serde_json::{Value, json};
+    use std::io::{self, BufRead, Write};
+    let mut input = io::stdin().lock().lines();
+    let hello: Value = serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+    assert_eq!(hello["type"], "ext.hello");
+    assert_eq!(hello["v"], 1);
+    assert_eq!(
+        hello["runId"],
+        std::env::var("SODA_EXTENSION_RUN_ID").unwrap()
+    );
+    assert_eq!(
+        hello["extension"]["id"],
+        std::env::var("SODA_EXTENSION_ID").unwrap()
+    );
+    assert_eq!(hello["methods"], json!(["ext.features", "ext.panes"]));
+    assert!(std::env::var_os("SODACTL_TOKEN").is_none());
+    assert!(std::env::var_os("SODA_PANE_ID").is_none());
+    eprintln!(
+        "{}",
+        json!({"event":"ready","kind":"native","pid":std::process::id(),"run_id":hello["runId"],
+        "url":std::env::var("SODA_SERVER_URL").unwrap(),"cwd":std::env::current_dir().unwrap(),"home":std::env::var("HOME").unwrap()})
+    );
+    for (id, method) in [
+        ("features", "ext.features"),
+        ("panes", "ext.panes"),
+        ("unsupported", "test.unsupported"),
+    ] {
+        println!("{}", json!({"id":id,"method":method}));
+    }
+    io::stdout().flush().unwrap();
+    let mut replies = std::collections::BTreeSet::new();
+    for line in input {
+        let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        match message["type"].as_str().unwrap() {
+            "ext.panes" => eprintln!("{}", json!({"event":"panes","panes":message["panes"]})),
+            "ext.result" => {
+                let id = message["id"].as_str().unwrap();
+                match id {
+                    "features" => {
+                        assert_eq!(message["result"]["methods"], hello["methods"]);
+                        assert_eq!(message["result"]["display"]["features"], json!([]));
+                    }
+                    "panes" => {
+                        assert_eq!(message["ok"], true);
+                        eprintln!("{}", json!({"event":"panes","panes":message["result"]}));
+                    }
+                    "unsupported" => assert_eq!(message["error"]["code"], "unsupported"),
+                    _ => panic!("unexpected response"),
+                }
+                replies.insert(id.to_owned());
+                if replies.len() == 3 {
+                    eprintln!("{}", json!({"event":"verified"}));
+                }
+            }
+            _ => panic!("unexpected message"),
+        }
+    }
 }

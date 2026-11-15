@@ -21,6 +21,11 @@ case "${1:-}" in
     SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
     exit 0
     ;;
+  --extensions)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
+    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_runtime
+    exit 0
+    ;;
   --server)
     "$soda_cargo" build --release --locked --quiet --bins -p sodashitsu-server -p sodactl
     python3 scripts/smoke_server.py "$soda_target/release/soda" "$soda_target/release/sodactl"
@@ -108,5 +113,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

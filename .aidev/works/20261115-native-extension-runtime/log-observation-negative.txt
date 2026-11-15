@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.60s
+     Running tests/extension_runtime.rs (target/debug/build/sodashitsu-server/ce08b4f86a853d94/out/extension_runtime-ce08b4f86a853d94)
+
+running 1 test
+
+thread 'peers::log_observation_does_not_reload_changed_registration_or_replace_its_run' (3093831) panicked at crates/server/tests/extension_runtime/peers.rs:432:9:
+assertion `left == right` failed: read-only log polling changed a run
+  left: None
+ right: Some("d4a9bfdf-ef29-4f12-85f5-1d56f98bf433")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test peers::log_observation_does_not_reload_changed_registration_or_replace_its_run ... FAILED
+
+failures:
+
+failures:
+    peers::log_observation_does_not_reload_changed_registration_or_replace_its_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.34s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_runtime`

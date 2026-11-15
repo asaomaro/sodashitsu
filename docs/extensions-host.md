@@ -2,6 +2,44 @@
 
 現在のnative実行基盤の制約と確認済み範囲です。旧Nodeとの一致は受入条件にしません。全体の進捗は[migration/progress](migration/progress.md)、登録/承認は[native登録](extensions-registration.md)・[native承認](extensions-trust.md)を参照してください。
 
+## 製品サーバで拡張を動かす
+
+Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指定state directory内の`extensions.json`に[native登録](extensions-registration.md)の現在形式を保存します。JavaScriptはNode.js、nativeは指定した実行ファイルを別プロセスで起動し、標準JSONのNDJSONで通信します。未登録なら拡張の子プロセスを起動せず、nativeだけならNode.jsは不要です。
+
+```json
+{"schema_version":1,"extensions":[
+  {"id":"my-rust","execution":{"kind":"native","program":"/absolute/my-extension","args":[]}},
+  {"id":"my-js","execution":{"kind":"javascript","script":"/absolute/extension.mjs","node":"/absolute/node"}}
+]}
+```
+
+state directoryはサーバのprivate directory（0700）、設定ファイルは所有者だけが変更できるregular file（推奨0600）にします。省略したuser登録のcwdはstate directoryです。別の作業場所が必要なら登録の`cwd`へ絶対パスを指定します。childへ渡す通常環境はPATH/LANG/LC_ALL/TZ、HOMEはstate directory。現在の`SODA_SERVER_URL`と拡張ID/scope/run IDはホストが注入します。一般のAPIキーやサーバ認証tokenは継承しません。別プロセスはOS sandboxではありません。
+
+workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json`も検出します。未承認のproject登録は`pending`で起動しません。承認・無効状態は同じstate directoryの`extension-approvals.json` / `extension-state.json`という現在形式だけを使います。承認を作るUI/APIと設定編集・配布パッケージ操作はまだ未実装です。未承認を自動許可する入口はありません。
+
+現在提供する拡張要求は`ext.features`と`ext.panes`です。pane一覧には`id/workspaceId/tabId/label/cwd/shell`があり、project拡張には同rootのpaneだけを返します。paneのUUIDは保存されたものを使い、PTYのrun状態は含みません。追加・削除は通知へ反映しますが、管理処理中は追従が遅れることがあります。pane変更・display・ask・agent等の業務サービスは後続実装です。機能一覧は利用可能な2要求だけを広告します。
+
+管理HTTPはログイン済みCookieと通常のHost/Origin境界が必要です。URLのquery指定は受け付けません。
+
+| 操作 | 要求 | 結果 |
+|---|---|---|
+| GET `/api/v1/extensions` | bodyなし | `ready/problem/extensions/problems`（一覧と読込診断） |
+| POST `/api/v1/extensions/log` | JSON `{"key":"user:my-rust"}` | `key/lines/dropped` |
+| POST `/api/v1/extensions/reload` | bodyなし | `completed:true` |
+| POST `/api/v1/extensions/restart` | JSON `{"key":"user:my-rust"}` | `completed:true` |
+
+一覧の各項目は`key/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
+
+管理待ち行列は8件で、満杯やホストbusyは429、対象なし404、不正入力400、未認証/実行前に失効した認証は401、停止/内部失敗は503です。共通上限はbody8KiB、handler待機10秒。再起動・再読込の受理後は接続を閉じても処理を続けるため、timeout/切断を取消成功と扱わず一覧のrunを確認してください。reload完了は読込処理の完了であり、不正登録が有効になった意味ではありません。診断を併せて確認します。
+
+サーバ終了では受付を閉じ、拡張groupを停止・回収し、IO/request workerの実完了までstate leaseを保持します。10秒以内に終了確認できないと`ShutdownIncomplete`を返し、独立回収taskは継続します。サーバプロセスやTokio runtime自体の強制終了はgraceful回収保証の範囲外です。
+
+```sh
+./scripts/smoke --extensions
+```
+
+この終了する隔離試験は、試験専用Rust binaryとNode.js scriptを使い、実サーバの認証HTTP・NDJSON・scope・登録更新・再起動・終了を検証します。製品に試験binaryを同梱しません。`cargo test --features test-support --test extension_runtime -p sodashitsu-server`を直接実行する場合は、build済みRust peerへの絶対パスを`SODA_TEST_EXTENSION_BIN`に設定します。
+
 ## 拡張NDJSONの行診断
 
 行framingとログは[native stream形式](extensions-streams.md)へ置換済みです。旧Node一致/UTF16の受入は廃止しました。

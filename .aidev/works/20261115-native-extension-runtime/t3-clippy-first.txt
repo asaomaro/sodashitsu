@@ -1,0 +1,25 @@
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this `if` statement can be collapsed
+  --> crates/server/tests/extension_runtime/peers.rs:69:13
+   |
+69 | /             if let Some(id) = run(&list(server, cookie).await, key) {
+70 | |                 if id != old {
+71 | |                     return id;
+72 | |                 }
+73 | |             }
+   | |_____________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+   = note: `-D clippy::collapsible-if` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+   |
+69 ~             if let Some(id) = run(&list(server, cookie).await, key)
+70 ~                 && id != old {
+71 |                     return id;
+72 ~                 }
+   |
+
+error: could not compile `sodashitsu-server` (test "extension_runtime") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

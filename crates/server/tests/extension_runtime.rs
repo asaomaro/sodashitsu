@@ -113,6 +113,26 @@ async fn operation(
     }
     request.send().await.unwrap()
 }
+// Retry only an explicit Busy rejection. Never replay an accepted timeout or
+// unknown outcome; the product intentionally exposes this admission boundary.
+async fn admitted_operation(
+    server: &ServerHandle,
+    cookie: &str,
+    action: &str,
+    body: Option<Value>,
+) -> reqwest::Response {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let response = operation(server, cookie, action, body.clone()).await;
+            if response.status() != StatusCode::TOO_MANY_REQUESTS {
+                return response;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
     let root = Temp::new();
@@ -223,7 +243,7 @@ async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    let response = operation(&server, &cookie, "reload", None).await;
+    let response = admitted_operation(&server, &cookie, "reload", None).await;
     assert_eq!(response.status(), 200);
     assert_eq!(
         response.json::<Value>().await.unwrap(),
@@ -235,7 +255,9 @@ async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
     std::fs::write(&config, bytes).unwrap();
     std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(
-        operation(&server, &cookie, "reload", None).await.status(),
+        admitted_operation(&server, &cookie, "reload", None)
+            .await
+            .status(),
         200
     );
     let view = list(&server, &cookie).await;
@@ -243,7 +265,9 @@ async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
     assert_eq!(std::fs::read(&config).unwrap(), bytes);
     root.registration(json!([]));
     assert_eq!(
-        operation(&server, &cookie, "reload", None).await.status(),
+        admitted_operation(&server, &cookie, "reload", None)
+            .await
+            .status(),
         200
     );
     assert!(
@@ -263,7 +287,9 @@ async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
         200
     );
     assert_eq!(
-        operation(&server, &cookie, "reload", None).await.status(),
+        admitted_operation(&server, &cookie, "reload", None)
+            .await
+            .status(),
         401
     );
     assert_eq!(
@@ -276,5 +302,41 @@ async fn extension_http_auth_origin_input_and_current_registry_diagnostics() {
             .status(),
         401
     );
+    server.shutdown().await.unwrap();
+}
+
+#[cfg(feature = "test-support")]
+#[path = "extension_runtime/peers.rs"]
+mod peers;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn non_utf8_state_directory_reports_configuration_problem_without_panicking() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let root = Temp::new();
+    let path = root.0.join(OsString::from_vec(vec![b's', 0xff, b't']));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&path)
+        .unwrap();
+    let file = path.join("extensions.json");
+    std::fs::write(&file, b"invalid JSON").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut server = Server::start(Config {
+        state_dir: path.clone(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    let cookie = login(&mut server).await;
+    let view = ready(&server, &cookie).await;
+    assert!(!view["problems"].as_array().unwrap().is_empty());
+    assert!(
+        view["problems"][0]["path"]
+            .as_str()
+            .unwrap()
+            .contains('\u{fffd}')
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"invalid JSON");
     server.shutdown().await.unwrap();
 }
