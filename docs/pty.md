@@ -1,6 +1,6 @@
 # Rust Linux PTY
 
-`sodashitsu-pty`は`process` featureを明示したLinuxでだけ実PTYを起動します。LiveSessionとの実結合は--terminalのprobeで確認済み、製品server/TUIへの接続は親native T5の次sliceです。`capabilities()`はlinux_pty/pixel_resizeだけを公開します。process feature無し/非LinuxのspawnはUnsupportedです。未使用のFD/稼働process引継ぎ宣言は削除しました。
+`sodashitsu-pty`は`process` featureを明示したLinuxでだけ実PTYを起動します。LiveSessionとの実結合は--terminalのprobeで確認済み、製品serverの認証済みREST操作へ接続済みで、TUI/継続配信は親nativeの後続です。`capabilities()`はlinux_pty/pixel_resizeだけを公開します。process feature無し/非LinuxのspawnはUnsupportedです。未使用のFD/稼働process引継ぎ宣言は削除しました。
 
 ```sh
 cargo test --locked -p sodashitsu-pty --all-features

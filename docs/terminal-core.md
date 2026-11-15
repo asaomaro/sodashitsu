@@ -1,6 +1,6 @@
 # Rust端末状態コア
 
-`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品server/TUIへの接続は次sliceです。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
+`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、Web/TUIの継続配信は後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
 
 ```sh
 cargo test --locked -p sodashitsu-terminal
@@ -9,9 +9,9 @@ cargo test --locked -p sodashitsu-terminal
 
 Configはcols/rows/scrollback/limits。Session::new/new_with_context、write、resize、borrowed view、checkpoint/restore/resetを提供します。checkpointは同じparserへ再生するprivate journalで、製品保存形式ではありません。保持するcheckpointのメモリはcaller側にも残ります。finite facadeの累計journalを継続liveへ接続しません。
 
-LiveSession::new(LiveConfig, QueryContext, ResponseRole)は継続利用の入口です。raw byteのfeedをchunk間で同じparserへ渡し、UTF8をchunkごとに変換しません。入力journalや累計操作履歴を保持しないため、累計出力量による終了はありません。LiveConfigはcols/rows/scrollback/allocated_cells/max_chunk_bytesで、chunk既定8192・上限65536bytes、超過はChunkBudgetで無変更です。resize/update_contextも非journalの同じkernelへ反映します。view/metadata/take_responses/reset/role/healthを提供し、finite checkpointは公開しません。
+LiveSession::new(LiveConfig, QueryContext, ResponseRole)は継続利用の入口です。raw byteのfeedをchunk間で同じparserへ渡し、UTF8をchunkごとに変換しません。入力journalや累計操作履歴を保持しないため、累計出力量による終了はありません。LiveConfigはcols/rows/scrollback/allocated_cells/max_chunk_bytesで、chunk既定8192・上限65536bytes、超過はChunkBudgetで無変更です。resize/update_contextも非journalの同じkernelへ反映します。view/metadata/take_responses/reset/role/health/validate_resize/finish_inputを提供し、finite checkpointは公開しません。
 
-同期更新は最大2MiB、期限150msです。所有者はnext_deadline()で期限を取得し、出力がidleでもflush_expired(now)を駆動します。library自身はtimer taskを起動しません。同じcellの追加結合文字は64charまでで、超過は部分変更を含むPoisonedです。Owner/Replica両方を停止し、resetまでmutationを拒否します。通常Cell16byte/Arc COWを維持しています。grid/history/文字列/queue/projectionは有界ですが、allocator/RSSのhard capではありません。
+同期更新は最大2MiB、期限150msです。所有者はnext_deadline()で期限を取得し、出力がidleでもflush_expired(now)を駆動し、EOFではfinish_input()で期限前の同期更新も確定します。library自身はtimer taskを起動しません。同じcellの追加結合文字は64charまでで、超過は部分変更を含むPoisonedです。Owner/Replica両方を停止し、resetまでmutationを拒否します。通常Cell16byte/Arc COWを維持しています。grid/history/文字列/queue/projectionは有界ですが、allocator/RSSのhard capではありません。
 
 実PTYの--terminal smokeは独立Python fixtureとRust所有者でUnicode/raw/query/resize/逆圧・再開/idle同期期限/正常終了/paused停止/FD不変を確認します。Pythonは試験fixtureだけの依存です。live query応答を取った後はcallerがbytesを所有し、PTY input Full時も捨てずに再送するか失敗を明示します。累計64MiB超/100万feed超/7万resize-contextとjournal0はrelease単体負荷試験で確認しています。
 
@@ -21,7 +21,7 @@ QueryContextは型付きPalette/Rgb、Option<Appearance>、Option<CellPixels>で
 
 Metadataはimmutable snapshotのtitle/progress/cwd。title4KiB/stack32、progress state0..4/percent0..100、cwd file URI16KiB（host保持）/現在OSのabsolute rawpath4KiBです。不正hintは前の正常値を維持し、FSを開く権限にはしません。RISはmetadata/購読/動的色を消してhost contextを保持し、Session.resetは初期context/寸法へ戻します。
 
-ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaは解析してもqueueを使わず、context/resize/checkpoint/reset後も役割を維持します。native kernelが生成した一時response Stringは破棄される場合があります。実PTY probeで唯一の応答所有者を確認し、製品server/Web/TUIへの結線は後続です。
+ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaは解析してもqueueを使わず、context/resize/checkpoint/reset後も役割を維持します。native kernelが生成した一時response Stringは破棄される場合があります。実PTY probeで唯一の応答所有者を確認し、製品serverは唯一のquery ownerとして結線し、Web/TUI描画は後続です。
 
 累計入力は既定4MiB/最大64MiB、操作数65536/最大1M、history最大10000。requested各辺1..4096、内部幅2以上、visible面積1M以下、cell admissionはcols*(2*rows+history)、既定2M/最大48M。拒否はstateを変えません。応答64KiB/1024件のoverflowはsticky Poisonedでresetが必要です。owned projection論理payloadは8MiB以内。実RSS上限ではありません。
 

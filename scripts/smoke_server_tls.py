@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Current TLS binaries against an owned CA, files, processes and loopback ports."""
 from pathlib import Path
-import base64,json,os,selectors,socket,ssl,subprocess,sys,tempfile,urllib.request,urllib.parse
+import base64,json,os,selectors,socket,ssl,subprocess,sys,tempfile,time,urllib.request,urllib.parse
 assert len(sys.argv)==3,'expected soda and sodactl binaries'
 soda,ctl=(str(Path(p).resolve()) for p in sys.argv[1:]);processes=[]
 env={k:v for k,v in os.environ.items() if k not in ('SODA_TOKEN','SODA_SESSION')}
@@ -77,7 +77,37 @@ try:
   before=(state/'session.json').read_bytes();stop(process)
   process,url,args=start(root,state)
   # Normal restart keeps the current token, instead of importing or rotating credentials.
-  cli('login',url,ca,token=token);assert before==(state/'session.json').read_bytes()
+  session=cli('login',url,ca,token=token);assert before==(state/'session.json').read_bytes()
+  def operation(method,path,payload=None,raw=None,expected=200):
+   headers={'Cookie':'soda_rust_session='+session}
+   if payload is not None:headers['Content-Type']='application/json';data=json.dumps(payload).encode()
+   elif raw is not None:headers['Content-Type']='application/octet-stream';data=raw
+   else:data=None
+   request=urllib.request.Request(url+path,data=data,headers=headers,method=method)
+   with opener.open(request,timeout=5) as response:
+    assert response.status==expected
+    return json.load(response)
+  created=operation('POST','/api/v1/workspaces',{'cwd':str(root),'shell':'/bin/sh'},expected=201)
+  pane=created['pane_id'];workspace=created['workspace_id']
+  current=json.loads(cli('state',url,ca,session=session))
+  assert current['snapshot']['workspaces'][0]['id']==workspace
+  operation('POST','/api/v1/panes/'+pane+'/resize',{'cols':40,'rows':5,'pixel_width':360,'pixel_height':85})
+  command=b"printf '%s%s\\n' TLS_ EXECUTED\n"
+  accepted=operation('POST','/api/v1/panes/'+pane+'/input',raw=command,expected=202)
+  assert accepted['accepted_bytes']==len(command)
+  deadline=time.monotonic()+4
+  while True:
+   info=operation('GET','/api/v1/panes/'+pane)
+   if any(row.strip()=='TLS_EXECUTED' for row in info['terminal']['screen']):break
+   assert time.monotonic()<deadline,'native shell did not execute the split output marker'
+   time.sleep(.01)
+  assert info['terminal']['cols']==40 and info['terminal']['rows']==5
+  stopped=operation('POST','/api/v1/panes/'+pane+'/stop')
+  assert stopped['stopped'] and stopped['exit']['leader_reaped'] and stopped['exit']['io_drained']
+  operation('POST','/api/v1/panes/'+pane+'/start')
+  assert operation('GET','/api/v1/panes/'+pane)['status']=='running'
+  operation('DELETE','/api/v1/workspaces/'+workspace)
+  assert not json.loads(cli('state',url,ca,session=session))['snapshot']['workspaces']
   # Partial handshakes are interrupted during normal process shutdown.
   pending=[socket.create_connection(('127.0.0.1',urllib.parse.urlsplit(url).port),timeout=3) for _ in range(3)]
   try:stop(process)
@@ -88,7 +118,7 @@ try:
   failed=subprocess.run(args,env=env,capture_output=True,text=True,timeout=8)
   assert failed.returncode==2 and not failed.stdout and 'PRIVATE_DO_NOT_ECHO_ME' not in failed.stderr
   for name,data in before.items():assert (state/name).read_bytes()==data
- print('native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite')
+ print('native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle')
 finally:
  for process in processes:
   if process.poll() is None:process.kill();process.communicate(timeout=5)

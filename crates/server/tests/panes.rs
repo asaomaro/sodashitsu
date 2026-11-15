@@ -311,3 +311,277 @@ async fn immediate_child_eof_flushes_pending_synchronized_output_into_final_scre
         "completed child lost pending synchronized output: {output:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current_domain() {
+    let temp = Temp::new();
+    let mut server = Server::start(temp.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    let base = server.url();
+    let before = get(&server, &cookie, "/api/v1/state").await;
+    let unknown = sodashitsu_domain::new_id().unwrap();
+    for path in [
+        "/api/v1/workspaces".to_owned(),
+        format!("/api/v1/panes/{unknown}/input"),
+    ] {
+        assert_eq!(
+            client()
+                .post(format!("{base}{path}"))
+                .body("bad")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
+    }
+    for (input, status) in [
+        (json!({"cwd":"relative","shell":"/bin/sh"}), 400),
+        (json!({"cwd":"/tmp","shell":"sh"}), 400),
+        (
+            json!({"cwd":"/tmp","shell":"/bin/sh","old_field":true}),
+            400,
+        ),
+        (
+            json!({"cwd":"/tmp","shell":"/nonexistent-soda-owned-test-program"}),
+            503,
+        ),
+    ] {
+        let response = client()
+            .post(format!("{base}/api/v1/workspaces"))
+            .header("cookie", &cookie)
+            .json(&input)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(get(&server, &cookie, "/api/v1/state").await, before);
+    }
+    assert_eq!(
+        client()
+            .get(format!(
+                "{base}/api/v1/panes/00000000-0000-0000-0000-000000000000"
+            ))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        client()
+            .get(format!("{base}/api/v1/panes/{unknown}"))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        client()
+            .post(format!("{base}/api/v1/workspaces"))
+            .header("cookie", &cookie)
+            .header("origin", "https://foreign.invalid")
+            .json(&json!({"cwd":"/tmp","shell":"/bin/sh"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let response = client()
+        .post(format!("{base}/api/v1/workspaces"))
+        .header("cookie", &cookie)
+        .json(&json!({"cwd":temp.0.to_str().unwrap(),"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201);
+    let ids: Value = response.json().await.unwrap();
+    let pane = ids["pane_id"].as_str().unwrap();
+    assert_eq!(
+        client()
+            .post(format!("{base}/api/v1/panes/{pane}/start"))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
+    assert_eq!(
+        client()
+            .post(format!("{base}/api/v1/panes/{pane}/input"))
+            .header("cookie", &cookie)
+            .body("missing type")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        client()
+            .post(format!("{base}/api/v1/panes/{pane}/input"))
+            .header("cookie", &cookie)
+            .header("content-type", "application/octet-stream")
+            .body(vec![b'x'; 8193])
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        413
+    );
+    for geometry in [
+        json!({"cols":0,"rows":5,"pixel_width":0,"pixel_height":0}),
+        json!({"cols":1,"rows":5,"pixel_width":0,"pixel_height":0}),
+        json!({"cols":20,"rows":5,"pixel_width":180,"pixel_height":0}),
+        json!({"cols":20,"rows":5,"pixel_width":180,"pixel_height":85,"extra":true}),
+    ] {
+        assert_eq!(
+            client()
+                .post(format!("{base}/api/v1/panes/{pane}/resize"))
+                .header("cookie", &cookie)
+                .json(&geometry)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            400
+        );
+    }
+    let response = client()
+        .post(format!("{base}/api/v1/panes/{pane}/resize"))
+        .header("cookie", &cookie)
+        .json(&json!({"cols":20,"rows":5,"pixel_width":180,"pixel_height":85}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let info = get(&server, &cookie, &format!("/api/v1/panes/{pane}")).await;
+    assert_eq!(info["terminal"]["cols"], 20);
+    assert_eq!(info["terminal"]["rows"], 5);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oversized_text_observation_is_bounded_without_faulting_the_pane_or_runtime() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp::new();
+    let program = temp.0.join("large-screen.py");
+    let source = r#"#!/usr/bin/python3
+import os,tty
+tty.setraw(0)
+os.write(1,b'\x1b]2;waiting\x07')
+assert os.read(0,1)==b'G'
+data=('x\u0301'*200000).encode()
+while data:data=data[os.write(1,data):]
+os.read(0,1)
+"#;
+    std::fs::write(&program, source).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut server = Server::start(temp.config()).await.unwrap();
+    let cookie = login(&mut server).await;
+    let response = client()
+        .post(format!("{}/api/v1/workspaces", server.url()))
+        .header("cookie", &cookie)
+        .json(&json!({"cwd":temp.0.to_str().unwrap(),"shell":program.to_str().unwrap()}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201);
+    let ids: Value = response.json().await.unwrap();
+    let pane = ids["pane_id"].as_str().unwrap();
+    wait_title(&server, &cookie, pane, "waiting").await;
+    let response = client()
+        .post(format!("{}/api/v1/panes/{pane}/resize", server.url()))
+        .header("cookie", &cookie)
+        .json(&json!({"cols":200,"rows":1000,"pixel_width":0,"pixel_height":0}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    input(&server, &cookie, pane, b"G").await;
+    let limited = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            let response = client()
+                .get(format!("{}/api/v1/panes/{pane}", server.url()))
+                .header("cookie", &cookie)
+                .send()
+                .await
+                .unwrap();
+            if response.status() == 413 {
+                break true;
+            }
+            assert_eq!(response.status(), 200);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(limited);
+    assert_eq!(
+        get(&server, &cookie, "/api/v1/session").await["authenticated"],
+        true
+    );
+    assert_eq!(
+        client()
+            .post(format!("{}/api/v1/panes/{pane}/stop", server.url()))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting() {
+    use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    for count in [64, 65] {
+        let temp = Temp::new();
+        let state = temp.0.join("state");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&state)
+            .unwrap();
+        let mut snapshot = Snapshot::empty(0);
+        for _ in 0..count {
+            snapshot
+                .workspaces
+                .push(Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap());
+        }
+        let bytes = SessionDocument::new(snapshot).unwrap().to_json().unwrap();
+        let path = state.join("session.json");
+        std::fs::write(&path, &bytes).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if count == 65 {
+            assert!(matches!(
+                Server::start(temp.config()).await,
+                Err(sodashitsu_server::runtime::Error::InvalidState)
+            ));
+            assert!(!state.join("auth.json").exists());
+        } else {
+            let mut server = Server::start(temp.config()).await.unwrap();
+            let cookie = login(&mut server).await;
+            assert_eq!(
+                client()
+                    .post(format!("{}/api/v1/workspaces", server.url()))
+                    .header("cookie", &cookie)
+                    .json(&json!({"cwd":"/tmp","shell":"/bin/sh"}))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                429
+            );
+            server.shutdown().await.unwrap();
+        }
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+}

@@ -1,6 +1,6 @@
 # Nativeサーバーの起動とCLI
 
-Linuxで、新規状態のRustサーバーを起動できます。現在は認証、HTTP/WebSocketによる状態読取り、通常停止・再起動までの実装です。PTY、状態の編集、Vue/TUI、デスクトップは後続です。HTTPS/WSSは明示証明書で提供します。保存されたpaneがあっても、そのプログラムを起動したという意味にはなりません。
+Linuxで、新規状態のRustサーバーを起動できます。現在は認証、ワークスペース作成/保存、実PTYの起動・入出力・resize・停止、HTTPによる表示文字列の読取り、通常停止・再起動を提供します。Vue/TUI、継続WS出力配信、デスクトップは後続です。HTTPS/WSSは明示証明書で提供します。保存されたpaneはnot_runningとして読み戻し、明示startで同じUUIDの新規processを起こします。
 
 ## 起動
 
@@ -84,14 +84,56 @@ WSのJSON text要求は`{"id":1,"method":"state_read"}`、応答は`{"id":1,"res
 
 TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、body8KiB、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame各1KiB/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
 
+## ワークスペースとPTYの操作
+
+全操作に現在のsession Cookieを使用します。UUIDは完全な小文字のUUIDで指定します。ワークスペース作成は通常の1tab/1paneを作り、明示したcwdとprogramを実PTYで起動します。cwdとshellは4KiB以下の絶対パスで、shellはprogram pathだけです。文字列のshell評価・PATH検索・argv分割は行いません。
+
+| 操作 | 入力 | 成功 |
+|---|---|---|
+| POST `/api/v1/workspaces` | JSON `{cwd,shell}` | 201 `{workspace_id,tab_id,pane_id}` |
+| DELETE `/api/v1/workspaces/{id}` | 空body | 200 `{removed:true}` |
+| GET `/api/v1/panes/{id}` | 空body | 200 現在の状態と表示文字列 |
+| POST `/api/v1/panes/{id}/start` | 空body | 200 `{started:true}` |
+| POST `/api/v1/panes/{id}/stop` | 空body | 200 `{stopped:true,exit:...}` |
+| POST `/api/v1/panes/{id}/input` | `application/octet-stream`、1〜8192bytes | 202 `{accepted_bytes:N}` |
+| POST `/api/v1/panes/{id}/resize` | JSON `{cols,rows,pixel_width,pixel_height}` | 200 `{resized:true}` |
+
+JSONは`application/json`で送り、未知fieldを拒否します。inputの202はPTY queueへの受理で、プログラムが実際に読んだことを保証しません。Full/容量不足は429で未受理です。resizeはcols2以上、rows1以上のnative geometry/cell予算内にし、pixelは両0（不明）か両方正で指定します。片方だけ0やcell sizeが0になる値は拒否します。
+
+Python標準ライブラリで作成する例です。sessionは環境変数から読み、コマンド引数に渡しません。独自CAの場合は`ssl.create_default_context(cafile="/absolute/ca.pem")`を使います。
+
+```python
+import json, os, ssl, urllib.request
+base = "https://soda.example.test:8443"
+request = urllib.request.Request(
+    base + "/api/v1/workspaces",
+    data=json.dumps({"cwd": "/absolute/project", "shell": "/bin/sh"}).encode(),
+    headers={"Content-Type": "application/json",
+             "Cookie": "soda_rust_session=" + os.environ["SODA_SESSION"]},
+    method="POST",
+)
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+)
+with opener.open(request, timeout=10) as response:
+    print(json.load(response))
+```
+
+paneの取得結果はpane_id/run_id/status/pid/exit/terminal/errorです。run_idは起動ごとに新しいUUID、statusはnot_running/running/exited/failedです。terminalはcols/rows/cursor/screen/titleとalternate/bracketed_paste/application_cursorを持ちます。screenは現在表示されている行の文字列で、色・全履歴を復元するstream snapshotではありません。screen合計512KiB、JSON応答2MiBを超えた場合は413で取得を拒否し、PTY自体は動作を継続します。継続WS配信と描画用snapshotは次工程です。
+
+最大64pane slot（保存済み未起動も含む）、操作queue32件、起動処理枠2です。起動済みpaneのstartは409、存在しないUUIDは404、不正入力400、起動/保存/回収失敗は503です。停止は直接の子の回収とIO終了を確認し、終了不明を成功扱いしません。同期描画はidle期限とEOFで確定し、終了前の最後の文字列を保持します。
+
+新規workspaceは子を所有してからcurrent domainを保存し、保存成功後に一覧へ公開します。失敗時は子を停止します。削除は対象の子を停止・観測してから保存/公開します。呼出し側の切断だけで受理済みの保存や起動を放棄しません。停止要求ではaccepted処理と子・保存をsettleしてから完了します。通常再起動で同じUUID/configを読み、明示startで新しいprocessを起こします。logoutはworkspaceを削除する操作ではありません。
+
 ## 保存と確認範囲
 
 state-dirはowner private、`auth.json`/`session.json`/`server.lock`はgroup/other権限を拒否します。`server.lock`は全process寿命のflockで所有し、pidや古さから横取りせず、unlinkもしません。crash後はOSによるlock解除を使います。同UID/rootの非協調writerを隔離するsandboxではありません。
 
-保存はnative typed読取りとatomic renameです。IO worker自身がprocess leaseを保持し、HTTP待機が切断されても受理済みauth処理を失いません。保存不明・失敗はserver faultとして受付を閉じます。`wait_stopped`でauth worker自体をjoinしてから所有を解放します。
+保存はnative typed読取りとatomic renameです。認証とdomainは同じ直列writerを使い、通常の同時保存を競合故障にしません。IO worker自身がprocess leaseを保持し、HTTP待機が切断されても受理済みauth処理を失いません。保存不明・失敗はserver faultとして受付を閉じます。`wait_stopped`でauth worker自体をjoinしてから所有を解放します。
 
 ```sh
 ./scripts/smoke --server
 ```
 
-この確認はrelease binary/CLIを独立tempとportで起動し、HTTP/WS/失効、通常再起動、offline更新、所有競合、SIGTERM、試験processのcrash後再起動、不正非上書き、平文LAN拒否に加え、独立CAでのHTTPS/WSS・CLI検証・Secure・CA/hostname拒否・TLS停止を検証します。opensslコマンドは試験素材の生成だけに必要です。実資格情報や稼働環境を使いません。正式製品性能・他OS・実LAN環境・PTY/Vueは未検証/未接続で、親計画を継続します。
+この確認はrelease binary/CLIを独立tempとportで起動し、HTTP/WS/失効、通常再起動、offline更新、所有競合、SIGTERM、試験processのcrash後再起動、不正非上書き、平文LAN拒否に加え、独立CAでのHTTPS/WSS・CLI検証・Secure・CA/hostname拒否・TLS停止を検証します。opensslコマンドは試験素材の生成だけに必要です。実資格情報や稼働環境を使いません。実workspace/PTY lifecycleもHTTPSから確認します。正式製品性能・他OS・実LAN環境・継続WS/Vueは未検証/未接続で、親計画を継続します。

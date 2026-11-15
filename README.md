@@ -10,7 +10,7 @@ backend/CLI/TUI/desktop処理はRust。Vueと必要時WebView、JS拡張のNode�
 
 ## 現在の状態
 
-Linuxで、`soda serve`を新規stateから起動し、HTTP/WebSocketと`sodactl`でログイン・状態読取り・通常再起動できます。使い方は[サーバー起動とCLI](docs/server-runtime.md)。互換専用部分は撤去済みです。明示証明書によるHTTPS/WSSと検証済みCLIも利用できます。継続端末と実PTYの結合probeも通過し、次にサーバーのPTY操作とVueを結線します。製品全体、OS実機、正式性能比較は未完了です。
+Linuxで、`soda serve`を新規stateから起動し、HTTP/WebSocketと`sodactl`でログイン・状態読取り・通常再起動できます。使い方は[サーバー起動とCLI](docs/server-runtime.md)。互換専用部分は撤去済みです。明示証明書によるHTTPS/WSSと検証済みCLIも利用できます。認証済みHTTPS APIからworkspace作成/保存と実PTYの入力・状態読取り・resize・停止・再起動・削除を使えます。継続WS配信とVueは次の工程です。製品全体、OS実機、正式性能比較は未完了です。
 
 - [現行方針](docs/migration/policy.md)
 - [native要件](.aidev/works/20261115-native-sodashitsu/requirements.md)

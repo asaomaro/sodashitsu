@@ -11,7 +11,7 @@ T1は状態/保存/プロトコル/権限/子所有を含むためtaskcheck。T2
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck。実create/input/read/resize/stop/start/delete/dynamicstate、同UUID通常restart、spawn/save失敗非成功、callback返却前leaseobserver/callerabort/coldworker/FD/停止の核を検証
-- [ ] T2: 境界/失敗の実transport受入・production smoke・利用手順を完成
+- [x] T2: 境界/失敗の実transport受入・production smoke・利用手順を完成
       対象: research A6 server/tests/panes.rsと既存runtime/TLS/CLI回帰、new実serverPTYsmokeとscripts/smoke --server、docs/server-runtime.md/pty.md/terminal-core.md/README、親T5tasks/docs/migration/progress、leaf受入台帳
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
