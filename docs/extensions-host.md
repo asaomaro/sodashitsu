@@ -75,9 +75,9 @@ OutboxはUTF8 payload+LFで512行/8MiB。非破棄の応答が入らなければ
 
 smokeは同じOutboxから実native/Nodeのecho子へ600通知を送り、実送信分と破棄countの保存、NDJSON/EOFを検証します。JSON routing/承認/scope/受信pump/restart/ログはcontrollerで結合済みです。rateを追加しただけでhost全体や全OSが完成したとは扱いません。
 
-## 契約台帳と性能入力
+## 性能入力
 
-[旧台帳の廃止](migration/contracts.md)と[性能条件・採取](migration/performance.md)を参照。旧contracts smokeは削除しました。性能採取の通常toolは維持します。
+[性能条件・採取](migration/performance.md)を参照。性能採取は通常の計測toolとして維持します。旧比較台帳/fixture/入口は削除済みです。
 
 ## 拡張要求・応答
 
@@ -125,7 +125,7 @@ hostは全storeへ単一`OperationPool::new()`（最大2件）を共有します
 
 cleanup失敗はerror/settledの`cleanup_incomplete`に残り、取消直後をcleanup完了とは表示しません。commit/cancelは同じ排他区間でdeadlineを確認して一方だけに決まり、1 operationでvisible commitは1回です。async側の受取りをdropしても取消要求が出ます。worker panicは固定Errorへ変換しますが、runtime終了や開始済syscallの有限停止まで保証しません。
 
-lockはpid+乱数markとinodeを確かめてreleaseします。既存lockは128bytesまでで、古い候補のmtime/ctime/size/inode/contentと現在pathを再確認し、nonblocking flockを取れた場合だけ除去します。活動中の協調Rust leaseは時間だけで奪いません。旧Nodeはflockを使わないため、新旧writer同時稼働の全競合は保証しません。初回の計画停止と同時writerの整理は後続の切替検証へ引き継ぎます。非協調same-UID/rootやnetwork filesystemに対する完全防御ではありません。
+lockはpid+乱数markとinodeを確かめてreleaseします。既存lockは128bytesまでで、古い候補のmtime/ctime/size/inode/contentと現在pathを再確認し、nonblocking flockを取れた場合だけ除去します。活動中の協調Rust leaseは時間だけで奪いません。同じstateへの書込みはこのleaseを使う協調writerだけで行います。leaseに従わないwriterとの全競合は保証しません。非協調same-UID/rootやnetwork filesystemに対する完全防御ではありません。
 
 smokeは独立temp内でrelease APIのread/lock/replace、prepare後取消、commit後にresultを遅らせたPendingWrite/cleanupと、release fixture二プロセス各12回のread-modify-writeを確認します。実rename開始権直後にgateを置いた期限競合、crash後lock回収等はunit/integration試験にあります。native登録/承認のStoreへも接続済みですが、製品serverは未完成です。
 
@@ -145,7 +145,7 @@ cargo test -p sodashitsu-extension-host --features controller
 
 rootはworkspace.cwdから探索し、canonical UTF8/現在OS absolute/4096bytes/controlなしを確認します。.git/HEAD・gitdir pointer・bareのHEAD/objects/refs/configを走査し、gitは実行しません。pointerは固定prefixと末尾CR/LF除去だけでpath spaceを保持します。metadata read上限64KiB、bareはgix-configのno-includes parserだけを使います。取消/Unsupportedは空設定や非repositoryへ変換しません。
 
-保存はlease後の最新read→native plan→有界encode→atomic commitです。Changed=falseなら保存しません。Finished/Cancelled/TimedOut/CommitInProgressとworker settlementを区別し、effect/cleanupを上位へ保持します。signatureはmtime/ctime/size/dev+ino/mode/uid/typeの内部観測値です。未使用旧config/approval/raw_json sourceと拡張専用fixture/generatorは削除済みです。端末の互換profile/quirkと旧tools/台帳の整理は親T3で継続します。
+保存はlease後の最新read→native plan→有界encode→atomic commitです。Changed=falseなら保存しません。Finished/Cancelled/TimedOut/CommitInProgressとworker settlementを区別し、effect/cleanupを上位へ保持します。signatureはmtime/ctime/size/dev+ino/mode/uid/typeの内部観測値です。未使用旧config/approval/raw_json sourceと拡張専用fixture/generatorは削除済みです。端末の互換profile/quirkと未使用旧tools/台帳も削除済みです。製品サービスの結線・他OS・正式性能の検証は後続です。
 
 ### JSON値と応答の境界
 

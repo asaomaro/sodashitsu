@@ -11,8 +11,8 @@ root直列。T1で通常性能依存を直接解除して検証・local commit�
       依存: なし
       AC: AC1, AC2, AC3
       点検: output隔離/producer-consumer/source guard重要taskcheck、Node guard/CLI拒否/既存出力保護・全3scenario child起動/nativeprobe、local commit
-- [ ] T2: 未使用旧artifactを物理撤去し資料を同期
-      対象: design A4–A5、tools/compat全26trackedfile、fixtures/contracts全4file/binary-frames.json/extension-lines.json、third_party/vte/LICENSE-xterm、docs/compat.md→extensions-host.md/migration/contracts.md削除、terminal-core/owned notices/親tasks/progress/.gitattributes
+- [x] T2: 未使用旧artifactを物理撤去し資料を同期
+      対象: design A4–A5、tools/compat全26trackedfile、fixtures/contracts全4file/binary-frames.json/extension-lines.json、third_party/vte/LICENSE-xterm、docs/compat.md→extensions-host.md/migration/contracts.md削除、terminal-core/owned notices/親tasks/progress/.gitattributes、current native-json/extensions-{rpc,registration,trust,state,host}.md（D2）
       依存: T1
       AC: AC1, AC2, AC3
       点検: root削除一覧/全active consumer監査/全consumer compile/fmt/node/Python関連試験、docsと純削除はcrossへ、local commit

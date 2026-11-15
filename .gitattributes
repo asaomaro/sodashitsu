@@ -23,9 +23,7 @@ fixtures/perf/*.bin binary
 
 # Unified patch context includes a literal space on blank context lines.
 .aidev/works/20261114-terminal-core-adoption/evidence/kernel-probe.patch -text whitespace=-blank-at-eol
-tools/compat/terminal/kernel.patch -text whitespace=-blank-at-eol
 third_party/alacritty_terminal/** -text
-tools/compat/terminal/*.json -text
 .aidev/works/20261114-terminal-core-adoption/workspace-fmt.txt -text whitespace=-blank-at-eol,-blank-at-eof
 
 # Preserve research inputs and exact prototype/source provenance across OS checkout.
@@ -34,7 +32,6 @@ tools/compat/terminal/*.json -text
 .aidev/works/20261114-terminal-attributes-modes/*.json -text
 .aidev/works/20261114-terminal-attributes-modes/prototype-*.patch -text whitespace=-blank-at-eol
 third_party/vte/** -text
-tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
 
 # Compact-cell research records retain original test output and hashed JSON bytes.
 .aidev/works/20261114-terminal-compact-cells/*.json -text
@@ -59,12 +56,10 @@ tools/compat/terminal/vte.patch -text whitespace=-blank-at-eol
 .aidev/works/20261114-linux-process-spawn-ownership/t1-lib-tests*.txt -text whitespace=-blank-at-eof
 
 # Preserve session schema oracle/provenance and raw cargo diagnostics.
-tools/compat/session/*.json -text
 .aidev/works/20261114-session-domain/*.json -text
 .aidev/works/20261114-session-domain/t2-tests*.txt -text whitespace=-blank-at-eof
 
 # Auth oracle/crypto provenance and raw cargo diagnostics must retain exact bytes.
-tools/compat/auth/*.json -text
 .aidev/works/20261115-server-auth-service/*.json -text
 .aidev/works/20261115-server-auth-service/t2-tests*.txt -text whitespace=-blank-at-eof
 

@@ -1,6 +1,6 @@
 # Owned alacritty_terminal 0.26.0
 
-Apache-2.0; original license/manifests retained. The pinned upstream identity is recorded in .aidev/works/20261115-native-terminal-engine/research-upstream.json. Old tools/compat hash/patch inventories are pending physical cleanup and are not current integrity checks.
+Apache-2.0; original license/manifests retained. The pinned upstream identity is recorded in .aidev/works/20261115-native-terminal-engine/research-upstream.json. Unused old oracle/hash/patch inventories have been deleted; the current Git diff records owned modifications.
 
 The kernel uses native unicode-width, resize/reflow, WRAPLINE and cursor save/restore. Width callbacks/tables, compatibility_extensions, mirror_queries, term/query.rs, independent xterm row wrapping and EXPLICIT_SPACE/PROTECTED markers have been removed. There is no opt-in old state path. Blink/overline, reverse-wrap45, bounded title/keyboard stacks, normal DECSTR subset and typed cwd/progress/status/metrics events are current features. Pixel multiplication uses u32. CSI 1 J includes the first row when the cursor is on row two. Both bug fixes have negative-control regression evidence.
 
@@ -8,4 +8,4 @@ Native query results read actual state. Colors use current overrides or the host
 
 Cell uses a 16-byte provenance-preserving private union in src/term/cell/storage.rs. Native Color values remain inline; lower31 flags are local and logical flag31 is independent of the private rare tag. Arc-owned rare data uses guarded COW and preserves None/Some(empty). Clone/Drop own one strong count per Cell; integer pointer casts and physical serde are not used. Logical serde carries c/fg/bg/flags/extra only. Template writes share payload; native cursor restore uses normal clone semantics. Removed only the unused old extra-only restore helper/test. The nine current ownership tests pass.
 
-Row storage retains safe Vec::swap. Independent xterm wrapping and its old default/reader were removed. Current Cell/Row layout is not a product persistence/wire ABI or an RSS estimate. Accessor changes support compact storage across term/grid/search/selection/vi source; default listeners remain normal native events. All remaining old fixtures/tools/source tables are cleanup targets, not current acceptance.
+Row storage retains safe Vec::swap. Independent xterm wrapping and its old default/reader were removed. Current Cell/Row layout is not a product persistence/wire ABI or an RSS estimate. Accessor changes support compact storage across term/grid/search/selection/vi source; default listeners remain normal native events. Unused old fixtures/tools/source tables have been deleted. Current native tests replace old equality acceptance.

@@ -1,0 +1,172 @@
+[
+  {
+    "path": "tools/compat/capture.mjs",
+    "bytes": 9189,
+    "sha256BeforeDeletion": "a3e26cda74c1122cc1030c60a1c24b33625a6363c1b58ca832e7840ef1894e8f"
+  },
+  {
+    "path": "tools/compat/check.py",
+    "bytes": 6247,
+    "sha256BeforeDeletion": "c5f6280bdb6d4f515cb86b7ae55e0b6783b58ef8e5a7f029819ee357a558640b"
+  },
+  {
+    "path": "tools/compat/entries.mjs",
+    "bytes": 6549,
+    "sha256BeforeDeletion": "c1f356dff5f9db0d229da4f350e70752e70b3bd9356803e3f6ef7f54c0fc01ad"
+  },
+  {
+    "path": "tools/compat/output.mjs",
+    "bytes": 2131,
+    "sha256BeforeDeletion": "26c675fcd16a65961402e9d1fbd5003e5e3f9b7a6541457bd529e3857baeece6"
+  },
+  {
+    "path": "tools/compat/output.test.mjs",
+    "bytes": 2847,
+    "sha256BeforeDeletion": "5ccbe4a36d13c6a2a042c2df72cf41dff49bc5a63f813fc32ed6d1d56d5b4142"
+  },
+  {
+    "path": "tools/compat/terminal/LICENSE-xterm",
+    "bytes": 1261,
+    "sha256BeforeDeletion": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd"
+  },
+  {
+    "path": "tools/compat/terminal/attributes-modes-sources.json",
+    "bytes": 3128,
+    "sha256BeforeDeletion": "6b387fcbdea528d5a5ebc387e8fb1a74bcffa7af93304f1e8677465ddc38a82c"
+  },
+  {
+    "path": "tools/compat/terminal/attributes-modes.json",
+    "bytes": 1973392,
+    "sha256BeforeDeletion": "a48124ca246a0181e1b513eee1e86a819b541c9ab9df015be935794ab0603c03"
+  },
+  {
+    "path": "tools/compat/terminal/capture-attributes-modes.mjs",
+    "bytes": 16122,
+    "sha256BeforeDeletion": "a1ecd9705aa6a8f2cbd1400e823fffe78cec7da4078c235b1dbae6a9a25131fc"
+  },
+  {
+    "path": "tools/compat/terminal/capture-query-metadata.mjs",
+    "bytes": 20918,
+    "sha256BeforeDeletion": "4d9de0fa862be9bd5b36fd372a396028752bd457ad96d19d5b3178ca88be1e10"
+  },
+  {
+    "path": "tools/compat/terminal/capture.mjs",
+    "bytes": 11999,
+    "sha256BeforeDeletion": "d3d913f677b1eaf9499ead2775df68f5f331eebbb96c9fa28ed471baf8d79758"
+  },
+  {
+    "path": "tools/compat/terminal/cell-check/Cargo.lock",
+    "bytes": 13378,
+    "sha256BeforeDeletion": "4565c85045c292b277839ce45a8f5009470885e73561bf14a459beb5f014fd6f"
+  },
+  {
+    "path": "tools/compat/terminal/cell-check/Cargo.toml",
+    "bytes": 239,
+    "sha256BeforeDeletion": "9610488c903c4a2cdd92353a9fb9737ce04cd07ef1499705d3e5dff16e1e567d"
+  },
+  {
+    "path": "tools/compat/terminal/cell-check/src/lib.rs",
+    "bytes": 2487,
+    "sha256BeforeDeletion": "1851246e4c515e30b15b834b5dcad765199133e64f727f3b06432341dde189c6"
+  },
+  {
+    "path": "tools/compat/terminal/cell-semantics-sources.json",
+    "bytes": 396,
+    "sha256BeforeDeletion": "402905e41757a1ea9d730c9b9319fa9b81c71476090b0744d2d2a0f9488cb3b0"
+  },
+  {
+    "path": "tools/compat/terminal/cell-semantics.json",
+    "bytes": 80021,
+    "sha256BeforeDeletion": "be8b58264ec3034d5b2218fdf4414fc002ec0a31b4639166f06dddda38ee86dd"
+  },
+  {
+    "path": "tools/compat/terminal/kernel-sha256.json",
+    "bytes": 2620,
+    "sha256BeforeDeletion": "10435145e6d71193f9d5f9b6f2cad8b8a334361a2823074dfb8fc98db856c94d"
+  },
+  {
+    "path": "tools/compat/terminal/kernel.patch",
+    "bytes": 88556,
+    "sha256BeforeDeletion": "4302625de81e4c9a677c53df25ab2a0c3e40602770c968487898d40c77d39867"
+  },
+  {
+    "path": "tools/compat/terminal/known-differences.json",
+    "bytes": 7859,
+    "sha256BeforeDeletion": "7e68c2ef9e913f4d41d04c5a1f2ced813dac7c538216857cf02cfc450072fa0f"
+  },
+  {
+    "path": "tools/compat/terminal/oracle.json",
+    "bytes": 1123819,
+    "sha256BeforeDeletion": "13c5210062773c598ea88f47a11d1036f6b664f7ebc3b7612f983b1d26c323bf"
+  },
+  {
+    "path": "tools/compat/terminal/query-metadata-sources.json",
+    "bytes": 2845,
+    "sha256BeforeDeletion": "2cbc9a5072a139d23ac057cf5812a96faf228a08003155a459e8defb22e56f65"
+  },
+  {
+    "path": "tools/compat/terminal/query-metadata.json",
+    "bytes": 2901880,
+    "sha256BeforeDeletion": "10490d6a93041d0686c31e113ca8c45e276e269b467df6b0a4198bddc0b38142"
+  },
+  {
+    "path": "tools/compat/terminal/sources.json",
+    "bytes": 2294,
+    "sha256BeforeDeletion": "c130272bc725327bf76cee61477fc3e8d5677eb9d303651f98d0ff394b94023f"
+  },
+  {
+    "path": "tools/compat/terminal/vte-sha256.json",
+    "bytes": 868,
+    "sha256BeforeDeletion": "bac3d93f3829c9cf3b6715c5317a284542099f6c65ba759507ec9abcc689f8fe"
+  },
+  {
+    "path": "tools/compat/terminal/vte.patch",
+    "bytes": 18815,
+    "sha256BeforeDeletion": "44c0c4365b335d2763de6371874ae25ba6739489a72e5c57f737d8e2f359dc05"
+  },
+  {
+    "path": "tools/compat/test_check.py",
+    "bytes": 4066,
+    "sha256BeforeDeletion": "4ad8888af73a6237bf95d21bf04a0e79de0f275e0304d0dc7cf008aff69998e3"
+  },
+  {
+    "path": "fixtures/contracts/README.md",
+    "bytes": 379,
+    "sha256BeforeDeletion": "098171700df734416b790322cd2542636dfb26e78c87a0fabeed7c9b44df8234"
+  },
+  {
+    "path": "fixtures/contracts/inventory.json",
+    "bytes": 356319,
+    "sha256BeforeDeletion": "13704d7a7d38e2d4ea7f9f8722cfdb8921668d4f38a424604ddb8a436c0808eb"
+  },
+  {
+    "path": "fixtures/contracts/manifest.json",
+    "bytes": 95334,
+    "sha256BeforeDeletion": "1ecb7e0e17ba03129bd1a1610f1217b2c5c97bf9a8ca5e38b83a76d89f8d1e20"
+  },
+  {
+    "path": "fixtures/contracts/rpc-params.ndjson",
+    "bytes": 834856,
+    "sha256BeforeDeletion": "ef92b55c47538320c06c5848a6135649473d8aad3e4cce623634a687e872e88f"
+  },
+  {
+    "path": "fixtures/binary-frames.json",
+    "bytes": 116440,
+    "sha256BeforeDeletion": "bfa4edf931dff7c8230ebec018020e43ee25c0193edf9ee97c8d6c88274c9cd2"
+  },
+  {
+    "path": "fixtures/extension-lines.json",
+    "bytes": 501457,
+    "sha256BeforeDeletion": "6b1f284fc21aaacec71e45f59eef58ecd0abdd1679f0dd743ad8817f690240f4"
+  },
+  {
+    "path": "third_party/vte/LICENSE-xterm",
+    "bytes": 1261,
+    "sha256BeforeDeletion": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd"
+  },
+  {
+    "path": "docs/migration/contracts.md",
+    "bytes": 822,
+    "sha256BeforeDeletion": "741de1457c5cc804c8f8e0441584535d246bbfcdb0131b1340a303d39c66db2e"
+  }
+]

@@ -26,7 +26,7 @@ run/epoch/pane/revisionは送信直前にも検査します。scope変更後はp
 
 `--rpc`はproduction json featureだけのメモリ内確認です。他の4つは隔離したRust/Node試験用子プロセスで、値・error/reset/停止・queue・実IO・終了を確認します。source由来の旧JSON bytesとの一致を合格条件にしません。
 
-現時点のNoServicesはext.features/ext.panesだけを広告します。実サービス、製品server/Vue/TUI、端末互換profile/旧toolsの整理、正式性能・他OSの検証は後続です。別プロセスはOS sandboxを意味しません。
+現時点のNoServicesはext.features/ext.panesだけを広告します。端末互換profile/旧toolsは削除済みです。実サービス、製品server/Vue/TUI、正式性能・他OSの検証は後続です。別プロセスはOS sandboxを意味しません。
 
 旧ECMAScript値正規化のjson_values module/feature、ryu-js依存、専用oracleは削除済みです。native RPCとJSONは標準Valueを直接利用します。
 

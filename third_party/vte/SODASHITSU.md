@@ -1,6 +1,6 @@
 # Owned vte 0.15.0
 
-Apache-2.0 OR MIT; original licenses/manifests retained. The root recorded pinned upstream source identity in .aidev/works/20261115-native-terminal-engine/research-upstream.json. The old tools/compat hash/patch inventory and unused xterm notice are pending physical cleanup and are not current integrity checks.
+Apache-2.0 OR MIT; original licenses/manifests retained. The root recorded pinned upstream source identity in .aidev/works/20261115-native-terminal-engine/research-upstream.json. Unused old oracle/hash/patch inventories and the notice for the removed xterm Params have been deleted. Original VTE licenses remain.
 
 There is one native Params/UTF8 parser path. XtermParams, new_xterm, raw callbacks, UTF16 limits and optional compatibility hooks have been removed. Modified upstream source is lib.rs and ansi.rs. Normal Handler/Event extensions cover bounded complete DECRQSS, cwd/progress, private status, cell metrics and soft reset; SGR blink/overline are normal attributes.
 

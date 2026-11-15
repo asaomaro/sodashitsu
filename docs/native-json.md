@@ -35,4 +35,4 @@ encoderも既存Valueのdepth/nodeを検証し、出力byte上限は有界writer
 ./scripts/smoke --json
 ```
 
-production json featureだけで通常のValue・UTF8・整数/f64・roundtripと重複/node/出力上限の拒否を確認します。実state・ファイル・ネットワーク・プロセスを使いません。JSON成功はメソッド別のschemaや操作の認可を意味しません。旧raw_jsonファイルは削除済みです。端末/旧tools整理と製品全体の完成は後続のタスクです。
+production json featureだけで通常のValue・UTF8・整数/f64・roundtripと重複/node/出力上限の拒否を確認します。実state・ファイル・ネットワーク・プロセスを使いません。JSON成功はメソッド別のschemaや操作の認可を意味しません。旧raw_jsonファイルは削除済みです。端末のnative切替と未使用旧tools/fixtureの撤去も実施済みです。製品サービスの結線・他OS・正式性能は後続です。

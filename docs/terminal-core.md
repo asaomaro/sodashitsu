@@ -21,6 +21,6 @@ ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、�
 
 通常Cellは16bytes、追加属性は必要時だけArcで共有します。private storageのprovenance/COW/clone/drop/unwindとRowのsafe Vec swapを保持し、所有9試験を通しました。sizeofは正式製品性能の代用ではありません。結合文字/全角/現行emoji、native parser/state/metadata/query、予算/role/replayを手製35試験で確認しました。通常LNMのC0/ESC D分離、CSI 1 Jの境界とpixel積の回帰はfix-only負対照/復元/再buildで検証済みです。
 
-所有kernelはalacritty_terminal0.26.0/VTE0.15.0、license/manifestsはthird_partyに保持します。使わない旧oracle/tools/fixture/hashpatch台帳は次cleanup leafで包括削除します。古い台帳を現在source監査に使いません。通常VTの対応は全ANSI/画像/clipboard/IME対応の保証ではありません。
+所有kernelはalacritty_terminal0.26.0/VTE0.15.0、license/manifestsはthird_partyに保持します。使わない旧oracle/tools/fixture/hashpatch台帳は削除しました。出所はnative-engine workのupstream hash記録とGit差分に残します。通常VTの対応は全ANSI/画像/clipboard/IME対応の保証ではありません。
 
 [メモリ比較](migration/terminal-engine-memory.md)の数値は過去の有限engine測定です。live/保存/他OS/正式server+TUI性能は未完了。[PTY](pty.md)も参照してください。整形はcargo fmt -- --check（--allなし）です。
