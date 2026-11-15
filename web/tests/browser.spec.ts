@@ -1,4 +1,4 @@
-import { test as base, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { test as base, expect, type Page, type WebSocketRoute, type Locator } from '@playwright/test';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { chmod, mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,8 @@ async function state(page:Page,soda:Harness):Promise<Document>{const response=aw
 async function status(page:Page,soda:Harness,pane:string):Promise<PaneStatus>{const response=await page.request.get(soda.url+`/api/v1/panes/${pane}/status`);expect(response.status()).toBe(200);return response.json();}
 function frames(page:Page){const sent:Record<string,unknown>[]=[],received:Record<string,unknown>[]=[];page.on('websocket',ws=>{ws.on('framesent',event=>{try{sent.push(JSON.parse(String(event.payload)));}catch{}});ws.on('framereceived',event=>{try{received.push(JSON.parse(String(event.payload)));}catch{}});});return {sent,received,bytes:()=>sent.filter(f=>f.method==='pane_input').map(f=>Buffer.from((f.params as {data_base64:string}).data_base64,'base64url')).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))};}
 async function command(page:Page,command:string,marker:string){await input(page).pressSequentially(command,{delay:8});await input(page).press('Enter');await expect(output(page)).toContainText(marker);}
+async function tabTo(page:Page,target:Locator){await expect(target).toBeVisible();for(let i=0;i<40;i++){if(await target.evaluate(element=>document.activeElement===element))return;await page.keyboard.press('Tab');}await expect(target).toBeFocused();}
+
 
 test('login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry',async({page,context,soda},info)=>{
  const wire=frames(page);await login(page,soda);
@@ -148,9 +150,9 @@ test('keyboard alone reaches dialogs, pane selection, history and copy after pro
  const add=page.getByRole('button',{name:'＋ 新規作成',exact:true});await expect(add).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByLabel('作業フォルダ（絶対パス）')).toBeFocused();
  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);await page.keyboard.press('Tab');await expect(page.getByLabel('起動するプログラム')).toBeFocused();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'作成して起動'})).toBeFocused();await page.keyboard.press('Enter');await expect(input(page)).toBeFocused();
  await input(page).press('Control+Shift+M');await expect(add).toBeFocused();await page.keyboard.press('Enter');await page.keyboard.press('Escape');await expect(add).toBeFocused();await page.keyboard.press('Tab');await page.keyboard.press('Enter');await expect(input(page)).toBeFocused();
- await command(page,'i=0; while [ $i -lt 100 ]; do printf "KEY_HISTORY_%s\\n" "$i"; i=$((i+1)); done','KEY_HISTORY_99');await input(page).press('Shift+PageUp');await expect(output(page)).toContainText('KEY_HISTORY_40');await expect(page.getByRole('alert')).toHaveCount(0);
+ await command(page,'i=0; while [ $i -lt 100 ]; do printf "KEY_HISTORY_%s\\n" "$i"; i=$((i+1)); done','KEY_HISTORY_99');const firstVisible=Math.min(...Array.from((await output(page).innerText()).matchAll(/KEY_HISTORY_(\d+)/g),m=>Number(m[1])));await input(page).press('Shift+PageUp');await expect(output(page)).not.toContainText('KEY_HISTORY_99');await expect.poll(async()=>Math.min(...Array.from((await output(page).innerText()).matchAll(/KEY_HISTORY_(\d+)/g),m=>Number(m[1])))).toBeLessThan(firstVisible);await expect(page.getByRole('alert')).toHaveCount(0);
  await command(page,"printf 'COPY_AFTER_EXIT\\n'; exit",'COPY_AFTER_EXIT');await expect(page.getByRole('button',{name:'起動',exact:true})).toBeEnabled();await context.grantPermissions(['clipboard-read','clipboard-write']);
- await input(page).press('Control+Shift+M');await expect(add).toBeFocused();await page.keyboard.press('Tab');await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'起動',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'全選択',exact:true})).toBeFocused();await page.keyboard.press('Enter');await input(page).press('Control+Shift+C');await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toContain('COPY_AFTER_EXIT');
+ await input(page).press('Control+Shift+M');await expect(add).toBeFocused();await tabTo(page,page.getByRole('button',{name:'起動',exact:true}));await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'全選択',exact:true})).toBeFocused();await page.keyboard.press('Enter');await input(page).press('Control+Shift+C');await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toContain('COPY_AFTER_EXIT');
 });
 
 test('a pending first commit keeps select-all disabled and never focuses an unpainted terminal',async({page,soda})=>{
@@ -169,4 +171,50 @@ test('malformed native wide-cell layout closes without rendering or ACK',async({
  });});
  await login(page,soda);await create(page,soda);corrupt=true;await input(page).press('b');await expect(page.getByRole('status')).toHaveText('更新エラー');expect(affected).not.toBeNull();
  expect(wire.sent.some(frame=>frame.method==='pane_ack'&&(frame.params as {sequence:string}).sequence===affected)).toBe(false);
+});
+
+test('workspace tabs add, split, name, reorder and close real panes',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);await command(page,"printf 'ORIGINAL_PANE\\n'",'ORIGINAL_PANE');
+ const first=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await expect(page.getByLabel('作業フォルダ（絶対パス）')).toHaveValue(soda.project);
+ await page.getByRole('button',{name:'取り消し',exact:true}).click();expect((await state(page,soda)).snapshot.workspaces[0]!.tabs).toHaveLength(1);
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();
+ await expect(page.getByRole('tab')).toHaveCount(2);await expect(input(page)).toBeFocused();await command(page,"printf 'SECOND_TAB\\n'",'SECOND_TAB');
+ await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();await expect(page.getByLabel('新しい名前')).toBeFocused();await page.getByLabel('新しい名前').fill('調査タブ');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toContainText('調査タブ');
+ await page.getByRole('button',{name:'タブを前へ',exact:true}).click();await expect(page.getByRole('tab').first()).toContainText('調査タブ');await expect(page.getByRole('tab',{selected:true})).toBeFocused();
+ await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();
+ await expect(page.getByLabel('このタブのペイン（選択して表示）').locator('option')).toHaveCount(2);await expect(input(page)).toBeFocused();await command(page,"printf 'RIGHT_PANE\\n'",'RIGHT_PANE');
+ await page.getByRole('button',{name:'ペイン名を変更',exact:true}).click();await page.getByLabel('新しい名前').fill('右の端末');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByLabel('このタブのペイン（選択して表示）')).toContainText('右の端末');
+ await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('右の端末');await expect(page.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();await page.keyboard.press('Escape');
+ let releaseClose!:()=>void,closeAccepted!:()=>void;const closeGate=new Promise<void>(resolve=>{releaseClose=resolve;}),accepted=new Promise<void>(resolve=>{closeAccepted=resolve;});
+ await page.route('**/api/v1/workspace-operations',async route=>{if(route.request().postDataJSON().op!=='close_pane'){await route.continue();return;}const response=await route.fetch();closeAccepted();await closeGate;await route.fulfill({response});});
+ await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await accepted;await expect(page.getByLabel('このタブのペイン（選択して表示）').locator('option')).toHaveCount(1);await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','false');releaseClose();await expect(page.getByRole('dialog')).not.toBeVisible();await page.unroute('**/api/v1/workspace-operations');await expect(output(page)).toContainText('SECOND_TAB');await expect(input(page)).toBeFocused();
+ await page.getByRole('tab').last().click();await expect(output(page)).toContainText('ORIGINAL_PANE');await expect(page.getByRole('tab').last()).toBeFocused();
+ await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('tab')).toHaveCount(1);await expect(output(page)).toContainText('SECOND_TAB');await expect(input(page)).toBeFocused();
+ expect((await state(page,soda)).snapshot.workspaces[0]!.tabs.some(t=>t.id===first.id)).toBe(false);
+ await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('ワークスペースも閉じます');await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('heading',{name:'作業を始める',exact:true})).toBeVisible();
+});
+
+test('a delayed created pane deleted by another client never leaves the browser on a missing selection',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);await command(page,"printf 'KEEP_EXISTING_PANE\\n'",'KEEP_EXISTING_PANE');
+ const original=(await state(page,soda)).snapshot.workspaces[0]!,originalTab=original.tabs[0]!.id;
+ let release!:()=>void,accept!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),accepted=new Promise<void>(resolve=>{accept=resolve;});
+ await page.route('**/api/v1/workspace-operations',async route=>{if(route.request().postDataJSON().op!=='add_tab'){await route.continue();return;}const response=await route.fetch();accept();await gate;await route.fulfill({response});});
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await accepted;
+ await expect(page.locator('[role=tab]')).toHaveCount(2);const created=(await state(page,soda)).snapshot.workspaces[0]!.tabs.find(t=>t.id!==originalTab)!;
+ const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:created.id}});expect(response.status()).toBe(200);
+ await expect(page.locator('[role=tab]')).toHaveCount(1);release();await expect(page.getByRole('dialog')).not.toBeVisible();
+ await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',`tab-${originalTab}`);await expect(output(page)).toContainText('KEEP_EXISTING_PANE');await expect(page.getByRole('alert')).toContainText('操作対象がなくなりました');
+ await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeEnabled();
+});
+
+test('a delayed add result preserves a manually focused inactive tab after closing the pending dialog',async({page,soda})=>{
+ await login(page,soda);await create(page,soda);const original=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.id;
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await expect(input(page)).toBeFocused();await expect(page.getByRole('tab')).toHaveCount(2);
+ const selectedId=await page.getByRole('tab',{selected:true}).getAttribute('id');let release!:()=>void,accept!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),accepted=new Promise<void>(resolve=>{accept=resolve;});
+ let posts=0;await page.route('**/api/v1/workspace-operations',async route=>{if(route.request().postDataJSON().op!=='add_tab'){await route.continue();return;}posts++;const response=await route.fetch();accept();await gate;await route.fulfill({response});});
+ await page.getByRole('button',{name:'＋ タブ追加',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();await accepted;await expect(page.locator('[role=tab]')).toHaveCount(3);
+ await page.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toBeFocused();await page.keyboard.press('Home');
+ const inactive=page.locator(`#tab-${original}`);await expect(inactive).toBeFocused();await expect(inactive).toHaveAttribute('aria-selected','false');
+ release();await expect(page.getByRole('button',{name:'＋ タブ追加',exact:true})).toBeEnabled();await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',selectedId!);await expect(inactive).toBeFocused();expect(posts).toBe(1);
 });

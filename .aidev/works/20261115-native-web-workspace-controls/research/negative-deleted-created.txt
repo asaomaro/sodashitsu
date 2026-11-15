@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2446411) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:198:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+  1) tests/browser.spec.ts:198:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator: getByRole('tab', { selected: true })
+    Expected: "tab-dc9e31bf-6d9e-4d64-a581-75bc307329d4"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('tab', { selected: true }) with timeout 8000ms
+      - waiting for getByRole('tab', { selected: true })
+
+
+      205 |  const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'close_tab',tab_id:created.id}});expect(response.status()).toBe(200);
+      206 |  await expect(page.locator('[role=tab]')).toHaveCount(1);release();await expect(page.getByRole('dialog')).not.toBeVisible();
+    > 207 |  await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',`tab-${originalTab}`);await expect(output(page)).toContainText('KEEP_EXISTING_PANE');await expect(page.getByRole('alert')).toContainText('操作対象がなくなりました');
+          |                                                      ^
+      208 |  await expect(page.getByRole('button',{name:'ペインを閉じる',exact:true})).toBeEnabled();
+      209 | });
+      210 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:207:54
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-a-delayed-created--1ce5e-wser-on-a-missing-selection/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-a-delayed-created--1ce5e-wser-on-a-missing-selection/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:198:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection 

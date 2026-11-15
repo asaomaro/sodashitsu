@@ -1,0 +1,17 @@
+--- a/web/src/components/WorkspaceTabs.vue
++++ b/web/src/components/WorkspaceTabs.vue
+@@ -1,9 +1,13 @@
+ <script setup lang="ts">
+-import { ref,watch } from 'vue';
++import { onBeforeUpdate,onUpdated,ref,watch } from 'vue';
+ import type { Tab,UUID } from '../protocol';
+ const props=defineProps<{tabs:Tab[];active:UUID;disabled:boolean}>();
+ const emit=defineEmits<{select:[UUID]}>();
+ const list=ref<HTMLElement>(),roving=ref<UUID>(props.active);
++let movedFocus:HTMLElement|null=null;
++// Moving a keyed focused button can make the browser drop focus to body.
++onBeforeUpdate(()=>{const active=document.activeElement;movedFocus=active instanceof HTMLElement&&list.value?.contains(active)?active:null;});
++onUpdated(()=>{if(movedFocus?.isConnected&&document.activeElement===document.body)movedFocus.focus();movedFocus=null;});
+ watch(()=>[props.tabs,props.active] as const,()=>{if(!list.value?.contains(document.activeElement)||!props.tabs.some(t=>t.id===roving.value))roving.value=props.active;});
+ function keys(event:KeyboardEvent,index:number){
+  if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||props.disabled)return;

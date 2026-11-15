@@ -1,0 +1,11 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -93,7 +93,7 @@
+   }
+   completed=true;const wasOpen=modal.value===kind;
+   if(wasOpen)closeModal(false);
+-  if(pane&&revision===selectionRevision&&ready.value){autoFocus.value=true;focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
++  if(pane&&revision===selectionRevision&&ready.value&&(wasOpen||focusRevision===closedFocusRevision)){autoFocus.value=true;focusResultRevision=focusRevision;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
+   else if(!wasOpen)notice.value='操作が完了しました。一覧を更新しました。';
+  }catch(error){client.report(error);}
+  finally{

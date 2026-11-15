@@ -1,0 +1,25 @@
+{
+  "before": {
+    "web/src/App.vue": "60d1dc917a6a6049644c7a318d82995aee96b94eed4ad497dba21cda9dc1e5a4",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "decf39dd9cb7a9698a87df1543f9f9e484f6dd06ef2276ede5d6ea97a453ff32"
+  },
+  "cases": [
+    {
+      "case": "deleted-created",
+      "exit": 1
+    },
+    {
+      "case": "created-attention",
+      "exit": 1
+    }
+  ],
+  "exact_restored": true,
+  "restored": {
+    "web/src/App.vue": "60d1dc917a6a6049644c7a318d82995aee96b94eed4ad497dba21cda9dc1e5a4",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "42db6e2b1cbe0717bdfc7ee3b5d89375785dfa644ba47f70b755741cb139b46b",
+    "web/dist/assets/app.js": "decf39dd9cb7a9698a87df1543f9f9e484f6dd06ef2276ede5d6ea97a453ff32"
+  }
+}

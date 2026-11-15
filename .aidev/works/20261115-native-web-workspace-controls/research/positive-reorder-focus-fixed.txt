@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2396880) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes
+  1) tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes ───
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('tab', { selected: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('tab', { selected: true }) with timeout 8000ms
+      - waiting for getByRole('tab', { selected: true })
+        20 × locator resolved to <button role="tab" tabindex="0" type="button" aria-selected="true" id="tab-ce5f618a-b991-4a5e-b0e4-89ef166038a9" aria-controls="panel-ce5f618a-b991-4a5e-b0e4-89ef166038a9">…</button>
+           - unexpected value "inactive"
+
+
+      180 |  await expect(page.getByRole('tab')).toHaveCount(2);await expect(input(page)).toBeFocused();await command(page,"printf 'SECOND_TAB\\n'",'SECOND_TAB');
+      181 |  await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();await expect(page.getByLabel('新しい名前')).toBeFocused();await page.getByLabel('新しい名前').fill('調査タブ');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toContainText('調査タブ');
+    > 182 |  await page.getByRole('button',{name:'タブを前へ',exact:true}).click();await expect(page.getByRole('tab').first()).toContainText('調査タブ');await expect(page.getByRole('tab',{selected:true})).toBeFocused();
+          |                                                                                                                                                                                         ^
+      183 |  await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();
+      184 |  await expect(page.getByLabel('このタブのペイン（選択して表示）').locator('option')).toHaveCount(2);await expect(input(page)).toBeFocused();await command(page,"printf 'RIGHT_PANE\\n'",'RIGHT_PANE');
+      185 |  await page.getByRole('button',{name:'ペイン名を変更',exact:true}).click();await page.getByLabel('新しい名前').fill('右の端末');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByLabel('このタブのペイン（選択して表示）')).toContainText('右の端末');
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:182:185
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-workspace-tabs-add-c6a09-eorder-and-close-real-panes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-workspace-tabs-add-c6a09-eorder-and-close-real-panes/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes ────

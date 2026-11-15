@@ -1,0 +1,13 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -103,8 +103,9 @@
+ async function moveTab(delta:number){
+  const c=current.value;if(!c||!ready.value||pending.value)return;
+  const index=tabIndex.value;if(index+delta<0||index+delta>=c.workspace.tabs.length)return;
++ const focused=document.activeElement as HTMLElement,revision=selectionRevision,focusBefore=focusRevision;
+  const anchor=delta<0?c.workspace.tabs[index-1]!.id:c.workspace.tabs[index+2]?.id??null;
+- pending.value=true;notice.value='';try{await client.edit({op:'move_tab',tab_id:c.tab.id,before_id:anchor});}catch(error){client.report(error);}finally{pending.value=false;}
++ let moved=false;pending.value=true;notice.value='';try{await client.edit({op:'move_tab',tab_id:c.tab.id,before_id:anchor});moved=true;}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(revision===selectionRevision&&focusBefore===focusRevision){if(moved)document.getElementById(`tab-${c.tab.id}`)?.focus();else if(usable(focused))focused.focus();}}
+ }
+ async function start(){if(!selected.value||pending.value)return;const pane=selected.value,revision=selectionRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&ready.value)terminal.value?.focus();}}
+ function input(bytes:Uint8Array){try{client.input(bytes);}catch(error){client.report(error);}}

@@ -8,7 +8,7 @@
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC6
   点検: 公開protocol/通信所有のためtaskcheck。検証後local commit。
-- [ ] T2: 手動確定tabとpane選択、Root dialog/accepted promise/focus/操作を結線しcompiled assetsを更新
+- [x] T2: 手動確定tabとpane選択、Root dialog/accepted promise/focus/操作を結線しcompiled assetsを更新
   対象: `web/src/components/WorkspaceTabs.vue`（追加）, `App.vue::{choose,openModal,confirm}`, `TerminalPane.vue::apply`, `style.css`, `web/dist`, `web/tests/browser.spec.ts`（基本導線追加）; research A2/A3
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

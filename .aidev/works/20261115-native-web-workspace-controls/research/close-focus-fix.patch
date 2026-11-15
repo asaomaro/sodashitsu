@@ -1,0 +1,69 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -11,7 +11,7 @@
+ const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),status=shallowRef<PaneStatus|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false),title=ref(''),autoFocus=ref(true);
+ const terminal=ref<InstanceType<typeof TerminalPane>>(),createButton=ref<HTMLButtonElement>(),dialog=ref<HTMLDialogElement>(),cwdInput=ref<HTMLInputElement>(),nameInput=ref<HTMLInputElement>(),cancelButton=ref<HTMLButtonElement>();
+ const modal=ref<Modal|null>(null),target=ref<Target|null>(null),cwd=ref(''),shell=ref('/bin/sh'),label=ref('');
+-let opener:HTMLElement|null=null,selectionRevision=0,focusRevision=0,closedFocusRevision=0;
++let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRevision=0,closedFocusRevision=0;
+ const messages:Record<string,string>={invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
+ function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
+ const client=new Client({phase:value=>{phase.value=value;},state:value=>{state.value=value;},status:value=>{status.value=value;},notice:show,render:async snapshot=>{
+@@ -34,15 +34,15 @@
+  if(usable(createButton.value??null))createButton.value!.focus();else if(usable(tab))tab.focus();else document.querySelector<HTMLElement>('.app-shell button:not(:disabled),.app-shell select:not(:disabled)')?.focus();
+ }
+ function restoreOpener(){if(usable(opener))opener.focus();else focusUI();}
+-async function choose(pane:UUID|null,focusTerminal=true){
+- const revision=++selectionRevision;autoFocus.value=focusTerminal;selected.value=pane;title.value='';
+- try{await client.select(pane);await nextTick();if(focusTerminal&&revision===selectionRevision)terminal.value?.focus();}catch(error){client.report(error);}
++async function choose(pane:UUID|null,focusTerminal=true,user=true){
++ if(user)selectionRevision++;const request=++selectionRequest;autoFocus.value=focusTerminal;selected.value=pane;title.value='';
++ try{await client.select(pane);await nextTick();if(focusTerminal&&request===selectionRequest)terminal.value?.focus();}catch(error){client.report(error);}
+ }
+ function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.focused_pane_id,false);}
+ watch(items,values=>{
+  if(selected.value&&values.some(i=>i.pane.id===selected.value))return;
+  const focus=state.value?.snapshot.focus?.pane_id;const next=values.find(i=>i.pane.id===focus)?.pane.id??values[0]?.pane.id??null;
+- void choose(next).then(()=>{if(!next)focusUI();});
++ void choose(next,true,false).then(()=>{if(!next)focusUI();});
+ });
+ watch(phase,value=>{if(value==='auth_required'&&modal.value)closeModal(false);});
+ async function login(token:string){loginBusy.value=true;notice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
+@@ -65,7 +65,7 @@
+ async function confirm(){
+  if(!modal.value||pending.value||!ready.value)return;
+  const kind=modal.value,t=target.value,revision=selectionRevision,initialFocus=focusRevision;
+- const createCwd=cwd.value,createShell=shell.value,name=label.value;let focusResult=false;
++ const createCwd=cwd.value,createShell=shell.value,name=label.value;let focusResult:UUID|null=null,completed=false;
+  pending.value=true;notice.value='';
+  try{
+   if(kind!=='create'&&(!t||!currentTarget(t,kind)))throw new OperationError('not_found');
+@@ -85,15 +85,16 @@
+    }
+    const result=await client.edit(edit);if('pane_id' in result)pane=result.pane_id;
+   }
+-  const wasOpen=modal.value===kind;
++  completed=true;const wasOpen=modal.value===kind;
+   if(wasOpen)closeModal(false);
+-  if(pane&&revision===selectionRevision&&ready.value){await choose(pane);focusResult=true;}
++  if(pane&&revision===selectionRevision&&ready.value){autoFocus.value=true;if(selected.value!==pane)await choose(pane,true,false);focusResult=pane;}
+   else if(!wasOpen)notice.value='操作が完了しました。一覧を更新しました。';
+  }catch(error){client.report(error);}
+  finally{
+   pending.value=false;await nextTick();
+   if(modal.value===null){
+-   if(focusResult)terminal.value?.focus();
++   if(focusResult&&selected.value===focusResult&&revision===selectionRevision)terminal.value?.focus();
++   else if(completed&&(kind==='close_tab'||kind==='close_pane'||kind==='delete')&&revision===selectionRevision&&ready.value&&focusRevision===closedFocusRevision){if(selected.value)terminal.value?.focus();else focusUI();}
+    else if(revision===selectionRevision&&(focusRevision===initialFocus||focusRevision===closedFocusRevision))restoreOpener();
+    else if(!selected.value&&document.activeElement===document.body)focusUI();
+   }
+@@ -105,7 +106,7 @@
+  const anchor=delta<0?c.workspace.tabs[index-1]!.id:c.workspace.tabs[index+2]?.id??null;
+  pending.value=true;notice.value='';try{await client.edit({op:'move_tab',tab_id:c.tab.id,before_id:anchor});}catch(error){client.report(error);}finally{pending.value=false;}
+ }
+-async function start(){if(!selected.value||pending.value)return;pending.value=true;try{await client.startPane(selected.value);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();terminal.value?.focus();}}
++async function start(){if(!selected.value||pending.value)return;const pane=selected.value,revision=selectionRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&ready.value)terminal.value?.focus();}}
+ function input(bytes:Uint8Array){try{client.input(bytes);}catch(error){client.report(error);}}
+ function resize(cols:number,rows:number,w:number,h:number){void client.resize(cols,rows,w,h).catch(error=>client.report(error));}
+ const focusChanged=()=>{focusRevision++;};

@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:2447857) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:211:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+  1) tests/browser.spec.ts:211:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('tab', { selected: true })
+    Expected: "tab-805e24d2-4878-4822-8347-3f30f99c2aa7"
+    Received: "tab-12be01d2-f29c-48e7-915e-6ce58ddd03cb"
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('tab', { selected: true }) with timeout 8000ms
+      - waiting for getByRole('tab', { selected: true })
+        20 × locator resolved to <button role="tab" tabindex="0" type="button" aria-selected="true" id="tab-12be01d2-f29c-48e7-915e-6ce58ddd03cb" aria-controls="panel-12be01d2-f29c-48e7-915e-6ce58ddd03cb">…</button>
+           - unexpected value "tab-12be01d2-f29c-48e7-915e-6ce58ddd03cb"
+
+
+      217 |  await page.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toBeFocused();await page.keyboard.press('Home');
+      218 |  const inactive=page.locator(`#tab-${original}`);await expect(inactive).toBeFocused();await expect(inactive).toHaveAttribute('aria-selected','false');
+    > 219 |  release();await expect(page.getByRole('button',{name:'＋ タブ追加',exact:true})).toBeEnabled();await expect(page.getByRole('tab',{selected:true})).toHaveAttribute('id',selectedId!);await expect(inactive).toBeFocused();expect(posts).toBe(1);
+          |                                                                                                                                                ^
+      220 | });
+      221 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:219:144
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-a-delayed-add-resu-fd83c--closing-the-pending-dialog/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-a-delayed-add-resu-fd83c--closing-the-pending-dialog/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:211:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog 

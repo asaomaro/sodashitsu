@@ -1,0 +1,13 @@
+--- a/web/src/App.vue
++++ b/web/src/App.vue
+@@ -37,6 +37,10 @@
+ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
+  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest;autoFocus.value=focusTerminal;selected.value=pane;title.value='';
+  try{await client.select(pane);await nextTick();if(focusTerminal&&request===selectionRequest)terminal.value?.focus();}catch(error){
++  if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){
++   const candidates=items.value.filter(item=>item.pane.id!==pane),next=recover?(candidates.find(item=>item.pane.id===previous)??candidates[0])?.pane.id??null:null;
++   await choose(next,focusTerminal,false,false);
++  }
+   client.report(error);
+  }
+ }

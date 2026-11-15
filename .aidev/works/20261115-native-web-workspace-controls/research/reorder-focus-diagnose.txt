@@ -1,0 +1,51 @@
+
+Running 1 test using 1 worker
+
+(node:2398999) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes
+tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes
+ISOLATED_FOCUS {
+  events: [
+    '<button class="quiet">タブを前へ</button>',
+    '<button id="tab-22888dc1-ae51-4d0a-a9d9-9bed320f316c" type="button" role="tab" aria-selected="true" aria-controls="panel-22888dc1-ae51-4d0a-a9d9-9bed320f316c" tabindex="0"><span>調査タブ</span><small>1端末</small></button>'
+  ],
+  active: '<body><div id="app" data-v-app=""><div class="app-shell"><header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" data-phase="ready" role="status">接続済み</span><button class='
+}
+
+  1) tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes ───
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('tab', { selected: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('tab', { selected: true }) with timeout 8000ms
+      - waiting for getByRole('tab', { selected: true })
+        20 × locator resolved to <button role="tab" tabindex="0" type="button" aria-selected="true" id="tab-22888dc1-ae51-4d0a-a9d9-9bed320f316c" aria-controls="panel-22888dc1-ae51-4d0a-a9d9-9bed320f316c">…</button>
+           - unexpected value "inactive"
+
+
+      181 |  await page.getByRole('button',{name:'タブ名を変更',exact:true}).click();await expect(page.getByLabel('新しい名前')).toBeFocused();await page.getByLabel('新しい名前').fill('調査タブ');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByRole('tab',{selected:true})).toContainText('調査タブ');
+      182 |  await page.evaluate(()=>{Reflect.set(window,'__isolatedFocus',[]);document.addEventListener('focusin',event=>{(Reflect.get(window,'__isolatedFocus') as string[]).push((event.target as HTMLElement).outerHTML.slice(0,300));},true);});
+    > 183 |  await page.getByRole('button',{name:'タブを前へ',exact:true}).click();await expect(page.getByRole('tab').first()).toContainText('調査タブ');try{await expect(page.getByRole('tab',{selected:true})).toBeFocused();}catch(error){console.log('ISOLATED_FOCUS',await page.evaluate(()=>({events:Reflect.get(window,'__isolatedFocus'),active:document.activeElement?.outerHTML.slice(0,300)})));throw error;}
+          |                                                                                                                                                                                             ^
+      184 |  await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByRole('button',{name:'作成して起動',exact:true}).click();
+      185 |  await expect(page.getByLabel('このタブのペイン（選択して表示）').locator('option')).toHaveCount(2);await expect(input(page)).toBeFocused();await command(page,"printf 'RIGHT_PANE\\n'",'RIGHT_PANE');
+      186 |  await page.getByRole('button',{name:'ペイン名を変更',exact:true}).click();await page.getByLabel('新しい名前').fill('右の端末');await page.getByRole('button',{name:'名前を保存',exact:true}).click();await expect(page.getByLabel('このタブのペイン（選択して表示）')).toContainText('右の端末');
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:183:189
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-workspace-tabs-add-c6a09-eorder-and-close-real-panes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-workspace-tabs-add-c6a09-eorder-and-close-real-panes/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:174:1 › workspace tabs add, split, name, reorder and close real panes ────

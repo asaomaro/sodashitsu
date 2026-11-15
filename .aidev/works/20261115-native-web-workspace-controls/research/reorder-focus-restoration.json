@@ -1,0 +1,27 @@
+{
+  "before": {
+    "web/src/App.vue": "6b97065a3c0ae0f50c7137d4dcb48c5fa76f08f5d951c32edc0c4acc162fc039",
+    "web/src/components/WorkspaceTabs.vue": "99d068c5ff0a465782221f4cd0137768b0be671c3811d7a9ab3b76f84f755c90",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "99b08dda6dd6b65d2f049a98ca31a7d7b4ae238118d07321156b9fa9354f177c",
+    "web/dist/assets/app.js": "358fd5abc64c37c35e962f2ed8d4591884347dacaea4081eddb64eaee13ab36b"
+  },
+  "cases": [
+    {
+      "case": "reorder-owner",
+      "exit": 1
+    },
+    {
+      "case": "reorder-keyed",
+      "exit": 1
+    }
+  ],
+  "exact_restored": true,
+  "restored": {
+    "web/src/App.vue": "6b97065a3c0ae0f50c7137d4dcb48c5fa76f08f5d951c32edc0c4acc162fc039",
+    "web/src/components/WorkspaceTabs.vue": "99d068c5ff0a465782221f4cd0137768b0be671c3811d7a9ab3b76f84f755c90",
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "99b08dda6dd6b65d2f049a98ca31a7d7b4ae238118d07321156b9fa9354f177c",
+    "web/dist/assets/app.js": "358fd5abc64c37c35e962f2ed8d4591884347dacaea4081eddb64eaee13ab36b"
+  }
+}

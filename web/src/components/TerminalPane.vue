@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
 import type { Snapshot } from '../protocol';
-const props=defineProps<{enabled:boolean;blocked:boolean}>();
+const props=defineProps<{enabled:boolean;blocked:boolean;autoFocus?:boolean}>();
 const emit=defineEmits<{input:[Uint8Array];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
@@ -34,7 +34,7 @@ function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
 async function apply(value:Snapshot){
   if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
   const first=snapshot===null;snapshot=value;await display.apply(value);
-  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=0;}scheduleFit();if(props.enabled)focus();}
+  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=0;}scheduleFit();if(props.enabled&&props.autoFocus!==false)focus();}
 }
 function focus(){if(painted.value&&!props.blocked)term?.focus();}
 function selectAll(){if(!painted.value)return;term?.selectAll();focus();}
