@@ -44,3 +44,15 @@ D13の正対照を繰り返すと、長いshell commandで後半が欠けた。�
 
 ## D15: 公開操作にも初回paint readyを一貫適用
 T4 R2の1件を修正。paintの前に全選択button→公開focus経由でtextareaへ入り、入力を破棄できた。readyをcomponentから公開しbuttonを無効化、focus/selectAll自身もpaint済み条件で制御する。9番のbrowser試験はserverのcommit以降を順序通り保留して、busy中のdisabled/非focus/PTY非送信→release後のfocus/通常入力を確認する。最初のnegativeはauto-waitでACK期限を越え、切断後の要素消失を拾ったため無効（ineffective-browser-public-ready.txt）と判断。disabledの**その時点の値**を即時assertへ訂正し、target通りexpected true/received falseで失敗することを確認。source/assets exact SHA復元→Vue/Rust再build positive3.2秒成功。taskcheck上限2回の規約に従って3回目は行わず、修正の再点検をcross R2と最後のfresh reviewへ渡す。
+
+## D16: test承認と残るworkflow gate
+実runtime受入AC1〜4/I1〜5、151unique試験とcommitted外部16入口をtest工程で確認し承認する。AC5の独立最終review/local deliver記録はreview/deliver工程で完了させるため、requirementsのAC5だけ未checkに残す。T4実装checkboxはcodingの完了、親T6全体の受入とは別。config exact復元/external clean/frozen HEAD一致も確認。途中push無しは継続する。
+
+## D17: 最終review R1の列幅指摘をproducer/consumer両側で閉じる
+frontendはwidth2の直後のwidth0と、width0の直前のwidth2を必須にし、不正rowをcommit/paint/ACKしない。4つの不正layout unitとbrowserの破損row/ACK禁止を追加。rootがowned view.rsのwidth（WIDE_CHAR_SPACERのみ0、LEADING spacerは1）とkernelのECH/DCH/ICH/ELを一次確認したところ、通常の片側編集でraw gridに半端なwide flagが残る。実Rust試験でも[14,5,...]を再現したため、受信側の拒否だけでは通常VTを壊す。RenderCacheの現在のsemantic projectionで完全でないglyphの半分を空白1columnとして公開する。raw parser/grid/diagnosticsは変更せず、kernelのVT規則やCell16byte layoutも変更しない。これはrendererや旧Node挙動に依存しない現在のcolumn契約で、旧互換/profile補正ではない。計測passと生成passで同じ判定を使いcopied payloadを正確にchargeする。通常wide-wrapと6種の片側編集を検証し、実browserも端末の部分消去後に継続できることを確認する。
+
+## D18: 外部worktreeとのtarget共有をやめ、配信asset一致を検証する
+c2c7190の外部smoke後、rootへ戻ってVue変更をbuildしてもcargoが0.08秒で古いbinaryを返し、positive browserが旧JSで動いた。soda.dはinclude_bytes依存だけexternal web/distを指していた。server packageのrelease生成物だけcargo cleanで再生成し、root include依存へ戻した。以後external smokeはexternal専用targetを使いroot targetを共有しない。各browser fixtureは起動時に実HTTP /assets/app.jsのbytesとそのworktreeのweb/distを比較し、不一致で即時失敗させる。変更済sourceの試験を古いbundleで代用しないための検査。既存c2の外部16入口はexternal自身のcommitを試しており有効だが、今回の修正headでも専用targetで再検証する。
+
+## D19: R1修正の独立点検と工程記録
+既存T2/crossの2round上限を増やさずfrontend修正はfresh final R2へ渡す。producer側の追加差分はT1の実targetで、T1 R2枠が残るため重要taskcheckを実施する。今回のcoding差し戻しcycleのunplanned lookupはCargo depfileのcache原因とowned kernelのwide編集の2回（前coding cycleの4とは別に記録）。Rootがfrontend/producer修正をそれぞれ別々に外し、unit/browser負対照→exact source/assets復元→最新Vue/Rust再build/asset一致確認→正対照を行う。

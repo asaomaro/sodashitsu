@@ -47,3 +47,5 @@ pnpm --dir web test
 ```
 
 Vueを変更したときは`web/dist`の固定HTML/JS/CSSも再ビルドしてコミットする。`cargo build`は追跡済みのcompiled assetsを埋め込み、Nodeを呼び出さない。ブラウザE2Eは専用の一時ディレクトリ・状態・port・ブラウザで実行する。実利用中のサーバや資格情報は使用しない。ライセンスは`/licenses/web.txt`から取得できる。
+
+複数のworktreeで検証するときは、`CARGO_TARGET_DIR`をworktreeごとに分ける。ブラウザ試験の起動時には、実際に配信するJavaScriptとそのworktreeの`web/dist`のbytes一致も検査する。

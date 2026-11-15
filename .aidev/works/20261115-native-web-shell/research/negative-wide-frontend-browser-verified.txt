@@ -1,0 +1,56 @@
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 22 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css    9.82 kB │ gzip:   2.86 kB
+dist/assets/app.js   441.49 kB │ gzip: 124.90 kB
+
+✓ built in 301ms
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 8.85s
+
+Running 1 test using 1 worker
+
+(node:2143891) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:165:1 › malformed native wide-cell layout closes without rendering or ACK
+  1) tests/browser.spec.ts:165:1 › malformed native wide-cell layout closes without rendering or ACK 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('status')
+    Expected: "更新エラー"
+    Received: "接続済み"
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('status') with timeout 8000ms
+      - waiting for getByRole('status')
+        20 × locator resolved to <span role="status" class="connection" data-phase="ready">接続済み</span>
+           - unexpected value "接続済み"
+
+
+      168 |   const frame=JSON.parse(String(message));if(corrupt&&frame.event==='terminal_rows'&&frame.rows.length){corrupt=false;affected=frame.sequence;const row=frame.rows[0],cols=row.cells.length;row.text='界X'+' '.repeat(cols-2);row.cells=Array(cols).fill(5);row.cells[0]=14;row.wrapped=false;route.send(JSON.stringify(frame));}else route.send(message);
+      169 |  });});
+    > 170 |  await login(page,soda);await create(page,soda);corrupt=true;await input(page).press('b');await expect(page.getByRole('status')).toHaveText('更新エラー');expect(affected).not.toBeNull();
+          |                                                                                                                                  ^
+      171 |  expect(wire.sent.some(frame=>frame.method==='pane_ack'&&(frame.params as {sequence:string}).sequence===affected)).toBe(false);
+      172 | });
+      173 |
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:170:130
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-malformed-native-w-4030c-es-without-rendering-or-ACK/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-malformed-native-w-4030c-es-without-rendering-or-ACK/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:165:1 › malformed native wide-cell layout closes without rendering or ACK 

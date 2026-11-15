@@ -340,3 +340,34 @@ fn current_host_palette_and_admission_limits_follow_the_same_query_context_and_c
         assert_eq!(terminal.validate_resize(cols, rows).is_ok(), expected);
     }
 }
+
+#[test]
+fn partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs() {
+    for operation in [
+        b"\x1b[2G\x1b[X".as_slice(),
+        b"\x1b[1G\x1b[X",
+        b"\x1b[2G\x1b[P",
+        b"\x1b[2G\x1b[@",
+        b"\x1b[2G\x1b[K",
+        b"\x1b[1G\x1b[1K",
+    ] {
+        let mut session = live();
+        session.feed("界X".as_bytes()).unwrap();
+        let mut cache = RenderCache::default();
+        let before = cache.capture(&session).unwrap();
+        session.feed(operation).unwrap();
+        let after = cache.capture(&session).unwrap();
+        let row = &after.normal.lines[after.normal.history];
+        assert!(
+            row.cells.iter().all(|cell| cell & 3 == 1),
+            "{operation:?}: {:?}",
+            row.cells
+        );
+        assert!(!row.text.contains('界'));
+        assert!(
+            before.normal.lines[before.normal.history]
+                .text
+                .starts_with("界X")
+        );
+    }
+}

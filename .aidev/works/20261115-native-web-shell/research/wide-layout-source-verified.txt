@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:2125273) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:100:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[2/2] tests/browser.spec.ts:163:1 › malformed native wide-cell layout closes without rendering or ACK
+  2 passed (8.7s)

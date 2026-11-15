@@ -1,0 +1,156 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.84s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-terminal/edd8165acafbc5e9/out/sodashitsu_terminal-edd8165acafbc5e9)
+
+running 4 tests
+test tests::event_byte_and_count_caps_are_sticky ... ok
+test tests::replica_native_events_never_enter_or_overflow_the_response_queue ... ok
+test tests::budgets_preserve_grid_and_parser_state ... ok
+test live::tests::continuous_input_exceeds_finite_budgets_without_retaining_journal ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.13s
+
+     Running tests/live.rs (target/debug/build/sodashitsu-terminal/4c0e31c2d7069a34/out/live-4c0e31c2d7069a34)
+
+running 6 tests
+test synchronized_updates_flush_at_owner_deadline_even_without_another_byte ... ok
+test unbounded_combining_content_is_rejected_and_poison_is_sticky_for_all_roles ... ok
+test response_overflow_is_partial_poisoned_and_requires_explicit_reset ... ok
+test invalid_utf8_recovers_without_resetting_the_stream_parser ... ok
+test admission_resize_context_and_replica_keep_their_native_budgets ... ok
+test raw_utf8_vt_and_metadata_are_invariant_across_every_byte_split ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/native_engine.rs (target/debug/build/sodashitsu-terminal/1d0a997e184d5f90/out/native_engine-1d0a997e184d5f90)
+
+running 7 tests
+test c0_newlines_follow_lnm_while_index_keeps_the_column ... ok
+test color_queries_use_real_base_override_and_reset_without_invalid_black_fallback ... ok
+test palette_changes_notify_subscribed_owners_and_ris_keeps_only_host_context ... ok
+test native_device_status_modes_and_status_strings_read_actual_state ... ok
+test utf8_c1_is_not_reprocessed_and_soft_reset_preserves_screen_hints_and_coordinates ... ok
+test erase_above_includes_first_row_when_cursor_is_on_second_row ... ok
+test real_pixel_metrics_use_wide_arithmetic_and_resize_tracks_geometry ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/native_metadata.rs (target/debug/build/sodashitsu-terminal/d9617c295846021b/out/native_metadata-d9617c295846021b)
+
+running 6 tests
+test file_uri_hints_preserve_authority_and_reject_invalid_or_normalized_away_values ... ok
+test native_absolute_path_keeps_spaces_without_js_trim_or_filesystem_access ... ok
+test progress_domain_is_strict_and_indeterminate_is_distinct_from_percent ... ok
+test title_stack_is_bounded_and_extra_pops_do_not_change_the_oldest_kept_value ... ok
+test metadata_is_immutable_and_invalid_updates_preserve_previous_valid_values ... ok
+test pending_strings_context_and_unread_replies_restore_without_duplicates ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native_parser.rs (target/debug/build/sodashitsu-terminal/f9162d587c5db398/out/native_parser-f9162d587c5db398)
+
+running 4 tests
+test native_parameters_saturate_without_wrap_and_normal_attributes_are_available ... ok
+test bounded_ascii_status_keys_and_split_unicode_use_the_native_path ... ok
+test strings_commit_only_at_complete_terminators_and_cancel_recovers ... ok
+test byte_and_field_overflow_discard_whole_osc_and_next_control_recovers ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native_width.rs (target/debug/build/sodashitsu-terminal/c46411d94fb1dc3f/out/native_width-c46411d94fb1dc3f)
+
+running 3 tests
+test standard_unicode_combining_wide_and_current_emoji ... ok
+test admission_rejections_leave_state_and_accounting_unchanged ... ok
+test split_input_and_resize_checkpoint_preserve_both_buffers ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/render.rs (target/debug/build/sodashitsu-terminal/569f7c4fce50ff0f/out/render-569f7c4fce50ff0f)
+
+running 10 tests
+test current_host_palette_and_admission_limits_follow_the_same_query_context_and_config ... ok
+test native_cursor_input_modes_and_display_hints_are_complete_current_values ... ok
+test partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs ... ok
+test observation_admission_is_independent_of_terminal_health_and_query_ownership ... ok
+test global_budget_survives_cache_drop_until_last_snapshot_and_is_reusable_after_drop ... ok
+test unchanged_rows_share_arcs_palette_metadata_and_cursor_do_not_recopy_cells ... ok
+test styles_are_semantic_and_links_are_shared_per_span_not_per_cell ... ok
+test snapshot_does_not_reset_pending_utf8_rep_or_synchronized_input ... ok
+test current_rows_cover_utf8_history_alt_resize_scroll_and_reset_without_a_journal ... ok
+test cache_is_bounded_by_current_rows_and_does_not_retain_scrolled_output ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/response_role.rs (target/debug/build/sodashitsu-terminal/215427382d1d916e/out/response_role-215427382d1d916e)
+
+running 5 tests
+test replica_still_enforces_finite_admission_budgets ... ok
+test constructors_keep_owner_default ... ok
+test role_survives_partial_parser_checkpoint_context_notify_resize_and_reset ... ok
+test native_input_state_matches_across_owner_replica_and_split_checkpoint ... ok
+test replicas_suppress_all_query_families_without_response_poison ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/session.rs (target/debug/build/sodashitsu-terminal/ed225e20c86cf2ac/out/session-ed225e20c86cf2ac)
+
+running 7 tests
+test all_configuration_limits_are_checked ... ok
+test effective_dimensions_are_checked_before_allocation_and_resize ... ok
+test native_attributes_and_links_survive_partial_checkpoint_without_style_coercion ... ok
+test projection_rejects_shared_link_amplification_without_changing_state ... ok
+test real_query_overflow_requires_reset_and_never_opens_host_services ... ok
+test checkpoint_is_immutable_and_replays_both_buffers_history_and_pending_parser ... ok
+test restore_drains_replay_replies_and_reinstates_only_pending_responses ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sodashitsu_terminal
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ vue-tsc --noEmit && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 22 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css    9.82 kB │ gzip:   2.86 kB
+dist/assets/app.js   441.60 kB │ gzip: 124.94 kB
+
+✓ built in 486ms
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  4 passed (4)
+      Tests  67 passed (67)
+   Start at  22:15:24
+   Duration  318ms (transform 61%, tests 24%, import 12%, worker 3%)
+
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 10.40s
+
+Running 10 tests using 1 worker
+
+(node:2148820) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests/browser.spec.ts:37:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/10] tests/browser.spec.ts:63:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/10] tests/browser.spec.ts:75:1 › network reconnect gets a new connection and never replays an old input batch
+[4/10] tests/browser.spec.ts:84:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/10] tests/browser.spec.ts:93:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/10] tests/browser.spec.ts:100:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/10] tests/browser.spec.ts:139:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/10] tests/browser.spec.ts:146:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/10] tests/browser.spec.ts:156:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/10] tests/browser.spec.ts:165:1 › malformed native wide-cell layout closes without rendering or ACK
+  10 passed (43.6s)

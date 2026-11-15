@@ -35,3 +35,7 @@ Native palette/limitsのdrift、raw input chunk/queue/accepted結果不明、con
       点検: 当初test/docのみで単独省略予定だったが、実browserで削除後focusのproduction不具合が見つかったためT4 taskcheckも実施する。隔離serverとbrowser側DOM/screenshot/frames・実PTY結果で検証。callback/IME二重/キー漏れ、色/幅/scroll/選択/copy/paste、作成取消/削除focus、disconnect/別tab/auth/limit/unknownと通常restart、狭幅。全consumer static/release/committed外部smokeはtest工程、fresh finalはreview工程で実施し、未検証を完了扱いしない
 
 T4実装完了: frontend63/実browser9成功、Rust default53+auth17とworkspace静的検査成功。T4 R2指摘は修正しcross R2再点検0件。外部committed smokeはtest工程、fresh finalはreview工程で承認前に実施する。
+
+最終review R1差し戻し: T2のwide/continuation列対応を補強し、unit正負と実browser不正frame ACK禁止/通常wide-wrapで検証する。taskcheck/crossは各2回上限済みのため、修正の独立再点検はfresh final R2で実施する。
+
+最終R1修正実装: frontend67/実browser10/terminal52/server70成功、source/配信asset一致とfrontend/producer別の負対照・exact復元を確認。producer追加差分T1 R2は0件。再test/最新commit外部smoke→fresh final R2へ進む。

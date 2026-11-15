@@ -197,6 +197,8 @@ function row(value:unknown,cols:number):Row {
   const result=o as unknown as Row;
   for(const cell of cells(result)) {
     if(cell.width===0&&cell.text!==''||cell.width!==0&&cell.text===''||cell.column+cell.width>cols)fail();
+    if(cell.width===2&&((result.cells[cell.column+1]??3)&3)!==0)fail();
+    if(cell.width===0&&(cell.column===0||(result.cells[cell.column-1]!&3)!==2))fail();
     if(/[\x00-\x08\x0a-\x1f\x7f-\x9f]/u.test(cell.text))fail();
   }
   return result;

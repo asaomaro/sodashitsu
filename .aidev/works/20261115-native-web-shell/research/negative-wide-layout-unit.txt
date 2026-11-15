@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (33 tests | 4 failed | 29 skipped) 15ms
+   ❯ current native transaction (31)
+     × rejects wide without continuation 8ms
+     × rejects orphan continuation at start 3ms
+     × rejects orphan continuation at end 1ms
+     × rejects double orphan continuation 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > current native transaction > rejects wide without continuation
+ FAIL  tests/protocol.test.ts > current native transaction > rejects orphan continuation at start
+ FAIL  tests/protocol.test.ts > current native transaction > rejects orphan continuation at end
+ FAIL  tests/protocol.test.ts > current native transaction > rejects double orphan continuation
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/protocol.test.ts:50:57
+     48|     ['missing initial style',(m:TerminalModel)=>{apply(m,header());app…
+     49|     ['reused key with different column count',(m:TerminalModel)=>{comp…
+     50|   ])('rejects %s',(_name,run)=>expect(()=>run(model())).toThrow(Protoc…
+       |                                                         ^
+     51|   it('bounds cumulative transaction bytes even with valid small frames…
+     52|     const m=model();const h=decode(header()) as Begin;m.apply(h,16*102…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+
+ Test Files  1 failed | 3 skipped (4)
+      Tests  4 failed | 63 skipped (67)
+   Start at  22:02:30
+   Duration  274ms (transform 76%, import 17%, worker 3%, tests 3%)
+

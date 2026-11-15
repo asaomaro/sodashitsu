@@ -41,6 +41,10 @@ describe('current native transaction',()=>{
     ['expired transaction',(m:TerminalModel)=>{apply(m,header());apply(m,rows(),5001);}],
     ['UTF8 split',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'界 ',cells:[9,9]}]));}],
     ['control injection',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'\x1ba'}]));}],
+    ['wide without continuation',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'界X',cells:[14,5]}]));}],
+    ['orphan continuation at start',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'X',cells:[0,5]}]));}],
+    ['orphan continuation at end',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'X',cells:[5,0]}]));}],
+    ['double orphan continuation',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),text:'',cells:[0,0]}]));}],
     ['missing initial style',(m:TerminalModel)=>{apply(m,header());apply(m,rows([{...nativeRow('normal'),styles:[{column:1,style,hyperlink:null}]}]));}],
     ['reused key with different column count',(m:TerminalModel)=>{complete(m);const next=header('2','1');next.cols=3;apply(m,next);apply(m,commit('2'));}],
   ])('rejects %s',(_name,run)=>expect(()=>run(model())).toThrow(ProtocolError));

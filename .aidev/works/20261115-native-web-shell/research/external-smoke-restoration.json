@@ -1,0 +1,12 @@
+{
+  "external_worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "committed_head": "c2c71908e7702472dfd8a38ef2b4f28e54ceea09",
+  "external_tracked_and_untracked_clean": true,
+  "commands": 16,
+  "exit": 0,
+  "config_exact_restored": true,
+  "sha256_before": "dbf8d1a0f1b1404fc6677840ee00f15fa34b793d748ccd86f4724341df87b71f",
+  "sha256_after": "dbf8d1a0f1b1404fc6677840ee00f15fa34b793d748ccd86f4724341df87b71f",
+  "shared_target": "/workspaces/sodashiitsu-rust/target",
+  "pnpm_install": "offline frozen-lockfile ignore-scripts reused76 downloaded0"
+}

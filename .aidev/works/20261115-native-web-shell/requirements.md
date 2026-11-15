@@ -29,18 +29,18 @@ Vueのcurrent client/基本画面とRustからの配信。ログイン/ログア
 Vue維持。Nodeはfrontendのbuild/test toolと通常JS拡張のみに使用し、製品backendはRust。元repo/frozen source/稼働環境/実state/credentialsは変更せず、隔離port/state/fixture browserで検証する。current contractへproducerとconsumerを直接更新する。実装は数十file以内のslice、root実装/一次照合、重要taskcheck/cross/fresh final/local task commits、途中pushなし。UIの規範/現行render APIをresearchしてからdesignを確定する。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: release Rust server URLからVue画面を開き、current token login/session復帰/logout・失効を実browserで確認。画面にNode backendや旧版移行経路を必要としない。
-- [ ] AC2: 実workspace/paneの作成/選択/削除、停止/明示start新run、通常server restart後の同UUID/not_runningを画面操作と保存結果で確認する。
-- [ ] AC3: 実PTYの手製Unicode/SGR/履歴/alt/cursor/input modes、連続snapshot/差分/ACK、キー/IME/テキストpaste/copy/resizeの結果をbrowser DOM/画面と実process側の両方で確認する。
-- [ ] AC4: 切断→新connectionで再接続snapshot、旧入力不再送、失効/不正shape/容量/failed/exitを明示し、別tab/clientのPTYや有効接続を壊さない。
+- [x] AC1: release Rust server URLからVue画面を開き、current token login/session復帰/logout・失効を実browserで確認。画面にNode backendや旧版移行経路を必要としない。
+- [x] AC2: 実workspace/paneの作成/選択/削除、停止/明示start新run、通常server restart後の同UUID/not_runningを画面操作と保存結果で確認する。
+- [x] AC3: 実PTYの手製Unicode/SGR/履歴/alt/cursor/input modes、連続snapshot/差分/ACK、キー/IME/テキストpaste/copy/resizeの結果をbrowser DOM/画面と実process側の両方で確認する。
+- [x] AC4: 切断→新connectionで再接続snapshot、旧入力不再送、失効/不正shape/容量/failed/exitを明示し、別tab/clientのPTYや有効接続を壊さない。
 - [ ] AC5: scoped/static/必要な正負対照/browser E2E/release+committed外部smoke/独立review/docs/local commitを記録。画像等の未受入featureを親計画に残しT6全体完了を主張しない。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1: ログインは送信ボタン/Enter、新規workspaceと削除確認は専用ボタンで開く。閉じる/取り消し/Escapeは未送信入力を確定せず元画面へ戻る。処理中のaccepted操作は成功/失敗を観測する。
-- [ ] AC-I2: 作成/削除/停止/startは明示操作で確定し、取り消しではserver状態を変更しない。切断/失効中は送信できず失敗理由が分かる。
-- [ ] AC-I3: Tab/Shift+Tab/Enter/Escape等でログイン→workspace選択→作成/取消→端末へフォーカスを移す操作が完結し、scrollback/テキストcopy/pasteの操作を妨げない。
-- [ ] AC-I4: ダイアログを開くと適切な入力/安全な操作へfocusし、閉じると起点へ戻る。ログイン後とworkspace選択後は選択した端末へ移る。削除後は残った選択対象か新規作成操作へ移る。
-- [ ] AC-I5: UIの入力/ダイアログのキーをPTYへ漏らさず、端末にfocusがある時だけ端末入力を送る。IME composition、browser shortcut、scrollback選択/copyを保持し、狭幅でも操作が隠れない。
+- [x] AC-I1: ログインは送信ボタン/Enter、新規workspaceと削除確認は専用ボタンで開く。閉じる/取り消し/Escapeは未送信入力を確定せず元画面へ戻る。処理中のaccepted操作は成功/失敗を観測する。
+- [x] AC-I2: 作成/削除/停止/startは明示操作で確定し、取り消しではserver状態を変更しない。切断/失効中は送信できず失敗理由が分かる。
+- [x] AC-I3: Tab/Shift+Tab/Enter/Escape等でログイン→workspace選択→作成/取消→端末へフォーカスを移す操作が完結し、scrollback/テキストcopy/pasteの操作を妨げない。
+- [x] AC-I4: ダイアログを開くと適切な入力/安全な操作へfocusし、閉じると起点へ戻る。ログイン後とworkspace選択後は選択した端末へ移る。削除後は残った選択対象か新規作成操作へ移る。
+- [x] AC-I5: UIの入力/ダイアログのキーをPTYへ漏らさず、端末にfocusがある時だけ端末入力を送る。IME composition、browser shortcut、scrollback選択/copyを保持し、狭幅でも操作が隠れない。
 
 ## 未確定事項 / 調査へ送る事項
 current semantic rowsのVue renderer/選択・IME・input-mode対応、既存UI資産の再利用範囲、frontend package/build/配信/埋込み、CSP/asset path、WAI-ARIAや既存terminalの相互作用、browser実観測の道具。rootが現物/一次資料を確認してresearch/designで確定する。人間判断が必要な事案は現時点なし。

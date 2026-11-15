@@ -1,0 +1,22 @@
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.10s
+     Running tests/render.rs (target/debug/build/sodashitsu-terminal/569f7c4fce50ff0f/out/render-569f7c4fce50ff0f)
+
+running 1 test
+test partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs ... FAILED
+
+failures:
+
+---- partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs stdout ----
+
+thread 'partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs' (2133327) panicked at crates/terminal/tests/render.rs:361:9:
+[27, 91, 50, 71, 27, 91, 88]: [14, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test render`

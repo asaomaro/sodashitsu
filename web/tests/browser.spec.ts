@@ -17,6 +17,7 @@ const test=base.extend<{soda:Harness}>({soda:async({},use)=>{
   // Tokens never enter a URL, trace, screenshot text, console, or failed assertion.
   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
   soda.url=await ready;
+  const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
 }});
@@ -112,6 +113,8 @@ while True:
  if data==b'a': out('\\x1b[?1049hALT_VISIBLE')
  elif data==b'n': out('\\x1b[?1049lNORMAL_RETURNED')
  elif data==b'k': out('\\x1b[>31uKITTY_READY')
+ elif data==b'w': out('\\r\\n'+'W'*(os.get_terminal_size(1).columns-1)+'界Z\\r\\nWIDE_EDGE_READY')
+ elif data==b'c': out('\\r\\n界X\\x1b[2G\\x1b[X\\r\\nCLIPPED_WIDE_READY')
  elif data==b'm': out('\\x1b[?1003h\\x1b[?1006hMOUSE_READY')
  elif data==b'h': out('\\x1b[3jHISTORY_CLEARED')
  elif data==b'q': break
@@ -124,6 +127,8 @@ while True:
  await page.locator('.xterm-screen').hover();await page.mouse.wheel(0,-1200);await expect(output(page)).toContainText('HISTORY_');
  await input(page).press('a');await expect(output(page)).toContainText('ALT_VISIBLE');expect(await output(page).innerText()).not.toContain('RAW_READY');
  await input(page).press('n');await expect(output(page)).toContainText('NORMAL_RETURNED');
+ await input(page).press('w');await expect(output(page)).toContainText('界Z');await expect(output(page)).toContainText('WIDE_EDGE_READY');
+ await input(page).press('c');await expect(output(page)).toContainText('CLIPPED_WIDE_READY');await expect(page.getByRole('status')).toHaveText('接続済み');
  await input(page).press('m');await expect(output(page)).toContainText('MOUSE_READY');const screen=await page.locator('.xterm-screen').boundingBox();await page.mouse.click(screen!.x+50,screen!.y+20);
  const received=async()=>{try{return (await readFile(log,'utf8')).trim().split('\n').map(line=>Buffer.from((JSON.parse(line) as {data:string}).data,'base64')).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0)).toString('utf8');}catch{return '';}};
  await expect.poll(received).toContain('\x1b[<');
@@ -154,4 +159,14 @@ test('a pending first commit keeps select-all disabled and never focuses an unpa
  await login(page,soda);await create(page,soda);hold=true;await page.locator('.workspace-group button').click();await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','true');await input(page).waitFor({state:'attached'});
  expect(await page.getByRole('button',{name:'全選択',exact:true}).isDisabled()).toBe(true);expect(await input(page).evaluate(element=>document.activeElement===element)).toBe(false);
  await page.keyboard.type('DROP_ME',{delay:5});expect(wire.bytes().toString('utf8')).not.toContain('DROP_ME');release();await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','false');await expect(input(page)).toBeFocused();await expect(page.getByRole('button',{name:'全選択',exact:true})).toBeEnabled();await command(page,"printf 'AFTER_PAINT\\n'",'AFTER_PAINT');
+});
+
+
+test('malformed native wide-cell layout closes without rendering or ACK',async({page,soda})=>{
+ const wire=frames(page);let corrupt=false,affected:string|null=null;
+ await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{
+  const frame=JSON.parse(String(message));if(corrupt&&frame.event==='terminal_rows'&&frame.rows.length){corrupt=false;affected=frame.sequence;const row=frame.rows[0],cols=row.cells.length;row.text='界X'+' '.repeat(cols-2);row.cells=Array(cols).fill(5);row.cells[0]=14;row.wrapped=false;route.send(JSON.stringify(frame));}else route.send(message);
+ });});
+ await login(page,soda);await create(page,soda);corrupt=true;await input(page).press('b');await expect(page.getByRole('status')).toHaveText('更新エラー');expect(affected).not.toBeNull();
+ expect(wire.sent.some(frame=>frame.method==='pane_ack'&&(frame.params as {sequence:string}).sequence===affected)).toBe(false);
 });

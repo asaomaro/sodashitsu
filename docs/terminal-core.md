@@ -1,6 +1,6 @@
 # Rust端末状態コア
 
-`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、current WSのsemantic描画配信へ接続済みで、Web/TUIの描画adapterは後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
+`sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、current WSのsemantic描画配信へ接続済みで、基本Vue adapterへ接続済みで、全機能UI/TUIは後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
 
 ```sh
 cargo test --locked -p sodashitsu-terminal
@@ -21,7 +21,7 @@ QueryContextは型付きPalette/Rgb、Option<Appearance>、Option<CellPixels>で
 
 Metadataはimmutable snapshotのtitle/progress/cwd。title4KiB/stack32、progress state0..4/percent0..100、cwd file URI16KiB（host保持）/現在OSのabsolute rawpath4KiBです。不正hintは前の正常値を維持し、FSを開く権限にはしません。RISはmetadata/購読/動的色を消してhost contextを保持し、Session.resetは初期context/寸法へ戻します。
 
-ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaは解析してもqueueを使わず、context/resize/checkpoint/reset後も役割を維持します。native kernelが生成した一時response Stringは破棄される場合があります。実PTY probeで唯一の応答所有者を確認し、製品serverは唯一のquery ownerとして結線し、Web/TUI描画は後続です。
+ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaは解析してもqueueを使わず、context/resize/checkpoint/reset後も役割を維持します。native kernelが生成した一時response Stringは破棄される場合があります。実PTY probeで唯一の応答所有者を確認し、製品serverは唯一のquery ownerとして結線し、基本Vue描画へ接続済みで、全機能UI/TUIは後続です。
 
 累計入力は既定4MiB/最大64MiB、操作数65536/最大1M、history最大10000。requested各辺1..4096、内部幅2以上、visible面積1M以下、cell admissionはcols*(2*rows+history)、既定2M/最大48M。拒否はstateを変えません。応答64KiB/1024件のoverflowはsticky Poisonedでresetが必要です。owned projection論理payloadは8MiB以内。実RSS上限ではありません。
 
@@ -36,3 +36,5 @@ RenderCacheはcurrent描画観測のlibraryです。両buffer/historyの行をUT
 変更のない行は内部stampでArcを再利用し、cacheは現在の両bufferの行だけを持ちます。RenderCache自体はtimer/PTY/購読を起動せず、呼び出し側が購読期間だけ所有します。既定のcopied row payloadはpane16MiB、複数cacheでRenderBudgetを共有すると全体128MiB。古いsnapshotが行を保持している間もchargeを保持し、最後のArcがdropされた時だけ枠を戻します。これはallocator/RSSの上限ではありません。観測予算の超過はObservationBudgetで、端末解析/query所有のhealthとは独立です。server ownerがcurrent WS購読期間だけcacheを所有し、同じparserからsnapshot/差分を配信します。
 
 current RenderSnapshotはhost_paletteとlimitsも持ちます。QueryContextの基準RGB/256色とConfig由来の有効grid寸法/cell/履歴上限を公開し、frontendが独立の値を推測しないようにします。動的override paletteは別に保持し、host context変更もsame_displayの比較対象です。
+
+semantic描画のcolumn契約では、width2のglyphの直後にはwidth0の継続cellを置き、孤立したwidth0を公開しません。ECH/ICH/DCH/ELなどの片側編集でraw gridに残る不完全なwide glyphの半分は、描画projectionでは空白1columnになります。raw parser状態・borrowed diagnosticsは変更しません。計測pass/生成passの両方でこの現在のcolumn表現を使い、変更行のcacheとcopied payload予算を維持します。現在のVue adapterは[ブラウザ画面](web.md)を参照してください。

@@ -21,6 +21,23 @@ use std::{
 };
 
 pub const PANE_BYTES: usize = 16 * 1024 * 1024;
+
+// Cell edits can leave only one half of a wide glyph in the native grid.
+// Semantic display rows expose complete glyphs; an incomplete half is a blank
+// column. This is independent of any renderer and leaves diagnostics unchanged.
+fn incomplete_wide(buffer: BufferView<'_>, line: i32, column: usize, width: u8) -> bool {
+    match width {
+        2 => buffer
+            .cell(line, column + 1)
+            .is_none_or(|cell| cell.width() != 0),
+        0 => column
+            .checked_sub(1)
+            .and_then(|x| buffer.cell(line, x))
+            .is_none_or(|cell| cell.width() != 2),
+        _ => false,
+    }
+}
+
 pub const SERVER_BYTES: usize = 128 * 1024 * 1024;
 
 /// Budget covers copied row payload and owned row structs, not allocator RSS.
@@ -482,8 +499,12 @@ impl RenderCache {
         let mut previous: Option<(Style, Option<Hyperlink>)> = None;
         for x in 0..buffer.columns() {
             let cell = buffer.cell(y, x).ok_or(Error::Dimensions)?;
-            let length = usize::from(cell.width() != 0) * cell.character().len_utf8()
-                + cell.zero_width().map(char::len_utf8).sum::<usize>();
+            let length = if incomplete_wide(buffer, y, x, cell.width()) {
+                1
+            } else {
+                usize::from(cell.width() != 0) * cell.character().len_utf8()
+                    + cell.zero_width().map(char::len_utf8).sum::<usize>()
+            };
             if length > (u16::MAX >> 2) as usize {
                 return Err(Error::ObservationBudget);
             }
@@ -518,11 +539,17 @@ impl RenderCache {
         for x in 0..buffer.columns() {
             let cell = buffer.cell(y, x).ok_or(Error::Dimensions)?;
             let start = text.len();
-            if cell.width() != 0 {
-                text.push(cell.character());
-            }
-            text.extend(cell.zero_width());
-            cells.push((((text.len() - start) as u16) << 2) | u16::from(cell.width()));
+            let width = if incomplete_wide(buffer, y, x, cell.width()) {
+                text.push(' ');
+                1
+            } else {
+                if cell.width() != 0 {
+                    text.push(cell.character());
+                }
+                text.extend(cell.zero_width());
+                cell.width()
+            };
+            cells.push((((text.len() - start) as u16) << 2) | u16::from(width));
             let current = (Style::read(cell), cell.0.hyperlink());
             if previous.as_ref() != Some(&current) {
                 styles.push(StyleSpan {

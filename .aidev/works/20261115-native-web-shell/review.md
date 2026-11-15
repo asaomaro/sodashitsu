@@ -11,3 +11,8 @@
 - cross R1: T1〜T4のproducer/consumer・transaction/ACK/epoch/accepted操作の結合はCHECK ok / FINDINGS 0。その後のkeyboard-only受入で加えたroot修正はcross R2へ渡す。
 - T4 R2: [should] 全選択→公開focusが初回paintのbusy gateを迂回し、未描画textareaへ入力できた。ready refを公開し全選択を無効化、focus/selectAll自体もpaint済みを要求する。ordered commit barrierの実browserで修正だけ戻したnegative（disabled expected true/received false）失敗→source/assets exact SHA復元→positive成功。根拠: web/src/components/TerminalPane.vue focus/selectAll、web/src/App.vue toolbar [conv:regression-negative-control]。taskcheck2回上限に達したため、この修正の独立再点検はcross R2とfresh finalで確認する。
 - cross R2: 追加input結合/paint readiness/readonly UI操作の結合とT4 R2指摘修正を独立再点検。通常の実mouse clickもbusy時はCSS gateでwidgetへ届かないことをprivate fixtureで確認。CHECK ok / FINDINGS 0。
+
+## 最終レビュー R1
+fresh context web_shell_finalが全work差分を点検。
+- [should] native列幅と継続セルの対応を検証しないため、cols2/text界X/cells[14,5]やtextX/cells[0,5]をcommit/描画/ACKできる。width2直後のwidth0継続と孤立width0を検証する。根拠: web/src/protocol.ts row [conv:-]
+- T1 R2: 最終R1の修正に伴うsemantic producerのpartial-wide空白projectionを独立点検。計測/生成pass、row stamp/cache/chargeとraw状態不変更を確認しCHECK ok / FINDINGS 0。frontend側の2行のstrict検証とこの結合はfresh final R2へ渡す。
