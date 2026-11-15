@@ -15,7 +15,7 @@ native手製Value/JSONのUnicode/標準key/escape/整数/f64と正負、input/ou
       依存: なし
       AC: AC1, AC2, AC3
       点検: 解析中のdepth/node・数値/UTF8/重複・boundedwriterのtaskcheck、native正負試験、local commit
-- [ ] T2: native production例と資料を同期する
+- [x] T2: native production例と資料を同期する
       対象: protocol/examples/native_json_smoke.rs（新規）/Cargo example宣言、scripts/smoke/.aidev/config.yml、docs/native-json.md（新規）、docs/migration/progress.md、native親tasks、現work証跡 / research A2/A6
       依存: T1
       AC: AC1, AC2, AC3, AC4

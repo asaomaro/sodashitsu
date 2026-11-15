@@ -1,0 +1,51 @@
+[
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "rg",
+      "-n",
+      "Utf16String|raw_json|json_values|ryu_js",
+      "crates/protocol/src/json.rs",
+      "crates/protocol/tests/native_json.rs",
+      "crates/protocol/examples/native_json_smoke.rs"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "rg",
+      "-n",
+      "arbitrary_precision|preserve_order",
+      ".",
+      "--glob",
+      "Cargo.toml",
+      "--glob",
+      "!third_party/**"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "fmt",
+      "--",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+]

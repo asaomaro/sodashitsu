@@ -5,7 +5,7 @@
 | 段階 | 状態 |
 |---|---|
 | N0a native domain/auth | 認証本体をnative形式へ変更、旧暗号/時刻/Cookie/比較oracleを撤去。認証24試験・外部production smoke・独立最終review通過。旧SessionFile readerもnative coreへ置換し10試験・外部auth+domain smoke・fresh final通過。N0a完了（実IO/サービス固有状態は後続） |
-| N0b native protocol/extension | binary frameはnative UUID/strict UTF8へ変更、12試験・外部3入口smoke・fresh final通過。stdout行/ログはnative UTF8/byteへ変更、35試験・外部5入口smoke・fresh final通過。JSONのUTF16/ECMAScript/旧登録adapter等は次leafで撤去。Node/native実行と権限は通常機能として維持 |
+| N0b native protocol/extension | binary frameはnative UUID/strict UTF8へ変更、12試験・外部3入口smoke・fresh final通過。stdout行/ログはnative UTF8/byteへ変更、35試験・外部5入口smoke・fresh final通過。標準Valueの有界JSON coreを追加し受入中。request/reply/controller→config等のconsumer切替と旧UTF16/ECMA/登録adapter撤去は次leaf。Node/native実行と権限は通常機能として維持 |
 | N0c native terminal/検証整理 | xterm profile/quirk/旧oracle基盤を撤去予定。compact16byte Cellを維持 |
 | N1 server/CLI起動 | native schema/auth/persist/HTTP/WSの結線が未完了 |
 | N2/N3 PTY/Vue | 実PTY/live端末/保存・再接続/Vue操作の結線が未完了 |

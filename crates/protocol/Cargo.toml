@@ -18,3 +18,7 @@ serde_json = { workspace = true, optional = true, features = ["raw_value", "floa
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[example]]
+name = "native_json_smoke"
+required-features = ["json"]
