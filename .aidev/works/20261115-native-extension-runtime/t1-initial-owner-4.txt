@@ -1,0 +1,45 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variants `Reload`, `Restart`, and `Log` are never constructed
+  --> crates/server/src/runtime/extensions.rs:26:5
+   |
+25 | pub(super) enum Operation {
+   |                 --------- variants in this enum
+26 |     Reload,
+   |     ^^^^^^
+27 |     Restart(String),
+   |     ^^^^^^^
+28 |     Log(String),
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `send` is never read
+  --> crates/server/src/runtime/extensions.rs:42:5
+   |
+40 | pub(super) struct Host {
+   |                   ---- field in this struct
+41 |     controller: Controller,
+42 |     send: mpsc::Sender<Job>,
+   |     ^^^^
+
+warning: method `call` is never used
+   --> crates/server/src/runtime/extensions.rs:206:18
+    |
+144 | impl Host {
+    | --------- method in this implementation
+...
+206 |     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+    |                  ^^^^
+
+warning: `sodashitsu-server` (lib test) generated 3 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.22s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 4 tests
+test runtime::extensions::tests::domain_snapshot_preserves_ids_and_native_fields ... ok
+test runtime::extensions::tests::stop_notification_keeps_polled_management_future_until_actual_completion ... ok
+test runtime::extensions::tests::aborted_owner_transfers_lease_until_actual_blocking_io_finishes ... ok
+test runtime::extensions::tests::empty_registry_starts_no_children_and_releases_lease_after_shutdown ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.02s
+

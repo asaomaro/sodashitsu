@@ -1,0 +1,66 @@
+   Compiling smallvec v1.16.5
+   Compiling bstr v1.13.1
+   Compiling tempfile v3.27.0
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling parking_lot_core v0.9.12
+   Compiling icu_normalizer v2.4.0
+   Compiling hyper v1.12.0
+   Compiling parking_lot v0.12.5
+   Compiling prodash v31.0.1
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling gix-error v0.5.2
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling gix-utils v0.5.2
+   Compiling gix-validate v0.13.1
+   Compiling gix-date v0.18.1
+   Compiling url v2.5.8
+   Compiling gix-hash v0.28.1
+   Compiling hyper-util v0.1.21
+   Compiling gix-path v0.14.1
+   Compiling gix-hashtable v0.18.1
+   Compiling gix-actor v0.44.1
+   Compiling gix-fs v0.24.1
+   Compiling gix-config-value v0.21.1
+   Compiling gix-object v0.66.1
+   Compiling tower-http v0.6.11
+   Compiling gix-tempfile v26.0.1
+   Compiling gix-glob v0.29.1
+   Compiling gix-lock v26.0.1
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling gix-ref v0.69.1
+   Compiling hyper-rustls v0.27.10
+   Compiling axum v0.8.9
+   Compiling reqwest v0.13.5
+   Compiling gix-config v0.62.2
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0053]: method `select` has an incompatible type for trait
+   --> crates/server/src/runtime/extensions.rs:391:48
+    |
+391 |         fn select(&self, desired: &Desired) -> std::result::Result<Executable, ControllerError> {
+    |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `PrepareError`, found `Error`
+    |
+    = note: expected signature `fn(&BlockedResolver, &Desired) -> Result<_, PrepareError>`
+               found signature `fn(&BlockedResolver, &Desired) -> Result<_, sodashitsu_extension_host::controller::Error>`
+help: change the output type to match the trait
+    |
+391 -         fn select(&self, desired: &Desired) -> std::result::Result<Executable, ControllerError> {
+391 +         fn select(&self, desired: &Desired) -> std::result::Result<Executable, PrepareError> {
+    |
+
+error[E0308]: mismatched types
+   --> crates/server/src/runtime/extensions.rs:400:13
+    |
+391 |         fn select(&self, desired: &Desired) -> std::result::Result<Executable, ControllerError> {
+    |                                                ------------------------------------------------ expected `std::result::Result<Executable, sodashitsu_extension_host::controller::Error>` because of return type
+...
+400 |             Registered.select(desired)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<Executable, Error>`, found `Result<Executable, PrepareError>`
+    |
+    = note: expected enum `Result<_, sodashitsu_extension_host::controller::Error>`
+               found enum `Result<_, PrepareError>`
+
+Some errors have detailed explanations: E0053, E0308.
+For more information about an error, try `rustc --explain E0053`.
+error: could not compile `sodashitsu-server` (lib test) due to 2 previous errors

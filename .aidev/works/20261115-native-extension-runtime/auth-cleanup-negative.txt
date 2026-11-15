@@ -1,0 +1,54 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variants `Reload`, `Restart`, and `Log` are never constructed
+  --> crates/server/src/runtime/extensions.rs:26:5
+   |
+25 | pub(super) enum Operation {
+   |                 --------- variants in this enum
+26 |     Reload,
+   |     ^^^^^^
+27 |     Restart(String),
+   |     ^^^^^^^
+28 |     Log(String),
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `send` is never read
+  --> crates/server/src/runtime/extensions.rs:42:5
+   |
+40 | pub(super) struct Host {
+   |                   ---- field in this struct
+41 |     controller: Controller,
+42 |     send: mpsc::Sender<Job>,
+   |     ^^^^
+
+warning: method `call` is never used
+   --> crates/server/src/runtime/extensions.rs:206:18
+    |
+144 | impl Host {
+    | --------- method in this implementation
+...
+206 |     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+    |                  ^^^^
+
+warning: `sodashitsu-server` (lib test) generated 3 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.89s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/82b7ef18a5207898/out/sodashitsu_server-82b7ef18a5207898)
+
+running 1 test
+
+thread 'runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease' (3047305) panicked at crates/server/src/runtime/extensions.rs:550:9:
+assertion `left == right` failed
+  left: Ready
+ right: Stopped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease ... FAILED
+
+failures:
+
+failures:
+    runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -130,6 +130,9 @@ pub(super) struct StateFiles {
     domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
 }
 impl StateFiles {
+    pub(super) fn directory(&self) -> &Path {
+        &self.lease.directory
+    }
     pub async fn open(
         path: PathBuf,
         clients: Arc<Clients>,

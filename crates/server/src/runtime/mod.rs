@@ -1,5 +1,6 @@
 //! One native owner of current state, authentication and bounded native transport.
 mod assets;
+mod extensions;
 mod http;
 mod lifecycle;
 mod panes;
@@ -86,6 +87,7 @@ struct Shared {
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
     panes: panes::Hub,
+    extensions: extensions::Host,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -160,11 +162,19 @@ impl Server {
         }
         let panes = panes::Hub::start(document, files.clone(), auth.clone(), clients.clone())?;
         let access = tls::Access::new(address, tls.as_ref());
+        let extensions = extensions::Host::start(
+            files.clone(),
+            clients.clone(),
+            auth.clone(),
+            panes.changed(),
+            &access.origin,
+        )?;
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),
             files,
             panes,
+            extensions,
             access,
         });
         let guard = ManagerGuard(clients);

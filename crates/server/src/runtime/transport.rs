@@ -154,15 +154,20 @@ pub(super) async fn run(
         }
     }
     drop(listener);
-    let drain = async {
+    // Cleanup owns Shared even when the public shutdown deadline expires.
+    let mut drain = tokio::spawn(async move {
         while let Some(result) = connections.join_next().await {
             if result.is_err() {
                 shared.clients.fault();
             }
         }
         shared.clients.drained().await;
-        shared.panes.wait_stopped().await?;
-        super::finish_auth(&shared.auth, &shared.files).await?;
+        let panes = shared.panes.wait_stopped().await;
+        let extensions = shared.extensions.wait_stopped().await;
+        let auth = super::finish_auth(&shared.auth, &shared.files).await;
+        panes?;
+        extensions?;
+        auth?;
         if slots.available_permits() != CONNECTIONS || handshakes.available_permits() != HANDSHAKES
         {
             return Err(Error::ShutdownIncomplete);
@@ -171,12 +176,9 @@ pub(super) async fn run(
             return Err(Error::Persistence);
         }
         Ok(StopReport { complete: true })
-    };
-    match tokio::time::timeout(DRAIN_TIMEOUT, drain).await {
-        Ok(result) => result,
-        Err(_) => {
-            connections.abort_all();
-            Err(Error::ShutdownIncomplete)
-        }
+    });
+    match tokio::time::timeout(DRAIN_TIMEOUT, &mut drain).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) | Err(_) => Err(Error::ShutdownIncomplete),
     }
 }

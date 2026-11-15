@@ -1873,6 +1873,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sodashitsu-domain",
+ "sodashitsu-extension-host",
  "sodashitsu-persist",
  "sodashitsu-pty",
  "sodashitsu-terminal",

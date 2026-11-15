@@ -1,0 +1,564 @@
+//! Product ownership of the read-only native extension controller.
+use super::{
+    Error, Result,
+    lifecycle::{Clients, Status},
+    storage::StateFiles,
+};
+use crate::auth::{AuthService, Secret};
+use serde_json::{Value, json};
+use sodashitsu_domain::SessionDocument;
+use sodashitsu_extension_host::controller::{
+    Controller, Options,
+    model::{Decision, Pane, SessionSnapshot, Workspace},
+};
+use std::{
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::JoinHandle,
+};
+
+type ControllerError = sodashitsu_extension_host::controller::Error;
+pub(super) enum Operation {
+    Reload,
+    Restart(String),
+    Log(String),
+}
+struct Job {
+    secret: Secret,
+    operation: Operation,
+    reply: oneshot::Sender<Result<Value>>,
+}
+#[derive(Default)]
+struct Startup {
+    ready: bool,
+    problem: Option<&'static str>,
+}
+pub(super) struct Host {
+    controller: Controller,
+    send: mpsc::Sender<Job>,
+    startup: Arc<Mutex<Startup>>,
+    join: tokio::sync::Mutex<Option<JoinHandle<Result<()>>>>,
+}
+/// This bundle outlives the worker on panic/abort, and retains the server lease.
+struct Cleanup {
+    controller: Controller,
+    clients: Arc<Clients>,
+    _files: Arc<StateFiles>,
+}
+struct Guard(Option<Cleanup>);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if let Some(cleanup) = self.0.take() {
+            cleanup.controller.stop_now();
+            cleanup.clients.fault();
+            // Forced runtime/process termination has no graceful completion guarantee.
+            tokio::spawn(async move {
+                let _ = drain(&cleanup).await;
+            });
+        }
+    }
+}
+async fn drain(cleanup: &Cleanup) -> Result<()> {
+    let report = cleanup.controller.stop().await;
+    loop {
+        let resources = cleanup.controller.resources();
+        if resources.controlled_children == 0
+            && resources.io_workers == 0
+            && resources.request_workers == 0
+            && !resources.management_busy
+            && !resources.approval_poll_busy
+            && resources.write.is_none()
+        {
+            return if report.complete && report.write.is_none() {
+                Ok(())
+            } else {
+                Err(Error::ShutdownIncomplete)
+            };
+        }
+        // An incomplete worker keeps the lease, even after the transport deadline.
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+fn snapshot(document: &SessionDocument) -> SessionSnapshot {
+    let mut result = SessionSnapshot::default();
+    for workspace in &document.snapshot().workspaces {
+        result.workspaces.push(Workspace {
+            id: workspace.id.to_string(),
+            cwd: workspace.cwd.clone(),
+            project_dir: None,
+        });
+        for tab in &workspace.tabs {
+            for pane in &tab.panes {
+                result.panes.push(Pane {
+                    id: pane.id.to_string(),
+                    workspace_id: workspace.id.to_string(),
+                    value: json!({"id":pane.id,"workspaceId":workspace.id,"tabId":tab.id,
+                        "label":pane.label,"cwd":pane.cwd,"shell":pane.shell}),
+                });
+            }
+        }
+    }
+    result
+}
+fn publish(
+    controller: &Controller,
+    documents: &mut watch::Receiver<Arc<SessionDocument>>,
+) -> Result<()> {
+    let document = documents.borrow_and_update().clone();
+    controller
+        .publish_snapshot(snapshot(&document))
+        .map_err(|_| Error::Internal)
+}
+fn controller_error(error: ControllerError) -> Error {
+    match error {
+        ControllerError::Busy => Error::Busy,
+        ControllerError::NotFound => Error::NotFound,
+        ControllerError::Limit => Error::ObservationLimit,
+        _ => Error::Internal,
+    }
+}
+/// Poll the operation before the stop notification: start() must establish its
+/// epoch before stop_now() revokes it. Never drop an already-polled operation.
+async fn settle<T>(
+    controller: &Controller,
+    clients: &Clients,
+    status: &mut watch::Receiver<Status>,
+    future: impl Future<Output = std::result::Result<T, ControllerError>>,
+) -> Result<T> {
+    if clients.status() != Status::Running {
+        return Err(Error::Closed);
+    }
+    tokio::pin!(future);
+    tokio::select! { biased;
+        result = &mut future => result.map_err(controller_error),
+        _ = status.changed() => {
+            controller.stop_now();
+            future.await.map_err(controller_error)
+        }
+    }
+}
+impl Host {
+    pub fn start(
+        files: Arc<StateFiles>,
+        clients: Arc<Clients>,
+        auth: AuthService,
+        documents: watch::Receiver<Arc<SessionDocument>>,
+        url: &str,
+    ) -> Result<Self> {
+        let directory = files.directory().to_owned();
+        let mut options = Options::new(directory.clone(), directory.clone(), directory.clone());
+        for key in ["PATH", "LANG", "LC_ALL", "TZ"] {
+            if let Some(value) = std::env::var_os(key) {
+                options.base_env.insert(key.into(), value);
+            }
+        }
+        options
+            .base_env
+            .insert("HOME".into(), directory.into_os_string());
+        options.server_url = Some(url.into());
+        let controller = Controller::new(options).map_err(controller_error)?;
+        Self::own(controller, files, clients, auth, documents)
+    }
+    fn own(
+        controller: Controller,
+        files: Arc<StateFiles>,
+        clients: Arc<Clients>,
+        auth: AuthService,
+        mut documents: watch::Receiver<Arc<SessionDocument>>,
+    ) -> Result<Self> {
+        publish(&controller, &mut documents)?;
+        let (send, receive) = mpsc::channel(8);
+        let startup = Arc::new(Mutex::new(Startup::default()));
+        let guard = Guard(Some(Cleanup {
+            controller: controller.clone(),
+            clients: clients.clone(),
+            _files: files,
+        }));
+        let join = tokio::spawn(run(guard, auth, documents, receive, startup.clone()));
+        Ok(Self {
+            controller,
+            send,
+            startup,
+            join: tokio::sync::Mutex::new(Some(join)),
+        })
+    }
+    pub fn view(&self) -> Value {
+        let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
+        let extensions: Vec<_> = self.controller.snapshot().into_iter().map(|view| {
+            let decision = match view.decision { Decision::Eligible => "eligible", Decision::Disabled => "disabled",
+                Decision::Pending => "pending", Decision::Denied => "denied" };
+            let last_exit = view.last_exit.map(|exit| json!({"run_id":exit.run_id.as_str(),"code":exit.code,
+                "signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
+            json!({"key":view.key,"decision":decision,"state":view.state.as_str(),"failures":view.failures,
+                "run_id":view.run_id.map(|id| id.as_str().to_owned()),"digest":view.digest.to_hex(),"last_exit":last_exit})
+        }).collect();
+        let problems: Vec<_> = self.controller.problems().into_iter().map(|problem| json!({
+            "scope":problem.scope.map(|scope| match scope { sodashitsu_extension_host::launch::Scope::User => "user",
+                sodashitsu_extension_host::launch::Scope::Project => "project" }),
+            "path":problem.path,"message":problem.message,
+        })).collect();
+        json!({"ready":startup.ready,"problem":startup.problem,"extensions":extensions,"problems":problems})
+    }
+    pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job {
+                secret,
+                operation,
+                reply,
+            })
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })?;
+        receive.await.map_err(|_| Error::OutcomeUnknown)?
+    }
+    pub async fn wait_stopped(&self) -> Result<()> {
+        let mut join = self.join.lock().await;
+        let result = join.as_mut().ok_or(Error::Closed)?.await;
+        join.take();
+        result.map_err(|_| Error::ShutdownIncomplete)?
+    }
+}
+async fn run(
+    mut guard: Guard,
+    auth: AuthService,
+    mut documents: watch::Receiver<Arc<SessionDocument>>,
+    mut receive: mpsc::Receiver<Job>,
+    startup: Arc<Mutex<Startup>>,
+) -> Result<()> {
+    let cleanup = guard.0.as_ref().expect("owned cleanup");
+    let controller = &cleanup.controller;
+    let clients = &cleanup.clients;
+    let mut status = clients.subscribe();
+    let started = settle(controller, clients, &mut status, controller.start()).await;
+    {
+        let mut startup = startup.lock().unwrap_or_else(|p| p.into_inner());
+        startup.ready = true;
+        startup.problem = started.err().map(|_| "extension_start_failed");
+    }
+    loop {
+        if clients.status() != Status::Running {
+            break;
+        }
+        tokio::select! { biased;
+            _ = status.changed() => {},
+            changed = documents.changed() => {
+                if changed.is_err() || publish(controller, &mut documents).is_err() {
+                    clients.fault(); break;
+                }
+            },
+            job = receive.recv() => {
+                let Some(job) = job else { clients.stop(); break; };
+                let result = if clients.status() != Status::Running { Err(Error::Closed) }
+                else if !auth.verify_session(Some(&job.secret)) { Err(Error::Unauthorized) }
+                else if publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
+                else { match job.operation {
+                    Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
+                    Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
+                    Operation::Log(key) => controller.log(&key).map(|log| json!({"key":key,"lines":log.lines,"dropped":log.dropped})).map_err(controller_error),
+                }};
+                let _ = job.reply.send(result);
+            }
+        }
+    }
+    receive.close();
+    while let Some(job) = receive.recv().await {
+        let _ = job.reply.send(Err(Error::Closed));
+    }
+    let result = drain(cleanup).await;
+    guard.0.take(); // Normal completion, including an honest incomplete report.
+    result
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::{
+        auth,
+        runtime::{Config, Server, auth_command, finish_auth},
+    };
+    use sodashitsu_extension_host::{
+        controller::{
+            reconcile::Desired,
+            runtime::{Executable, LaunchResolver, Registered},
+        },
+        registration::Document,
+    };
+    use std::{
+        os::unix::fs::{DirBuilderExt, PermissionsExt},
+        path::PathBuf,
+    };
+    fn directory() -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "soda-extension-owner-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
+        path
+    }
+    #[test]
+    fn domain_snapshot_preserves_ids_and_native_fields() {
+        let workspace =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let document = SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace.clone()],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let output = snapshot(&document);
+        output.validate().unwrap();
+        assert_eq!(output.workspaces[0].id, workspace.id.to_string());
+        assert_eq!(output.workspaces[0].project_dir, None);
+        assert_eq!(
+            output.panes[0].value,
+            json!({"id":workspace.tabs[0].panes[0].id,
+            "workspaceId":workspace.id,"tabId":workspace.tabs[0].id,"label":null,"cwd":"/tmp","shell":"/bin/sh"})
+        );
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn empty_registry_starts_no_children_and_releases_lease_after_shutdown() {
+        let path = directory();
+        let config = Config {
+            state_dir: path.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        };
+        let server = Server::start(config.clone()).await.unwrap();
+        let host = &server.shared.extensions;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !host.view()["ready"].as_bool().unwrap() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(host.controller.live_children(), 0);
+        assert_eq!(host.view()["extensions"], json!([]));
+        assert!(server.shutdown().await.unwrap().complete);
+        Server::start(config)
+            .await
+            .unwrap()
+            .shutdown()
+            .await
+            .unwrap();
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[tokio::test]
+    async fn stop_notification_keeps_polled_management_future_until_actual_completion() {
+        let path = directory();
+        let controller =
+            Controller::new(Options::new(path.clone(), path.clone(), path.clone())).unwrap();
+        let clients = Clients::new();
+        let mut status = clients.subscribe();
+        let (entered, entry) = oneshot::channel();
+        let (release, blocked) = oneshot::channel();
+        let (finished, completion) = oneshot::channel();
+        let owned = controller.clone();
+        let c = clients.clone();
+        let task = tokio::spawn(async move {
+            settle(&owned, &c, &mut status, async move {
+                entered.send(()).unwrap();
+                blocked.await.unwrap();
+                finished.send(()).unwrap();
+                Ok(())
+            })
+            .await
+        });
+        entry.await.unwrap();
+        clients.stop();
+        tokio::task::yield_now().await;
+        assert!(!task.is_finished());
+        release.send(()).unwrap();
+        task.await.unwrap().unwrap();
+        completion.await.unwrap();
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    struct BlockedResolver {
+        entered: Mutex<Option<oneshot::Sender<()>>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+    impl LaunchResolver for BlockedResolver {
+        fn select(
+            &self,
+            desired: &Desired,
+        ) -> std::result::Result<Executable, sodashitsu_extension_host::launch::PrepareError>
+        {
+            if let Some(entered) = self.entered.lock().unwrap().take() {
+                let _ = entered.send(());
+                let _ = self
+                    .release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(8));
+            }
+            Registered.select(desired)
+        }
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn aborted_owner_transfers_lease_until_actual_blocking_io_finishes() {
+        let path = directory();
+        let bytes = json!({"schema_version":1,"extensions":[{"id":"blocked","execution":{"kind":"native","program":"/bin/cat"}}]}).to_string();
+        Document::parse(
+            bytes.as_bytes(),
+            sodashitsu_extension_host::launch::Scope::User,
+        )
+        .unwrap();
+        std::fs::write(path.join("extensions.json"), bytes).unwrap();
+        std::fs::set_permissions(
+            path.join("extensions.json"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        let clients = Clients::new();
+        let (files, _) = StateFiles::open(path.clone(), clients.clone())
+            .await
+            .unwrap();
+        let auth =
+            AuthService::start(files.clone(), auth::Options::default(), clients.clone()).unwrap();
+        auth_command(&auth, auth::Command::Initialize)
+            .await
+            .unwrap();
+        let (entered, entry) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let mut options = Options::new(path.clone(), path.clone(), path.clone());
+        options.resolver = Arc::new(BlockedResolver {
+            entered: Mutex::new(Some(entered)),
+            release: Mutex::new(blocked),
+        });
+        let controller = Controller::new(options).unwrap();
+        let (_documents, receive) = watch::channel(Arc::new(SessionDocument::empty(0)));
+        let host = Host::own(
+            controller,
+            files.clone(),
+            clients.clone(),
+            auth.clone(),
+            receive,
+        )
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), entry)
+            .await
+            .unwrap()
+            .unwrap();
+        host.join.lock().await.as_ref().unwrap().abort();
+        assert_eq!(host.wait_stopped().await, Err(Error::ShutdownIncomplete));
+        finish_auth(&auth, &files).await.unwrap();
+        drop(auth);
+        drop(files);
+        drop(host);
+        assert!(matches!(
+            StateFiles::open(path.clone(), Clients::new()).await,
+            Err(Error::StateInUse)
+        ));
+        release.send(()).unwrap();
+        let (files, _) = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match StateFiles::open(path.clone(), Clients::new()).await {
+                    Err(Error::StateInUse) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    result => break result.unwrap(),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_deadline_does_not_abandon_late_io_and_auth_lease_cleanup() {
+        let path = directory();
+        let config = Config {
+            state_dir: path.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        };
+        let mut server = Server::start(config).await.unwrap();
+        let token = server.take_initial_token().unwrap();
+        let (entered, release) = server.shared.files.pause_next_auth_save();
+        let auth = server.shared.auth.clone();
+        let mut login = auth.submit(auth::Command::Login { token }).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let shutdown = tokio::spawn(server.shutdown());
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(12), shutdown)
+                .await
+                .unwrap()
+                .unwrap(),
+            Err(Error::ShutdownIncomplete)
+        );
+        assert!(matches!(
+            StateFiles::open(path.clone(), Clients::new()).await,
+            Err(Error::StateInUse)
+        ));
+        drop(release);
+        let _ = login.wait().await;
+        drop(login);
+        drop(auth);
+        let (files, _) = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match StateFiles::open(path.clone(), Clients::new()).await {
+                    Err(Error::StateInUse) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    result => break result.unwrap(),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn extension_owner_failure_still_finishes_auth_and_releases_server_lease() {
+        let path = directory();
+        let server = Server::start(Config {
+            state_dir: path.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !server.shared.extensions.view()["ready"].as_bool().unwrap() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let auth_observer = server.shared.auth.clone();
+        server
+            .shared
+            .extensions
+            .join
+            .lock()
+            .await
+            .as_ref()
+            .unwrap()
+            .abort();
+        assert_eq!(server.shutdown().await, Err(Error::ShutdownIncomplete));
+        assert_eq!(auth_observer.health(), auth::Health::Stopped);
+        let (files, _) = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                match StateFiles::open(path.clone(), Clients::new()).await {
+                    Err(Error::StateInUse) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    result => break result.unwrap(),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}
