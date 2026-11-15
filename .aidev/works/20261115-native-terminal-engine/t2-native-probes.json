@@ -1,0 +1,77 @@
+[
+  {
+    "state": "empty",
+    "exit": 0,
+    "ready": {
+      "alternateActive": false,
+      "columns": 132,
+      "cursor": [
+        0,
+        0
+      ],
+      "firstLine": "",
+      "histories": [
+        0
+      ],
+      "implementation": "candidate",
+      "inputBytes": 0,
+      "panes": 1,
+      "rows": 43,
+      "schemaVersion": 2,
+      "scrollback": 5000,
+      "state": "empty",
+      "widthSource": "unicode-width"
+    },
+    "stderr": ""
+  },
+  {
+    "state": "history",
+    "exit": 0,
+    "ready": {
+      "alternateActive": false,
+      "columns": 132,
+      "cursor": [
+        0,
+        42
+      ],
+      "firstLine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "histories": [
+        5000
+      ],
+      "implementation": "candidate",
+      "inputBytes": 732000,
+      "panes": 1,
+      "rows": 43,
+      "schemaVersion": 2,
+      "scrollback": 5000,
+      "state": "history",
+      "widthSource": "unicode-width"
+    },
+    "stderr": ""
+  },
+  {
+    "state": "rich",
+    "exit": 0,
+    "ready": {
+      "alternateActive": false,
+      "columns": 132,
+      "cursor": [
+        0,
+        42
+      ],
+      "firstLine": "é漢字 LINK",
+      "histories": [
+        5000
+      ],
+      "implementation": "candidate",
+      "inputBytes": 480000,
+      "panes": 1,
+      "rows": 43,
+      "schemaVersion": 2,
+      "scrollback": 5000,
+      "state": "rich",
+      "widthSource": "unicode-width"
+    },
+    "stderr": ""
+  }
+]

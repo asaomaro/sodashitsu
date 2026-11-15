@@ -4,6 +4,8 @@
 
 Node参考測定のterminal_engine_memory.pyだけが比較先Nodeのprofile6/11を選び、Rustの挙動へ渡しません。reference readyもversion2へ直接更新済みなので、生成し直した参考childを使います。compare_cells.pyは両方ともcurrent native2引数/schema2のRust artifactを要求し、profiles:[native]はtrial分類だけです。過去の幅指定binaryを現在toolへ渡さないでください。
 
+現在のkernelはnative parser/state/reflow/typed queryへ直接切替済みです。旧xtermの挙動一致は受入条件にしません。以下は歴史的測定記録と当時の判断で、互換性維持や旧oracle実行を指示する現行手順ではありません。
+
 以下の表と数値は幅整理前の実行記録です。新native幅で測り直した製品値ではなく、今回も正式性能を判定していません。再測定時は独立した新しい結果ファイルへ保存します。
 
 

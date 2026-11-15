@@ -84,3 +84,8 @@ error: test failed, to rerun pass `-p sodashitsu-terminal --test native_engine`
 exact bytes restored
 SHA256 c395787e208d4a862c3927b97211478042ccc87e0f15c0dd4607fdcd57e9d234
 ```
+
+## T2 production/静的検査
+- release terminal_smoke成功。完全string/ST途中checkpoint、typed progress、実pixel/scheme/status、erase境界も実行。
+- release engine_memoryのempty/history/richを隔離子processで起動し、各exit0/schema2/native幅/firstLine/history0または5000を確認（t2-native-probes.json）。正式性能測定ではない。
+- workspace fmt/diff check成功。cross R1should1（OSC BEL説明）を修正、R2ゼロ。

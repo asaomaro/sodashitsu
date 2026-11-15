@@ -11,7 +11,7 @@ Compact Cell/rare ownershipとRow safe swapを必ず保持。string途中/overfl
       依存: なし
       AC: AC1, AC2, AC3
       点検: 公開API/有限状態/所有/geometry重要taskcheck、native正負/分割/取消/overflow/Cell/Row/role/replay/全consumer compile、pixel桁あふれ負対照、local commit
-- [ ] T2: production資料・親進捗・owned範囲と検証を同期
+- [x] T2: production資料・親進捗・owned範囲と検証を同期
       対象: research A4–A6、docs terminal-core.md/migration progress.md/terminal-engine-memory.md（必要時）、owned alacritty/vte SODASHITSU.md、native親tasks、既存14smoke入口/scripts（必要時）、現work証跡
       依存: T1
       AC: AC1, AC2, AC3

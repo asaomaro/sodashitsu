@@ -1,26 +1,26 @@
 # Rust端末状態コア
 
-`sodashitsu-terminal`は有限入力の端末状態libraryです。実server/TUI/live PTYにはまだ接続していません。現在は単一のnative文字幅を使い、旧xterm Unicode6/11の幅profile API・固定table・kernel callbackは削除済みです。
+`sodashitsu-terminal`は有限入力のnative端末状態libraryです。実server/TUI/live PTYには未接続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
 
 ```sh
-cargo test --locked -p sodashitsu-terminal --test native_width --test response_role
+cargo test --locked -p sodashitsu-terminal
 ./scripts/smoke --terminal
 ```
 
-Configはcols/rows/scrollback/limitsです。文字幅はowned alacritty_terminalが既に使うunicode-widthの通常判定を用います。結合文字と全角spacerを保持し、幅選択や旧幅へのfallbackはありません。手製native入力でASCII・結合e+acute・漢字・現行emoji・分割feed・RIS・両buffer/history・resize/checkpointを確認しています。grapheme/画像描画全体の保証ではありません。
+Configはcols/rows/scrollback/limits。Session::new/new_with_context、write、resize、borrowed view、checkpoint/restore/resetを提供します。checkpointは同じparserへ再生するprivate journalで、製品保存形式ではありません。保持するcheckpointのメモリはcaller側にも残ります。finite facadeを継続liveへそのまま接続しません。
 
-Session::new/new_with_context、write、非reflow resize、borrowed view、checkpoint/restore/resetを提供します。checkpointは同じparserへ再生するprivate journalで、製品保存形式や移行形式ではありません。保持するcheckpointのメモリはcaller側にも残ります。finite facadeを継続liveへそのまま接続しません。
+OSCは64KiB/16fields、DECRQSS keyは16ASCIIbytes。OSCはBELまたは完全なST（ESC-backslash）、DCSは完全なSTでcommitし、CAN/SUB/不正ESC/超過は全messageを破棄して回復します。途中入力はcheckpointでも保持します。Unicode C1のESC再解釈、linkのunderline化、tabのspace化はしません。通常SGR/blink/overline・reverse-wrap45はnative状態で処理します。DECSTRは現在表示と座標を保つ通常subset、RISは動的状態をresetします。
 
-ResponseRole::Owner/Replicaは文字幅とは別の応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaも状態を解析しますが応答queueへ投入せず、context/resize/checkpoint/reset後も役割を維持します。多量の問い合わせを送っても応答overflowでpoisonしないことと、Owner/Replica/文字分割の通常状態一致をnative試験で確認しています。実PTY/Web/TUIの唯一の応答所有者への結線は後続です。
+QueryContextは型付きPalette/Rgb、Option<Appearance>、Option<CellPixels>です。pixelは正のu16寸法を明示した場合だけ返し、画面pixel積はu32で計算します。架空寸法や不正色の黒化はありません。色は現在override/host paletteから、DECRQSSは実SGR/scroll-region/cursor-styleから返し、未知keyはNACKです。2031購読と996問い合わせは実appearanceを使い、contextの明暗またはpalette変更を通知します。
 
-累計入力は既定4MiB/最大64MiB、操作数65536/最大1M、history最大10000です。requested各辺1..4096、内部幅は2以上、visible面積は1M以下。cell admissionはcols*(2*rows+history)、既定2M/最大48Mです。拒否はstateを変更しません。応答queueは64KiB/1024件、overflowはsticky Poisonedでresetが必要です。owned projectionの論理payloadは8MiB以内。allocatorやgrid cacheを含む実RSS上限の保証ではありません。
+Metadataはimmutable snapshotのtitle/progress/cwd。title4KiB/stack32、progress state0..4/percent0..100、cwd file URI16KiB（host保持）/現在OSのabsolute rawpath4KiBです。不正hintは前の正常値を維持し、FSを開く権限にはしません。RISはmetadata/購読/動的色を消してhost contextを保持し、Session.resetは初期context/寸法へ戻します。
 
-通常cellのchar・lower31 flags・Color2個を16bytesに収め、結合文字/underline color/hyperlink等がある場合だけArcのrare dataを共有します。private moduleでclone/drop/COW/unwindとpointer provenanceを扱い、幅変更ではこの構造に触れていません。今回のnative試験でもLinux ABIでCell16bytesを確認しました。sizeofは製品RAMや正式性能合格の代用にはしません。
+ResponseRole::Owner/Replicaは応答所有です。通常constructorはOwner、複製はnew_with_role/new_with_context_and_roleでReplicaを明示します。Replicaは解析してもqueueを使わず、context/resize/checkpoint/reset後も役割を維持します。native kernelが生成した一時response Stringは破棄される場合があります。実PTY/Web/TUIの唯一の応答所有者への結線は後続です。
 
-## 端末整理の残り
+累計入力は既定4MiB/最大64MiB、操作数65536/最大1M、history最大10000。requested各辺1..4096、内部幅2以上、visible面積1M以下、cell admissionはcols*(2*rows+history)、既定2M/最大48M。拒否はstateを変えません。応答64KiB/1024件のoverflowはsticky Poisonedでresetが必要です。owned projection論理payloadは8MiB以内。実RSS上限ではありません。
 
-幅以外のxterm state/query/parser/metadata quirk、旧take_native_responses alias、旧oracle matrixとtools/compat/台帳は親native-sodashitsu T3の後続leafで撤去します。現在のkernelにはblink/overline/reverse-wrap/query等の独自変更が残り、幅をnativeへ戻しただけで全体を標準化済みとは扱いません。通常VT・色・title/cwd・応答・画像/clipboard/IME等の必要機能は、新規仕様と正負試験を定義して残します。旧byte一致はcurrent受入条件ではありません。
+通常Cellは16bytes、追加属性は必要時だけArcで共有します。private storageのprovenance/COW/clone/drop/unwindとRowのsafe Vec swapを保持し、所有9試験を通しました。sizeofは正式製品性能の代用ではありません。結合文字/全角/現行emoji、native parser/state/metadata/query、予算/role/replayを手製34試験で確認しました。CSI 1 Jの境界とpixel積の回帰はfix-only負対照/復元/再buildで検証済みです。
 
-所有kernelはalacritty_terminal0.26.0とVTE0.15.0です。license/manifestsはthird_partyに保持します。旧source hash/patch台帳も整理対象で、現在の幅削除後sourceと一致する監査資料としては使いません。parameter契約に使われるxterm noticeは当該codeの整理まで保持します。
+所有kernelはalacritty_terminal0.26.0/VTE0.15.0、license/manifestsはthird_partyに保持します。使わない旧oracle/tools/fixture/hashpatch台帳は次cleanup leafで包括削除します。古い台帳を現在source監査に使いません。通常VTの対応は全ANSI/画像/clipboard/IME対応の保証ではありません。
 
-有限engineの過去測定と現在probeの使い方は[メモリ比較](migration/terminal-engine-memory.md)、PTY primitiveは[PTY](pty.md)。製品live/ANSI再接続/保存、OS実機、正式server/TUI性能は未完了です。整形はcargo fmt -- --checkを使い、vendorまで再整形する--allは付けません。
+[メモリ比較](migration/terminal-engine-memory.md)の数値は過去の有限engine測定です。live/保存/他OS/正式server+TUI性能は未完了。[PTY](pty.md)も参照してください。整形はcargo fmt -- --check（--allなし）です。
