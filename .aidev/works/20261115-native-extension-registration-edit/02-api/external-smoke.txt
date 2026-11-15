@@ -8,21 +8,12 @@ test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 
 running 10 tests
-only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget --- FAILED
-.........
-failures:
-
----- only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget stdout ----
-
-thread 'only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget' (3902615) panicked at crates/server/tests/extension_registrations.rs:480:29:
-called `Result::unwrap()` on an `Err` value: ShutdownIncomplete
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.22s
 
 
-failures:
-    only_explicit_edit_accepts_large_input_and_read_response_has_its_own_budget
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.56s
 
-test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.31s
-
-error: test failed, to rerun pass `-p sodashitsu-server --test extension_registrations`
-smoke: fail (exit 101)
+smoke: pass (exit 0)

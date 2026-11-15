@@ -23,7 +23,7 @@
   依存: なし
   AC: AC1, AC2, AC3, AC5, AC7, AC8
   検証: 子のcurrent model/実IO/例smoke、重要taskcheck/cross/子独立review。親は認可HTTP/実peer結合を未完了として扱う。
-- [ ] T2: 02-apiの認可・target・所有・HTTP consumerを子reviewまで完了する
+- [x] T2: 02-apiの認可・target・所有・HTTP consumerを子reviewまで完了する
   対象: research A4–A6、design「Controller」「Host」「HTTP」、子02-api
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8

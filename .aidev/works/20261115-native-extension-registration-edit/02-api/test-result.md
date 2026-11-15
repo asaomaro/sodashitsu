@@ -670,3 +670,33 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; fin
 ### 正式test R1の修正後検証
 
 共通transportへ手を入れたためサーバー全体を実行し、120 passed / 0 failed / 0 skipped。新private unit43、auth/HTTP/TLS/PTY/stream/topology・拡張の実試験を含む。旧codeの無変更全体再実行ではなく、この停止修正の影響確認。生出力はstop-server-tests.txt、clippy/fmtも成功。TaskT5/cross修正R2は指摘0。正式外部smokeを修正commitで再実行する。
+
+## 正式test R2: 修正commitの外部release smoke成功
+
+product commit `8beff229e93f090dcbe72626e74e62b3876cb585` のclean外部worktree/独立Cargo targetで、拡張current APIの23件（control7/registration10/runtime6）が成功。親metricsに刻まれる子scope1本であり、親の全18smokeを通したという主張ではない。configは元bytesとSHA92347911751e323885a7b0bab2dc8e9c46150cd0847d51108dddf620907059e2へfinallyで厳密復元。external-env.jsonのhead/cleanを確認。
+
+```text
+$ python3 external-smoke-driver.py 8beff229e93f090dcbe72626e74e62b3876cb585
+smoke: 20261115-native-extension-registration-edit/02-api
+note: 起動確認は work 全体の性質なので、記録は親 20261115-native-extension-registration-edit に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --extensions
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.10s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.22s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.56s
+
+smoke: pass (exit 0)
+02-api extensions smoke passed in committed external worktree; config bytes/SHA restored; worktree clean
+```
+
+現在codeの独立suite数はcore78 + server全120 = 198件成功（同じ試験の途中再実行を重複加算しない）。R1の失敗は上へ残し、失敗をskip/許容へ変えていない。

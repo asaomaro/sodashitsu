@@ -12,3 +12,6 @@ T5 R1: 指摘0件。canonical workspace UUIDのdeserialize境界修正（T5重�
 cross R1: 指摘0件。T1–T5間のtarget/root/version/実grant受理順、queue→Starting→same-fence core admission→既存ticket/journal、旧Control/新Registration domain・上限、producer/result・shutdown・文書の整合を独立点検。
 T5 R2: 指摘0件。正式test R1のTCP枠返却競合を修正し、実TCP/handshake保持回帰・瞬間counterチェックだけの負対照失敗/厳密復元/正対照を確認。共通transport変更のためserver全120件、clippy/fmtを実行して成功。
 cross R2: 指摘0件。owner/registryのaccepted IO→transport/state lease、cleanup結果のerror伝播前の資源待ち、10秒期限と独立cleanupの跨責務接続を再点検。
+
+## 最終レビュー R1
+fresh独立context `/root/registration_api_final` はCHECK ok/FINDINGS 0。子scope全体の要件・価値・正確性・規約・保守性、target/owner/journal/HTTP/transportと証跡・文書を点検した。rootもfamily coverage gap0、各子の境界と未結合の明記を照合。修正後の外部release scope smoke/198件とstrict verifyが成功。複数責務のためwalkthrough作成。親の全18/既存Vue40/全8AC最終照合は次の統合testへ引き継ぎ、子を親全体完了とは扱わない。
