@@ -27,3 +27,6 @@ pub mod reply;
 
 #[cfg(feature = "controller")]
 pub mod controller;
+
+#[cfg(feature = "registration")]
+pub mod registration;

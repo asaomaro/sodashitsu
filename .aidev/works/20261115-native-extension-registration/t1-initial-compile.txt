@@ -1,0 +1,662 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/wire.rs:3:10
+    |
+  3 | #[derive(Deserialize)]
+    |          ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+ --> crates/extension-host/src/registration/wire.rs:4:3
+  |
+4 | #[serde(deny_unknown_fields)]
+  |   ^^^^^
+  |
+  = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/wire.rs:9:32
+    |
+  9 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/wire.rs:9:43
+    |
+  9 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                           ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:10:3
+   |
+10 | #[serde(deny_unknown_fields)]
+   |   ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:14:7
+   |
+14 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:16:7
+   |
+16 |     #[serde(default = "enabled")]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:18:7
+   |
+18 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:20:7
+   |
+20 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:22:7
+   |
+22 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:24:7
+   |
+24 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/wire.rs:26:7
+   |
+26 |     #[serde(default)]
+   |       ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/wire.rs:32:10
+    |
+ 32 | #[derive(Serialize)]
+    |          ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:56:32
+    |
+ 56 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:56:43
+    |
+ 56 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                           ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/mod.rs:57:3
+   |
+57 | #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+   |   ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/mod.rs:61:11
+   |
+61 |         #[serde(default)]
+   |           ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/mod.rs:66:11
+   |
+66 |         #[serde(default)]
+   |           ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+  --> crates/extension-host/src/registration/mod.rs:68:11
+   |
+68 |         #[serde(default)]
+   |           ^^^^^
+   |
+   = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:123:62
+    |
+123 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                              ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:123:73
+    |
+123 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                                         ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:124:3
+    |
+124 | #[serde(rename_all = "kebab-case")]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:139:54
+    |
+139 | #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    |                                                      ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:139:65
+    |
+139 | #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    |                                                                 ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:140:3
+    |
+140 | #[serde(rename_all = "lowercase")]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:146:62
+    |
+146 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                              ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:146:73
+    |
+146 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                                         ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:147:3
+    |
+147 | #[serde(rename_all = "kebab-case")]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:157:62
+    |
+157 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                              ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:157:73
+    |
+157 | #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    |                                                                         ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:158:3
+    |
+158 | #[serde(rename_all = "lowercase")]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:163:45
+    |
+163 | #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    |                                             ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:163:56
+    |
+163 | #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    |                                                        ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:164:3
+    |
+164 | #[serde(rename_all = "lowercase")]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:170:32
+    |
+170 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:170:43
+    |
+170 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                           ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:171:3
+    |
+171 | #[serde(deny_unknown_fields)]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:175:7
+    |
+175 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:177:7
+    |
+177 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:179:7
+    |
+179 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find derive macro `Serialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:192:32
+    |
+192 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:234:1
+    |
+234 | pub trait Serialize {
+    | ^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Serialize` for your type manually
+
+error: cannot find derive macro `Deserialize` in this scope
+   --> crates/extension-host/src/registration/mod.rs:192:43
+    |
+192 | #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    |                                           ^^^^^^^^^^^
+    |
+note: `Deserialize` is a trait, not a derive macro
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:554:1
+    |
+554 | pub trait Deserialize<'de>: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: consider implementing `Deserialize` for your type manually
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:193:3
+    |
+193 | #[serde(deny_unknown_fields)]
+    |   ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:198:7
+    |
+198 |     #[serde(default = "targets")]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:200:7
+    |
+200 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:202:7
+    |
+202 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error: cannot find attribute `serde` in this scope
+   --> crates/extension-host/src/registration/mod.rs:204:7
+    |
+204 |     #[serde(default)]
+    |       ^^^^^
+    |
+    = note: `serde` is in scope, but it is a crate, not an attribute
+
+error[E0277]: the trait bound `EntryData: serde::de::DeserializeOwned` is not satisfied
+    --> crates/extension-host/src/registration/mod.rs:321:20
+     |
+ 321 |         let data = serde_json::from_value(value).map_err(|_| Error::Shape)?;
+     |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `for<'de> Deserialize<'de>` is not implemented for `EntryData`
+    --> crates/extension-host/src/registration/wire.rs:11:1
+     |
+  11 | pub(super) struct EntryData {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: the following other types implement trait `Deserialize<'de>`:
+               &'a Path
+               &'a RawValue
+               &'a [u8]
+               &'a str
+               ()
+               (T,)
+               (T0, T1)
+               (T0, T1, T2)
+             and 149 others
+     = note: required for `EntryData` to implement `DeserializeOwned`
+note: required by a bound in `from_value`
+    --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/mod.rs:1039:8
+     |
+1037 | pub fn from_value<T>(value: Value) -> Result<T, Error>
+1038 | where
+1039 |     T: DeserializeOwned,
+     |        ^^^^^^^^^^^^^^^^ required by this bound in `from_value`
+
+error[E0277]: the trait bound `EntryData: serde::Serialize` is not satisfied
+   --> crates/extension-host/src/registration/mod.rs:355:31
+    |
+355 |         serde_json::to_value(&self.data).expect("registration serialization")
+    |         --------------------  ^^^^^^^^^ unsatisfied trait bound
+    |         |
+    |         required by a bound introduced by this call
+    |
+help: the trait `Serialize` is not implemented for `EntryData`
+   --> crates/extension-host/src/registration/wire.rs:11:1
+    |
+ 11 | pub(super) struct EntryData {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: for local types consider adding `#[derive(serde::Serialize)]` to your `EntryData` type
+    = note: for types from other crates check whether the crate offers a `serde` feature flag
+    = help: the following other types implement trait `Serialize`:
+              &'a T
+              &'a mut T
+              ()
+              (T,)
+              (T0, T1)
+              (T0, T1, T2)
+              (T0, T1, T2, T3)
+              (T0, T1, T2, T3, T4)
+            and 138 others
+    = note: required for `&EntryData` to implement `Serialize`
+note: required by a bound in `to_value`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/mod.rs:997:8
+    |
+995 | pub fn to_value<T>(value: T) -> Result<Value, Error>
+996 | where
+997 |     T: Serialize,
+    |        ^^^^^^^^^ required by this bound in `to_value`
+
+error[E0599]: no method named `serialize` found for struct `EntryData` in the current scope
+   --> crates/extension-host/src/registration/mod.rs:363:19
+    |
+363 |         self.data.serialize(serializer)
+    |                   ^^^^^^^^^ method not found in `EntryData`
+    |
+   ::: crates/extension-host/src/registration/wire.rs:11:1
+    |
+ 11 | pub(super) struct EntryData {
+    | --------------------------- method `serialize` not found for this struct
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `serialize`, perhaps you need to implement it:
+            candidate #1: `Serialize`
+help: some of the expressions' fields have a method of the same name
+    |
+363 |         self.data.cwd.serialize(serializer)
+    |                   ++++
+363 |         self.data.description.serialize(serializer)
+    |                   ++++++++++++
+363 |         self.data.enabled.serialize(serializer)
+    |                   ++++++++
+363 |         self.data.id.serialize(serializer)
+    |                   +++
+
+error[E0277]: the trait bound `wire::Document: serde::de::DeserializeOwned` is not satisfied
+    --> crates/extension-host/src/registration/mod.rs:381:36
+     |
+ 381 |         let wire: wire::Document = serde_json::from_value(value).map_err(|_| Error::Shape)?;
+     |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `for<'de> Deserialize<'de>` is not implemented for `wire::Document`
+    --> crates/extension-host/src/registration/wire.rs:5:1
+     |
+   5 | pub(super) struct Document {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: the following other types implement trait `Deserialize<'de>`:
+               &'a Path
+               &'a RawValue
+               &'a [u8]
+               &'a str
+               ()
+               (T,)
+               (T0, T1)
+               (T0, T1, T2)
+             and 149 others
+     = note: required for `wire::Document` to implement `DeserializeOwned`
+note: required by a bound in `from_value`
+    --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/mod.rs:1039:8
+     |
+1037 | pub fn from_value<T>(value: Value) -> Result<T, Error>
+1038 | where
+1039 |     T: DeserializeOwned,
+     |        ^^^^^^^^^^^^^^^^ required by this bound in `from_value`
+
+error[E0277]: the trait bound `DocumentRef<'_>: serde::Serialize` is not satisfied
+   --> crates/extension-host/src/registration/mod.rs:404:30
+    |
+404 |           serde_json::to_value(wire::DocumentRef {
+    |  _________--------------------_^
+    | |         |
+    | |         required by a bound introduced by this call
+405 | |             schema_version: 1,
+406 | |             extensions: &self.entries,
+407 | |         })
+    | |_________^ unsatisfied trait bound
+    |
+help: the trait `Serialize` is not implemented for `DocumentRef<'_>`
+   --> crates/extension-host/src/registration/wire.rs:33:1
+    |
+ 33 | pub(super) struct DocumentRef<'a> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: for local types consider adding `#[derive(serde::Serialize)]` to your `DocumentRef<'_>` type
+    = note: for types from other crates check whether the crate offers a `serde` feature flag
+    = help: the following other types implement trait `Serialize`:
+              &'a T
+              &'a mut T
+              ()
+              (T,)
+              (T0, T1)
+              (T0, T1, T2)
+              (T0, T1, T2, T3)
+              (T0, T1, T2, T3, T4)
+            and 138 others
+note: required by a bound in `to_value`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/mod.rs:997:8
+    |
+995 | pub fn to_value<T>(value: T) -> Result<Value, Error>
+996 | where
+997 |     T: Serialize,
+    |        ^^^^^^^^^ required by this bound in `to_value`
+
+error[E0599]: no method named `serialize` found for struct `DocumentRef<'a>` in the current scope
+   --> crates/extension-host/src/registration/mod.rs:420:10
+    |
+416 |         wire::DocumentRef {
+417 |             schema_version: 1,
+418 |             extensions: &self.entries,
+419 |         }
+420 |         .serialize(serializer)
+    |          ^^^^^^^^^ method not found in `DocumentRef<'_>`
+    |
+   ::: crates/extension-host/src/registration/wire.rs:33:1
+    |
+ 33 | pub(super) struct DocumentRef<'a> {
+    | --------------------------------- method `serialize` not found for this struct
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `serialize`, perhaps you need to implement it:
+            candidate #1: `Serialize`
+help: some of the expressions' fields have a method of the same name
+    |
+420 |         .extensions.serialize(serializer)
+    |          +++++++++++
+420 |         .schema_version.serialize(serializer)
+    |          +++++++++++++++
+
+Some errors have detailed explanations: E0277, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `sodashitsu-extension-host` (lib) due to 53 previous errors

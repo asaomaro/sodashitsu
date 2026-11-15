@@ -81,3 +81,6 @@ tools/compat/auth/*.json -text
 
 # Native disabled-state non-overwrite negative-control raw output.
 .aidev/works/20261115-native-extension-state/t1-corrupt-*.txt -text whitespace=-blank-at-eof
+
+# Native registration initial compiler diagnostics, preserved verbatim.
+.aidev/works/20261115-native-extension-registration/t1-initial-*.txt -text whitespace=-blank-at-eof

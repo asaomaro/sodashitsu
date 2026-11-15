@@ -1,0 +1,18 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/registration.rs (target/debug/build/sodashitsu-extension-host/12d4e333da2cc05e/out/registration-12d4e333da2cc05e)
+
+running 10 tests
+test all_shapes_reject_unknown_fields_old_aliases_and_duplicate_json_keys ... ok
+test defaults_option_nulls_and_canonical_permission_order_are_explicit ... ok
+test native_and_node_are_distinct_and_do_not_interpret_argv ... ok
+test main_screen_and_additional_views_keep_separate_normal_functions ... ok
+test parser_limits_standard_json_and_debug_do_not_leak_input ... ok
+test paths_scope_and_text_follow_native_rules ... ok
+test view_and_permission_collections_are_finite_unique_and_typed ... ok
+test document_roundtrip_entry_count_duplicates_and_borrowed_getters_are_consistent ... ok
+test arg_count_individual_and_total_byte_limits_have_exact_boundaries ... ok
+test canonical_default_expansion_is_bounded_even_for_valid_input_shape ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

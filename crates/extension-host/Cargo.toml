@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 default = []
+registration = ["json", "dep:serde"]
 controller = ["store", "process", "json", "dep:getrandom"]
 process = ["dep:tokio", "dep:nix"]
 json = ["dep:sodashitsu-protocol", "dep:serde_json"]
@@ -15,6 +16,7 @@ store = ["config", "dep:sodashitsu-persist", "dep:nix"]
 test-support = ["process", "json", "dep:serde_json"]
 
 [dependencies]
+serde = { workspace = true, optional = true, features = ["derive"] }
 getrandom = { version = "=0.4.3", optional = true }
 sodashitsu-persist = { workspace = true, optional = true, features = ["io"] }
 sha2 = { version = "=0.11.1", optional = true, default-features = false }
