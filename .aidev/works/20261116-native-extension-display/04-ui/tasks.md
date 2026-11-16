@@ -12,7 +12,7 @@
 - settingsはcurrent version/value→checkbox→確認→確定。取消/Escape/通信対象変更は未確定intentを無効化。dialog closeはaccepted IO取消ではない。累計30×2秒read/後はmanual readだけ、再mutationなし。
 
 ## テスト方針
-T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck、確認だけのT8はcrossへ。pure/mock transport/DOM部品は単独契約として明示し、actual server認可の固定成功をproductに置かない。03の配信固定pageを使う部品browser試験もnativeSDK/API全結合を代弁しない。重要保護は一箇所変異/現物rebuild/指定FAILED/raw/exact SHA復元、負対照中の並行edit/build/review無し。最後cross/fresh finalと修正差分再reviewを省かない。
+T1〜T7と追加修正T9はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck、確認だけのT8はcrossへ。pure/mock transport/DOM部品は単独契約として明示し、actual server認可の固定成功をproductに置かない。03の配信固定pageを使う部品browser試験もnativeSDK/API全結合を代弁しない。重要保護は一箇所変異/現物rebuild/指定FAILED/raw/exact SHA復元、負対照中の並行edit/build/review無し。最後cross/fresh finalと修正差分再reviewを省かない。
 
 親統合用の実SDK/served Vue E2Eと恒久display smokeを用意し、親が既存全browser/全smokeと共に実行して結合を受入する。子では変更に合うscoped単独試験とcommitted独立worktreeの起動確認を行い、全体testを理由なく二重に流さない。正式資源/他OSや残T7以降を完了扱いしない。
 
@@ -52,8 +52,13 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T4, T5, T6
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 実Rust/Node SDKで動く現在display set/send/action/closeの例、readiness/queuedと実行の違い・二条件/既定false・限界・操作結果/安全を記述。親がreal screen grant/actual API/body/frame.ready/served Vue/実作者を通すE2Eと新恒久display smokeを実行できるよう用意する。子ではcompile/単独SDK契約/fixture準備まで、親が全結合・既存全browser/全smokeを受入する。
+- [x] T9: 同じ表示IDの作者更新でも利用者の開閉選択を保持する
+  対象: cross R1、web/src/display-client.ts::metadata/collapse、display-client.test.ts/display-ui.spec.ts、docs/display.md
+  依存: T3, T4, T5, T7
+  AC: AC4, AC5, AC6, AC-I1, AC-I4, AC-I5
+  検証: user collapse/openを作者の次のset/version/初期collapsedと分離し、同じface idなら保持。RPC/body/portのtarget version fenceは維持。閉じたままの更新では新body/frameを作らず、開けばcurrent版を取得。面不在/新idは初期collapsedを使い、mapは現在の最大64面に有界。変更前named FAILED、個別負対照/exact復元、taskcheck/local commitとcross R2を実施する。
 - [ ] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
   対象: T1〜T7、test-result/review/walkthrough、committed外部worktree/scoped smoke、親進捗
-  依存: T1, T2, T3, T4, T5, T6, T7
+  依存: T1, T2, T3, T4, T5, T6, T7, T9
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: test/reviewで消化。単独protocol/transport/owner/DOMのscoped確認、32bit/64bitと資源/取消/設定不明/焦点世代、重要負対照/全横断/fresh final/修正再review/strict verify。actual兄弟producerとの全結合は未検証穴と親実行入口を対応させ、review後は親統合testへ自動前進する。

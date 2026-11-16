@@ -1,0 +1,7 @@
+{
+  "mutation": "only collapse writer target.id -> displayKey(target)",
+  "unit_exit": 1,
+  "browser_exit": 1,
+  "exact_restored_sha256": "fb7cfba15b14195975143f949ff86a52507b4713d7556d4db2eec21f35d18d51",
+  "unique_guard_mutations": 1
+}

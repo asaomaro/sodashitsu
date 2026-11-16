@@ -36,7 +36,7 @@ export class DisplayClient {
   readonly #jobs = new Set<Slot>();
   readonly #server = new Map<string, Promise<unknown>>();
   readonly #reported = new Map<UUID, FailedVersion>();
-  readonly #collapse = new Map<string, boolean>();
+  readonly #collapse = new Map<UUID, boolean>();
   #failureLimit = false;
   #panes = new Set<UUID>(); #caps = noCaps; #subscription: UUID | null = null;
   #active = false; #disposed = false; #revision = 0; #signature = ''; #reconciling: Promise<void> | null = null;
@@ -146,11 +146,10 @@ export class DisplayClient {
         if (JSON.stringify(old.metadata) !== JSON.stringify(metadata)) throw new ProtocolError();
         continue;
       }
-      const key = displayKey(metadata);
-      this.#slots.set(metadata.id, this.#slot(metadata, this.#collapse.get(key) ?? metadata.collapsed));
+      this.#slots.set(metadata.id, this.#slot(metadata, this.#collapse.get(metadata.id) ?? metadata.collapsed));
       if (old) this.#cancelSlot(old);
     }
-    const keys = new Set(displays.map(displayKey));
+    const keys = new Set(displays.map(metadata => metadata.id));
     for (const key of this.#collapse.keys()) if (!keys.has(key)) this.#collapse.delete(key);
     this.changed(); this.#pump();
   }
@@ -172,7 +171,7 @@ export class DisplayClient {
   collapse(target: DisplayTarget, collapsed: boolean) {
     const slot = this.#slots.get(target.id);
     if (!slot || !sameDisplay(slot.metadata, target) || !this.#listed(slot) || slot.collapsed === collapsed) return;
-    this.#collapse.set(displayKey(target), collapsed); this.#replace(slot, collapsed);
+    this.#collapse.set(target.id, collapsed); this.#replace(slot, collapsed);
   }
   retry(target: DisplayTarget) {
     const slot = this.#slots.get(target.id);

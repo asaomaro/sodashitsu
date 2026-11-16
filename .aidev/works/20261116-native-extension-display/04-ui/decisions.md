@@ -77,3 +77,8 @@
 - 文書: 新display.mdに現在UI/SDK、camel入力とsnake metadata、二条件/既定false、readonly結果観測、予算、安全の限界を記述。READMEの古いVue未実装記述を現在状態へ直し、両SDK手順からリンク。高度配置/CLI/TUI/他OS/正式資源/残T7以降は未完了を維持する。
 
 - D9追記（T7 R1後）: 親向けpolicy確認を、今回UIへ発行されたsettings操作IDの行の「完了」「反映済み」「値」へ限定し、過去の同値履歴で保存を完了扱いしない。test helperをdisplay-policy.tsへ分離し、旧同値成功行＋遅い新行のcontrolled DOM回帰1件を追加。ID条件を外して旧行へ戻す1変異は指定FAILED、exact復元後成功。これによりT7単独はSDK75＋helper1=76 unique、成功負対照13。実SDK/Native/served Vue E2E3は引き続き親実行まで保留。DOM上限の説明も静的sanitizeだけと明記し、任意scriptのDOM/CPU/heap上限とはしない。今回の修正はhelper/試験/文書だけで、SDK product sourceはR1から不変更。
+
+## D10: crossで捕捉したlocal開閉の版更新リセットを追加修正T9で解消する
+- 背景: T7 SDK例は同じ面へのsetで本文versionを更新する。T3のlocal開閉mapがbody target key（id/version）を使っていたため、T4 UIでは利用者の選択が作者の初期collapsedに戻り、閉じた面もbody/frameを作り直すcross不整合を受けた。
+- 決定: 現在面の寿命を表すUUID idにlocal選択を結び、body/RPC/portのversion fenceと別にする。明示選択だけをoverrideとし、現在面集合から消えれば回収、新idなら作者の初期値へ戻す。max64の有限mapは維持する。
+- 影響: 同じ凍結scopeの実装欠陥修正であり新feature/旧互換/再分割ではない。T9をcoding修正として追加しACと既知アンカーを明記、T8確認はT9へ依存。重要taskcheck/local commit後にcross R2を行う。親のactual SDK/served Vue結合と正式資源/他OS/残nativeは未完了を維持する。

@@ -233,3 +233,10 @@ test('policy result waiter observes the new operation among identical older save
  await expect(dialog.locator('[data-display-operation]')).toHaveCount(2);const id=(await dialog.locator('[data-display-operation]').allTextContents()).find(id=>id!==oldId)!;const current=dialog.getByRole('region',{name:'表示操作の結果',exact:true}).filter({hasText:id});await expect(current.getByRole('status')).toHaveText('表示設定 · 送信中');
  const waiting=waitPolicyResult(dialog,id,true);await call(page,'releaseSend');expect(await waiting).toBe(id);await expect(current.getByRole('status')).toHaveText('表示設定 · 完了');
 });
+
+test('author updates retain local disclosure and fetch the latest body only when explicitly opened',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'add');const disclosure=page.getByRole('button',{name:'作業パネル',exact:true});await expect(page.frameLocator('iframe').getByRole('textbox',{name:'Title'})).toBeVisible();await disclosure.click();await expect(page.locator('iframe')).toHaveCount(0);const reads=(await tape(page,'reads')).length;
+ await call(page,'update');await expect(disclosure).toHaveAttribute('aria-expanded','false');await expect(page.locator('iframe')).toHaveCount(0);expect(await tape(page,'reads')).toHaveLength(reads);
+ await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await expect.poll(()=>tape(page,'reads')).toHaveLength(reads+1);
+ await call(page,'remove');await call(page,'add','panel',true);await expect(disclosure).toHaveAttribute('aria-expanded','false');await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await call(page,'update');await expect(disclosure).toHaveAttribute('aria-expanded','true');await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();
+});

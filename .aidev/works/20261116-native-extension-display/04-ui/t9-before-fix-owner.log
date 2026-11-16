@@ -1,0 +1,44 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (16 tests | 1 failed | 13 skipped) 28ms
+   ❯ local disclosure across author publications (2)
+     × keeps explicit collapsed and open choices for the face ID through new body versions 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > local disclosure across author publications > keeps explicit collapsed and open choices for the face ID through new body versions
+AssertionError: expected [ [ …(2) ], [ …(2) ] ] to deeply equal [ [ …(2) ], [ …(2) ] ]
+
+- Expected
++ Received
+
+  [
+    [
+      "9b977aa6-169c-40e2-b0d8-8ac6d774875a",
+-     true,
++     false,
+    ],
+    [
+      "a69742e1-6c3b-4ee9-8195-70ff38972b7a",
+-     false,
++     true,
+    ],
+  ]
+
+ ❯ tests/display-client.test.ts:174:72
+    172|   f.manager.collapse(first,true);f.manager.collapse(second,false);
+    173|   const latest=[{...first,version:crypto.randomUUID()},{...second,vers…
+    174|   expect(f.manager.views.map(view=>[view.metadata.id,view.collapsed]))…
+       |                                                                        ^
+    175|   const hidden=renderer();expect(f.manager.attach(latest[0]!,hidden.va…
+    176|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 13 skipped (16)
+   Start at  01:44:28
+   Duration  541ms (transform 75%, import 16%, tests 8%, worker 2%)
+

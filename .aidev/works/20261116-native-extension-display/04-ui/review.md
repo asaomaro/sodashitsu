@@ -21,3 +21,7 @@
 - T7 R1 [should] DOM 10000/depth64を全formatの上限のように記載した指摘。sanitizeだけの静的表示上限と限定し、scriptの硬いCPU/heap制限無しを維持した。rootがsanitize/scriptの実物を照合。[conv:-]
 
 - T7 R2: 修正差分のdelegated taskcheck CHECK ok/FINDINGS0。SDK75＋Current operation-ID helper1=76 unique、13成功負対照/actual rebuild・load・exact復元、typecheck/fmt/syntax/E2E discovery3を記録。新実SDK/Native/servedVue全結合と恒久smoke全実行は親へ保留。T7追加探索1（子累計4）。
+
+- cross R1 [should] SDKの同一id新版setとT3/T4のlocal開閉が不整合。version付きkeyでuser選択が失われ、collapseした面のbody/frame再生成やopen選択の喪失が起きる指摘。T9で面idの寿命へ分離して修正/検証する。[conv:-]
+
+- T9 R1: delegated CHECK ok/FINDINGS0。同一face idのlocal開閉を版と分離。owner16/browser3/typecheck/build成功。実beforefixのowner/browser各named FAILED、writer一箇所巻戻しで各named FAILED、元source SHA256 fb7cfba15b14195975143f949ff86a52507b4713d7556d4db2eec21f35d18d51 exact復元後再成功。native release再buildを実施。

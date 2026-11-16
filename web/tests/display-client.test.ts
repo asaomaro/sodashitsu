@@ -165,3 +165,18 @@ describe('current display resource ownership', () => {
     await expect(f.manager.dispose()).rejects.toThrow('unavailable');
   });
 });
+
+describe('local disclosure across author publications',()=>{
+ it('keeps explicit collapsed and open choices for the face ID through new body versions',async()=>{
+  const f=fixture(),first={...meta(),name:'first'},second={...meta(),name:'second',collapsed:true};await f.view();f.snapshot([first,second]);
+  f.manager.collapse(first,true);f.manager.collapse(second,false);
+  const latest=[{...first,version:crypto.randomUUID()},{...second,version:crypto.randomUUID()}];f.snapshot(latest);await tick();
+  expect(f.manager.views.map(view=>[view.metadata.id,view.collapsed])).toEqual([[first.id,true],[second.id,false]]);
+  const hidden=renderer();expect(f.manager.attach(latest[0]!,hidden.value)).toBeNull();expect(hidden.closed()).toBe(true);
+ });
+ it('forgets choices outside the current capable face set and uses the author initial state again',async()=>{
+  const f=fixture(),metadata={...meta(),collapsed:true};await f.view();f.snapshot([metadata]);f.manager.collapse(metadata,false);
+  await f.view([P],{...caps,panel:false});f.snapshot([]);await f.view();f.snapshot([metadata]);expect(f.manager.views[0]!.collapsed).toBe(true);
+  const fresh={...metadata,id:crypto.randomUUID(),version:crypto.randomUUID(),collapsed:false};f.snapshot([fresh]);expect(f.manager.views[0]!.collapsed).toBe(false);
+ });
+});

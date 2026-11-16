@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3108869) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened
+  1) tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('button', { name: '作業パネル', exact: true })
+    Expected: "false"
+    Received: "true"
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('button', { name: '作業パネル', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '作業パネル', exact: true })
+        20 × locator resolved to <button aria-expanded="true" class="quiet display-disclosure" aria-controls="display-62412232-6a87-4bea-9a8e-bf6c08fc7b9e-content">…</button>
+           - unexpected value "true"
+
+
+      237 | test('author updates retain local disclosure and fetch the latest body only when explicitly opened',async({page,soda})=>{
+      238 |  await prepare(page,soda);await call(page,'add');const disclosure=page.getByRole('button',{name:'作業パネル',exact:true});await expect(page.frameLocator('iframe').getByRole('textbox',{name:'Title'})).toBeVisible();await disclosure.click();await expect(page.locator('iframe')).toHaveCount(0);const reads=(await tape(page,'reads')).length;
+    > 239 |  await call(page,'update');await expect(disclosure).toHaveAttribute('aria-expanded','false');await expect(page.locator('iframe')).toHaveCount(0);expect(await tape(page,'reads')).toHaveLength(reads);
+          |                                                     ^
+      240 |  await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await expect.poll(()=>tape(page,'reads')).toHaveLength(reads+1);
+      241 |  await call(page,'remove');await call(page,'add','panel',true);await expect(disclosure).toHaveAttribute('aria-expanded','false');await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await call(page,'update');await expect(disclosure).toHaveAttribute('aria-expanded','true');await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();
+      242 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:239:53
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-author-updates--75aef-only-when-explicitly-opened/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-author-updates--75aef-only-when-explicitly-opened/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened 
