@@ -1,0 +1,25 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.30s
+     Running tests/node_extension_sdk.rs (target/debug/build/sodashitsu-server/c2a1dc12e1475f18/out/node_extension_sdk-c2a1dc12e1475f18)
+
+running 2 tests
+test node_sdk_project_obeys_real_grant_approval_roots_new_digest_and_revocation ... FAILED
+test node_and_rust_sdk_coexist_through_controls_and_normal_server_restart ... ok
+
+failures:
+
+---- node_sdk_project_obeys_real_grant_approval_roots_new_digest_and_revocation stdout ----
+
+thread 'node_sdk_project_obeys_real_grant_approval_roots_new_digest_and_revocation' (423188) panicked at crates/server/tests/node_extension_sdk.rs:296:5:
+assertion `left == right` failed
+  left: 401
+ right: 403
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    node_sdk_project_obeys_real_grant_approval_roots_new_digest_and_revocation
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.60s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test node_extension_sdk`

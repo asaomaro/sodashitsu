@@ -13,6 +13,17 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --node-sdk)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'node-sdk: Node must be an absolute path' >&2; exit 1 ;; esac
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features json --example node_sdk_codec
+    SODA_NODE_CODEC_BIN="$soda_target/release/examples/node_sdk_codec" "$soda_node" --test packages/extension-sdk/tests/*.test.mjs
+    pnpm --dir web exec tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node --typeRoots "$PWD/web/node_modules/@types" "$PWD/packages/extension-sdk/tests/types.test.mts"
+    python3 scripts/smoke_node_sdk.py "$soda_node" packages/extension-sdk/examples/observer.mjs
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example observer
+    SODA_TEST_NODE="$soda_node" SODA_TEST_SDK_BIN="$soda_target/release/examples/observer" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test node_extension_sdk
+    exit 0
+    ;;
   --sdk)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-extension-sdk
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example observer
@@ -121,5 +132,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

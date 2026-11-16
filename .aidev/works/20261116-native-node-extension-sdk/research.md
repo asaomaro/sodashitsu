@@ -54,3 +54,5 @@ JSON encodeで任意hookを呼ばないため、rootが[Node24.22.2 util.types.i
 
 ## T2でのNode IO一次補足
 rootが同じstream原典のread(size)節を直読し、size未満ではEOFまでnullとなることを確認。読取はread(min(available,8192))に具体化して短いhelloの待合せdeadlockを避ける。また[Node24.22.2 events.addAbortListener](https://raw.githubusercontent.com/nodejs/node/v24.22.2/doc/api/events.md)と実Node24関数sourceを直読。stopImmediatePropagationに妨げられず一度通知し、Disposableで解除できる安定APIを採用する（globals以外の追加API照合としてunplanned lookup累計2）。
+
+- T4補足: 現在HTTP/lifecycleのgrant検証をrootが追加直読。接続header欠落はInvalidInput/400、存在しない接続UUIDはUnauthorized/401、同sessionの実接続だけConnectionGrantを取得する（crates/server/src/runtime/http.rs change / lifecycle.rs ConnectionGrant::check）。最初のfixtureは403を仮定して失敗したため、存在しない接続の401を明示検証へ訂正。追加探索1、coding累計unplanned_lookups3。

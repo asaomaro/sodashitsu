@@ -1,0 +1,10 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running tests/node_extension_sdk.rs (target/debug/build/sodashitsu-server/c2a1dc12e1475f18/out/node_extension_sdk-c2a1dc12e1475f18)
+
+running 2 tests
+test node_sdk_project_obeys_real_grant_approval_roots_new_digest_and_revocation ... ok
+test node_and_rust_sdk_coexist_through_controls_and_normal_server_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.72s
+

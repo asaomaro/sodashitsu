@@ -2,7 +2,7 @@
 
 `sodashitsu-extension-sdk`で現在のSodashitsuホストとNDJSON通信できます。[実例observer](../crates/extension-sdk/examples/observer.rs)は、実runのhelloを確認し、`ext.features`・`ext.panes`・pane更新通知を扱います。拡張から管理操作`ext.approve`を呼ぶ例は、ホストの`unsupported`を確認するためのものです。
 
-現時点ではリポジトリ内のpath依存です。crates.io公開・拡張パッケージ配布は未提供です。JS拡張は従来どおりNode.jsで動作し、Node SDKは別工程です。旧形式を読むadapterはありません。
+現時点ではリポジトリ内のpath依存です。crates.io公開・拡張パッケージ配布は未提供です。JS拡張はNode.jsで動作し、[Node SDK](node-extension-sdk.md)を利用できます。
 
 ## 作成・登録
 

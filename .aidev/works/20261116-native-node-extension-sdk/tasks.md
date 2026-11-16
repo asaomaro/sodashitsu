@@ -25,7 +25,7 @@ T1–T3はprotocol/状態/所有の重要taskcheck。T4の実例/tests/docs/conf
   依存: T2
   AC: AC1, AC2, AC3, AC5, AC7, AC8
   点検: 重要taskcheck。Linux FIFO/socket型/実pipe、process共通claim・ctor失敗解除後の再試行・成功後再作成不可、pause/next turn/public unrefとactive writer終端、listener/timer/claim cleanup、stdin開放前の自発終了、slow stdout/ShutdownIncomplete、非Linux Unsupported。Node24/26とTS型を確認。
-- [ ] T4: 実server/Rust併存と作者手順・恒久smokeを追加する
+- [x] T4: 実server/Rust併存と作者手順・恒久smokeを追加する
   対象: research A5/A7、crates/server/tests/node_extension_sdk.rs（新規）/extension_common/mod.rs（参照）、Rust observer（参照）、scripts/smoke/.aidev/config.yml、docs/node-extension-sdk.md（新規）/extensions-host.md、work内external driver（新規）
   依存: T1, T2, T3
   AC: AC4, AC6, AC7, AC8
