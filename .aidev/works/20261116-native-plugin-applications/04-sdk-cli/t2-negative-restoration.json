@@ -1,0 +1,38 @@
+[
+  {
+    "policy": "strict-wire-event",
+    "path": "packages/extension-sdk/src/wire.mjs",
+    "before_sha256": "f07aaa62efb30f5ce617bc1545a79f2f62f4983fca961f5720ca2299f63b8983",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "f07aaa62efb30f5ce617bc1545a79f2f62f4983fca961f5720ca2299f63b8983"
+  },
+  {
+    "policy": "params-byte-budget",
+    "path": "packages/extension-sdk/src/app.mjs",
+    "before_sha256": "d8ed71d8b3eadeb34ce45ff813d1d799f36026551675599024d98259322337d0",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "d8ed71d8b3eadeb34ce45ff813d1d799f36026551675599024d98259322337d0"
+  },
+  {
+    "policy": "current-face-version",
+    "path": "packages/extension-sdk/examples/app.mjs",
+    "before_sha256": "352bd7823eb92d655f50cfa36cc47a468b3bcc9816618a7b7b255421c52fd44b",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "352bd7823eb92d655f50cfa36cc47a468b3bcc9816618a7b7b255421c52fd44b"
+  },
+  {
+    "policy": "current-run",
+    "path": "packages/extension-sdk/examples/app.mjs",
+    "before_sha256": "352bd7823eb92d655f50cfa36cc47a468b3bcc9816618a7b7b255421c52fd44b",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "352bd7823eb92d655f50cfa36cc47a468b3bcc9816618a7b7b255421c52fd44b"
+  }
+]

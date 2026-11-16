@@ -11,3 +11,9 @@
 - 決定: Rust SDK decoderはpure AppCallをconsumeしtyped accessor/reexportを追加。例はcurrent ext.panes/actual register key-versionからmain/UUID viewのdisplayを作り、visible/semantic incrementを共通更新、echoはu64を保持。scripts/smoke_app_sdk.pyを単独stdio契約として追加する（T1対象のテスト入口補足、探索追加無し）。
 - 理由 / 代替案: 別SDK DTOの真実や推測targetを増やさない。実sampleはrun/key/version/current instanceと表示のid/versionを確認、入力異常を作者errorで返す。初回face-version局所negativeはfixtureがdisplay.set更新でidも替えていたためgreenになった。実display更新のstable id/new version契約へfixtureを揃え、同一保護の再negativeで指定FAILED/実rebuild/exact復元を確認。初回green/raw/restorationは保持し成功数へ入れない。
 - 影響: SDK34unique＋stdio1、3selected negatives。strict型の範囲とactual authorityの許可を混同せず親結合を残す。Node/CLIは後続。
+
+## D3: T2は同じnative AppCall値をexact Node codecで検査する
+- 背景: Node generic eventにもcurrent app.callの個別検査と型付き作者導線が必要。
+- 決定: app.mjsのstrict validatorをwireへ接続、公開appCall(event)はbounded exact JSON copyを再検査してdeep freezeする。型/全field/正規UUID/encoded70KiB/params64KiB-d8-n4096/target5120/key2048、u64 bigintをRustと揃える。作者例はactual key/run/version/current instanceと表示id/versionを確認し、visible/semantic increment共通処理・echo/返答を持つ。
+- 理由 / 代替案: getter/proxy/toJSONを実行せず、JSON Numberへ丸めない。実Node24.22.2/26.13.1で各47試験＋同じprivate stdio契約1を確認、型strict成功。47+1=48unique、別Node版や復元再確認を水増ししない。4single-policy negativeは実Node起動/指定FAILED/bytes SHA exact復元。
+- 影響: 初回全Node試験でSODA_NODE_CODEC_BINを渡さず既存fixture assertionが失敗したrawを保持。既存smokeの実codec peer指定を使って再pass、製品への回避code無し。型compiler/既存test harnessのアンカー補完探索1。Node例/DTOは完成server/CLI/Vue結合の証拠ではなく、親へ残す。

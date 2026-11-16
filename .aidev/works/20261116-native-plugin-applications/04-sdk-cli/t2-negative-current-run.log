@@ -1,0 +1,21 @@
+$ python3 scripts/smoke_app_sdk.py /home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node /workspaces/sodashiitsu-rust/packages/extension-sdk/examples/app.mjs
+$ python3 /tmp/test_node_app_contract.py
+test_current_node_app_contract (__main__.NodeApp.test_current_node_app_contract) ... FAIL
+
+======================================================================
+FAIL: test_current_node_app_contract (__main__.NodeApp.test_current_node_app_contract)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/test_node_app_contract.py", line 5, in test_current_node_app_contract
+    self.assertEqual(p.returncode,0,p.stdout)
+AssertionError: 1 != 0 : Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_app_sdk.py", line 64, in <module>
+    v=read();assert v['method']=='app.result' and v['params']['call_id']==cid and v['params']['ok'] is False;reply(v,{'accepted':True})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.133s
+
+FAILED (failures=1)

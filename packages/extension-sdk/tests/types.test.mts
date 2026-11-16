@@ -12,3 +12,15 @@ async function author(session:Session) {
 void author;void SdkError;void stdio;void connect(new PassThrough(),new PassThrough());
 // @ts-expect-error params must be an object, rather than a positional array.
 void stdio().then(session=>session.call('ext.features',[]));
+import {appCall,type AppCall,type CallTarget,type JsonValue} from '@sodashitsu/extension-sdk';
+async function typedApp(session:Session){
+ const event=await session.nextEvent();if(!event)return;
+ const call:AppCall|undefined=appCall(event);if(!call)return;
+ const target:CallTarget=call.target;target.run_id.toUpperCase();
+ const amount:JsonValue|undefined=call.params.amount;void amount;
+ // @ts-expect-error current target values are readonly.
+ target.run_id='forged';
+ // @ts-expect-error params is an object, never an array.
+ const invalid:AppCall={type:'app.call',call_id:'x',operation:'echo',params:[],target};void invalid;
+}
+void typedApp;

@@ -1,0 +1,12 @@
+✔ app call preserves typed immutable target and exact u64 without changing caller data (2.934012ms)
+✔ app call rejects missing unknown alias duplicate and noncanonical identity (6.418024ms)
+✔ app call enforces byte depth node key and object bounds (58.355768ms)
+✔ public accessor never executes getters or proxy traps and validates current values again (0.565077ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 131.545878

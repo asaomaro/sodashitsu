@@ -12,7 +12,7 @@ Rustはpure appsのAppCallからcurrent target/UUID/params予算を一元consume
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
   検証: decodeのcurrent app.call strict shape/UUID/対象/params予算、typed accessor/Debug非漏洩/u64。実stdio例のregister actual key/version、主displayとUUID view名、公開操作による共通表示更新とapp.result。契約peerと実process起動で確認しactual authority全結合は親へ残す。
-- [ ] T2: Node SDKの同型DTO/型と実app作者例を接続する
+- [x] T2: Node SDKの同型DTO/型と実app作者例を接続する
   対象: research A7、packages/extension-sdk/src/{wire.mjs,index.mjs,new app.mjs}、index.d.ts、examples/new app.mjs、tests/new app-events.test.mjs・types.test.mts、src/json.mjs参照
   依存: T1
   AC: AC1, AC4, AC5, AC6, AC7

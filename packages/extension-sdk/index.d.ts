@@ -27,3 +27,16 @@ export interface Session {
 }
 export function connect(input:import('node:stream').Readable,output:import('node:stream').Writable,options?:ConnectOptions):Promise<Session>;
 export function stdio(options?:ConnectOptions):Promise<Session>;
+
+/** Current value reference, never an authorization grant. */
+export interface CallTarget {
+ readonly workspace_id:string; readonly tab_id:string; readonly pane_id:string;
+ readonly instance_id:string; readonly run_id:string; readonly registration_version:string;
+ readonly extension_key:string;
+}
+export interface AppCall {
+ readonly type:'app.call'; readonly call_id:string; readonly operation:string;
+ readonly params:JsonObject; readonly target:CallTarget;
+}
+/** Returns a strict immutable copy; non-app events return undefined. */
+export function appCall(event:Event):AppCall|undefined;

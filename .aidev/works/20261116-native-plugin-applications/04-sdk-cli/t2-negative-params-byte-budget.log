@@ -1,0 +1,43 @@
+$ /home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node --test --test-name-pattern app call enforces byte depth node key and object bounds packages/extension-sdk/tests/app-events.test.mjs
+$ python3 /tmp/test_node_app_contract.py
+test_current_node_app_contract (__main__.NodeApp.test_current_node_app_contract) ... FAIL
+
+======================================================================
+FAIL: test_current_node_app_contract (__main__.NodeApp.test_current_node_app_contract)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/test_node_app_contract.py", line 5, in test_current_node_app_contract
+    self.assertEqual(p.returncode,0,p.stdout)
+AssertionError: 1 != 0 : ✖ app call enforces byte depth node key and object bounds (11.194981ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 62.63914
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/app-events.test.mjs:33:1
+✖ app call enforces byte depth node key and object bounds (11.194981ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at denied (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/app-events.test.mjs:9:24)
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/app-events.test.mjs:34:117)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.088s
+
+FAILED (failures=1)
