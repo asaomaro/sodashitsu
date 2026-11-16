@@ -229,6 +229,58 @@ async fn existing_project_directory_replacement_is_not_adopted_as_initial_creati
     );
 }
 #[tokio::test]
+async fn project_initialization_does_not_adopt_a_changed_original_root_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = ConfigLocation::Project {
+        root: root.0.clone(),
+    };
+    let mut store = Store::new(OperationPool::new());
+    let base = root.0.clone();
+    store.hooks.after_source = Some(Arc::new(move || {
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o750)).unwrap()
+    }));
+    let accepted = store.install(location.clone(), input(&source)).unwrap();
+    match accepted.operation.wait().await {
+        Outcome::Finished(Ok(Err(Error::Conflict))) => {}
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(!location.path().exists());
+    assert_eq!(
+        fs::metadata(&root.0).unwrap().permissions().mode() & 0o7777,
+        0o750
+    );
+}
+#[tokio::test]
+async fn project_initialization_does_not_adopt_a_changed_created_scope_directory_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = ConfigLocation::Project {
+        root: root.0.clone(),
+    };
+    let mut store = Store::new(OperationPool::new());
+    let base = root.0.clone();
+    store.hooks.after_populate = Some(Arc::new(move || {
+        fs::set_permissions(base.join(".soda"), fs::Permissions::from_mode(0o750)).unwrap()
+    }));
+    let accepted = store.install(location.clone(), input(&source)).unwrap();
+    match accepted.operation.wait().await {
+        Outcome::Finished(Ok(Err(Error::Conflict))) => {}
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(!location.path().exists());
+    assert_eq!(
+        fs::metadata(root.0.join(".soda"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777,
+        0o750
+    );
+}
+#[tokio::test]
 async fn artifact_replacement_inside_commit_preserves_foreign_tree_and_does_not_register() {
     let source = Temp::new();
     let root = Temp::new();

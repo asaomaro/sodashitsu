@@ -17,3 +17,4 @@ events:
   - { ts: 2026-11-16T04:47:20Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 3424 } }
   - { ts: 2026-11-16T04:48:12Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
   - { ts: 2026-11-16T04:48:12Z, phase: tasks, event: approved, metrics: { tasks_planned: 3, tasks_anchored: 3, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
+  - { ts: 2026-11-16T05:32:55Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }

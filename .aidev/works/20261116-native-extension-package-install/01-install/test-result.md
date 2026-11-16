@@ -1,4 +1,47 @@
-# 検証記録（作業中）
+# テスト結果: 現在パッケージの導入producer
+
+## 正式test R1
+173 unique passed / 0 failed / 0 skipped。実行commandと生出力は`t5-formal.txt`。新Snapshot情報がhost/管理Storeへ接続された最終コードをscopedで確認した。workspace全体testは実行していない。
+
+|対象|件数|
+|---|---:|
+|package全tests（unit16/bundle9/io8/managed8/manifest7）|48|
+|host registration14/PackageRef4/controller20/config_edit8/config_in_context4/store unit2|52|
+|persist artifact unit4/integration5/既存atomic9/files9|27|
+|Sodactl全scoped tests|29|
+|Vue current extension/registration純粋tests|16|
+|実served app.jsのmanaged登録browser test|1|
+
+clippyはhost/package/persist/CLIのall-target/all-featuresで警告をerrorとして検査。fmt、Vue typecheckも通過。新browser testはDOM上のJSON/確認/保存結果/再読取とブラウザの送信requestを判定に使い、harnessが現在app.jsのserve bytesを確認した。
+
+## 受け入れ基準ごとの判定（子01の凍結scopeだけ）
+- AC1: pass（producer範囲）— 実Rust/Node配布物とuser/project導入、disabled、宣言bytes/bit/target、無実行をCLI/IO/独立Pythonで確認。
+- AC2: pass — missing/empty/invalid/unverifiedとread無副作用、header単独読取を確認。
+- AC4: pass（producer範囲）— source CAS/manual保護、scope directory置換、実IO所有/取消/期限/commit/cleanup、配置monitorと登録effect/出力損失を確認。
+- AC5: pass（core/既定拒否だけ）— full hash/inventory/bindingと未提供resolverからの開始/reload/restart拒否。実server verifierの接続/現在grant/失効を含む親AC5の全受入は未完了。
+- AC6: pass（producer範囲）— 通常Entry/managed DTOと既存host/scoped CLI、実画面の往復を確認。実SDK/server結合は親へ残す。旧reader/本体変換なし。
+- AC7: pass（子scoped範囲）— taskcheck/cross、scoped pure/IO/CLI/browser/negative controlの証拠を記録。外部smoke/子fresh finalは後記。全体受入とは扱わない。
+- AC3/AC8: この子で全受入しない。管理操作/実serverは02、全体手順と着地は親。
+
+## 失敗の証跡
+正式test R1では失敗は発生していない。coding中の失敗と修正前/負対照の生出力は以下の該当節・raw txtに保存してあり、正式合否件数と混ぜない。
+
+## 起動確認（smoke）
+committed外部worktree `e186548fad7abb2fbc75fd1e256765fa0ade57ed`の独立targetで既存`--package-format`を実行する。子はこの経路へ限定し、全21の結合smokeは親へ残す。実行結果は`t5-external-smoke.txt`へ保存する。
+
+結果はGO。外部worktreeは前後clean。aidevは子からのsmoke記録を親へ集約した。mainの一時configをexact bytes復元し、前後SHA256は`169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c`、恒久21項目は変更なし。raw出力の末尾:
+
+```text
+native: actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed
+javascript: actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed
+smoke: pass (exit 0)
+```
+
+## 未検証の穴（skip / 環境不足）
+- enable/disable/removeと実server checked resolver、実Rust/Node/current画面grant/承認/失効を含む結合は兄弟02と親で完成・検証する。子のproducer/core結果から受入済みとしない。
+- browser全58件/外部全21smokeは親統合で行う。この子は新DTOの実画面1件へ限定した。
+- 他OS実機、正式PSS/RSS/CPU/latency、署名/OS sandbox、同一UIDの検査後改変封鎖は未検証または対象外。
+- service routingや残るnative移行全体は未完了。子のreview完了で停止せず次へ進む。
 
 ## T1 開発中の検証
 package既存14件＋header新規2件は通過。host registration-only/no-default featureのcheck通過。初回controller試験は新テストの期待stateをFailedとして失敗した。既存Controller::start_one→Status::exitedは準備失敗をBackoffにするため、製品挙動は変更せず期待値を訂正する。実child無しのassertを維持する。
@@ -90,6 +133,11 @@ Sodactl29 unique（driver5/debug4/lines3/pack-inspect6/管理CLI6/server client5
 |stdout失敗時の配置情報保持|lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr|58caa2fbede4601389356f742c754ff1c68ec8252754bf59b551bb44d56e8326|
 |明示scope必須|scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize|同上|
 |Vue managed値検証|preserves current managed references and rejects malformed package metadata|31be1e0722a672e21b3909fe99d0674cc4c9b8e1bbcd18a4ae9f36e037801a82|
+
+## 正式review R1差戻しの修正証跡
+root metadataの変更を自己初期化とともに採用するshould1件を受け、coding/test承認を取り消してcodingを再開した。同じ条件のrootと自己作成scope directoryのmodeを変える2件を修正前に実rebuildでFAILEDと確認した（`t5-before-fix-directory-metadata.txt`）。ConfigSnapshotに安定source readのroot/scope metadataを保持し、identity/uid/mode/typeの対応を確認するよう修正した。directory時刻は配置でも変わるのでsource versionと同じく比較しない。
+
+修正後2件とhost同Context4件/clippy通過。追加比較guardだけを外す負対照でも2件FAILEDを確認し（`t5-negative-directory-metadata.txt`）、source bytes exact/SHA256 `6ec3731752b0456ce94657227a0a72f66c3bf55071341811929abddac4799bee`復元後の実rebuildで2件通過した。負対照中のunused警告は保護を外したことによるもので、復元後clippyで確認する。これらは正式test R1の失敗へ混ぜず、review差戻しからの修正として記録する。
 
 恒久Python driverをtest-onlyで拡張し、releaseの実Rust SDK observerと完全なNode SDK file集合をpack/inspect/install/list/updateした。配置bytes/bit/元header/digest、無効登録、両scope、旧code保持を独立Pythonで照合した。既存21番目のsmoke経路が包含するため、新しい二重smoke項目は足さない（D5）。生出力:
 

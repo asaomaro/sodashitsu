@@ -14,3 +14,6 @@ Accepted.operationの取消/期限でtyped結果が得られなくても、Artif
 
 ## D5: 新CLIの恒久smokeは既存package-format経路を拡張する
 既存の21番目のsmokeがpackage/CLI全scoped testsと実SDK配布物のPython検査を担当する。既に新install/list testも包含するため二重のsmoke項目は足さず、同Python driverに実Rust/完全Node SDKのuser/project導入・無効登録・一覧・更新/旧code保持・配置bytes/bit独立照合を追加する。これはtest-only差分でcross/finalに含める。子のtestではcommitted外部worktreeの同経路だけを一時configからaidev smokeで起動し、configをexact復元する。親で全21を統合実行する。
+
+## D6: 正式reviewの自己初期化metadata修正
+root mode変更の指摘を受け、同じ条件を支えるrootと自己作成scope directoryのidentity/uid/modeを列挙し、両方を0700→0750へ変える修正前testがFAILEDとなることを確認した。ConfigSnapshotへ安定readが既に得たroot/scope metadataを保持・公開し、source versionと同じidentity/uid/mode（typeも）を比較する。ディレクトリ時刻は自身の配置でも変わるため比較しない。新規scopeの初期modeは0700を要求する。T3のtaskcheck回数はリセットせず、cross R2・修正後formal test・正式review R2へ進む。

@@ -129,9 +129,15 @@ async fn context_read_is_strict_and_never_initializes_project_metadata() {
         let location = ConfigLocation::Project { root: root.clone() };
         assert!(!inspect_in(ctx, &location).unwrap().exists());
         assert!(!inspect_in(ctx, &location).unwrap().scope_directory_exists());
+        let before = inspect_in(ctx, &location).unwrap();
+        assert_eq!(before.scope_directory_metadata(), None);
+        let root_identity = before.root_metadata().identity;
         assert!(!root.join(".soda").exists());
         directory(root.join(".soda"));
         assert!(inspect_in(ctx, &location).unwrap().scope_directory_exists());
+        let current = inspect_in(ctx, &location).unwrap();
+        assert_eq!(current.root_metadata().identity, root_identity);
+        assert!(current.scope_directory_metadata().is_some());
         fs::write(location.path(), b"invalid").unwrap();
         mode(location.path(), 0o600);
         assert!(matches!(

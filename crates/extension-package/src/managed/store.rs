@@ -205,6 +205,9 @@ fn final_error(error: Error) -> sodashitsu_persist::Error {
         _ => sodashitsu_persist::Error::new(Kind::ConditionChanged, Stage::Commit),
     }
 }
+fn same_directory(a: file::Metadata, b: file::Metadata) -> bool {
+    a.identity == b.identity && a.uid == b.uid && a.mode == b.mode && a.file_type == b.file_type
+}
 fn current_edit(
     document: &sodashitsu_extension_host::registration::Document,
     entry: Entry,
@@ -267,6 +270,15 @@ fn install(
     if scope_created && before.scope_directory_exists() {
         return Err(Error::Conflict);
     }
+    let created_scope = if scope_created {
+        let meta = dirs.last().expect("created scope").metadata(ctx)?;
+        if meta.mode != 0o700 {
+            return Err(Error::Conflict);
+        }
+        Some(meta)
+    } else {
+        None
+    };
     let (packages, _) =
         ParentDir::create_child_private(ctx, dirs.last().expect("scope"), Path::new("packages"))?;
     if packages.metadata(ctx)?.mode != 0o700 {
@@ -299,6 +311,13 @@ fn install(
     let current = inspect_in(ctx, location)?;
     if scope_created {
         if before.exists() || current.exists() || before.document() != current.document() {
+            return Err(Error::Conflict);
+        }
+        if !same_directory(before.root_metadata(), current.root_metadata())
+            || !current.scope_directory_metadata().is_some_and(|meta| {
+                same_directory(created_scope.expect("created scope metadata"), meta)
+            })
+        {
             return Err(Error::Conflict);
         }
     } else if before.version() != current.version() {

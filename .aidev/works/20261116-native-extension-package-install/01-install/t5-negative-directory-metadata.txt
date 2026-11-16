@@ -1,0 +1,46 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+warning: unused variable: `created_scope`
+   --> crates/extension-package/src/managed/store.rs:273:9
+    |
+273 |     let created_scope = if scope_created {
+    |         ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_created_scope`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `same_directory` is never used
+   --> crates/extension-package/src/managed/store.rs:208:4
+    |
+208 | fn same_directory(a: file::Metadata, b: file::Metadata) -> bool {
+    |    ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-package` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-extension-package --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/28d7d8ee7ebd76e9/out/sodashitsu_extension_package-28d7d8ee7ebd76e9)
+
+running 2 tests
+test managed::store::tests::project_initialization_does_not_adopt_a_changed_created_scope_directory_mode ... FAILED
+test managed::store::tests::project_initialization_does_not_adopt_a_changed_original_root_mode ... FAILED
+
+failures:
+
+---- managed::store::tests::project_initialization_does_not_adopt_a_changed_created_scope_directory_mode stdout ----
+
+thread 'managed::store::tests::project_initialization_does_not_adopt_a_changed_created_scope_directory_mode' (907981) panicked at crates/extension-package/src/managed/store_tests.rs:271:18:
+unexpected Finished(Ok)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- managed::store::tests::project_initialization_does_not_adopt_a_changed_original_root_mode stdout ----
+
+thread 'managed::store::tests::project_initialization_does_not_adopt_a_changed_original_root_mode' (907982) panicked at crates/extension-package/src/managed/store_tests.rs:247:18:
+unexpected Finished(Ok)
+
+
+failures:
+    managed::store::tests::project_initialization_does_not_adopt_a_changed_created_scope_directory_mode
+    managed::store::tests::project_initialization_does_not_adopt_a_changed_original_root_mode
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --lib`
