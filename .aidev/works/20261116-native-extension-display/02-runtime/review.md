@@ -16,3 +16,5 @@ display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FIN
 - T4 R1/R2 / display_preferences_taskcheck: 各CHECK: findings / FINDINGS: 1、合計must2。各CLI reportを修正前に記録。上記2指摘を直接修正しbefore-fix FAILED/最終10負対照/112 unique/static/minimalを保存。上限消化済みなので以後の独立判断はcross/正式reviewへ引継ぎ、T4 taskcheck通過とは扱わない。
 
 - T5 R1 / display_http_taskcheck: CHECK: ok / FINDINGS: 0、CLI report済み。090448dからの現在HTTP/body/journal/actual終端Instant/deferred mailbox seamを独立点検。174 unique/static/minimalと11負対照を保存。T4上限後fixの独立な最終判断はcross/fresh reviewの予定を維持。
+
+- T6 R1 / display_ws_taskcheck: CHECK: ok / FINDINGS: 0、CLI report済み。6eee46bからの実Socket接続/現在JSON・ACK期限/Slot Drop/旧購読/PTY窓を独立点検。201 unique/static/minimalと8負対照を保存。T4上限後fixの最終判断を次cross/正式reviewで確認する。

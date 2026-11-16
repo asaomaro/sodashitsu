@@ -522,4 +522,20 @@ mod tests {
         );
         assert!(empty.active.is_none());
     }
+    #[test]
+    fn prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot()
+    {
+        let mut subscription = subscription();
+        let first = target();
+        subscription.prepare(first).unwrap();
+        for _ in 1..64 {
+            subscription.prepare(target()).unwrap();
+        }
+        assert_eq!(subscription.prepare(target()), Err(Error::ObservationLimit));
+        let fresh = Target::new(first.pane(), first.id(), id());
+        subscription.prepare(fresh).unwrap();
+        assert_eq!(subscription.ready.len(), 64);
+        assert!(!subscription.close_frame(first));
+        assert!(subscription.current_ready(fresh));
+    }
 }

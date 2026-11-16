@@ -1,0 +1,58 @@
+[
+  {
+    "protection": "frame-rate",
+    "source": "crates/server/src/runtime/ws.rs",
+    "test": "runtime::displays::ws_tests::sixty_four_frame_declarations_do_not_hit_the_generic_twenty_rpc_rate",
+    "exit": 101,
+    "restored_sha256": "d9085f6392752b8e432bcc3fbdca07773ba9716ffdf4d2326ae81b80eb51ca1c"
+  },
+  {
+    "protection": "ack-timeout",
+    "source": "crates/server/src/runtime/ws.rs",
+    "test": "runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view",
+    "exit": 101,
+    "restored_sha256": "d9085f6392752b8e432bcc3fbdca07773ba9716ffdf4d2326ae81b80eb51ca1c"
+  },
+  {
+    "protection": "acceptance-deadline",
+    "source": "crates/server/src/runtime/displays/delivery.rs",
+    "test": "runtime::displays::view_api::tests::ack_deadline_is_rebased_at_actual_synchronous_transport_acceptance",
+    "exit": 101,
+    "restored_sha256": "9e2021dcc71594b5ba6fab0e9fece2a37014cd3d672ebbed8a503568b8be53ad"
+  },
+  {
+    "protection": "subscription-ack",
+    "source": "crates/server/src/runtime/displays/view_api.rs",
+    "test": "runtime::displays::ws_tests::actual_ws_replacing_subscription_rejects_old_ready_and_old_ack_cannot_unlock_a_new_flight",
+    "exit": 101,
+    "restored_sha256": "fbeb6338b1756d77058b3d40c4a05ff26fa6f71feaf5a6a4b5e0d1900ceee6eb"
+  },
+  {
+    "protection": "physical-view-drop",
+    "source": "crates/server/src/runtime/displays/view_api.rs",
+    "test": "runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view",
+    "exit": 101,
+    "restored_sha256": "fbeb6338b1756d77058b3d40c4a05ff26fa6f71feaf5a6a4b5e0d1900ceee6eb"
+  },
+  {
+    "protection": "prepared-budget",
+    "source": "crates/server/src/runtime/displays/view.rs",
+    "test": "runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot",
+    "exit": 101,
+    "restored_sha256": "d5520ff46442ec83bef31475c97095353514ddab1d87d41dbd9865d78bd02b28"
+  },
+  {
+    "protection": "idle-wake",
+    "source": "crates/server/src/runtime/ws.rs",
+    "test": "runtime::displays::ws_tests::an_idle_actual_ws_is_woken_by_author_data_without_any_client_ping_or_ack_in_flight",
+    "exit": 101,
+    "restored_sha256": "d9085f6392752b8e432bcc3fbdca07773ba9716ffdf4d2326ae81b80eb51ca1c"
+  },
+  {
+    "protection": "raw-duplicate",
+    "source": "crates/server/src/runtime/ws.rs",
+    "test": "runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized",
+    "exit": 101,
+    "restored_sha256": "d9085f6392752b8e432bcc3fbdca07773ba9716ffdf4d2326ae81b80eb51ca1c"
+  }
+]

@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized ... FAILED
+
+failures:
+
+---- runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized stdout ----
+
+thread 'runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized' (1929001) panicked at crates/server/src/runtime/displays/ws_tests.rs:380:5:
+assertion `left == right` failed
+  left: Some(1013)
+ right: Some(1008)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 5.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

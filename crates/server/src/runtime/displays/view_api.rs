@@ -739,4 +739,27 @@ mod tests {
         assert_eq!(third["event"], "display_message");
         screen.finish().await;
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ack_deadline_is_rebased_at_actual_synchronous_transport_acceptance() {
+        let screen = Screen::new().await;
+        screen.subscribe();
+        let view = screen.view.as_ref().unwrap();
+        let token = view.next().unwrap().unwrap();
+        let before = view.deadline().unwrap().unwrap();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let mut accepted = 0;
+        let delivered = view
+            .deliver(token, |_| {
+                accepted += 1;
+                Ok(())
+            })
+            .unwrap();
+        let after = view.deadline().unwrap().unwrap();
+        let remaining = view.deadline_in().unwrap().unwrap();
+        screen.finish().await;
+        assert!(delivered);
+        assert_eq!(accepted, 1);
+        assert!(after >= before + 10);
+        assert!(remaining <= Duration::from_secs(3));
+    }
 }

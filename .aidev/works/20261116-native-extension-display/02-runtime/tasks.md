@@ -39,7 +39,7 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: T4
   AC: AC1, AC2, AC3, AC5, AC6, AC7
   検証: 現在POST routesとstrict snake DTO/unknown拒否、cookie+実ConnectionGrant/同session、既定8KiB/registration128KiBを保ちaction16KiBだけ事前grant例外。raw UTF8本文2MiB/no-store/nosniff/target-byte header、全体4/接続2のbody ownerをactual Dropまで保持しchunkごと現在grant/source/owner/version/policy検査。journal32/終端5分/pending非evict、known ID+session+完全intent、重複再実行なし/実effect/cleanup/観測のみ再読。actionはcurrent prepared frame、本文/dismiss/reportはcurrent登録rendererとtargetを検査して受け付け、通知/IOをguard外へ分ける。
-- [ ] T6: WSとserverの実生存期間へ購読/配送/回収を結線する
+- [x] T6: WSとserverの実生存期間へ購読/配送/回収を結線する
   対象: 親research A4/A5、ws.rs::runとcurrent parser/connection owner、runtime/mod.rs/transport.rs/Host終了接点、T3〜T5の実Broker、WS/終了単独tests
   依存: T5
   AC: AC1, AC2, AC3, AC5, AC6, AC7

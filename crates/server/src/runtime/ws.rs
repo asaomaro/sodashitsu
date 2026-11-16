@@ -5,13 +5,17 @@ use super::{
 };
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::{SinkExt, future::select_all};
+use futures_util::{
+    Sink, SinkExt,
+    future::{poll_fn, select_all},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sodashitsu_terminal::render::RenderBuffer;
 use std::{
     collections::HashSet,
     io::Write,
+    pin::Pin,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -35,6 +39,9 @@ enum Method {
     Ping,
     PaneAck,
     PaneInput,
+    DisplaySubscribe,
+    DisplayFrame,
+    DisplayAck,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -340,13 +347,20 @@ fn category(error: Error) -> &'static str {
     }
 }
 pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: ClientLease) {
-    let _display_view = match lease
+    let display_view = match lease
         .grant(&shared.auth)
         .and_then(|grant| shared.displays.attach_view(grant))
     {
         Ok(view) => view,
         Err(_) => return,
     };
+    let mut display_updates = match display_view.changed() {
+        Ok(changed) => changed,
+        Err(_) => return,
+    };
+    display_updates.borrow_and_update();
+    let mut display_frames = Window::new();
+    let mut display_acks = Window::new();
     let mut rate = Window::new();
     let mut input_rate = Window::new();
     let mut subscriptions: Vec<Subscription> = Vec::new();
@@ -366,6 +380,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
         Domain(bool),
+        Display(bool),
         Idle,
         AckTimeout,
     }
@@ -373,6 +388,49 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         if !lease.authorized(&shared.auth) {
             break;
         }
+        // poll_readyはguard外。最後の同期start_sendだけをcurrent guard内へ渡す。
+        let pending = match display_view.next() {
+            Ok(pending) => pending,
+            Err(_) => {
+                code = 1013;
+                break;
+            }
+        };
+        if let Some(token) = pending {
+            let ready = tokio::select! {biased;
+                _=lease.cancelled()=>Err(()),
+                result=tokio::time::timeout(Duration::from_secs(3),poll_fn(|cx|Pin::new(&mut socket).poll_ready(cx)))=>result.map_err(|_|()).and_then(|value|value.map_err(|_|())),
+            };
+            if ready.is_err() {
+                code = 1013;
+                break;
+            }
+            match display_view.deliver(token, |encoded| {
+                Pin::new(&mut socket)
+                    .start_send(Message::Text(encoded.to_owned().into()))
+                    .map_err(|_| Error::Closed)
+            }) {
+                Ok(true) => {
+                    let flushed = tokio::select! {biased;
+                        _=lease.cancelled()=>Err(()),
+                        result=tokio::time::timeout(Duration::from_secs(3),socket.flush())=>result.map_err(|_|()).and_then(|value|value.map_err(|_|())),
+                    };
+                    if flushed.is_err() {
+                        code = 1013;
+                        break;
+                    }
+                }
+                Ok(false) => {}
+                Err(_) => {
+                    code = 1013;
+                    break;
+                }
+            }
+        }
+        let display_deadline = match display_view.deadline_in() {
+            Ok(deadline) => deadline,
+            Err(_) => break,
+        };
         let ack_deadline = subscriptions
             .iter()
             .filter(|sub| sub.in_flight)
@@ -384,10 +442,12 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             _=lease.cancelled()=>break,
             _=tokio::time::sleep_until(idle.into())=>Event::Idle,
             _=tokio::time::sleep_until(ack_deadline.into()),if subscriptions.iter().any(|sub|sub.in_flight)=>Event::AckTimeout,
+            _=async{match display_deadline{Some(wait)=>tokio::time::sleep(wait).await,None=>std::future::pending().await}}=>Event::AckTimeout,
             event=async {tokio::select! {
                 incoming=socket.recv()=>Event::Incoming(incoming),
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
+                value=display_updates.changed()=>Event::Display(value.is_ok()),
             }}=>event,
         };
         match event {
@@ -396,7 +456,10 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 break;
             }
             Event::Idle | Event::Incoming(None) | Event::Incoming(Some(Err(_))) => break,
-            Event::Domain(false) => break,
+            Event::Domain(false) | Event::Display(false) => break,
+            Event::Display(true) => {
+                display_updates.borrow_and_update();
+            }
             Event::Domain(true) => {
                 let document = domain.borrow_and_update().clone();
                 if json_send(
@@ -451,18 +514,52 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         let _ = tokio::time::timeout(Duration::from_secs(1), socket.flush()).await;
                         return;
                     }
-                    Message::Text(text) => match serde_json::from_str::<Request>(&text) {
-                        Ok(request) => (request, text.len()),
-                        Err(_) => {
+                    Message::Text(text) => match sodashitsu_protocol::json::parse(
+                        text.as_bytes(),
+                        sodashitsu_protocol::json::Limits {
+                            input_bytes: 16 * 1024,
+                            output_bytes: 16 * 1024,
+                            max_depth: 12,
+                            max_nodes: 4096,
+                        },
+                    )
+                    .ok()
+                    .and_then(|value| serde_json::from_value::<Request>(value).ok())
+                    {
+                        Some(request) => (request, text.len()),
+                        None => {
                             code = 1008;
                             break;
                         }
                     },
                     _ => break,
                 };
-                if !matches!(request.method, Method::PaneInput) && incoming_bytes > 1024 {
+                let maximum = match request.method {
+                    Method::PaneInput => 16 * 1024,
+                    Method::DisplaySubscribe => 8192,
+                    _ => 1024,
+                };
+                if incoming_bytes > maximum {
                     code = 1008;
                     break;
+                }
+                if matches!(request.method, Method::DisplayAck) {
+                    if request.id != 0 || !display_acks.take(240) {
+                        code = 1008;
+                        break;
+                    }
+                    match request
+                        .params
+                        .as_ref()
+                        .ok_or(Error::InvalidInput)
+                        .and_then(|params| display_view.acknowledge(params))
+                    {
+                        Ok(_) => continue,
+                        Err(_) => {
+                            code = 1008;
+                            break;
+                        }
+                    }
                 }
                 if matches!(request.method, Method::PaneAck) {
                     if request.id != 0 {
@@ -493,13 +590,31 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 }
                 if if matches!(request.method, Method::PaneInput) {
                     !input_rate.take(240)
+                } else if matches!(request.method, Method::DisplayFrame) {
+                    !display_frames.take(256)
                 } else {
                     !rate.take(20)
                 } {
                     code = 1008;
                     break;
                 }
+                let is_display = matches!(
+                    request.method,
+                    Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
+                );
                 let result: Result<serde_json::Value, Error> = match request.method {
+                    Method::DisplaySubscribe => request
+                        .params
+                        .as_ref()
+                        .ok_or(Error::InvalidInput)
+                        .and_then(|params| display_view.subscribe(params))
+                        .map(|id| json!({"subscription":id})),
+                    Method::DisplayFrame => request
+                        .params
+                        .as_ref()
+                        .ok_or(Error::InvalidInput)
+                        .and_then(|params| display_view.frame(params))
+                        .map(|registered| json!({"registered":registered})),
                     Method::PaneInput => {
                         match decode_input(request.params).and_then(|(pane, run, bytes)| {
                             lease
@@ -580,7 +695,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 };
                 let reply = match result {
                     Ok(value) => json!({"id":request.id,"result":value}),
-                    Err(error) => json!({"id":request.id,"error":{"code":category(error)}}),
+                    Err(error) => {
+                        json!({"id":request.id,"error":{"code":if is_display && error==Error::Conflict {"conflict"}else{category(error)}}})
+                    }
                 };
                 if json_send(
                     &mut socket,

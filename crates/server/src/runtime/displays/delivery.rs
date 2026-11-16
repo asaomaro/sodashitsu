@@ -63,6 +63,13 @@ impl ViewLease {
     pub(in crate::runtime) fn changed(&self) -> Result<tokio::sync::watch::Receiver<()>> {
         Ok(self.broker()?.changed.subscribe())
     }
+    pub(in crate::runtime) fn deadline_in(&self) -> Result<Option<std::time::Duration>> {
+        let broker = self.broker()?;
+        let now = broker.clock.monotonic_ms();
+        self.deadline().map(|deadline| {
+            deadline.map(|deadline| std::time::Duration::from_millis(deadline.saturating_sub(now)))
+        })
+    }
     pub(in crate::runtime) fn deadline(&self) -> Result<Option<u64>> {
         let broker = self.broker()?;
         let state = broker.state.lock().map_err(|_| Error::Internal)?;
@@ -273,8 +280,13 @@ impl ViewLease {
                 if now.monotonic_ms() >= flight.deadline {
                     return Err(Error::ObservationLimit);
                 }
+                let deadline = now
+                    .monotonic_ms()
+                    .checked_add(view::ACK_MS)
+                    .ok_or(Error::ObservationLimit)?;
                 send(flight.encoded.as_deref().ok_or(Error::Conflict)?)?;
                 flight.accepted = true;
+                flight.deadline = deadline;
                 // transport受付後はpayload/fenceの保持をやめ、ACK creditだけを持つ。
                 flight.encoded = None;
                 flight.fence = None;

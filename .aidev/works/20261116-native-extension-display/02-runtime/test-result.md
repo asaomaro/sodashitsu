@@ -276,3 +276,57 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out;
 test controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard ... FAILED
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
 ```
+
+## T6: 実WS購読/配送/ACK/physical lease所有
+- `t6-positive.txt`: **201 unique PASS**（server lib106/control7/registration10/runtime6/panes6/runtime7/terminal_stream9/topology4 =155、host controller lib46）。actual Rust/Node fixture build、auth-only minimal、server all-target/all-feature clippy -D warnings、host controller/test-support all-target clippy -D warnings、owned fmt check PASS。
+- 新規はserver11（actual WS9、prepared64容量1、実同期受付時deadline再基準1）。duplicate native JSON拒否、actual welcome/connection→subscribe/metadata/ready/data_json/ACK、旧subscription＋新message IDのACK拒否、旧closed/新version維持、3秒未ACK1013/Slot回収、auth失効とlive body、64frame RPC rate、idle watch wake、PTYとdisplayの独立ACK窓を確認。node authorの処理完了/served Vue/frame実行の受入とは扱わない。
+- 初回のlib用filterをintegrationにも渡した0件実行は受入へ数えず、runtime7/terminal_stream9をfilter無しで流した。formal current runでも全件を実行。Host readyと実context公開のfixture raceは有限のread-only待機へ修正し、その後全9実WSがPASS。
+- 8保護を一箇所ずつ外して実rebuild/指定FAILED、exact bytes/SHA復元後に正式positiveをrebuild。preparedの試験期待は実装定数でなく仕様値64。負対照中の並行edit/build/reviewなし。
+
+### 負対照 frame-rate
+```text
+test runtime::displays::ws_tests::sixty_four_frame_declarations_do_not_hit_the_generic_twenty_rpc_rate ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 2.07s
+```
+
+### 負対照 ack-timeout
+```text
+test runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 9.02s
+```
+
+### 負対照 acceptance-deadline
+```text
+test runtime::displays::view_api::tests::ack_deadline_is_rebased_at_actual_synchronous_transport_acceptance ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 2.04s
+```
+
+### 負対照 subscription-ack
+```text
+test runtime::displays::ws_tests::actual_ws_replacing_subscription_rejects_old_ready_and_old_ack_cannot_unlock_a_new_flight ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 2.05s
+```
+
+### 負対照 physical-view-drop
+```text
+test runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 7.02s
+```
+
+### 負対照 prepared-budget
+```text
+test runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 0.00s
+```
+
+### 負対照 idle-wake
+```text
+test runtime::displays::ws_tests::an_idle_actual_ws_is_woken_by_author_data_without_any_client_ping_or_ack_in_flight ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 7.11s
+```
+
+### 負対照 raw-duplicate
+```text
+test runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 5.02s
+```

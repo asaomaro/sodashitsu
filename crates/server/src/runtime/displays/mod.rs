@@ -5,22 +5,9 @@ mod ports;
 mod screen;
 pub(in crate::runtime) use journal::Domain as OperationDomain;
 
-pub(in crate::runtime) mod settings;
-// 接続/HTTP/WSのconsumerは同じ子のT5/T6で結ぶ。実装済みproducerだけを保持する。
-#[expect(
-    dead_code,
-    reason = "T3 transport producer; T6 attaches actual WS consumer"
-)]
 mod delivery;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "T3 producer; T5/T6 attach consumers")
-)]
+pub(in crate::runtime) mod settings;
 mod view;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "T3 lease producer; T5/T6 attach consumers")
-)]
 mod view_api;
 use super::{
     Error, Result,
@@ -533,3 +520,6 @@ mod tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod api_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+mod ws_tests;

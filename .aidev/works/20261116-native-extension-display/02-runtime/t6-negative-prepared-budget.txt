@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.86s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot ... FAILED
+
+failures:
+
+---- runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot stdout ----
+
+thread 'runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot' (1928001) panicked at crates/server/src/runtime/displays/view.rs:534:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(ObservationLimit)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view::tests::prepared_frame_capacity_is_sixty_four_and_replacing_a_version_does_not_spend_an_extra_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

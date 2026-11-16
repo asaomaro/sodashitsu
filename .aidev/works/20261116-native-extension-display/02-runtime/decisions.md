@@ -93,3 +93,15 @@ D14件数注記: 「10箇所」は10負対照ケースの意。独立保護は9�
 - 背景: reqwestのrustls-no-providerはfixtureで明示providerが必要で、Secretは64文字の任意文字列でなく32byteのcanonical値だった。製品のTLS設定や認証判定を緩める理由にはならない。
 - 決定: rootが現物/既存build設定を照合し、fixtureだけring providerを明示し、journalのverifier単独試験にはSecret::from_bytesを使う。HTTPは実loginと同session grantを引き続き使う。
 - 影響: 追加探索2回。coding unplanned_lookups現在累計10（T1=2/T2=3/T3=2/T5=3）。fixtureの初回失敗や0件filterは通過数に含めず、最終scoped runだけをuniqueで数える。
+
+## D18: T6は実Socketの同期受付を最後のcutoffにし、PTY窓を分離して維持する
+- 背景: T3のOutbound tokenを取り出した後にawaitしてから無条件送信しては、停止/版/policy変更を飛び越える。frame64件の初期登録は既存汎用RPC20/sだけでは不足する。
+- 決定: actual WS leaseでdisplay_subscribe/frame/ackを処理し、Sink poll_readyをguard外でawaitした後、ViewLease.deliverの現在Authority→Source→Model/grant guard内でstart_sendを一度行い、flushは外へ出す。ACK期限は実start_send受付時にも3秒へ更新し、準備中backpressure期限と区別する。metadata/dataは同一display一窓、既存PTY global1/公平選択/resizeは別のまま維持する。stale delivery失敗は即時再試行loopにせず、実更新/入力/watchを待つ。
+- 理由 / 代替案: transport受付済みbytesの遡及消去を装わず、同じtokenを再送しない。新Display ACKはid0/最大240秒、frame登録は256秒のphysical rateを持ち、64初期frameを扱う。subscribeは既存汎用20秒、最大8KiB。全WS入力をnative JSONのduplicate/depth/node予算で読んでから現在Requestへ変換する。Pane入力/ACKの既存rateと意味は変えない。
+- 影響: T6で未使用producerのlint expectationを除き、実Socketの購読/metadata/data_json/旧subscription/ACK/3秒1013/認証・Drop回収を検証する。current renderer/Vue/full SDK受入は03/04/親へ残す。次のcross/正式reviewではT4上限後fixも含む横断所有を独立点検する。
+
+## D19: 実WSの単独契約と既存PTYの独立窓を検証する
+- 背景: T6はSocketの実consumerを持つ。初期Host readyとrun context公開には小さな時間差があり、fixtureが同期unwrapすると製品動作でない起動raceを誤検知した。
+- 決定: fixtureは実readyと実contextを有限なread-only待機で分け、実WS welcomeのphysical ConnectionGrantを使う。ACK/旧購読/版変更/旧closed/未ACK1013/認証失効/active body/64frame登録rate/idle producer wake/PTY窓独立を実Socketで検証する。T4上限後fixはcross/fresh reviewへ予定どおり残す。
+- 理由 / 代替案: ACKのsubscription fenceは旧subscription＋新message IDを組み合わせた負の入力でも検査し、windowが誤って解放され早いdataを受けた場合はbuffer分も検出する。prepared上限試験は実装定数を参照せず仕様の64を期待し、同じ誤定数でテストも通ることを避ける。受付時deadlineは有限sleep後の実同期callbackで再基準化されることを確認する。
+- 影響: T6新增は実WS9＋pure prepared容量1＋実受付時deadline1。元のPTY/runtime16をfilter無しで実行してPASSを確認。初回0件filterは受入に数えない。HTTP fixtureも既存方針と同じno-proxy/no-retry/no-redirectへ明示し、他経路や暗黙retryを通さない。D18の「240秒/256秒/20秒」の表記はそれぞれ240件/秒・256件/秒・20件/秒の意で、ACK期限は3秒。

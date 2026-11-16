@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view ... FAILED
+
+failures:
+
+---- runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view stdout ----
+
+thread 'runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view' (1927383) panicked at crates/server/src/runtime/displays/ws_tests.rs:361:5:
+assertion failed: reclaimed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::ws_tests::no_ack_on_actual_ws_closes_with_1013_and_reclaims_the_physical_view
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 7.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

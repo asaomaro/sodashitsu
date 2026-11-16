@@ -25,9 +25,18 @@ fn cookie(f: &Fixture) -> String {
         .unwrap()
         .to_owned()
 }
-fn request(f: &Fixture, path: &str) -> reqwest::RequestBuilder {
+fn http_client() -> reqwest::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::new()
+    reqwest::Client::builder()
+        .no_proxy()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap()
+}
+fn request(f: &Fixture, path: &str) -> reqwest::RequestBuilder {
+    http_client()
         .post(format!("{}/api/v1/{path}", f.server.url()))
         .header("origin", f.server.url())
         .header("cookie", cookie(f))
@@ -422,7 +431,7 @@ async fn only_action_uses_the_authenticated_16k_exception_and_native_action_data
     let normal = post(&screen.f, "displays/content", json!({"x":"a".repeat(9000)}))
         .await
         .status();
-    let unauthenticated = reqwest::Client::new()
+    let unauthenticated = http_client()
         .post(format!("{}/api/v1/displays/action", screen.f.server.url()))
         .header("origin", screen.f.server.url())
         .header("content-type", "application/json")
@@ -635,7 +644,7 @@ async fn operation_results_are_bound_to_the_actual_authenticated_session_after_t
         .next()
         .unwrap()
         .to_owned();
-    let response = reqwest::Client::new()
+    let response = http_client()
         .post(format!(
             "{}/api/v1/display-settings/operation",
             f.server.url()
