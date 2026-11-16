@@ -98,3 +98,5 @@ committed外部worktree `356fd1e0d40221bf2e6ab8c26c449fd602a511a3` /独立target
 controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
 smoke: pass (exit 0, 3 本)
 ```
+
+子review承認後の`aidev verify 20261116-native-extension-display/01-core --strict`はOK。カーソルは02-runtimeへ自動前進した。
