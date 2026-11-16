@@ -18,6 +18,7 @@ sodashitsu-extension-host = { path = "crates/extension-host" }
 sodashitsu-extension-package = { path = "crates/extension-package" }
 sodashitsu-persist = { path = "crates/persist" }
 sodashitsu-domain = { path = "crates/domain" }
+sodashitsu-display = { path = "crates/display" }
 sodashitsu-pty = { path = "crates/pty" }
 sodashitsu-terminal = { path = "crates/terminal" }
 

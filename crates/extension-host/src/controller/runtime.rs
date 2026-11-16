@@ -617,6 +617,7 @@ impl Shared {
                 delivery: Delivery::Droppable,
                 metadata: Some(ScopeMeta::Owned {
                     pane: event.pane,
+                    target: event.target,
                     reason: event.reason,
                 }),
             },

@@ -781,7 +781,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
         .unwrap()
         .unwrap();
     let action = format!(
-        r#"{{"type":"display.action","paneId":"{PANE}","name":"test","rev":1,"action":"click","at":"2026-11-14T00:00:00.000Z"}}"#
+        r#"{{"type":"display.action","paneId":"{PANE}","name":"test","displayId":"22222222-2222-4222-8222-222222222222","version":"33333333-3333-4333-8333-333333333333","operationId":"44444444-4444-4444-8444-444444444444","action":"click","at":"2026-11-14T00:00:00.000Z"}}"#
     );
     let event =
         OwnedEvent::from_value(native::parse(action.as_bytes(), Limits::default()).unwrap())
@@ -796,7 +796,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     c.publish_snapshot(SessionSnapshot::default()).unwrap();
     for reason in ["ttl", "pane_closed"] {
         let line = format!(
-            r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"{reason}","at":"2026-11-14T00:00:00.000Z","data":{{"token":"private-event-data"}},"secret":"private-event-extra"}}"#
+            r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","displayId":"22222222-2222-4222-8222-222222222222","version":"33333333-3333-4333-8333-333333333333","reason":"{reason}","at":"2026-11-14T00:00:00.000Z"}}"#
         );
         assert!(
             c.owned_event(
@@ -827,7 +827,7 @@ async fn owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropp
     for (event, reason) in closed.iter().zip(["out_of_scope", "pane_closed"]) {
         assert_eq!(
             **event,
-            serde_json::json!({"type":"display.closed","paneId":PANE,"name":"test","reason":reason,"at":"2026-11-14T00:00:00.000Z"})
+            serde_json::json!({"type":"display.closed","paneId":PANE,"name":"test","displayId":"22222222-2222-4222-8222-222222222222","version":"33333333-3333-4333-8333-333333333333","reason":reason,"at":"2026-11-14T00:00:00.000Z"})
         );
     }
     assert!(!lines.contains("private-event"));

@@ -48,3 +48,10 @@ Weak ControllerLinkのpublish_snapshot/owned_eventは本体と同じShared処理
 with_pane_bindingは実paneに属するWorkspaceのid/cwd/project_dirとscope/optional allowを一つのRegistry lockで検査し、callbackまで保持する。新5件と既存を含め70 unique（lib38/model12/runtime20）passed / 0 failed / 0 skipped。`t4-positive.txt`に全70・clippy全target -D warnings・registration-only minimal check・root fmtのraw。開発初回の新unit fixtureでworkspaceIdを省いてInvalidSnapshotになったため、現行Snapshot仕様に合わせて準備データを訂正した。製品のvalidationを弱めていない。
 
 4負対照（binding照合、weak user拒否、停止後公開拒否、callback中lock保持）は一箇所ずつ外し、実rebuild・指定FAILED/exit101・exact bytes/SHA256復元を確認した。`t4-negative-*.txt`と`t4-negative-restoration.json`。本体の既存20実process runtime testも復元後に通過。actual Hubの同期公開は後続02/親に残す。
+
+## T5 開発中の検証
+OwnedEventを現在UUIDのdisplayId/version（actionはoperationIdも）必須へ直接更新した。旧rev/旧shape/unknown key/不正action/dataを拒否し、閉鎖のout-of-scope再構成は検査済みtargetと有限metadataだけを使う。共有core limitsをcontroller featureのoptional依存で利用し、NoServicesは未提供のwait/高度layoutを広告しない。
+
+Ports.send_owned_actionは既定staleで、pumpはRegistry guard内で呼ぶ。providerが実document/Model lock内で現在targetを検査してtransport callbackを呼ぶ契約。pumpはcallbackが誤って複数回呼ばれても実transport受付を一回だけにし、providerが受付せず成功を申告しても受理しない。staleは当該actionだけdiscard、run停止にしない。既存scope回収/closedの通知経路は維持する。
+
+core Modelを使うCurrentPorts fixtureでpositive/Full→更新/version取消/policy off/default拒否/実Closed/最大一回を検証した。新6件、計64 unique（lib44/runtime20）passed / 0 failed / 0 skipped。`t5-positive.txt`は全64・clippy全target -D warnings・registration-only minimal check・root fmtのraw。5負対照（event version、action data budget、current provider検査、transport最大一回、実受付必須）は一箇所除去・実rebuild・指定FAILED/exit101・exact bytes/SHA256復元後に全positiveを実行した（`t5-negative-*.txt`/`t5-negative-restoration.json`）。actual Broker/HTTP/WS/画面への結線は後続02以降であり、fixture成功を実service受入へ代用しない。

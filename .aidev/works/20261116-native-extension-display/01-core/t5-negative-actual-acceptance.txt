@@ -1,0 +1,23 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/b6e2fa9be45c6c67/out/sodashitsu_extension_host-b6e2fa9be45c6c67)
+
+running 1 test
+test controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops ... FAILED
+
+failures:
+
+---- controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops stdout ----
+
+thread 'controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops' (1363369) panicked at crates/extension-host/src/controller/pump.rs:884:9:
+assertion failed: matches!(send_front(&RepeatedCallback(true), &c, &mut q, |_|
+    panic!("reported success without acceptance")), SendStep::Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

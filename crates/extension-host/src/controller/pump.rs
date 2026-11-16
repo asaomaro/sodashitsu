@@ -2,7 +2,7 @@
 //! work finishes, even if the caller has timed out or revoked the run.
 use super::{
     model::{ExitReason, RunId},
-    ports::{BusinessError, Features, Ports, RunContext},
+    ports::{ActionDelivery, BusinessError, Features, OwnedEvent, Ports, RunContext},
     runtime::{Run, Shared},
 };
 use crate::{
@@ -40,6 +40,7 @@ pub(super) enum ScopeMeta {
     },
     Owned {
         pane: String,
+        target: sodashitsu_display::Target,
         reason: Option<String>,
     },
 }
@@ -272,6 +273,7 @@ fn stale_reply(outbox: &mut TaggedOutbox<ScopeMeta>, id: &RequestId) -> SendStep
     }
 }
 fn send_front(
+    ports: &dyn Ports,
     context: &RunContext,
     outbox: &mut TaggedOutbox<ScopeMeta>,
     mut send: impl FnMut(&str) -> Result<(), SendError>,
@@ -280,34 +282,57 @@ fn send_front(
     let Some(line) = outbox.front() else {
         return SendStep::Empty;
     };
+    let mut transport = || match send(line) {
+        Ok(()) => ActionDelivery::Accepted,
+        Err(SendError::Full) => ActionDelivery::Full,
+        Err(_) => ActionDelivery::Closed,
+    };
     let result = match &metadata {
         Some(ScopeMeta::Panes(revision) | ScopeMeta::PanesReply { revision, .. }) => {
-            context.authority.with_revision(*revision, || send(line))
+            context.authority.with_revision(*revision, &mut transport)
         }
-        Some(ScopeMeta::PaneReply { pane, .. } | ScopeMeta::Owned { pane, reason: None }) => {
-            context.authority.with_pane(pane, || send(line))
+        Some(ScopeMeta::PaneReply { pane, .. }) => {
+            context.authority.with_pane(pane, &mut transport)
+        }
+        Some(ScopeMeta::Owned {
+            pane,
+            target,
+            reason: None,
+        }) => {
+            context.authority.with_pane(pane, || {
+                // providerが誤って複数回呼んでも、実transport受付は一回に限定する。
+                let mut attempted = None;
+                let mut once = || *attempted.get_or_insert_with(&mut transport);
+                let _reported = ports.send_owned_action(context, *target, &mut once);
+                attempted.unwrap_or(ActionDelivery::Stale)
+            })
         }
         Some(ScopeMeta::Owned {
             pane,
             reason: Some(reason),
-        }) => match context.authority.with_pane(pane, || send(line)) {
+            ..
+        }) => match context.authority.with_pane(pane, &mut transport) {
             Err(_)
                 if context.authority.is_current()
                     && matches!(reason.as_str(), "pane_closed" | "out_of_scope") =>
             {
-                context.authority.with_run(|| send(line))
+                context.authority.with_run(&mut transport)
             }
             result => result,
         },
-        None => context.authority.with_run(|| send(line)),
+        None => context.authority.with_run(&mut transport),
     };
     match result {
-        Ok(Ok(())) => {
+        Ok(ActionDelivery::Accepted) => {
             outbox.ack_front();
             SendStep::Sent
         }
-        Ok(Err(SendError::Full)) => SendStep::Full,
-        Ok(Err(_)) => SendStep::Stop,
+        Ok(ActionDelivery::Full) => SendStep::Full,
+        Ok(ActionDelivery::Closed) => SendStep::Stop,
+        Ok(ActionDelivery::Stale) => {
+            outbox.discard_front();
+            SendStep::Changed
+        }
         Err(_) if !context.authority.is_current() => SendStep::Stop,
         Err(_) => match metadata {
             Some(ScopeMeta::Panes(_)) => {
@@ -317,25 +342,28 @@ fn send_front(
             Some(ScopeMeta::PanesReply { id, .. } | ScopeMeta::PaneReply { id, .. }) => {
                 stale_reply(outbox, &id)
             }
-            Some(ScopeMeta::Owned { pane, reason: None }) => {
+            Some(ScopeMeta::Owned {
+                pane, reason: None, ..
+            }) => {
                 outbox.discard_front();
                 SendStep::Close(pane)
             }
             Some(ScopeMeta::Owned {
                 pane,
+                target,
                 reason: Some(_),
             }) => {
                 let line = outbox.front().expect("same front");
-                let mut value = match native::parse(line.as_bytes(), Limits::default()) {
+                let value = match native::parse(line.as_bytes(), Limits::default()) {
                     Ok(v) => v,
                     Err(_) => return SendStep::Stop,
                 };
-                let Some(object) = value.as_object_mut() else {
-                    return SendStep::Stop;
-                };
-                object.insert("reason".into(), Value::String("out_of_scope".into()));
-                let text = match native::encode(&value, reply::outbound_limits()) {
-                    Ok(text) => text,
+                // 閉鎖の再構成には検査済みtargetと有限metadataだけを使う。
+                let safe = serde_json::json!({"type":"display.closed","paneId":target.pane(),
+                    "displayId":target.id(),"version":target.version(),"name":value.get("name"),
+                    "at":value.get("at"),"reason":"out_of_scope"});
+                let text = match OwnedEvent::from_value(safe) {
+                    Ok(event) => event.text,
                     Err(_) => return SendStep::Stop,
                 };
                 outbox.discard_front();
@@ -345,6 +373,7 @@ fn send_front(
                         Delivery::Droppable,
                         Some(ScopeMeta::Owned {
                             pane: pane.clone(),
+                            target,
                             reason: Some("out_of_scope".into()),
                         }),
                     )
@@ -446,7 +475,7 @@ pub(super) fn attach(
             }
             let (mut sent, batch) = (0, Instant::now());
             while sent < 16 && batch.elapsed() < Duration::from_millis(8) {
-                match send_front(&context, &mut outbox, |line| {
+                match send_front(shared.ports.as_ref(), &context, &mut outbox, |line| {
                     run.process.try_send_line(line)
                 }) {
                     SendStep::Sent => {
@@ -659,12 +688,241 @@ mod scope_send_tests {
             model::{Folder, Pane, Registry, RootBinding, SessionSnapshot, Workspace},
             reconcile::Desired,
         },
-        registration::{Entry, Scope},
+        registration::{Allow, Entry, Scope},
         request::parse_request,
         trust::{fingerprint, instance_key},
     };
     const WS: &str = "00000000-0000-4000-8000-000000000001";
     const PANE: &str = "00000000-0000-4000-8000-000000000002";
+    struct CurrentPorts {
+        model: Mutex<sodashitsu_display::Model>,
+        owner: sodashitsu_display::Id,
+        pane: sodashitsu_display::Id,
+    }
+    impl CurrentPorts {
+        fn new(context: &RunContext) -> Self {
+            use sodashitsu_display::{Command, Id, Model, Now, Owner, Scope};
+            let owner = Id::parse(context.authority.run_id().as_str()).unwrap();
+            let pane = Id::parse(PANE).unwrap();
+            let mut model = Model::new(Id::new().unwrap());
+            model
+                .register_owner(
+                    Owner::new(
+                        owner,
+                        "fixture",
+                        Scope::Project,
+                        context.allow.contains(&Allow::ScriptHtml),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            let Command::Set(input)=Command::from_value("display.set",Some(&json!({"paneId":PANE,"name":"test","kind":"panel","format":"text","content":"current"}))).unwrap() else {unreachable!()};
+            model.set(owner, input, Now::new(0, 0).unwrap()).unwrap();
+            Self {
+                model: Mutex::new(model),
+                owner,
+                pane,
+            }
+        }
+        fn target(&self) -> sodashitsu_display::Target {
+            self.model
+                .lock()
+                .unwrap()
+                .list(
+                    self.owner,
+                    self.pane,
+                    sodashitsu_display::Now::new(0, 0).unwrap(),
+                )
+                .unwrap()[0]
+                .target()
+        }
+        fn update(&self, script: bool) {
+            use sodashitsu_display::{Command, Now};
+            let mut model = self.model.lock().unwrap();
+            model
+                .set_script_policy(true, Now::new(0, 0).unwrap())
+                .unwrap();
+            let Command::Set(input)=Command::from_value("display.set",Some(&json!({"paneId":PANE,"name":"test","kind":"panel","format":if script {"script-html"}else{"text"},"content":"new-version"}))).unwrap() else {unreachable!()};
+            model
+                .set(self.owner, input, Now::new(0, 0).unwrap())
+                .unwrap();
+        }
+    }
+    fn queued_action(target: sodashitsu_display::Target) -> TaggedOutbox<ScopeMeta> {
+        let event=super::super::ports::OwnedEvent::from_value(json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":"test","operationId":sodashitsu_display::Id::new().unwrap(),"action":"go","data":{"secret":"private-event-data"},"at":"2026-11-16T00:00:00.000Z"})).unwrap();
+        let mut q = TaggedOutbox::default();
+        q.enqueue_tagged(
+            event.text,
+            Delivery::Droppable,
+            Some(ScopeMeta::Owned {
+                pane: event.pane,
+                target: event.target,
+                reason: event.reason,
+            }),
+        )
+        .unwrap();
+        q
+    }
+    #[test]
+    fn current_action_guard_accepts_full_then_discards_old_version_without_stopping_run() {
+        let (_registry, c) = context();
+        let ports = CurrentPorts::new(&c);
+        let mut q = queued_action(ports.target());
+        let mut calls = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                calls += 1;
+                Err(SendError::Full)
+            }),
+            SendStep::Full
+        ));
+        ports.update(false);
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                calls += 1;
+                Ok(())
+            }),
+            SendStep::Changed
+        ));
+        assert_eq!(calls, 1);
+        assert!(c.authority.is_current());
+        assert!(q.front().is_none());
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                calls += 1;
+                Ok(())
+            }),
+            SendStep::Sent
+        ));
+        assert_eq!(calls, 2);
+    }
+    #[test]
+    fn current_action_guard_discards_script_policy_revocation_and_defaults_to_stale() {
+        use super::super::ports::NoServices;
+        let (_registry, c) = context();
+        let ports = CurrentPorts::new(&c);
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&NoServices::new().unwrap(), &c, &mut q, |_| panic!(
+                "no current provider"
+            )),
+            SendStep::Changed
+        ));
+        ports.update(true);
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| Err(SendError::Full)),
+            SendStep::Full
+        ));
+        ports
+            .model
+            .lock()
+            .unwrap()
+            .set_script_policy(false, sodashitsu_display::Now::new(0, 0).unwrap())
+            .unwrap();
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| panic!("revoked policy")),
+            SendStep::Changed
+        ));
+        assert!(c.authority.is_current());
+        let features = NoServices::new().unwrap().features(&c).unwrap();
+        assert_eq!(
+            features.display["limits"],
+            sodashitsu_display::limits::wire()
+        );
+        assert!(features.display["limits"].get("waitMaxMs").is_none());
+        assert!(features.display["features"].as_array().unwrap().is_empty());
+        assert!(
+            !features
+                .methods
+                .iter()
+                .any(|name| name.starts_with("display."))
+        );
+    }
+    struct RepeatedCallback(bool);
+    impl Ports for RepeatedCallback {
+        fn features(&self, _: &RunContext) -> Result<Features, BusinessError> {
+            Err(BusinessError::internal())
+        }
+        fn handle<'a>(
+            &'a self,
+            _: &'a RunContext,
+            _: &'a crate::request::Request,
+        ) -> super::super::ports::HandlerFuture<'a> {
+            Box::pin(async { Err(BusinessError::internal()) })
+        }
+        fn send_owned_action(
+            &self,
+            _: &RunContext,
+            _: sodashitsu_display::Target,
+            send: &mut dyn FnMut() -> ActionDelivery,
+        ) -> ActionDelivery {
+            if self.0 {
+                return ActionDelivery::Accepted;
+            }
+            let result = send();
+            assert_eq!(send(), result);
+            result
+        }
+    }
+    #[test]
+    fn action_transport_is_called_at_most_once_and_actual_closed_result_stops() {
+        let (_registry, c) = context();
+        let ports = CurrentPorts::new(&c);
+        let mut calls = 0;
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&RepeatedCallback(false), &c, &mut q, |_| {
+                calls += 1;
+                Ok(())
+            }),
+            SendStep::Sent
+        ));
+        assert_eq!(calls, 1);
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&RepeatedCallback(true), &c, &mut q, |_| panic!(
+                "reported success without acceptance"
+            )),
+            SendStep::Changed
+        ));
+        let mut q = queued_action(ports.target());
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| Err(SendError::Closed)),
+            SendStep::Stop
+        ));
+    }
+    impl Ports for CurrentPorts {
+        fn features(&self, _: &RunContext) -> Result<Features, BusinessError> {
+            Err(BusinessError::internal())
+        }
+        fn handle<'a>(
+            &'a self,
+            _: &'a RunContext,
+            _: &'a crate::request::Request,
+        ) -> super::super::ports::HandlerFuture<'a> {
+            Box::pin(async { Err(BusinessError::internal()) })
+        }
+        fn send_owned_action(
+            &self,
+            c: &RunContext,
+            target: sodashitsu_display::Target,
+            send: &mut dyn FnMut() -> ActionDelivery,
+        ) -> ActionDelivery {
+            let owner = sodashitsu_display::Id::parse(c.authority.run_id().as_str()).unwrap();
+            self.model
+                .lock()
+                .unwrap()
+                .with_current_action(
+                    owner,
+                    target,
+                    sodashitsu_display::Now::new(0, 0).unwrap(),
+                    send,
+                )
+                .unwrap_or(ActionDelivery::Stale)
+        }
+    }
     fn snapshot(path: &str, label: &str) -> SessionSnapshot {
         let wire = format!(r#"{{"id":"{PANE}","workspaceId":"{WS}","label":"{label}"}}"#);
         SessionSnapshot {
@@ -696,7 +954,7 @@ mod scope_send_tests {
         )
         .unwrap();
         let e = Entry::from_value(
-            serde_json::json!({"id":"fixture","execution":{"kind":"native","program":"/fixture"}}),
+            serde_json::json!({"id":"fixture","allow":["script-html"],"execution":{"kind":"native","program":"/fixture"}}),
             Scope::Project,
         )
         .unwrap();
@@ -708,7 +966,7 @@ mod scope_send_tests {
                 RunId::new().unwrap(),
                 Scope::Project,
                 Some("/repo".into()),
-                vec![],
+                vec![Allow::ScriptHtml],
             )
             .unwrap();
         let d = Desired {
@@ -739,16 +997,26 @@ mod scope_send_tests {
         )
         .unwrap();
         assert!(matches!(
-            send_front(&c, &mut q, |_| Err(SendError::Full)),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |_| Err(SendError::Full)
+            ),
             SendStep::Full
         ));
         r.publish(snapshot("/two", "new")).unwrap();
         let mut sent = Vec::new();
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
-                sent.push(line.to_owned());
-                Ok(())
-            }),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |line| {
+                    sent.push(line.to_owned());
+                    Ok(())
+                }
+            ),
             SendStep::Rebuild
         ));
         assert!(sent.is_empty());
@@ -764,10 +1032,15 @@ mod scope_send_tests {
         )
         .unwrap();
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
-                sent.push(line.to_owned());
-                Ok(())
-            }),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |line| {
+                    sent.push(line.to_owned());
+                    Ok(())
+                }
+            ),
             SendStep::Sent
         ));
         assert!(!sent[0].contains("old-sensitive"));
@@ -775,25 +1048,26 @@ mod scope_send_tests {
     #[test]
     fn late_scope_change_discards_already_enqueued_action_and_rewrites_closed() {
         let (r, c) = context();
-        let mut q = TaggedOutbox::default();
-        q.enqueue_tagged(format!(r#"{{"type":"display.action","paneId":"{PANE}","data":{{"secret":"old-sensitive"}}}}"#),Delivery::Droppable,Some(ScopeMeta::Owned{pane:PANE.into(),reason:None})).unwrap();
+        let ports = CurrentPorts::new(&c);
+        let target = ports.target();
+        let mut q = queued_action(target);
         assert!(matches!(
-            send_front(&c, &mut q, |_| Err(SendError::Full)),
+            send_front(&ports, &c, &mut q, |_| Err(SendError::Full)),
             SendStep::Full
         ));
         r.publish(snapshot("/two", "new")).unwrap();
         let mut sent = Vec::new();
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
+            send_front(&ports, &c, &mut q, |line| {
                 sent.push(line.to_owned());
                 Ok(())
             }),
             SendStep::Close(_)
         ));
         assert!(sent.is_empty());
-        q.enqueue_tagged(format!(r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"ttl","at":"2026-11-14T00:00:00.000Z"}}"#),Delivery::Droppable,Some(ScopeMeta::Owned{pane:PANE.into(),reason:Some("ttl".into())})).unwrap();
+        q.enqueue_tagged(format!(r#"{{"type":"display.closed","paneId":"{PANE}","name":"test","reason":"ttl","at":"2026-11-14T00:00:00.000Z"}}"#),Delivery::Droppable,Some(ScopeMeta::Owned{pane:PANE.into(),target,reason:Some("ttl".into())})).unwrap();
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
+            send_front(&ports, &c, &mut q, |line| {
                 sent.push(line.to_owned());
                 Ok(())
             }),
@@ -801,7 +1075,7 @@ mod scope_send_tests {
         ));
         assert!(sent.is_empty());
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
+            send_front(&ports, &c, &mut q, |line| {
                 sent.push(line.to_owned());
                 Ok(())
             }),
@@ -829,18 +1103,28 @@ mod scope_send_tests {
         r.publish(snapshot("/two", "new")).unwrap();
         let mut sent = Vec::new();
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
-                sent.push(line.to_owned());
-                Ok(())
-            }),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |line| {
+                    sent.push(line.to_owned());
+                    Ok(())
+                }
+            ),
             SendStep::Changed
         ));
         assert!(sent.is_empty());
         assert!(matches!(
-            send_front(&c, &mut q, |line| {
-                sent.push(line.to_owned());
-                Ok(())
-            }),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |line| {
+                    sent.push(line.to_owned());
+                    Ok(())
+                }
+            ),
             SendStep::Sent
         ));
         assert!(!sent[0].contains("old-sensitive"));

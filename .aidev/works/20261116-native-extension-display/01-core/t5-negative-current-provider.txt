@@ -1,0 +1,38 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+warning: unused variable: `ports`
+   --> crates/extension-host/src/controller/pump.rs:276:5
+    |
+276 |     ports: &dyn Ports,
+    |     ^^^^^ help: if this is intentional, prefix it with an underscore: `_ports`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `target`
+   --> crates/extension-host/src/controller/pump.rs:299:13
+    |
+299 |             target,
+    |             ^^^^^^ help: try ignoring the field: `target: _`
+
+warning: `sodashitsu-extension-host` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-extension-host --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.73s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/b6e2fa9be45c6c67/out/sodashitsu_extension_host-b6e2fa9be45c6c67)
+
+running 1 test
+test controller::pump::scope_send_tests::current_action_guard_accepts_full_then_discards_old_version_without_stopping_run ... FAILED
+
+failures:
+
+---- controller::pump::scope_send_tests::current_action_guard_accepts_full_then_discards_old_version_without_stopping_run stdout ----
+
+thread 'controller::pump::scope_send_tests::current_action_guard_accepts_full_then_discards_old_version_without_stopping_run' (1362694) panicked at crates/extension-host/src/controller/pump.rs:780:9:
+assertion failed: matches!(send_front(&ports, &c, &mut q, |_| { calls += 1; Ok(()) }),
+    SendStep::Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::pump::scope_send_tests::current_action_guard_accepts_full_then_discards_old_version_without_stopping_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

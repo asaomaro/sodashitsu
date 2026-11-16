@@ -8,3 +8,4 @@ display_core_tasks_doccheck（別context、子tasksのみ）: CHECK: ok / FINDIN
 - T2 R1 / display_model_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。所有権/容量/TTL/policy/Arc保持と非破壊失敗を独立点検。26 unique/staticと4負対照の指定FAILED・exact復元証跡を保存。
 - T3 R1 / display_delivery_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。有限run/connection rateとcurrent send/action、35 unique/static・5負対照の指定FAILED/exact復元を独立点検。
 - T4 R1 / display_link_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。Weak link/本体共通処理・user解放・停止後公開・期待Workspaceの単一lock検査、70 unique/static/minimalと4負対照を独立点検。
+- T5 R1 / display_event_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。現在eventと実受付guard/既定拒否/共有limits/optional依存、64 unique/static/minimalと5負対照の指定FAILED/exact復元を独立点検。

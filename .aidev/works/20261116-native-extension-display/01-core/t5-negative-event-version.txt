@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.24s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/b6e2fa9be45c6c67/out/sodashitsu_extension_host-b6e2fa9be45c6c67)
+
+running 1 test
+test controller::ports::event_tests::owned_action_requires_current_ids_operation_and_strict_shape ... FAILED
+
+failures:
+
+---- controller::ports::event_tests::owned_action_requires_current_ids_operation_and_strict_shape stdout ----
+
+thread 'controller::ports::event_tests::owned_action_requires_current_ids_operation_and_strict_shape' (1362027) panicked at crates/extension-host/src/controller/ports.rs:338:9:
+assertion `left == right` failed
+  left: Object {"action": String("go"), "at": String("2026-11-16T00:00:00.000Z"), "displayId": String("22222222-2222-4222-8222-222222222222"), "name": String("status"), "operationId": String("44444444-4444-4444-8444-444444444444"), "paneId": String("11111111-1111-4111-8111-111111111111"), "type": String("display.action"), "version": String("3d9aed00-4bf3-4908-b8d9-442fafee749e")}
+ right: Object {"action": String("go"), "at": String("2026-11-16T00:00:00.000Z"), "displayId": String("22222222-2222-4222-8222-222222222222"), "name": String("status"), "operationId": String("44444444-4444-4444-8444-444444444444"), "paneId": String("11111111-1111-4111-8111-111111111111"), "type": String("display.action"), "version": String("33333333-3333-4333-8333-333333333333")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::ports::event_tests::owned_action_requires_current_ids_operation_and_strict_shape
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

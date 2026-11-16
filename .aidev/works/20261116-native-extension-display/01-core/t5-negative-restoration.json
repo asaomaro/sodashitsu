@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "event-version",
+    "source": "crates/extension-host/src/controller/ports.rs",
+    "test": "controller::ports::event_tests::owned_action_requires_current_ids_operation_and_strict_shape",
+    "exit": 101,
+    "restored_sha256": "180a51535740b70ef91807f00e45bb3344d563b92dc0dc1a9a4528ce80461710"
+  },
+  {
+    "protection": "action-budget",
+    "source": "crates/extension-host/src/controller/ports.rs",
+    "test": "controller::ports::event_tests::owned_action_preserves_absence_and_enforces_escaped_data_budget",
+    "exit": 101,
+    "restored_sha256": "180a51535740b70ef91807f00e45bb3344d563b92dc0dc1a9a4528ce80461710"
+  },
+  {
+    "protection": "current-provider",
+    "source": "crates/extension-host/src/controller/pump.rs",
+    "test": "controller::pump::scope_send_tests::current_action_guard_accepts_full_then_discards_old_version_without_stopping_run",
+    "exit": 101,
+    "restored_sha256": "8b63ae60355220fca725f0e9e4ceb4b17e35770e3436206760dbc370783fba5d"
+  },
+  {
+    "protection": "single-transport",
+    "source": "crates/extension-host/src/controller/pump.rs",
+    "test": "controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops",
+    "exit": 101,
+    "restored_sha256": "8b63ae60355220fca725f0e9e4ceb4b17e35770e3436206760dbc370783fba5d"
+  },
+  {
+    "protection": "actual-acceptance",
+    "source": "crates/extension-host/src/controller/pump.rs",
+    "test": "controller::pump::scope_send_tests::action_transport_is_called_at_most_once_and_actual_closed_result_stops",
+    "exit": 101,
+    "restored_sha256": "8b63ae60355220fca725f0e9e4ceb4b17e35770e3436206760dbc370783fba5d"
+  }
+]

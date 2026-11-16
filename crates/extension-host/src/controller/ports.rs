@@ -85,9 +85,26 @@ impl fmt::Debug for Features {
             .finish_non_exhaustive()
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionDelivery {
+    Accepted,
+    Full,
+    Stale,
+    Closed,
+}
 pub trait Ports: Send + Sync + 'static {
     fn features(&self, context: &RunContext) -> Result<Features, BusinessError>;
     fn handle<'a>(&'a self, context: &'a RunContext, request: &'a Request) -> HandlerFuture<'a>;
+    /// pumpがRegistry guardを保持して呼ぶ。providerは現在document/Modelを照合し、
+    /// 同じlock内でsendを一回だけ呼ぶ。未実装providerは配送しない。
+    fn send_owned_action(
+        &self,
+        _context: &RunContext,
+        _target: sodashitsu_display::Target,
+        _send: &mut dyn FnMut() -> ActionDelivery,
+    ) -> ActionDelivery {
+        ActionDelivery::Stale
+    }
     fn stopped(&self, _context: &RunContext) {}
     fn is_screen(&self, _client: &str) -> bool {
         false
@@ -107,8 +124,6 @@ impl NoServices {
         })
     }
 }
-/// Describes limits, without enabling any renderer or display service.
-pub const DISPLAY_LIMITS: &str = r#"{"contentBytes":2097152,"titleChars":80,"panelsPerPane":4,"bandsPerPane":2,"total":64,"serverBytes":33554432,"panelSize":{"min":160,"max":800,"default":320},"bandSize":{"min":24,"max":96,"default":32},"setPerSec":10,"setBytesBurst":8388608,"setBytesPerSec":2097152,"sendBytes":65536,"actionDataBytes":8192,"waitersPerPane":4,"eventQueue":64,"waitMaxMs":60000,"requestLineBytes":4194304}"#;
 pub const EXT_LIMITS: &str = r#"{"lineBytes":4194304,"requestsPerSec":50,"inputBytesPerSec":2097152,"outQueueLines":512,"displays":16,"displayBytes":8388608}"#;
 fn ext_limits() -> Result<Value, BusinessError> {
     native::parse(EXT_LIMITS.as_bytes(), Limits::default()).map_err(|_| BusinessError::internal())
@@ -127,7 +142,7 @@ impl Ports for NoServices {
             .into_iter()
             .map(str::to_owned)
             .collect(),
-            display: json!({"features":[],"scriptEnabled":false,"limits":native::parse(DISPLAY_LIMITS.as_bytes(),Limits::default()).map_err(|_|BusinessError::internal())?,"renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0,"dock":0,"float":0},"epoch":self.epoch.as_str()}),
+            display: json!({"features":[],"scriptEnabled":false,"limits":sodashitsu_display::limits::wire(),"renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0},"epoch":self.epoch.as_str()}),
         })
     }
     fn handle<'a>(&'a self, _: &'a RunContext, request: &'a Request) -> HandlerFuture<'a> {
@@ -200,51 +215,191 @@ impl Features {
         self.methods.iter().any(|s| s == method)
     }
 }
-/// Trusted callbacks supply Value data; the receiving pump rechecks scope.
+/// 信頼するproviderが作った現在event。pumpは受付後もscopeとtargetを再検査する。
 pub struct OwnedEvent {
     pub(super) pane: String,
+    pub(super) target: sodashitsu_display::Target,
     pub(super) reason: Option<String>,
     pub(super) text: String,
 }
-fn bounded_text(value: Option<&Value>, chars: usize) -> Option<&str> {
-    value
-        .and_then(Value::as_str)
-        .filter(|s| s.len() <= chars * 4 && s.chars().count() <= chars)
-}
 impl OwnedEvent {
     pub fn from_value(value: Value) -> Result<Self, BusinessError> {
-        let limits = Limits {
-            output_bytes: 64 * 1024,
-            ..Limits::default()
+        use sodashitsu_display::{Action, Id, Name, Target};
+        let invalid = BusinessError::internal;
+        native::encode(
+            &value,
+            Limits {
+                output_bytes: 64 * 1024,
+                ..Limits::default()
+            },
+        )
+        .map_err(|_| invalid())?;
+        let object = value.as_object().ok_or_else(invalid)?;
+        let text = |key: &str| object.get(key).and_then(Value::as_str).ok_or_else(invalid);
+        let kind = text("type")?;
+        let allowed: &[&str] = match kind {
+            "display.action" => &[
+                "type",
+                "paneId",
+                "displayId",
+                "version",
+                "name",
+                "operationId",
+                "action",
+                "data",
+                "at",
+            ],
+            "display.closed" => &[
+                "type",
+                "paneId",
+                "displayId",
+                "version",
+                "name",
+                "reason",
+                "at",
+            ],
+            _ => return Err(invalid()),
         };
-        let encoded = native::encode(&value, limits).map_err(|_| BusinessError::internal())?;
-        let pane = value
-            .get("paneId")
-            .and_then(Value::as_str)
-            .filter(|s| super::model::is_uuid(s))
-            .ok_or_else(BusinessError::internal)?
-            .to_owned();
-        let reason = match value.get("type").and_then(Value::as_str) {
-            Some("display.action") => None,
-            Some("display.closed") => Some(
-                bounded_text(value.get("reason"), 64)
-                    .ok_or_else(BusinessError::internal)?
-                    .to_owned(),
-            ),
-            _ => return Err(BusinessError::internal()),
-        };
-        let text = if let Some(reason) = &reason {
-            let name = bounded_text(value.get("name"), 32).ok_or_else(BusinessError::internal)?;
-            let at = bounded_text(value.get("at"), 40).ok_or_else(BusinessError::internal)?;
-            // Out-of-scope closed delivery may never carry unrelated payload.
-            native::encode(
-                &json!({"type":"display.closed","paneId":pane,"name":name,"reason":reason,"at":at}),
-                limits,
-            )
-            .map_err(|_| BusinessError::internal())?
+        if object.keys().any(|key| !allowed.contains(&key.as_str())) {
+            return Err(invalid());
+        }
+        let pane = Id::parse(text("paneId")?).map_err(|_| invalid())?;
+        let id = Id::parse(text("displayId")?).map_err(|_| invalid())?;
+        let version = Id::parse(text("version")?).map_err(|_| invalid())?;
+        let target = Target::new(pane, id, version);
+        let name = Name::parse(text("name")?).map_err(|_| invalid())?;
+        let at = text("at")?;
+        if at.is_empty() || at.len() > 40 || at.chars().any(char::is_control) {
+            return Err(invalid());
+        }
+        let mut current =
+            json!({"type":kind,"paneId":pane,"displayId":id,"version":version,"name":name,"at":at});
+        let reason = if kind == "display.closed" {
+            let reason = text("reason")?;
+            if !matches!(
+                reason,
+                "closed"
+                    | "dismissed"
+                    | "ttl"
+                    | "pane_closed"
+                    | "out_of_scope"
+                    | "run_stopped"
+                    | "script_disabled"
+                    | "render_failed"
+                    | "navigated"
+                    | "unresponsive"
+                    | "focus_steal"
+            ) {
+                return Err(invalid());
+            }
+            current["reason"] = json!(reason);
+            Some(reason.to_owned())
         } else {
-            encoded
+            let operation = Id::parse(text("operationId")?).map_err(|_| invalid())?;
+            let mut fields = json!({"action":object.get("action").ok_or_else(invalid)?});
+            if let Some(data) = object.get("data") {
+                fields["data"] = data.clone();
+            }
+            let action = Action::from_value(&fields).map_err(|_| invalid())?;
+            current["operationId"] = json!(operation);
+            current["action"] = json!(action.name());
+            if let Some(data) = action.data() {
+                current["data"] = json!(data);
+            }
+            None
         };
-        Ok(Self { pane, reason, text })
+        let text = native::encode(
+            &current,
+            Limits {
+                output_bytes: 64 * 1024,
+                ..Limits::default()
+            },
+        )
+        .map_err(|_| invalid())?;
+        Ok(Self {
+            pane: pane.to_string(),
+            target,
+            reason,
+            text,
+        })
+    }
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::*;
+    fn action() -> Value {
+        json!({"type":"display.action","paneId":"11111111-1111-4111-8111-111111111111","displayId":"22222222-2222-4222-8222-222222222222","version":"33333333-3333-4333-8333-333333333333","operationId":"44444444-4444-4444-8444-444444444444","name":"status","action":"go","at":"2026-11-16T00:00:00.000Z"})
+    }
+    #[test]
+    fn owned_action_requires_current_ids_operation_and_strict_shape() {
+        let value = action();
+        let event = OwnedEvent::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&event.text).unwrap(), value);
+        for key in [
+            "displayId",
+            "version",
+            "operationId",
+            "name",
+            "action",
+            "at",
+        ] {
+            let mut wrong = value.clone();
+            wrong.as_object_mut().unwrap().remove(key);
+            assert!(OwnedEvent::from_value(wrong).is_err(), "{key}");
+        }
+        for (key, bad) in [
+            ("displayId", json!("00000000-0000-0000-0000-000000000000")),
+            ("version", json!("bad")),
+            ("rev", json!(1)),
+            ("pane_id", value["paneId"].clone()),
+            ("at", json!("bad\nline")),
+            ("data", json!({"x":1})),
+            ("data", Value::Null),
+        ] {
+            let mut wrong = value.clone();
+            wrong[key] = bad;
+            assert!(OwnedEvent::from_value(wrong).is_err(), "{key}");
+        }
+    }
+    #[test]
+    fn owned_action_preserves_absence_and_enforces_escaped_data_budget() {
+        let value = action();
+        assert!(
+            serde_json::from_str::<Value>(&OwnedEvent::from_value(value.clone()).unwrap().text)
+                .unwrap()
+                .get("data")
+                .is_none()
+        );
+        let mut empty = value.clone();
+        empty["data"] = json!({});
+        assert_eq!(
+            serde_json::from_str::<Value>(&OwnedEvent::from_value(empty).unwrap().text).unwrap()["data"],
+            json!({})
+        );
+        let mut large = value;
+        large["data"] = json!({"x":"\n".repeat(4096)});
+        assert!(OwnedEvent::from_value(large).is_err());
+    }
+    #[test]
+    fn owned_closed_keeps_required_metadata_and_rejects_payload_or_unknown_reason() {
+        let mut value = action();
+        let object = value.as_object_mut().unwrap();
+        object.remove("operationId");
+        object.remove("action");
+        object.insert("type".into(), json!("display.closed"));
+        object.insert("reason".into(), json!("render_failed"));
+        let event = OwnedEvent::from_value(value.clone()).unwrap();
+        assert_eq!(event.reason.as_deref(), Some("render_failed"));
+        assert_eq!(serde_json::from_str::<Value>(&event.text).unwrap(), value);
+        for (key, bad) in [
+            ("data", json!({"secret":"private"})),
+            ("reason", json!("future")),
+            ("displayId", Value::Null),
+        ] {
+            let mut wrong = value.clone();
+            wrong[key] = bad;
+            assert!(OwnedEvent::from_value(wrong).is_err());
+        }
     }
 }

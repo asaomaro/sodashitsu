@@ -19,3 +19,13 @@
 - 背景: 弱いlinkがworkerのShared参照だけで生存し続ける場合にも、停止や最後の利用者解放後に復活させてはならない。開始前にHubの初期snapshotを公開する経路は必要。
 - 決定: linkはWeakと実user数を検査し、本Controllerと同じShared処理へ委譲する。Controller向けsnapshot公開はRegistryの同一lockでepoch0 bootstrapまたは生存を要求する。純粋Registry.publishの用途は維持する。
 - 影響: 実再開は既存startが新epochを開く。owned_eventは既存Authority callbackからの再入deadlockを避け、Registryを再lockしない。mailbox受付と最終配送を区別し、後続T5のcurrent target検査を実transport受付直前に置く。
+
+## D5: callbackの実受付結果だけを配送成功とする
+- 背景: object-safe Portsは同期FnMut接点を使う。実装漏れや誤った複数回呼出しでも、本来のtransport cutoffを変えてはならない。
+- 決定: callbackの初回結果をpumpが保持し、以後同じ結果を返して実transportを再呼出ししない。providerの申告だけでは受付とせず、一度も呼ばれなければstaleとして当該actionを捨てる。
+- 影響: actual providerはRegistry→document→Model内で現在targetを照合する。既存queue/OS pipe受付以後を遡及消去する保証は追加しない。
+
+## D6: T5の追加探索は既存テスト配置と登録allowの定義の2回
+- 背景: 想定したcontroller_ports.rsは存在せず、OwnedEventの専用testはports.rs内へ新設した。またregistrationは単一fileでなくmoduleだった。
+- 決定: rootが現物の配置とregistration/mod.rsのScriptHtml定義を直読し、current fixtureの登録allowとModel owner許可を揃えた。
+- 影響: T1の1回と合わせcoding unplanned_lookups=3。機能境界/子分割は変更しない。

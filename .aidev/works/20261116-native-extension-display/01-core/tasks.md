@@ -32,7 +32,7 @@ T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対
   依存: T3
   AC: AC2, AC5, AC6, AC7
   検証: 本体と同じ判定・停止/解放後拒否・strong cycle無し、現在pane/scope/allow/期待id-cwd-project_dirの単一lock検査とcallback非実行。Hub実同期は後続02/親へ残す。重要taskcheck。
-- [ ] T5: 現在display event/delivery guardとlimitsをhostへ結ぶ
+- [x] T5: 現在display event/delivery guardとlimitsをhostへ結ぶ
   対象: 親research A1、host Cargo.toml(controller optional display依存)、controller/ports.rs::Features/NoServices/OwnedEvent、pump.rs::ScopeMeta/send_front、controller_runtime/scope_send単独tests
   依存: T4
   AC: AC1, AC2, AC5, AC6, AC7
