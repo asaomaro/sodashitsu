@@ -57,3 +57,6 @@ safe AsFd.try_clone_to_owned→元flags保存→O_NONBLOCK→AsyncFdの順。途
 
 ## tasksへの申し送り
 T1 sharedJSON/wire+framer、T2 runtime/call/event/cleanup、T3 Linux stdio、T4 実Rust例/製品peer/文書/恒久smokeの順を想定。T1–T3は重要taskcheck、T4でproductの所有/権限を直す場合も重要点検。約18–22filesなのでRustの不可分leafとしてtaskごとのcommit、Nodeを混ぜずsubtask化しない。全cross→正式scoped/外部smoke→fresh final、修正のactual build負対照・strict復元・再点検。design R2のdata/IO修正が独立再点検未実施だったことをreviewへ明示し、この構造のownership表/終了順で照合する。
+
+## review R1による終了レポートの具体化
+CloseReport.unresolvedはOption<usize>。coordinatorがPending件数を取得して通常finishを作る時にSome(n)をguardへ同期移動し、返却Futureが未poll/途中dropでも独立drainへ残す。件数を得る前のcoordinator異常はNoneで、不明を0件と断定しない。IO終了/data所有/最大1drainの規則は維持。

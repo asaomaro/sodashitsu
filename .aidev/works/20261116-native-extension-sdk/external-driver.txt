@@ -1,0 +1,1 @@
+19 external smokes passed; config restored exactly; worktree clean

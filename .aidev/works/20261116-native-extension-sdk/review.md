@@ -18,3 +18,10 @@ tasks R1: CHECK ok / FINDINGS 0。4task/8AC/依存・重要点検と実pipe/実p
 - T3 R1: sdk_stdio_taskcheck別context、CHECK: ok / FINDINGS: 0。OwnedFd/AsyncFd/unsafe境界、flagsとclaimのconstructor失敗/両owner終了、実pipeを点検。
 
 - cross R1: sdk_cross別context、CHECK: ok / FINDINGS: 0。T1–T4の方向別codec/owner/stdio/実peer・docs・恒久smoke結線を横断点検。T4は事前方針どおり実例/tests/docsだけをcrossへ集約。
+
+## 最終review R1
+fresh context sdk_final、CHECK: findings / FINDINGS: 1。要件/価値/正確性/規約/保守性を全差分で確認。
+- [should] 異常cleanupで未解決要求数を0と断定しない。Cleanup::dropはpendingが残るcoordinator異常やfinish取消でもunresolved:0を返す。既存private試験もunresolved:1のfinishを途中dropするため既知の未解決数を失う。既知値を保持し取得不能は不明として区別する。 — 根拠: crates/extension-sdk/src/runtime.rs:429 [conv:-]
+
+### T2再開点検
+- T2 R2: sdk_runtime_taskcheck、CHECK: ok / FINDINGS: 0。最終R1修正のOption件数/guard同期capture/未poll・途中drop・不明の3経路、docs/specを独立再点検。T2の上限2roundは消費済みとして維持。

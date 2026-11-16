@@ -70,6 +70,8 @@ stdoutはSDK専用です。ログ・診断はstderrへ出します。SDKのDebug
 
 `next_event()`は単独consumerです。終了後も既存の有効イベントを排出し、正常終了は`Ok(None)`、faultはErrorを一度返して以後`Ok(None)`になります。Sessionの消費close/dropは残イベントを破棄します。
 
+終了レポートの`unresolved`は`Option<usize>`です。通常の終了処理で取得した未解決件数は`Some(n)`で、その後に終了待ちが中断しても保持します。coordinatorの異常で件数を取得できなかった場合は`None`で、0件とは断定しません。
+
 ## 上限
 
 | 対象 | SDKの上限 |

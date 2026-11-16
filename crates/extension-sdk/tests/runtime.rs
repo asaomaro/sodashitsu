@@ -197,7 +197,7 @@ async fn dropped_sent_future_keeps_slot_until_late_reply_or_eof() {
         .await
         .unwrap();
     assert!(report.transport_closed);
-    assert_eq!(report.unresolved, 8);
+    assert_eq!(report.unresolved, Some(8));
     assert!(session.next_event().await.unwrap().is_none());
 }
 #[tokio::test]

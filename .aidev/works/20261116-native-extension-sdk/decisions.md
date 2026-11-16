@@ -71,3 +71,9 @@
 - 決定: private Arc<Restore>が2個のOwnedFdと変更前flags/claimを保持、両AsyncFdのderegister後にflagsを戻してFDをcloseし、その後claimを解放。両flagsのsnapshotも変更前に取得する。
 - 理由・代替案: alias判定の不確かな推測や追加FD複製を使わず、通常pipe/aliasの両方で常に同じ終了順にする。
 - 影響: T3 pipe tests/重要taskcheckと単一早期復元変異のnegative→exact復元→positiveで確認。成功stdioの永久claim、失敗時実IO終了までclaim保持は維持。
+
+## D13: 異常cleanupの未解決件数を不明と既知へ分ける
+- 背景: 最終review R1 should1。Cleanup::dropの固定0は既知のfinish件数も失い、不明を未解決無しと誤表示する。rootも同じ経路を読み既存private testへ件数assertを足すとactual buildで0!=1を再現。
+- 決定: CloseReport.unresolvedをOption<usize>とし、通常はSome(pending.len)、取得前異常はNone。Cleanupへ取得済み件数を移し、finishを通常fn→async blockにしてFutureの作成時点で同期captureする。未poll/途中dropの両方で保持する。
+- 理由・代替案: 推測の0やguard内の再計数では証明できない。現在Rust APIの表現を訂正し、旧型adapterを足さない。scope/ACは同じ観測結果の正確性。
+- 影響: T2を再開して残りのtaskcheck R2を使い、reset/架空taskは作らない。crossは初回の全横断点検を保持、最終review R2で修正差分を再点検する。共有protocol/host/Node/Vueは未変更なので既存外部18smoke/ブラウザ57の証拠は再利用し、SDK26+actualstdio+serverSDK2だけを新commit外部worktreeで再確認する。

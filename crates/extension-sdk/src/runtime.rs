@@ -59,7 +59,8 @@ impl Default for CallOptions {
 pub struct CloseReport {
     pub transport_closed: bool,
     pub reason: Option<ErrorKind>,
-    pub unresolved: usize,
+    /// Pending count captured before cleanup; None if abnormal exit prevented it.
+    pub unresolved: Option<usize>,
 }
 
 #[derive(Default)]
@@ -302,6 +303,7 @@ impl Session {
         let cleanup = Cleanup {
             shared: shared.clone(),
             handles: Some(vec![read_handle, write_handle]),
+            unresolved: None,
         };
         tokio::spawn(coordinate(receive, write, incoming_rx, hello, cleanup));
         let hello = match tokio::time::timeout(options.handshake_timeout, hello_rx).await {
@@ -397,21 +399,26 @@ fn response_error(sender: Option<oneshot::Sender<Response>>, kind: ErrorKind) {
 struct Cleanup {
     shared: Arc<Shared>,
     handles: Option<Vec<JoinHandle<()>>>,
+    unresolved: Option<usize>,
 }
 impl Cleanup {
-    async fn finish(mut self, mut report: CloseReport) {
-        self.shared.stop();
-        while !self.handles.as_ref().expect("IO owners").is_empty() {
-            if (&mut self.handles.as_mut().expect("IO owners")[0])
-                .await
-                .is_err()
-            {
-                report.reason = Some(ErrorKind::Internal);
+    fn finish(mut self, mut report: CloseReport) -> impl std::future::Future<Output = ()> {
+        // Capture before creating the future, so even an unpolled finish owns it.
+        self.unresolved = report.unresolved;
+        async move {
+            self.shared.stop();
+            while !self.handles.as_ref().expect("IO owners").is_empty() {
+                if (&mut self.handles.as_mut().expect("IO owners")[0])
+                    .await
+                    .is_err()
+                {
+                    report.reason = Some(ErrorKind::Internal);
+                }
+                self.handles.as_mut().expect("IO owners").remove(0);
             }
-            self.handles.as_mut().expect("IO owners").remove(0);
+            self.handles = None;
+            self.shared.publish_closed(report);
         }
-        self.handles = None;
-        self.shared.publish_closed(report);
     }
 }
 impl Drop for Cleanup {
@@ -419,6 +426,7 @@ impl Drop for Cleanup {
         if let Some(handles) = self.handles.take() {
             self.shared.stop();
             let shared = self.shared.clone();
+            let unresolved = self.unresolved;
             tokio::spawn(async move {
                 for handle in handles {
                     let _ = handle.await;
@@ -426,7 +434,7 @@ impl Drop for Cleanup {
                 shared.publish_closed(CloseReport {
                     transport_closed: true,
                     reason: Some(ErrorKind::Internal),
-                    unresolved: 0,
+                    unresolved,
                 });
             });
         }
@@ -610,7 +618,7 @@ async fn coordinate(
         .finish(CloseReport {
             transport_closed: true,
             reason,
-            unresolved,
+            unresolved: Some(unresolved),
         })
         .await;
 }
@@ -634,6 +642,7 @@ mod tests {
             Cleanup {
                 shared: shared.clone(),
                 handles: Some(Vec::new()),
+                unresolved: None,
             },
         ));
         let request = RequestLine::new("ext.features", None).unwrap();
@@ -661,7 +670,7 @@ mod tests {
     }
     #[tokio::test]
     async fn dropped_coordinator_and_cancelled_finish_retain_join_owners_until_actual_end() {
-        for partial_finish in [false, true] {
+        for mode in 0..3 {
             let shared = Shared::new();
             let mut closed = shared.closed.subscribe();
             let (release, wait) = oneshot::channel();
@@ -673,18 +682,21 @@ mod tests {
             let cleanup = Cleanup {
                 shared: shared.clone(),
                 handles: Some(vec![handle]),
+                unresolved: None,
             };
-            if partial_finish {
+            if mode != 0 {
                 let mut finish = Box::pin(cleanup.finish(CloseReport {
                     transport_closed: true,
                     reason: None,
-                    unresolved: 1,
+                    unresolved: Some(1),
                 }));
-                assert!(
-                    std::future::poll_fn(|cx| Poll::Ready(finish.as_mut().poll(cx)))
-                        .await
-                        .is_pending()
-                );
+                if mode == 2 {
+                    assert!(
+                        std::future::poll_fn(|cx| Poll::Ready(finish.as_mut().poll(cx)))
+                            .await
+                            .is_pending()
+                    );
+                }
                 drop(finish);
             } else {
                 let task = tokio::spawn(async move {
@@ -704,6 +716,10 @@ mod tests {
             assert_eq!(
                 closed.borrow().as_ref().unwrap().reason,
                 Some(ErrorKind::Internal)
+            );
+            assert_eq!(
+                closed.borrow().as_ref().unwrap().unresolved,
+                if mode == 0 { None } else { Some(1) }
             );
         }
     }
