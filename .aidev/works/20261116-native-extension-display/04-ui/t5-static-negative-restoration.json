@@ -1,0 +1,9 @@
+{
+  "protection": "previous static control restoration",
+  "source_sha256": "04e7a50d0074759560ad6ca6fc4fb7b60af8d02eab154ea5fa60b3b32ead3181",
+  "source_restored": true,
+  "all_dist_bytes_restored": true,
+  "static_asset_sha256": "2d444505dc7508ba833d6803dfc7f164d83ca5b3da70cefb1177de5aba2f3020",
+  "compile": "actual fixed frame pages plus actual release native binary rebuilt in both states",
+  "expected_named_failed": true
+}

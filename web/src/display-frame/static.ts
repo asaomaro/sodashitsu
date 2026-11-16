@@ -6,6 +6,12 @@ import { text, ProtocolError } from '../protocol';
 const markdown = new Marked({ async: false, gfm: true });
 export function mountStatic(window: Window & typeof globalThis, root: HTMLElement, send: (value: Omit<Action, 'type'>) => void) {
   let rendered = false, closed = false;
+  let lastFocus: HTMLElement | null = null;
+  const focusElement = window.HTMLElement.prototype.focus, matches = window.Element.prototype.matches;
+  const remember = (event: FocusEvent) => { if (!closed && event.target instanceof window.HTMLElement && root.contains(event.target)) lastFocus = event.target; };
+  const restore = () => {
+    if (!closed && window.document.hasFocus() && lastFocus?.isConnected && root.contains(lastFocus) && !matches.call(lastFocus, ':disabled') && window.document.activeElement === window.document.body) focusElement.call(lastFocus, { preventScroll: true });
+  };
   const getAttribute = window.Element.prototype.getAttribute;
   const emit = (name: string, data?: Record<string, string>) => {
     const value = action({ type: 'action', action: name, ...(data === undefined ? {} : { data }) });
@@ -40,6 +46,7 @@ export function mountStatic(window: Window & typeof globalThis, root: HTMLElemen
   };
   root.addEventListener('click', click);
   root.addEventListener('submit', submit);
+  root.addEventListener('focusin', remember); window.addEventListener('focus', restore);
   return {
     render(message: Extract<ParentMessage, { type: 'render' }>) {
       if (closed || rendered || message.format === 'script-html') throw new ProtocolError();
@@ -50,7 +57,7 @@ export function mountStatic(window: Window & typeof globalThis, root: HTMLElemen
     },
     close() {
       if (closed) return;
-      closed = true; root.removeEventListener('click', click); root.removeEventListener('submit', submit); root.replaceChildren();
+      closed = true; lastFocus = null; root.removeEventListener('focusin', remember); window.removeEventListener('focus', restore); root.removeEventListener('click', click); root.removeEventListener('submit', submit); root.replaceChildren();
     },
   };
 }

@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-focus.test.ts (3 tests | 1 failed | 2 skipped) 7ms
+   ❯ bounded monotonic pane focus policy (3)
+     × fails closed on history overflow instead of evicting a current cooldown and recovers after expiry 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-focus.test.ts > bounded monotonic pane focus policy > fails closed on history overflow instead of evicting a current cooldown and recovers after expiry
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/display-focus.test.ts:14:28
+     12|  it('fails closed on history overflow instead of evicting a current co…
+     13|   let now=0;const budget=new FocusBudget(()=>now);for(let i=0;i<64;i++…
+     14|   expect(budget.strike(P)).toBe(true);expect(budget.blocked(Q)).toBe(t…
+       |                            ^
+     15|  });
+     16| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  23:39:02
+   Duration  129ms (transform 61%, import 19%, tests 14%, worker 5%)
+

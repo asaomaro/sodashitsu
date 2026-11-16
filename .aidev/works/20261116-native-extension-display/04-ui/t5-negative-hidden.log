@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2529325) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:108:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus
+  1) tests/display-ui.spec.ts:108:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('button', { name: '操作を始める', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('button', { name: '操作を始める', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '操作を始める', exact: true })
+
+
+      116 |  // it does not claim to test OS window minimization.
+      117 |  await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+    > 118 |  await expect(start).toBeVisible();await page.locator('#outside').focus();
+          |                      ^
+      119 |  await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+      120 |  await expect(page.locator('#outside')).toBeFocused();await call(page,'update');await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await expect(page.locator('#outside')).toBeFocused();
+      121 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:118:22
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-leaving-or-bloc-fa61a-n-never-restore-stale-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-leaving-or-bloc-fa61a-n-never-restore-stale-focus/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:108:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus 

@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2528807) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:123:1 › offscreen script frames cannot engage and scrolling away ends the current engagement
+  1) tests/display-ui.spec.ts:123:1 › offscreen script frames cannot engage and scrolling away ends the current engagement 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.display-panels .display-surface').last().getByRole('button', { name: '操作を始める' })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" locator('.display-panels .display-surface').last().getByRole('button', { name: '操作を始める' }) with timeout 8000ms
+      - waiting for locator('.display-panels .display-surface').last().getByRole('button', { name: '操作を始める' })
+
+
+      125 |  const last=page.locator('.display-panels .display-surface').last(),start=last.getByRole('button',{name:'操作を始める'});
+      126 |  await expect(last.frameLocator('iframe').getByRole('textbox',{name:'Script text'})).toHaveCount(1);await expect(start).toBeDisabled();await page.locator('.display-panels').evaluate(element=>{element.scrollTop=element.scrollHeight;});await expect(start).toBeEnabled();await start.click();await expect(start).toHaveCount(0);
+    > 127 |  await page.locator('.display-panels').evaluate(element=>{element.scrollTop=0;});await expect(start).toBeVisible();await expect(start).toBeDisabled();await expect(last.locator('iframe')).toHaveAttribute('tabindex','-1');
+          |                                                                                                      ^
+      128 | });
+      129 |
+      130 | test('a child window focus attempt returns to the live static frame that previously held keyboard focus',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:127:102
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-offscreen-scrip-6df3a-ends-the-current-engagement/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-offscreen-scrip-6df3a-ends-the-current-engagement/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:123:1 › offscreen script frames cannot engage and scrolling away ends the current engagement 

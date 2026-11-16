@@ -44,3 +44,13 @@
 - 影響: unplanned_lookups=0。配信app assetsはbuild済み、現在Rust binaryを再build。scriptのengage/focus/cooldownは次T5、設定はT6、全結合は親へ残す。terminal入力/IMEの全既存browserは親統合で一度実行する。
 
 - D6追記（T4 R1後）: 独立点検で120px paneの端末切り落としと、狭幅panel無しでも220pxへ縮む2件を受けた。terminal列min-height0、has-display-panels付きの狭幅だけ縦積み/fixed高へ最小修正。新2browserは変更前実FAILED、個別修正巻戻し各FAILED/exact SHA復元。T4は6browser/10負対照となる。既存8負対照のSHAは修正前の当該version、追加2は修正後CSSのSHAで各actual compileを記録する。
+
+## D7: script focusは実DOMと現在gesture/lifetimeで所有し、pane cooldownを有界保持する
+- 背景: 作者bridgeの申告をfocus認可にせず、初期未engage/明示操作/Escape/旧callback/hidden/blockedを実DOMで制御する必要がある。opaque子間の移動では親通知だけに頼れず、parent iframeへ戻すだけでは静的フォームの入力位置が戻らない実FAILEDも捕捉した。
+- 決定: App lifetime DisplayFocusをprovideし、script FrameHostごとのleaseで明示trusted gesture後だけengageする。初期overlay/inert/tab-1、current entry/世代/visible/blockedのmicrotask fence、parent actual activeElementによる無断移動の復帰、trusted Escape時だけlive head復帰を実装。実IntersectionObserverで画面外の面を非engage/非監視にし、phase/版/closeの既存owner回収でfocus leaseも閉じる。
+- 監視: parent focus/blurの通知と、子ウィンドウがactual focusを持つ間だけ最大1個/250msの補助timerを使う。面がない/親要素へ戻った/非表示なら連続timerを持たず、disposeでlistener/timerを回収。parent通知を抑えたfixtureでもactual child Window.focus→以前のstatic Windowへの復帰を実DOMで確認する。作者messageをfocus根拠にしない。
+- 予算: monotonic clockでpaneごと60秒3回→script閉鎖/5分cooldown。版/faceの差し替えで解除せず、履歴64pane/各最大3記録、満杯なら未確認履歴をevictせず5分の追加script拒否へfail closed。期限後の新setを受けられる。硬いOS heap/CPU上限ではない。
+- 追加接点: actual static childの入力位置復帰にmountStaticがrootの最後のfocused elementを保持し、そのwindowがactual focusを取り戻してbodyを向いている時だけnative focusで戻す。新render/旧閉鎖でfocusせず、closeで参照/listenerを消す。親側では旧frameの不在/新版をfenceする。T5の当初想定より深いstatic側focus producerを探索したためunplanned_lookups1を追加（子累計2）。wire/許可/新protocolは追加しない。
+- 能力: current focus/engage consumerが揃ったのでAppはstandard reviver source対応時だけscript_html能力を広告する。serverの拡張allowと現在preferences既定falseの二条件は維持し、client能力だけではscriptを許可しない。
+- 検証: policy3新unit＋旧manager14/static7=24、現在Vue部品11＋関連旧static frame3=14browser/typecheck/build/native release成功。10個のpolicy/gesture/actual DOM/Escape/viewport/hidden/fallback保護は個別source変異→actual transform/fixture compile→指定FAILED/exact SHA復元。静的child入力位置復帰の1保護はfixed pageとrelease native binaryを実際に両状態でrebuild→指定FAILED→全dist/source exact復元/rebuild。合計11成功負対照。blockedの単独disengage判定を外した試行は他のinert/actual DOM防御により通ったため、rawをt5-redundant-blocked-guard.logへ保存し成功負対照に数えない。復元後14browser/typecheck再成功。
+- 境界: 全て部品契約/現在public frameを使用し、actual SDK/API認可/served App全結合やOS最小化を受入済みにしない。hidden信号はfixture制御、inertを意図的に外した実DOMguard試験はその前提を明記。正式親統合とT6設定は未完了。

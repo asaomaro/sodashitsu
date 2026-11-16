@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed,nextTick,onBeforeUnmount,onMounted,ref,shallowReactive,shallowRef,watch } from 'vue';
+import { computed,provide,nextTick,onBeforeUnmount,onMounted,ref,shallowReactive,shallowRef,watch } from 'vue';
 import { Client,type Phase,OperationError } from './client';
 import type { Document,PaneStatus,UUID,Layout } from './protocol';
 import type { WorkspaceEdit } from './workspace';
@@ -10,6 +10,8 @@ import { ResizeScheduler } from './resize';
 import WorkspaceTabs from './components/WorkspaceTabs.vue';
 import ExtensionManager from './components/ExtensionManager.vue';
 import RegistrationEditor from './components/RegistrationEditor.vue';
+import { DisplayFocus,displayFocusKey } from './display-focus';
+import { exactJSONSupported } from './display-frame/protocol';
 import { DisplayClient, type DisplayView } from './display-client';
 import type { DisplayOperationView } from './display-operations';
 const displayProblem=ref<string|null>(null);
@@ -32,6 +34,7 @@ const client:Client=new Client({displays:packet=>displays.receive(packet),displa
  const pane=snapshot.header.pane_id;await nextTick();const view=views.get(pane);if(!view)return false;
  titles.set(pane,snapshot.header.metadata.title);return view.apply(snapshot);
 }});
+const displayFocus=new DisplayFocus(document);provide(displayFocusKey,displayFocus);
 const displays:DisplayClient=new DisplayClient(client,()=>{displayProblem.value=displays.problem;displayRows.value=displays.views;displayOperations.value=displays.operations.views;});
 const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
@@ -40,7 +43,7 @@ const current=computed(()=>items.value.find(item=>item.pane.id===selected.value)
 const ready=computed(()=>phase.value==='ready');
 const visible=computed(()=>current.value?(current.value.tab.zoomed_pane_id?[current.value.tab.zoomed_pane_id]:layoutPanes(current.value.tab.layout)):[]);
 const visibleKey=computed(()=>visible.value.join(','));
-watch(()=>[visibleKey.value,phase.value],()=>displays.view(visible.value,{panel:true,band:true,actions:true,script_html:false,collapse:true}),{immediate:true});
+watch(()=>[visibleKey.value,phase.value],()=>displays.view(visible.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
 function layoutPanes(node:Layout):UUID[]{return node.kind==='pane'?[node.pane_id]:[...layoutPanes(node.first),...layoutPanes(node.second)];}
 const displayLayout=computed<Layout|null>(()=>current.value?(current.value.tab.zoomed_pane_id?{kind:'pane',pane_id:current.value.tab.zoomed_pane_id}:current.value.tab.layout):null);
 function paneOf(id:UUID){return current.value?.tab.panes.find(pane=>pane.id===id);}
@@ -191,7 +194,7 @@ function input(pane:UUID,bytes:Uint8Array){if(managementOpen.value||modal.value|
 async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
 async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
 const focusChanged=()=>{focusRevision++;};
-onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('focusin',focusChanged);resizeQueue.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
+onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('focusin',focusChanged);resizeQueue.dispose();displayFocus.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
 </script>
 <template>
   <LoginView v-if="phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />

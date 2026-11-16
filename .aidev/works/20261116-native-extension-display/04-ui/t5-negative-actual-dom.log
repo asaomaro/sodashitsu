@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2527491) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:93:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown
+  1) tests/display-ui.spec.ts:93:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('#outside')
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('#outside') with timeout 8000ms
+      - waiting for locator('#outside')
+        20 × locator resolved to <button id="outside">外側</button>
+           - unexpected value "inactive"
+
+
+       99 |   // exercise the remaining actual-DOM focus guard. Author code cannot remove it.
+      100 |   await page.evaluate(()=>{document.querySelector('.display-frame')!.removeAttribute('inert');document.querySelector('iframe')!.focus();});
+    > 101 |   await expect(page.locator('#outside')).toBeFocused();
+          |                                          ^
+      102 |  }
+      103 |  await expect(page.locator('iframe')).toHaveCount(0);await expect(page.getByText(/5分間停止/)).toBeVisible();
+      104 |  await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);expect((await tape(page,'mutations'))[0].intent).toMatchObject({kind:'report',reason:'focus_steal'});
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:101:42
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-actual-unauthor-79a9a--pane-script-until-cooldown/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-actual-unauthor-79a9a--pane-script-until-cooldown/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:93:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown 

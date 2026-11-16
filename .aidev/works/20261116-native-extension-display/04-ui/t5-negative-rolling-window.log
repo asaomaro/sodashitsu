@@ -1,0 +1,29 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-focus.test.ts (3 tests | 1 failed | 2 skipped) 6ms
+   ❯ bounded monotonic pane focus policy (3)
+     × expires attempts at the exact rolling boundary and keeps distinct panes separate 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-focus.test.ts > bounded monotonic pane focus policy > expires attempts at the exact rolling boundary and keeps distinct panes separate
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/display-focus.test.ts:10:157
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  23:39:01
+   Duration  118ms (transform 61%, import 20%, tests 13%, worker 6%)
+

@@ -20,8 +20,8 @@ function escape(){if(!props.blocked&&head.value?.isConnected)head.value.focus();
   <div class="display-owner">{{entry.metadata.owner.extension_id}} · {{entry.metadata.owner.scope==='user'?'全体':'プロジェクト'}} · {{entry.metadata.owner.run_id.slice(0,8)}}</div>
   <div :id="contentId" :hidden="entry.collapsed" class="display-content" :style="entry.metadata.kind==='band'?{height:`${entry.metadata.size}px`}:undefined">
    <template v-if="!entry.collapsed">
-    <p v-if="entry.error" class="display-error" role="status">表示を読み込めませんでした。<button v-if="entry.retryable" :disabled="blocked" class="quiet" @click="manager.retry(entry.metadata)">再読み込み</button></p>
-    <DisplayFrame v-else :key="entry.instance" :entry="entry" :manager="manager" :blocked="blocked" @escape="escape" @problem="problem=true" />
+    <p v-if="entry.error" class="display-error" role="status">{{entry.error==='focus_steal'?'フォーカスの移動が繰り返されたため、このペインのスクリプト表示を5分間停止しました。':'表示を読み込めませんでした。'}}<button v-if="entry.retryable" :disabled="blocked" class="quiet" @click="manager.retry(entry.metadata)">再読み込み</button></p>
+    <DisplayFrame v-else :key="entry.instance" :entry="entry" :manager="manager" :blocked="blocked" :head="head" @escape="escape" @problem="problem=true" />
    </template>
   </div>
   <p v-if="problem" class="display-error" role="alert">操作を受け付けられませんでした。</p>

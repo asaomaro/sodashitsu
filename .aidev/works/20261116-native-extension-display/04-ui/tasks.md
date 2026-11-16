@@ -37,8 +37,8 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T3
   AC: AC3, AC4, AC6, AC7, AC-I1, AC-I3, AC-I4, AC-I5
   検証: panel右/band上・題/拡張owner/scope/head、native disclosure aria-controls/expanded、dismiss、collapse回収/current再取得、狭幅stack/scroll。TerminalPaneのrun key/ref/IME/input/focus/resizeを保持。staticフォームTab/Enterを維持し、本文更新やlate callbackでfocusを奪わない。部品fixtureをactual server認可と称しない。
-- [ ] T5: scriptの明示engage/非steal/escape/cooldownを実装する
-  対象: 親design focus規則、T4 components、new web/src/display-focus.tsとfocus単独/実DOM tests、03 Hostのvisibility/escape/close接点
+- [x] T5: scriptの明示engage/非steal/escape/cooldownを実装する
+  対象: 親design focus規則、T4 components、new web/src/display-focus.tsとfocus単独/実DOM tests、03 Hostのvisibility/escape/close接点、static.tsのfocusin/window focus接点（D7）
   依存: T4
   AC: AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I3, AC-I4, AC-I5
   検証: 初期overlay/tab-1→明示gestureのみengage、親の実DOM focus観測/元のlive要素へ復帰/同pane60秒3回→閉鎖5分cooldown、trusted Escape→現head、hidden/版/phase/blocked/旧callbackでfocus不変。現在consumer/標準reviver source対応が揃うときだけscript capabilityを登録。03のvisible ping/10秒期限/第二load/report回収へ接続する。

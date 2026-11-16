@@ -5,6 +5,7 @@ import { displayAction, displayCapabilities, displayKey, displayMetadata, displa
 import { DisplayOperations, type DisplayOperationView } from './display-operations';
 import type { Format } from './display-frame/protocol';
 import type { FrameFailure } from './display-frame/host';
+type ConsumerFailure=FrameFailure|'focus_steal';
 
 export type DisplayTransport = Pick<Client, 'phase' | 'displayGeneration' | 'displaySubscribe' | 'displayFrame' | 'displayContent' | 'displayMutate' | 'displayOperation'>;
 export interface DisplayRenderer { render(format: Format, content: string): boolean; data(raw: string): boolean; close(): void }
@@ -13,7 +14,7 @@ export interface DisplayView {
   readonly phase: 'waiting' | 'preparing' | 'ready' | 'failed'; readonly error: string | null; readonly retryable: boolean;
 }
 export interface DisplayAttachment {
-  ready(): void; action(value: DisplayAction): DisplayOperationView | null; failed(reason: FrameFailure): void; close(): void;
+  ready(): void; action(value: DisplayAction): DisplayOperationView | null; failed(reason: ConsumerFailure): void; close(): void;
 }
 interface Slot {
   metadata: DisplayMetadata; instance: UUID; subscription: UUID; epoch: number;
@@ -215,7 +216,7 @@ export class DisplayClient {
     void result.finally(() => { if (this.#server.get(key) === result) this.#server.delete(key); }).catch(() => {});
     return result;
   }
-  #failure(slot: Slot, reason: FrameFailure) {
+  #failure(slot: Slot, reason: ConsumerFailure) {
     const report: DisplayReport = reason === 'unsupported' ? 'render_failed' : reason;
     if (!this.#reported.has(slot.metadata.id) && this.#reported.size >= 64) this.#failureLimit = true;
     else this.#reported.set(slot.metadata.id, { target: targetOf(slot.metadata), kind: slot.metadata.kind, format: slot.metadata.format, reason });

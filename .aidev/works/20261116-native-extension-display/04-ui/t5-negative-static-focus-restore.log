@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:2534227) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:130:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+  1) tests/display-ui.spec.ts:130:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('iframe').first().contentFrame().getByRole('textbox', { name: 'Title' })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('iframe').first().contentFrame().getByRole('textbox', { name: 'Title' }) with timeout 8000ms
+      - waiting for locator('iframe').first().contentFrame().getByRole('textbox', { name: 'Title' })
+        20 × locator resolved to <input name="title" value="before"/>
+           - unexpected value "inactive"
+
+
+      139 |  const child=page.frames().find(frame=>frame.url().includes('/display/script.html'))!;
+      140 |  // Real child Window.focus, with the fixture's inert barrier deliberately removed.
+    > 141 |  await child.evaluate(()=>window.focus());await expect(first).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+          |                                                               ^
+      142 | });
+      143 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:141:63
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-a-child-window--bf34d-viously-held-keyboard-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-a-child-window--bf34d-viously-held-keyboard-focus/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:130:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus 

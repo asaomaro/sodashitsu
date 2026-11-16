@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2527015) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:83:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head
+  1) tests/display-ui.spec.ts:83:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('button', { name: '操作を始める', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('button', { name: '操作を始める', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '操作を始める', exact: true })
+
+
+      85 |  const start=page.getByRole('button',{name:'操作を始める',exact:true}),head=page.getByRole('button',{name:'作業パネル',exact:true}),frame=page.frameLocator('iframe');
+      86 |  await expect(start).toBeEnabled();await expect(page.locator('iframe')).toHaveAttribute('tabindex','-1');await expect(page.locator('.display-frame')).toHaveAttribute('inert','');
+    > 87 |  await start.dispatchEvent('click');await expect(start).toBeVisible();await expect(page.locator('iframe')).toHaveAttribute('tabindex','-1');
+         |                                                         ^
+      88 |  await start.click();await expect(start).toHaveCount(0);await expect(page.locator('iframe')).toHaveAttribute('tabindex','0');
+      89 |  await frame.getByRole('textbox',{name:'Script text'}).fill('inside');await frame.getByRole('textbox',{name:'Script text'}).press('Escape');
+      90 |  await expect(head).toBeFocused();await expect(start).toBeVisible();await expect(page.locator('iframe')).toHaveAttribute('tabindex','-1');
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:87:57
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-script-interact-e60e4-cape-restores-the-live-head/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-script-interact-e60e4-cape-restores-the-live-head/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:83:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head 

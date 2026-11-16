@@ -1,0 +1,82 @@
+[
+  {
+    "protection": "third-attempt",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vitest transform"
+  },
+  {
+    "protection": "rolling-window",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vitest transform"
+  },
+  {
+    "protection": "five-minute",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vitest transform"
+  },
+  {
+    "protection": "history-limit",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vitest transform"
+  },
+  {
+    "protection": "trusted-gesture",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  },
+  {
+    "protection": "actual-dom",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  },
+  {
+    "protection": "escape-head",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  },
+  {
+    "protection": "offscreen",
+    "file": "web/src/components/DisplayFrame.vue",
+    "sha256": "c670966c23511dd2a433b5af66ba6468e64d09cc12448246e8989449a18666da",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  },
+  {
+    "protection": "hidden",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  },
+  {
+    "protection": "fallback",
+    "file": "web/src/display-focus.ts",
+    "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual Vue/TS/CSS fixture Vite compile; current native public pages"
+  }
+]

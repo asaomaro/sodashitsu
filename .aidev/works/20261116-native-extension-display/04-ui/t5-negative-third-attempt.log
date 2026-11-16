@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-focus.test.ts (3 tests | 1 failed | 2 skipped) 6ms
+   ❯ bounded monotonic pane focus policy (3)
+     × closes on the third attempt in 60 seconds and retains a full five-minute cooldown 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-focus.test.ts > bounded monotonic pane focus policy > closes on the third attempt in 60 seconds and retains a full five-minute cooldown
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/display-focus.test.ts:6:169
+      4| describe('bounded monotonic pane focus policy',()=>{
+      5|  it('closes on the third attempt in 60 seconds and retains a full five…
+      6|   let now=0;const budget=new FocusBudget(()=>now);expect(budget.strike…
+       |                                                                                                                                                                         ^
+      7|   now=359998;expect(budget.blocked(P)).toBe(true);expect(budget.strike…
+      8|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  23:39:01
+   Duration  125ms (transform 63%, import 20%, tests 12%, worker 5%)
+

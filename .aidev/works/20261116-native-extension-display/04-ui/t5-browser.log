@@ -1,0 +1,22 @@
+
+Running 14 tests using 1 worker
+
+(node:2536594) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/14] tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[2/14] tests/display-frame.spec.ts:126:1 › static form is reachable from the parent head with Tab and submits with Enter
+[3/14] tests/display-frame.spec.ts:165:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[4/14] tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[5/14] tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+[6/14] tests/display-ui.spec.ts:50:1 › static form Tab and Enter produce one current action and blocked frames accept no interaction
+[7/14] tests/display-ui.spec.ts:60:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable
+[8/14] tests/display-ui.spec.ts:71:1 › minimum-height pane keeps the terminal inside its actual available content height
+[9/14] tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height
+[10/14] tests/display-ui.spec.ts:83:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head
+[11/14] tests/display-ui.spec.ts:93:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown
+[12/14] tests/display-ui.spec.ts:108:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus
+[13/14] tests/display-ui.spec.ts:123:1 › offscreen script frames cannot engage and scrolling away ends the current engagement
+[14/14] tests/display-ui.spec.ts:130:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+  14 passed (8.0s)
