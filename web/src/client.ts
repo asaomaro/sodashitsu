@@ -1,3 +1,4 @@
+import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
@@ -133,14 +134,21 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean } = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const maximum=observation.maximum??65536, mutating=Boolean(init.method)&&!observation.readOnly;
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw httpError(response.status, mutating);
+      if (!response.ok) { await response.body?.cancel().catch(()=>{}); throw httpError(response.status, mutating); }
+      if (observation.expectedStatus!==undefined && (response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
+        await response.body?.cancel().catch(()=>{});throw new ProtocolError();
+      }
+      const declared=response.headers.get('content-length');
+      if(observation.parse&&declared!==null&&(!/^[0-9]+$/.test(declared)||!Number.isSafeInteger(Number(declared))||Number(declared)>maximum)) {
+        await response.body?.cancel().catch(()=>{});throw new ProtocolError();
+      }
       const reader = response.body?.getReader(); if (!reader) throw new ProtocolError();
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       try {
@@ -151,7 +159,7 @@ export class Client {
         }
         raw += decoder.decode();
       } finally { await reader.cancel(); }
-      return parseJSON(raw, maximum);
+      return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError(mutating ? 'outcome_unknown' : 'unavailable');
@@ -527,6 +535,33 @@ export class Client {
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
     const record = displayOperation(result, intent.kind);
     if (record.operation_id !== key) throw new ProtocolError(); return record;
+  }
+  get appGeneration():number { return this.epoch; }
+  private async appRead(path:string,body:unknown,maximum:number,connectionRequired:boolean,cancelled?:Promise<void>):Promise<unknown> {
+    this.requireReady();const epoch=this.epoch,connection=this.connection!;
+    const result=await this.http(path,{method:'POST',headers:{'Content-Type':'application/json',...(connectionRequired?{'Soda-Connection-Id':connection}:{})},body:JSON.stringify(body)},cancelled,{maximum,readOnly:true,parse:appJSON,expectedStatus:200});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
+  }
+  async appCatalog(input:UUID,cancelled?:Promise<void>):Promise<AppCatalog> {
+    const workspace=uuid(input),result=appCatalog(await this.appRead('/api/v1/apps/catalog',{workspace_id:workspace},APP_CATALOG_BYTES,true,cancelled));
+    if(result.workspace_id!==workspace)throw new ProtocolError();return result;
+  }
+  async appOperation(input:UUID,domain:AppDomain,cancelled?:Promise<void>):Promise<AppOperation> {
+    const id=uuid(input);if(domain!=='config'&&domain!=='call')throw new ProtocolError();
+    const result=appOperation(await this.appRead(domain==='config'?'/api/v1/apps/operation':'/api/v1/plugin-operations/operation',{operation_id:id},APP_RESPONSE_BYTES,domain==='config',cancelled),domain);
+    if(result.operation_id!==id)throw new ProtocolError();return result;
+  }
+  async appPublicOperations(inputKey:string,inputInstance:UUID,cancelled?:Promise<void>):Promise<PublicOperations> {
+    const key=appKey(inputKey),instance=uuid(inputInstance);
+    const result=publicOperations(await this.appRead('/api/v1/plugin-operations/list',{extension_key:key,target:{kind:'instance',id:instance,instance_id:null}},APP_RESPONSE_BYTES,false,cancelled));
+    if(result.target.extension_key!==key||result.target.instance_id!==instance)throw new ProtocolError();return result;
+  }
+  async appMutate(inputId:UUID,input:AppIntent):Promise<AppOperation> {
+    this.requireReady();const id=uuid(inputId),epoch=this.epoch,connection=this.connection!,body=appMutationBody(id,input),domain:AppDomain=input.kind==='config'?'config':'call';
+    const path=domain==='config'?'/api/v1/apps/change':'/api/v1/plugin-operations/call';
+    const result=await this.http(path,{method:'POST',headers:{'Content-Type':'application/json',...(domain==='config'?{'Soda-Connection-Id':connection}:{})},body},undefined,{maximum:APP_RESPONSE_BYTES,parse:appJSON,expectedStatus:202});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    const record=appOperation(result,domain);if(record.operation_id!==id)throw new ProtocolError();return record;
   }
   private async registrationRead(action:string,body:unknown,maximum:number,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch;

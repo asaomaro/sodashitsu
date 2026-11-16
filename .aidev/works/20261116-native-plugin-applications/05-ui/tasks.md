@@ -7,7 +7,7 @@
 現在DTO/UUID/予算/opaque schema/result_jsonを確認し、AppClientの1実read/2秒・visibility/epoch/cancel/本文回収と32枠accepted owner/累計30回×2秒/read-only/no replayを単独確認。既存DisplayClient/FrameHost/DisplayFocusのactual ownerを共有し、選択したcurrent run/anchor/nameだけを一mount、未選択はattach/fetch/readyしない。7固定配置と狭幅・native dialogの名前/確認/取消/Tab/Enter/Space/Escape/世代focusを実DOMで観測する。SFC fake transportは表示契約と明示し、real grant/SDK author全結合を親へ残す。E2Eと回帰negativeはAGENTS索引条項を読み、指定FAILED/実build/exact source・必要dist復元、negative中の他edit/build/review無し。元repo/固定参照/実server/state/credentials不変更、private fixture/portのみ。
 
 ## タスク
-- [ ] T1: current app DTO/有限JSONと実Clientの認証API consumerを追加する
+- [x] T1: current app DTO/有限JSONと実Clientの認証API consumerを追加する
   対象: research A9/A10、web/src/new apps.ts、client.ts::{http,displayRead,displayMutate,displayGeneration}、protocol.ts/既存display-frame/protocol.tsの現在JSON、new tests/apps.test.ts・client app tests、03 runtime/http/apps.rs・apps/catalog.rsの出力参照
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2

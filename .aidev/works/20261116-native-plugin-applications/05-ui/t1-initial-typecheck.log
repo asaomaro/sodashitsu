@@ -1,0 +1,7 @@
+$ vue-tsc --noEmit
+src/apps.ts(56,57): error TS18047: 'token' is possibly 'null'.
+src/apps.ts(56,92): error TS18047: 'token' is possibly 'null'.
+src/apps.ts(56,114): error TS18047: 'token' is possibly 'null'.
+src/apps.ts(72,72): error TS2322: Type 'string[]' is not assignable to type 'ViewTarget[]'.
+  Type 'string' is not assignable to type 'ViewTarget'.
+[ELIFECYCLE] Command failed with exit code 2.

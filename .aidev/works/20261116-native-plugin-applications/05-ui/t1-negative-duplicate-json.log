@@ -1,0 +1,35 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/apps.test.ts -t checks decoded duplicate keys
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains current declarations, actual references and native Unicode keys
+ ↓ tests/apps.test.ts > current app values and finite native JSON > rejects unknown, missing, invalid UUID and incoherent active owner/catalog fields
+ × tests/apps.test.ts > current app values and finite native JSON > checks decoded duplicate keys, finite scalars, Unicode, byte/depth/node and unknown shapes 6ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/apps.test.ts > current app values and finite native JSON > preserves all seven current configuration changes with required nullable project
+ ↓ tests/apps.test.ts > current app values and finite native JSON > keeps caller-known IDs and literal exact integers in the one native mutation body
+ ↓ tests/apps.test.ts > current app values and finite native JSON > bounds raw input parameters before embedding without evaluating schema or coercing integers
+ ↓ tests/apps.test.ts > current app values and finite native JSON > distinguishes actual semantic delivery and opaque author results from configuration outcomes
+ ↓ tests/apps.test.ts > current app values and finite native JSON > keeps unsettled configuration IO unknown until a real result/error arrives
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains bounded public schema JSON and validates definitions/target without eval
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/apps.test.ts > current app values and finite native JSON > checks decoded duplicate keys, finite scalars, Unicode, byte/depth/node and unknown shapes
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/apps.test.ts:21:148
+     19|  });
+     20|  it('checks decoded duplicate keys, finite scalars, Unicode, byte/dept…
+     21|   for(const raw of ['{"a":1,"a":2}','{"a":1,"\\u0061":2}','{"x":NaN}',…
+       |                                                                                                                                                    ^
+     22|   expect(()=>appJSON('[1,2]',65536,1,4096)).toThrow(ProtocolError);exp…
+     23|   expect(appJSON('{}'+ ' '.repeat(65534),65536)).toEqual({});expect(()…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  08:26:29
+   Duration  220ms (transform 82%, import 11%, tests 5%, worker 2%)
+

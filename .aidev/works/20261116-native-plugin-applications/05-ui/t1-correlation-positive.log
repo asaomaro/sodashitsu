@@ -1,0 +1,9 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 60 skipped (61)
+   Start at  08:25:46
+   Duration  358ms (transform 77%, tests 12%, import 10%, worker 1%)
+

@@ -1,0 +1,35 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/apps.test.ts -t bounds raw input parameters
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains current declarations, actual references and native Unicode keys
+ ↓ tests/apps.test.ts > current app values and finite native JSON > rejects unknown, missing, invalid UUID and incoherent active owner/catalog fields
+ ↓ tests/apps.test.ts > current app values and finite native JSON > checks decoded duplicate keys, finite scalars, Unicode, byte/depth/node and unknown shapes
+ ↓ tests/apps.test.ts > current app values and finite native JSON > preserves all seven current configuration changes with required nullable project
+ ↓ tests/apps.test.ts > current app values and finite native JSON > keeps caller-known IDs and literal exact integers in the one native mutation body
+ × tests/apps.test.ts > current app values and finite native JSON > bounds raw input parameters before embedding without evaluating schema or coercing integers 13ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/apps.test.ts > current app values and finite native JSON > distinguishes actual semantic delivery and opaque author results from configuration outcomes
+ ↓ tests/apps.test.ts > current app values and finite native JSON > keeps unsettled configuration IO unknown until a real result/error arrives
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains bounded public schema JSON and validates definitions/target without eval
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/apps.test.ts > current app values and finite native JSON > bounds raw input parameters before embedding without evaluating schema or coercing integers
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/apps.test.ts:40:153
+     38|  it('bounds raw input parameters before embedding without evaluating s…
+     39|   const raw='{"x":"'+'x'.repeat(65528)+'"}';expect(appParams(raw)).toB…
+     40|   for(const raw of ['null','[]','1','{"x":1,"x":2}','{"x":"'+'x'.repea…
+       |                                                                                                                                                         ^
+     41|   let nested:unknown=0;for(let i=0;i<8;i++)nested={x:nested};expect(()…
+     42|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  08:26:30
+   Duration  199ms (transform 74%, import 12%, tests 12%, worker 3%)
+

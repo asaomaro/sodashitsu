@@ -1,0 +1,89 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/client.test.ts -t uses the current connection for catalog
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/client.test.ts > current browser connection and input ownership > waits for renderer completion before ACK and uses the socket grant for raw bytes
+ ↓ tests/client.test.ts > current browser connection and input ownership > does not replay accepted or queued input after disconnect and rejects old render ACK
+ ↓ tests/client.test.ts > current browser connection and input ownership > invalidates a pending paint callback when the connection changes
+ ↓ tests/client.test.ts > current browser connection and input ownership > drains already sent old-pane frames until unsubscribe completes
+ ↓ tests/client.test.ts > current browser connection and input ownership > rejects an oversized paste atomically and preserves queued caller bytes
+ ↓ tests/client.test.ts > current browser connection and input ownership > splits paste into native 8KiB chunks exactly, without converting binary to text
+ ↓ tests/client.test.ts > current browser connection and input ownership > shows outcome_unknown once and discards subsequent keys without replay
+ ↓ tests/client.test.ts > current browser connection and input ownership > expires a request as unknown and renews its connection rather than reusing its ticket
+ ↓ tests/client.test.ts > current browser connection and input ownership > requires reauthentication after session revocation
+ ↓ tests/client.test.ts > current browser connection and input ownership > stops automatic reconnect after six unsuccessful attempts
+ ↓ tests/client.test.ts > current browser connection and input ownership > fails closed for malformed native frames and duplicate welcome, with no auto retry
+ ↓ tests/client.test.ts > current browser connection and input ownership > rejects an unknown reply ticket instead of applying it to another operation
+ ↓ tests/client.test.ts > current browser connection and input ownership > fences resize and stop with the current connection and run, without token headers
+ ↓ tests/client.test.ts > current browser connection and input ownership > distinguishes failed logout from successful server revocation
+ ↓ tests/client.test.ts > current browser connection and input ownership > creates through the current API and validates returned IDs
+ ↓ tests/client.test.ts > coalesces rapid unsent keystrokes behind a delayed reply without loss or replay
+ ↓ tests/client.test.ts > rejects malformed subscription acknowledgements
+ ↓ tests/client.test.ts > does not report success for a malformed logout response
+ ↓ tests/client.test.ts > keeps the active input budget through a same-connection selection change
+ ↓ tests/client.test.ts > bounds reconnect attempts when every selected subscription closes before its first snapshot
+ ↓ tests/client.test.ts > sends one current topology intent and validates its result without changing selection
+ ↓ tests/client.test.ts > does not apply a delayed topology reply to a renewed connection or replay it
+ ↓ tests/client.test.ts > rejects oversized topology input before HTTP and reports explicit validation errors
+ ↓ tests/client.test.ts > sends the confirmed close set once and refreshes state after a conflict without replaying deletion
+ ↓ tests/client.test.ts > does not roll back a newer notification when a state-read continuation runs later
+ ↓ tests/client.test.ts > multiplexes 64 pane models without filling the control queue and frees hidden subscriptions
+ ↓ tests/client.test.ts > keeps background sequences and ACKs separate from the active input owner
+ ↓ tests/client.test.ts > rejects input until the actual pane paint completes even after subscribe reply
+ ↓ tests/client.test.ts > discards old queued keys on an active-only switch without renewing subscriptions
+ ↓ tests/client.test.ts > drops a late status for a pane removed while the HTTP request was pending
+ ↓ tests/client.test.ts > fails closed when a visible renderer disappears instead of ACKing a nonexistent widget
+ ↓ tests/client.test.ts > enforces the aggregate model budget and inhibits input before acknowledging more data
+ ↓ tests/client.test.ts > times out a stalled visible paint without an ACK or accepting input
+ ↓ tests/client.test.ts > bounds queued frames while one renderer is delayed and invalidates its late callback
+ ↓ tests/client.test.ts > cancels a hidden paint and retires the in-flight tail before 64 paced unsubscriptions
+ ↓ tests/client.test.ts > retries a temporary status failure when the same pane is selected again
+ ↓ tests/client.test.ts > retires an uncertain subscription and obtains a fresh model on explicit retry
+ ↓ tests/client.test.ts > retires an in-flight pane while a different pending status read is cancelled
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > uses the actual captured connection and caller-known UUID without retry
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > reads maximum log over 64KiB while retaining the ordinary session response limit
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > bounds actual response bytes independently for log, candidate and operation
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > cancels read-only POSTs as unavailable and never binds a mutation to dialog cancellation
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > classifies an old-epoch mutation as unknown and uses read only after reconnect
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > rejects a response for another target and malformed UTF8 without replaying
+ ↓ tests/client.test.ts > extension HTTP observations and accepted intents > validates catalog and explicit reload/restart completion without automatic retries
+ ↓ tests/client.test.ts > current registration reads and accepted edits > uses the captured real connection, exact raw entry and one caller-known operation ID
+ ↓ tests/client.test.ts > current registration reads and accepted edits > reads a current source envelope above 64KiB without loosening ordinary or result limits
+ ↓ tests/client.test.ts > current registration reads and accepted edits > rejects another target, wrong operation ID or intent and never reads a control record as registration
+ ↓ tests/client.test.ts > current registration reads and accepted edits > aborts read-only POSTs but an accepted edit stays unknown on loss without replay
+ ↓ tests/client.test.ts > current registration reads and accepted edits > discards an old-epoch reply and can read its known ID with the renewed connection
+ ↓ tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display subscribe reply is held
+ ↓ tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display ready reply is held
+ ↓ tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display closed reply is held
+ ↓ tests/client.test.ts > display control completion cannot block terminal retirement > counts unanswered display replies toward the same finite control capacity
+ ↓ tests/client.test.ts > rejects known app panes before terminal status reads or subscriptions
+ × tests/client.test.ts > current authenticated app API consumer > uses the current connection for catalog/configuration and session-only semantic routes 37ms
+   → expected null to be '55555555-5555-4555-8555-555555555555' // Object.is equality
+ ↓ tests/client.test.ts > current authenticated app API consumer > rejects stale catalog results after connection epoch changes and never accepts old confirmation data
+ ↓ tests/client.test.ts > current authenticated app API consumer > retains read-only error semantics and never retries a rejected mutation
+ ↓ tests/client.test.ts > current authenticated app API consumer > strict app JSON, status and identity checks reject malformed replies and cancel bodies
+ ↓ tests/client.test.ts > current authenticated app API consumer > rejects declared and cumulative app body overflow before waiting for an unfinished response
+ ↓ tests/client.test.ts > current authenticated app API consumer > cancellation aborts only the current read and a mutation from an old epoch remains outcome unknown
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > current authenticated app API consumer > uses the current connection for catalog/configuration and session-only semantic routes
+AssertionError: expected null to be '55555555-5555-4555-8555-555555555555' // Object.is equality
+
+- Expected:
+"55555555-5555-4555-8555-555555555555"
+
++ Received:
+null
+
+ ❯ tests/client.test.ts:504:214
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 60 skipped (61)
+   Start at  08:26:31
+   Duration  356ms (transform 74%, tests 14%, import 11%, worker 1%)
+

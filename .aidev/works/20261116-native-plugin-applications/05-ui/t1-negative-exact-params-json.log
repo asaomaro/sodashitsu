@@ -1,0 +1,39 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/apps.test.ts -t keeps caller-known IDs and literal exact integers
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains current declarations, actual references and native Unicode keys
+ ↓ tests/apps.test.ts > current app values and finite native JSON > rejects unknown, missing, invalid UUID and incoherent active owner/catalog fields
+ ↓ tests/apps.test.ts > current app values and finite native JSON > checks decoded duplicate keys, finite scalars, Unicode, byte/depth/node and unknown shapes
+ ↓ tests/apps.test.ts > current app values and finite native JSON > preserves all seven current configuration changes with required nullable project
+ × tests/apps.test.ts > current app values and finite native JSON > keeps caller-known IDs and literal exact integers in the one native mutation body 7ms
+   → expected '{"call_id":"66666666-6666-4666-8666-6…' to contain '{"min":-9223372036854775808,"max":184…'
+ ↓ tests/apps.test.ts > current app values and finite native JSON > bounds raw input parameters before embedding without evaluating schema or coercing integers
+ ↓ tests/apps.test.ts > current app values and finite native JSON > distinguishes actual semantic delivery and opaque author results from configuration outcomes
+ ↓ tests/apps.test.ts > current app values and finite native JSON > keeps unsettled configuration IO unknown until a real result/error arrives
+ ↓ tests/apps.test.ts > current app values and finite native JSON > retains bounded public schema JSON and validates definitions/target without eval
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/apps.test.ts > current app values and finite native JSON > keeps caller-known IDs and literal exact integers in the one native mutation body
+AssertionError: expected '{"call_id":"66666666-6666-4666-8666-6…' to contain '{"min":-9223372036854775808,"max":184…'
+
+Expected: "{"min":-9223372036854775808,"max":18446744073709551615,"__proto__":{"x":1}}"
+Received: "{"call_id":"66666666-6666-4666-8666-666666666666","extension_key":"user:app","target":{"kind":"instance","id":"77777777-7777-4777-8777-777777777777","instance_id":null},"operation":"echo","params":{"min":-9223372036854776000,"max":18446744073709552000,"__proto__":{"x":1}}}"
+
+ ❯ tests/apps.test.ts:34:16
+     32|   const params_json='{"min":-9223372036854775808,"max":184467440737095…
+     33|   const body=appMutationBody(I,{kind:'call',extension_key:'user:app',i…
+     34|   expect(body).toContain(params_json);expect(body).toContain(`"call_id…
+       |                ^
+     35|   expect(JSON.parse(appMutationBody(I,{kind:'config',expected_revision…
+     36|   expect(()=>appIntent({kind:'config',expected_revision:1,change:{kind…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  08:26:30
+   Duration  175ms (transform 73%, import 16%, tests 9%, worker 3%)
+

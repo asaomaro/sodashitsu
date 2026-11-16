@@ -1,0 +1,12 @@
+import {appCatalog,appOperation,publicOperations,type AppDomain} from '../src/apps';
+import {P,R,W,T,C} from './fixtures';
+export const I='66666666-6666-4666-8666-666666666666',V='77777777-7777-4777-8777-777777777777';
+export const appKeyFixture='user:app-example';
+export const appSelectionFixture=()=>({extension_key:appKeyFixture,run_id:R,digest:'a'.repeat(64)});
+export const mainDeclarationFixture=()=>({title:'アプリ例',display:'sdk-app',mobile_display:'sdk-mobile',terminal_display:null,requires_project:false});
+export const viewDeclarationFixture=()=>({id:'details',title:'詳細',placements:['left','right','top','bottom','float','band-top','band-bottom'],targets:['tab','pane'],assistant:false,requires_project:false,terminal:null});
+export const rawAppCatalogFixture=()=>({epoch:C,workspace_id:W,source_revision:1,candidates:[{selection:appSelectionFixture(),extension_id:'app-example',scope:'user',main:{declaration:mainDeclarationFixture(),available:true,reason:null},views:[{declaration:viewDeclarationFixture(),available:true,reason:null}]}],instances:[{instance_id:I,workspace_id:W,tab_id:T,pane_id:P,kind:'main',extension_key:appKeyFixture,run_id:R,active:true,reason:null,display_name:'sdk-app',main:mainDeclarationFixture(),view:null},{instance_id:V,workspace_id:W,tab_id:T,pane_id:P,kind:'view',extension_key:appKeyFixture,run_id:R,active:true,reason:null,display_name:V.replaceAll('-',''),main:null,view:viewDeclarationFixture()}]});
+export const appCatalogFixture=()=>appCatalog(rawAppCatalogFixture());
+export const rawAppOperationFixture=(domain:AppDomain='config',id=I)=>({operation_id:id,domain,status:'queued',effect:'none',delivery:'queued',cleanup_incomplete:false,error:null,result_json:null,author_error:null});
+export const appOperationFixture=(domain:AppDomain='config',id=I)=>appOperation(rawAppOperationFixture(domain,id),domain);
+export const publicOperationsFixture=()=>publicOperations({target:{workspace_id:W,tab_id:T,pane_id:P,instance_id:I,run_id:R,registration_version:C,extension_key:appKeyFixture},operations:[{name:'echo',description:'入力を返す',input_schema_json:'{"type":"object","const":18446744073709551615}'}]});

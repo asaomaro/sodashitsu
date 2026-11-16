@@ -4,3 +4,5 @@
 plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/依存/AC/実DOM検証/親全結合への引継ぎを内部点検。
 
 ## タスク点検ログ
+
+- T1 R1: plugin_ui_api_taskcheck CHECK: ok/FINDINGS: 0。current値/有界JSON/opaque数値、Clientの実welcome接続とsession API/epoch/ID/status/body所有を独立点検。70selected unique（new15含む）、7negative/Vitest指定FAIL・AssertionError/exact復元、typecheck pass。実server grant/served Vue全結合は親。追加探索2。

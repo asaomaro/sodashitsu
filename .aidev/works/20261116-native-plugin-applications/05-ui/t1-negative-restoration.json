@@ -1,0 +1,65 @@
+[
+  {
+    "policy": "duplicate-json",
+    "path": "web/src/apps.ts",
+    "before_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1"
+  },
+  {
+    "policy": "params-byte-budget",
+    "path": "web/src/apps.ts",
+    "before_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1"
+  },
+  {
+    "policy": "exact-params-json",
+    "path": "web/src/apps.ts",
+    "before_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "4d245d655fe447b5af15de1e104604571b87fb3aad76acd01d09541ef3b351b1"
+  },
+  {
+    "policy": "actual-connection-read",
+    "path": "web/src/client.ts",
+    "before_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7"
+  },
+  {
+    "policy": "current-epoch-read",
+    "path": "web/src/client.ts",
+    "before_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7"
+  },
+  {
+    "policy": "response-header-status",
+    "path": "web/src/client.ts",
+    "before_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7"
+  },
+  {
+    "policy": "mutation-correlation",
+    "path": "web/src/client.ts",
+    "before_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "134380f6fb1325da7378adcb34a28e48660cbcfd40ea602fde47ae9f240ac0a7"
+  }
+]

@@ -1,3 +1,4 @@
+import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSelectionFixture,I,V} from './app-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { commit, domain, C, header, P, R, rows, W } from './fixtures';
@@ -482,4 +483,67 @@ it('rejects known app panes before terminal status reads or subscriptions',async
  await f.c.view([],null);await tick();
  expect(f.fetches.length).toBe(fetched);
  expect(f.sockets[0]!.sent.some(v=>v.method==='pane_subscribe')).toBe(false);
+});
+
+describe('current authenticated app API consumer',()=>{
+ it('uses the current connection for catalog/configuration and session-only semantic routes',async()=>{
+  const f=fixture();await f.ready();
+  f.setHttp((path,init)=>{
+   if(path.endsWith('/catalog'))return Response.json(appCatalogFixture());
+   if(path.endsWith('/list'))return Response.json(publicOperationsFixture());
+   const domain=path.includes('/plugin-operations/')?'call':'config';
+   return Response.json(rawAppOperationFixture(domain,I),{status:path.endsWith('/change')||path.endsWith('/call')?202:200});
+  });
+  expect((await f.c.appCatalog(W)).workspace_id).toBe(W);
+  await f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,selection:appSelectionFixture()}});
+  await f.c.appOperation(I,'config');
+  expect((await f.c.appPublicOperations('user:app-example',I)).target.instance_id).toBe(I);
+  await f.c.appMutate(I,{kind:'call',extension_key:'user:app-example',instance_id:I,operation:'echo',params_json:'{"max":18446744073709551615}'});
+  await f.c.appOperation(I,'call');
+  const requests=f.fetches.filter(v=>v.path.includes('/apps/')||v.path.includes('/plugin-operations/'));expect(requests).toHaveLength(6);
+  for(const r of requests){expect(r.init?.method).toBe('POST');expect(r.init?.credentials).toBe('same-origin');expect(r.init?.cache).toBe('no-store');expect(new Headers(r.init?.headers).get('Soda-Connection-Id')).toBe(r.path.includes('/apps/')?C:null);}
+  const call=requests.find(v=>v.path.endsWith('/call'))!;expect(String(call.init!.body)).toContain('18446744073709551615');
+  expect(requests.filter(v=>v.path.endsWith('/change')||v.path.endsWith('/call'))).toHaveLength(2);
+ });
+ it('rejects stale catalog results after connection epoch changes and never accepts old confirmation data',async()=>{
+  const f=fixture();await f.ready();let finish!:(r:Response)=>void;
+  f.setHttp(()=>new Promise<Response>(resolve=>{finish=resolve;}));
+  const reading=f.c.appCatalog(W);const observed=expect(reading).rejects.toEqual(new OperationError('stale_connection'));
+  await tick();f.c.dispose();finish(Response.json(appCatalogFixture()));await observed;
+ });
+ it('retains read-only error semantics and never retries a rejected mutation',async()=>{
+  const f=fixture();await f.ready();f.setHttp(()=>Response.json({private:'not returned'},{status:503}));
+  await expect(f.c.appCatalog(W)).rejects.toEqual(new OperationError('unavailable'));
+  await expect(f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'close_tab',tab_id:'44444444-4444-4444-8444-444444444444'}})).rejects.toEqual(new OperationError('outcome_unknown'));
+  expect(f.fetches.filter(v=>v.path.endsWith('/change'))).toHaveLength(1);
+ });
+ it('strict app JSON, status and identity checks reject malformed replies and cancel bodies',async()=>{
+  const f=fixture();await f.ready();const {ProtocolError}=await import('../src/protocol');
+  for(const reply of [new Response(JSON.stringify(appCatalogFixture()).replace('"source_revision":1','"source_revision":1,"source_revision":2'),{headers:{'Content-Type':'application/json'}}),Response.json({...appCatalogFixture(),workspace_id:I}),new Response(JSON.stringify(appCatalogFixture()),{headers:{'Content-Type':'text/plain'}}),Response.json(appCatalogFixture(),{status:202})]){
+   f.setHttp(()=>reply);await expect(f.c.appCatalog(W)).rejects.toThrow(ProtocolError);
+  }
+  f.setHttp(()=>Response.json({...rawAppOperationFixture('config'),operation_id:V},{status:202}));
+  await expect(f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'close_pane',pane_id:P}})).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json(rawAppOperationFixture('call',V)));
+  await expect(f.c.appOperation(I,'call')).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({...publicOperationsFixture(),target:{...publicOperationsFixture().target,instance_id:V}}));
+  await expect(f.c.appPublicOperations('user:app-example',I)).rejects.toThrow(ProtocolError);
+ });
+ it('rejects declared and cumulative app body overflow before waiting for an unfinished response',async()=>{
+  const f=fixture();await f.ready();const {ProtocolError}=await import('../src/protocol');
+  for(const declared of [true,false]){
+   let cancelled=false;
+   f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){if(!declared)c.enqueue(new Uint8Array(512*1024+1).fill(32));},cancel(){cancelled=true;}}),{headers:{'Content-Type':'application/json',...(declared?{'Content-Length':'10000000'}:{})}}));
+   await expect(f.c.appCatalog(W)).rejects.toThrow(ProtocolError);expect(cancelled).toBe(true);
+  }
+ });
+ it('cancellation aborts only the current read and a mutation from an old epoch remains outcome unknown',async()=>{
+  const f=fixture();await f.ready();let abort!:()=>void,wasAborted=false;
+  const cancelled=new Promise<void>(resolve=>{abort=resolve;});
+  f.setHttp((_path,init)=>new Response(new ReadableStream<Uint8Array>({start(c){init!.signal!.addEventListener('abort',()=>{wasAborted=true;c.error(new DOMException('aborted','AbortError'));});}}),{headers:{'Content-Type':'application/json'}}));
+  const reading=f.c.appCatalog(W,cancelled);const readResult=expect(reading).rejects.toBeInstanceOf(OperationError);await tick();abort();await readResult;expect(wasAborted).toBe(true);
+  let finish!:(r:Response)=>void;f.setHttp(()=>new Promise<Response>(resolve=>{finish=resolve;}));
+  const change=f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'close_pane',pane_id:P}}),result=expect(change).rejects.toEqual(new OperationError('outcome_unknown'));
+  await tick();f.c.dispose();finish(Response.json(rawAppOperationFixture(),{status:202}));await result;
+ });
 });
