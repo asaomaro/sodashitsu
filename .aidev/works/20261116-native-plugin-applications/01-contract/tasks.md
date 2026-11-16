@@ -12,7 +12,7 @@ pure crateのstrict bytes/shape/UTF8/重複/UUID/値・encoded予算/精度/reda
   依存: なし
   AC: AC4, AC5, AC6, AC7
   検証: canonical nonnil UUID/生成、登録operations最大32・name/説明/opaque schema各16KiB/合計64KiB/登録128KiB/8depth/4096node、重複name/unknown field拒否、app.result call_id/ok/排他的result-error・256KiB/16depth/16384node。標準Value/u64とprivate fields/debug漏洩をpure試験。未検証Serde直接構築を公開しない。
-- [ ] T2: immutable AppCall target/envelopeを定義する
+- [x] T2: immutable AppCall target/envelopeを定義する
   対象: research A3、new crates/apps/src/{target.rs,event.rs}とtests/calls.rs、host/controller/ports.rs::OwnedEvent/ScopeMetaの現在型を参照
   依存: T1
   AC: AC1, AC4, AC5, AC6, AC7

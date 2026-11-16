@@ -10,3 +10,12 @@ pub const REGISTER_NODES: usize = 4096;
 pub const RESULT_BYTES: usize = 256 * 1024;
 pub const RESULT_DEPTH: usize = 16;
 pub const RESULT_NODES: usize = 16384;
+pub const KEY_BYTES: usize = 2048;
+pub const TARGET_BYTES: usize = KEY_BYTES * 2 + 1024;
+pub const PARAMS_BYTES: usize = 64 * 1024;
+pub const PARAMS_DEPTH: usize = 8;
+pub const PARAMS_NODES: usize = 4096;
+// Allow the exact parameter budget plus escaped key, UUIDs and envelope fields.
+pub const CALL_BYTES: usize = PARAMS_BYTES + KEY_BYTES * 2 + 2048;
+pub const CALL_DEPTH: usize = PARAMS_DEPTH + 1;
+pub const CALL_NODES: usize = PARAMS_NODES + 32;

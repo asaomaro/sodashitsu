@@ -1,0 +1,34 @@
+{
+  "mutations": [
+    {
+      "guard": "params-bytes",
+      "test": "exact_params_budget_is_separate_from_envelope_overhead",
+      "exit": 101
+    },
+    {
+      "guard": "event-kind",
+      "test": "current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params",
+      "exit": 101
+    },
+    {
+      "guard": "preserve-registration-version",
+      "test": "target_roundtrip_preserves_each_fixed_identity_and_registration_version",
+      "exit": 101
+    },
+    {
+      "guard": "params-nodes",
+      "test": "parameter_depth_and_node_limits_count_actual_structure",
+      "exit": 101
+    },
+    {
+      "guard": "event-debug",
+      "test": "event_debug_does_not_expose_key_operation_or_parameters",
+      "exit": 101
+    }
+  ],
+  "exact_restored_sha256": {
+    "crates/apps/src/event.rs": "12e3fcfbbf9d13e073ad3f86258a6acaf160537896ab8974c4b65d42b9cb5c76",
+    "crates/apps/src/target.rs": "0172db34ad65e4e4f063a1b4ed4bb40be1a06062931b181a778a79fa9c4cfad2",
+    "crates/apps/src/limits.rs": "31c4e786d9556ba52aa2fdfa9d07c8becb1308e6ad74e98b8bff06dc60747dd5"
+  }
+}

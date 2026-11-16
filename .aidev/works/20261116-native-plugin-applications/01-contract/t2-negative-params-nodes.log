@@ -1,0 +1,31 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running tests/calls.rs (target/debug/build/sodashitsu-apps/fa83a459366720a7/out/calls-fa83a459366720a7)
+
+running 1 test
+test parameter_depth_and_node_limits_count_actual_structure ... FAILED
+
+failures:
+
+---- parameter_depth_and_node_limits_count_actual_structure stdout ----
+
+thread 'parameter_depth_and_node_limits_count_actual_structure' (3332686) panicked at crates/apps/tests/calls.rs:140:72:
+called `Result::unwrap_err()` on an `Ok` value: AppCall { call_id: Id(77777777-7777-4777-8777-777777777777), target: CallTarget { workspace_id: Id(11111111-1111-4111-8111-111111111111), tab_id: Id(22222222-2222-4222-8222-222222222222), pane_id: Id(33333333-3333-4333-8333-333333333333), instance_id: Id(44444444-4444-4444-8444-444444444444), run_id: Id(55555555-5555-4555-8555-555555555555), registration_version: Id(66666666-6666-4666-8666-666666666666), .. }, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    parameter_depth_and_node_limits_count_actual_structure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test calls`

@@ -4,3 +4,7 @@
 - 背景: 親の12AC/design/architectureと5子境界が独立点検/承認済み。01はpure値とtyped host接点だけで、domain新binding/実API/Vueを受入しない。
 - 決定: T1 strict登録/返答、T2 immutable AppCall、T3 admitted宣言、T4 typed owned event/pumpをrootが直列実装し重要taskcheck/negative/local commitする。T5はtest/reviewの確認taskなのでcoding承認時未チェックでよくtaskcheck件数に加えない。
 - 影響: current app featureは実routerが揃う03まで広告しない。未提供hookはStaleで拒否し、fake成功を置かない。純粋型のfrom_valueは認可証明ではない。子formal scoped/committed外部smoke/fresh final後に02へ自動前進し、途中push/PR無し。
+
+## D2: params予算とAppCall envelopeの付加予算を分ける
+- 決定: paramsは64KiB/8depth/4096nodeのまま、escaped key最大2048byteと6UUID/固定fieldの余白を別枠としてenvelopeを70KiB/9depth/4128nodeにする。target単独は5120byte/2depth/16node。合法な最大params+escaped keyが外側の偶然の64KiBで拒否されないことを実encode/parseで確認した。hostの既存display64KiBは緩めず、T4のtyped AppCallだけへ新予算を適用する。
+- 補足: Cargo workspaceのapps依存はT4のhost接続まで未使用warningが一時的に出る。source clippy -Dwarningsと各検証は成功。unused既存server fixture warningと同様、無関係なcode変更で隠さない。

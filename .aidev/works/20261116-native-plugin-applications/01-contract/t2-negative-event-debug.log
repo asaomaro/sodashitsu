@@ -1,0 +1,31 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running tests/calls.rs (target/debug/build/sodashitsu-apps/fa83a459366720a7/out/calls-fa83a459366720a7)
+
+running 1 test
+test event_debug_does_not_expose_key_operation_or_parameters ... FAILED
+
+failures:
+
+---- event_debug_does_not_expose_key_operation_or_parameters stdout ----
+
+thread 'event_debug_does_not_expose_key_operation_or_parameters' (3332955) panicked at crates/apps/tests/calls.rs:167:9:
+assertion failed: !debug.contains("private-")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    event_debug_does_not_expose_key_operation_or_parameters
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test calls`

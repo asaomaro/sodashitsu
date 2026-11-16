@@ -1,0 +1,31 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running tests/calls.rs (target/debug/build/sodashitsu-apps/fa83a459366720a7/out/calls-fa83a459366720a7)
+
+running 1 test
+test current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params ... FAILED
+
+failures:
+
+---- current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params stdout ----
+
+thread 'current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params' (3331843) panicked at crates/apps/tests/calls.rs:97:9:
+assertion failed: AppCall::from_value(value).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test calls`

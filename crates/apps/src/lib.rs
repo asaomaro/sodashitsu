@@ -1,8 +1,12 @@
 //! Current bounded app values. Parsing is not authorization; this crate has no IO.
 mod commands;
+mod event;
 pub mod limits;
+mod target;
 mod types;
 pub use commands::{AuthorResult, Definition, Register};
+pub use event::AppCall;
+pub use target::{CallTarget, ExtensionKey};
 pub use types::{Id, OperationName};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
