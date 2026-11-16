@@ -1,0 +1,9 @@
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (6.219476ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 62.366563

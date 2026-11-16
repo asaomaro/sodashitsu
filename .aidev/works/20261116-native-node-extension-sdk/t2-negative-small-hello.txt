@@ -1,0 +1,20 @@
+✖ a small hello arrives without filling 8192 bytes or ending the stream (501.741587ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 559.597877
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/session.test.mjs:28:1
+✖ a small hello arrives without filling 8192 bytes or ending the stream (501.741587ms)
+  Error [SdkError]: extension SDK: TimedOutBeforeSend
+      at #stop (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:324:26)
+      at file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:102:64
+      at Timeout.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:111:13)
+      at listOnTimeout (node:internal/timers:685:17)
+      at process.processTimers (node:internal/timers:618:7)

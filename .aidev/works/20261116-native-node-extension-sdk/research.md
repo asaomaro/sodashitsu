@@ -51,3 +51,6 @@ Node24/26とも実stdout pipeへ2MiBをwriteするとfalse/queued2097152でcallb
 
 ## coding中の一次補足
 JSON encodeで任意hookを呼ばないため、rootが[Node24.22.2 util.types.isProxy原典](https://raw.githubusercontent.com/nodejs/node/v24.22.2/doc/api/util.md)を追加直読。Proxy/revoked Proxyをprototype/own key照合より前に拒否できる。getter/toJSON/Proxy trapの起動回数0をNode24/26で検証し、Proxy guardを除く単一変異ではactual fresh import試験が失敗した。A4に無かった追加API照合としてunplanned lookup1を記録する。
+
+## T2でのNode IO一次補足
+rootが同じstream原典のread(size)節を直読し、size未満ではEOFまでnullとなることを確認。読取はread(min(available,8192))に具体化して短いhelloの待合せdeadlockを避ける。また[Node24.22.2 events.addAbortListener](https://raw.githubusercontent.com/nodejs/node/v24.22.2/doc/api/events.md)と実Node24関数sourceを直読。stopImmediatePropagationに妨げられず一度通知し、Disposableで解除できる安定APIを採用する（globals以外の追加API照合としてunplanned lookup累計2）。

@@ -1,0 +1,23 @@
+✔ a small hello arrives without filling 8192 bytes or ending the stream (7.41169ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (7.734463ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (1.834253ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (1.547471ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (40.315756ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (106.24582ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (142.184411ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (105.817027ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (4.702485ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (1.092645ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (173.978279ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (1.899765ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.491681ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (11.857549ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5016.598283ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5715.096455

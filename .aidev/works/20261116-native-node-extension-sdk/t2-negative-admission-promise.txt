@@ -1,0 +1,21 @@
+✖ an admission exception settles the original promise without an orphan rejection or write (6.961673ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 61.702664
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/session.test.mjs:59:1
+✖ an admission exception settles the original promise without an orphan rejection or write (6.961673ms)
+  Error [SdkError]: extension SDK: InvalidInput
+      at #reject (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:227:36)
+      at #expire (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:239:19)
+      at Session.call (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:216:32)
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/session.test.mjs:62:32)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)

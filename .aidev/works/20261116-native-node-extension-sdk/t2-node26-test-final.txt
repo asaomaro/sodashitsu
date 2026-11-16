@@ -1,0 +1,28 @@
+✔ a small hello arrives without filling 8192 bytes or ending the stream (7.149006ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (4.708753ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (1.409443ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (1.278587ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (3.694443ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (103.775999ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (173.135678ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (119.671405ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (7.67157ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (1.753601ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (207.612635ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (2.733896ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.530972ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (10.97627ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5016.777795ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (8.375851ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (2.475019ms)
+✔ invalid transport mode or options reject before taking ownership (0.497646ms)
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (3.328535ms)
+✔ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (3.160859ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5746.209457

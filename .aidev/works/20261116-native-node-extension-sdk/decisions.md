@@ -17,3 +17,9 @@
 - 決定: T1–T4を順に実装しlocal commit、T5はtest/review/deliverで消化してcoding承認時には未チェックで残す。task境界はJSON/wire、generic所有、stdio/型、実結合/手順。T1–T3重要点検、T4 tests/docsはcross、T5は実行記録だけなのでtaskcheckへ数えない。
 - 理由・代替案: 正式受入をcode未commitの段階で完了扱いしない。独立package/servicesを混ぜてsubtaskや巨大workにしない。通常phaseは同じaidevのまま省略しない。
 - 影響: tasks_planned5、coding時tasks_done4が正常。T5を終えて全AC/verifyを満たしてlocal deliverし親T7を同期する。stdio claimはprocess共通の同一ownerとして複数importでも排他し、worker/非対応stdioへ成功のふりをせず実型で拒否する。
+
+## D4: 小さいreadとNodeの安全なAbort subscriptionへ具体化する
+- 背景: Nodeのread(size)はsize未満のbufferを即返さず、短いhelloでhostと待合せる。通常のAbort eventは他listenerのstopImmediatePropagationで阻止され得るとNode原典が説明する。
+- 決定: 読取はavailableと8KiBの小さい方、空ならread(0)+readable/end待ち。Abortは組込みaddAbortListenerとDisposableを所有する。受付中の例外でも既に作った同じ要求Promiseを返し、未観測のrejectionを増やさない。
+- 理由・代替案: 定量windowの充足待ち/周期pollやユーザーreasonの診断転写を使わない。Node24/26のpublic APIのみで通常のcallback/listener所有を実現する。
+- 影響: designの8KiB上限readを最小具体化、上流点検roundはresetせずT2重要点検と最終reviewへ渡す。scope/ACやstdio/ownedの分離は変更しない。

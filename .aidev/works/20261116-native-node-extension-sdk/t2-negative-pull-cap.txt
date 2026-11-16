@@ -1,0 +1,25 @@
+✖ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (27.883726ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 85.997274
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/session.test.mjs:210:1
+✖ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (27.883726ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/session.test.mjs:217:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }

@@ -15,7 +15,7 @@ T1–T3はprotocol/状態/所有の重要taskcheck。T4の実例/tests/docs/conf
   依存: なし
   AC: AC1, AC2, AC5, AC7
   点検: 重要taskcheck。current host producer/parse_requestとの値往復、4/8MiB exact/over、重複/UTF8/BOM/surrogate/depth/nodes/部分EOF、u64/i64/f64/負のゼロ/欠落-null、任意getter/toJSON拒否とredacted errorをNode24/26で確認。未実装API stubを公開しない。
-- [ ] T2: generic Sessionの要求/event/期限/cleanupを結線する
+- [x] T2: generic Sessionの要求/event/期限/cleanupを結線する
   対象: research A3/A4、design要求・終了、architecture owner表、packages/extension-sdk/src/session.mjs（新規）/index.mjs/index.d.ts・tests/session.test.mjs（新規）
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7

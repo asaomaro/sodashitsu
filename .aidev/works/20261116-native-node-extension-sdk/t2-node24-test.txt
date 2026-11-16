@@ -1,0 +1,26 @@
+✔ a small hello arrives without filling 8192 bytes or ending the stream (6.333145ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (9.70534ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (2.021225ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (1.639254ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (3.662265ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (104.56908ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (148.314905ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (157.478703ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (5.744458ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (1.649205ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (166.73896ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (2.697208ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.647521ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (13.868226ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5017.145991ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (2.110581ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (2.296419ms)
+✔ invalid transport mode or options reject before taking ownership (0.391074ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5710.342693
