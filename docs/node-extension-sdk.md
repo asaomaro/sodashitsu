@@ -79,3 +79,14 @@ SODA_TEST_NODE=/absolute/bin/node ./scripts/smoke --node-sdk
 Node24.22.2/26.13.1、実Rust JSON producer、実OS pipe・遅いstdout・EPIPE、実サーバと現在のWS grant/承認/root/失効、Rust SDKとの併存を検証します。試験は隔離state/HOME/portを使用します。旧Node版の保存・認証・互換adapterは追加しません。全機能移行、他OSの実機、正式資源比較、拡張配布と業務サービスは[親進捗](migration/progress.md)に残ります。
 
 表示面のset/send/action/closeを扱う現在の実例と、許可・上限・結果の意味は[拡張の表示面](display.md)を参照してください。
+
+
+## アプリの公開操作
+
+[app作者例](../packages/extension-sdk/examples/app.mjs)は通常のNode.js>=24で動作します。現在Entryのexecutionを`{"kind":"javascript","script":"/absolute/packages/extension-sdk/examples/app.mjs","args":[],"node":"/absolute/bin/node"}`とし、main_view／追加viewsには[Rust作者例と同じ宣言](extension-sdk.md#アプリの公開操作)を設定します。登録・有効化・project承認は現在の管理手順を使います。
+
+`import {appCall} from '@sodashitsu/extension-sdk'`から`appCall(event)`を呼ぶと、app.callではstrictなimmutable DTO、他eventではundefinedを返します。公開型はAppCall／CallTargetです。wire decoderはホストが実際に渡したJSONのbyte範囲と、正規UUID・全field・depth/node・params objectを検査し、未知fieldや旧aliasを受理しません。accessorはcallerのgetter／proxy／toJSONを実行しません。
+
+例はactual register key/versionとcurrent ext.panesの自分のinstanceを使います。visible／semantic incrementは同じBigInt counter更新、echoとapp.resultはexact JSONでu64を保持します。古い表示id/versionや別runへの操作を転用しません。BigIntをJSON.stringifyでNumberへ変換せず、session.callのexact codecへ渡します。
+
+Node24／26の単独契約と実stdio例を確認します。サーバ権限・SDK・実CLI・served Vueの全結合、他OSと正式資源測定は後続受入です。[現在API／CLI](app-runtime.md)も参照してください。

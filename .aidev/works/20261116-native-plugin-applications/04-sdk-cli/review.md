@@ -26,3 +26,7 @@ plugin_sdk_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の5task/対象/
 - evidence: 固有138・20selected negative、初期compile/env/green・再実行を区別。別Node版やrelease再実行を件数へ水増ししない。現在手順/作者例/CLI文法は実コードへ照合、otherOS/正式資源/残providerを未完了として保持。未解決root指摘0。fresh finalは後続追記。
 
 - [must][conv:-] 正式review R1 plugin_sdk_cli_final_review: Rust SDK app.call decoderは約8MiBの共通parse後にfrom_valueするため、元の受信行70KiB超過が空白除去で見えなくなる（codec.rs:425/460、apps/event.rs:47）。Node/共有AppCall::parseと同じ個別raw上限を適用する。R1はmust1/should0/nit0、codingへ差し戻し。
+
+## 正式review R2
+- root: 共有CALL_BYTESを元の受信lineへ適用し、他event枠/個別native値検査を維持する修正とexact70KiB/+1回帰を一次照合。Rust全36/実例・committed修正2smokeを確認し、Node/CLIはproduct不変更の証拠を再利用。
+- plugin_sdk_cli_final_review CHECK: ok/FINDINGS: 0。26a4563..7b852daの修正差分と回帰/復元を独立再review。R1must1解消、未解決must/should/nit=0。139unique/21selected negatives、親全結合と05UIは未完了のまま継続。

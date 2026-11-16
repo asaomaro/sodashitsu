@@ -1,0 +1,11 @@
+smoke: 20261116-native-plugin-applications/04-sdk-cli
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-extension-sdk --test app_events
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_app_sdk.py target/release/examples/app
+app SDK stdio contract: actual example process; register key/version; main and UUID panel/band; shared visible/semantic increment; exact u64 echo/result; invalid input; stale action; current panes removal and clean EOF: pass
+smoke: pass (exit 0, 2 本)

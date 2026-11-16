@@ -9,4 +9,4 @@ maxSendBacks: 3
 dependsOn: [20261116-native-extension-display]
 harnessRev: 197e65302d9d
 subtasks: [01-contract, 02-domain, 03-runtime, 04-sdk-cli, 05-ui]
-activeSubtask: 04-sdk-cli
+activeSubtask: 05-ui

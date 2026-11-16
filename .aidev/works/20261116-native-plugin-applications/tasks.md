@@ -32,7 +32,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2
   検証: actual scope/decl/version/instance/保存、queue→actual send→作者result/登録版/早い返答/失効、caller取消/期限/cleanup/no replay、有界resultと個別拒否/停止。SDK/CLI/Vue全結合は親へ残す。
-- [ ] T4: 現在Rust/Node SDKと実CLI consumerを子reviewまで受け入れる
+- [x] T4: 現在Rust/Node SDKと実CLI consumerを子reviewまで受け入れる
   対象: research A7/A8、current SDK codec/examples、sodactl local/network dispatch/TLS/JSON/prefix/known read、04-sdk-cli
   依存: T3
   AC: AC1, AC4, AC5, AC6, AC7

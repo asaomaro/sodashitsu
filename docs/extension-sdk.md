@@ -93,3 +93,14 @@ stdoutはSDK専用です。ログ・診断はstderrへ出します。SDKのDebug
 SDK unit/duplex/実pipe、開いたstdinを保ったままの実例終了、実サーバのuser/project登録・実画面接続による承認・root限定pane通知・新digestの再承認・失効・通常再起動を検証します。すべて隔離state/portです。Node実行の回帰は`./scripts/smoke --extensions`で確認します。OS実機・正式性能測定・配布パッケージ・業務サービスは全体計画の後続項目です。
 
 表示面のset/send/action/closeを扱う現在の実例と、許可・上限・結果の意味は[拡張の表示面](display.md)を参照してください。
+
+
+## アプリの公開操作
+
+[app作者例](../crates/extension-sdk/examples/app.rs)を`cargo build --release --locked -p sodashitsu-extension-sdk --example app`でbuildできます。現在Entryの`main_view`を`{"title":"SDK app","display":"sdk-app"}`、追加`views`を`[{"id":"details","title":"詳細","placements":["right","left","top","bottom","float"],"targets":["tab","pane"]},{"id":"progress","title":"進捗","placements":["band-top","band-bottom"],"targets":["tab","pane"]}]`とし、execution.programへ実ファイルの絶対パスを指定します。最初はenabled:falseで登録を確認してから有効化します。project登録の承認は別途必要です。
+
+作者は`app.register`でincrement／echoを公開し、返されたactual key/versionを保持します。SDKの`app.call` decoderはstrict現在値を検査し、`event.app_call()?`で`Option<AppCall>`を取得できます。`AppCall`／`CallTarget`はSDKから再exportします。DTOは実行権限ではありません。実run、固定対象と一度配送の権限はホストが検査します。
+
+例はcurrent ext.panesの自分のmain binding／追加viewだけを描画し、追加面の名前にinstance UUIDのhyphen無し32文字を使います。画面ボタンとsemantic incrementは同じcounter更新へ進み、echoと結果はu64を保持します。表示の古いid/version、別run/key/version/instanceを現在操作へ転用しません。作者errorは部分効果を否定しません。
+
+現在の単独検証はliteral NDJSON peerを使う実作者processです。実サーバの認証・SDK・CLI・served Vueの全結合はアプリfamilyの親で受入します。[現在API／CLI](app-runtime.md)を参照してください。

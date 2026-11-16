@@ -1,6 +1,6 @@
 # 拡張アプリの現在APIと実行基盤
 
-現在はバックエンドの実装段階。完成SDK／sodactl／Vue導線の受入は後続工程で行う。既存Node版の保存形式や初回移行を読む経路は持たない。
+バックエンドとRust／Node SDK・semantic CLIを段階実装している。完成Vue導線と実SDK／API／CLI／served Vueの全結合受入は親工程で行う。既存Node版の保存形式や初回移行を読む経路は持たない。
 
 ## 認証と入口
 
@@ -40,3 +40,22 @@ call_id／operation_idは呼出側が生成するUUID。同じsession・同じID
 ## 確認範囲
 
 現在の独立試験は実Server／session／ConnectionGrant／Hub保存／Controllerと隔離したliteral NDJSON作者peer、および最終送信providerの契約試験。契約closureは実IPC送信の証明に数えない。Rust／Node SDK・実CLI・served Vueの全結合、他OS、正式PSS／CPU／latencyはこの段階では未受入。拡張の別プロセス化はOS sandboxではない。
+
+
+## semantic CLI
+
+SODA_SESSIONに現在ログインしたsessionを設定し、verified HTTPSまたはloopback HTTPを使います。呼出は一度だけ送信し、CLIが自動でmutationや結果pollを繰り返すことはありません。
+
+```sh
+sodactl plugin operations KEY --pane PANE_PREFIX --url https://host:port --ca-file /absolute/ca.pem
+sodactl plugin operations KEY --pane PANE_PREFIX --instance INSTANCE_PREFIX --url https://host:port
+sodactl plugin call KEY increment --instance INSTANCE_PREFIX --params '{"amount":1}' --url https://host:port
+sodactl plugin call KEY echo --instance INSTANCE_PREFIX --params '{"max":18446744073709551615}' --operation-id CALL_UUID --url https://host:port
+sodactl plugin operation CALL_UUID --url https://host:port
+```
+
+KEYは現在登録のopaque key、PREFIXは正規UUIDの4文字以上の一意な先頭部分です。primary targetはpane／tab／workspace／instanceの一つ。pane／tab／workspaceには追加の--instanceで絞れます。callの--paramsは必須object、raw JSON64KiB以内です。--operation-id未指定なら一度生成し、入力確定後のエラーにもoperation_idを残します。成功・エラーともJSON、正常な結果読取のexit0は作者の業務成功を保証しません。エラーはstderr、入力不正exit2／認証拒否exit3／その他失敗exit1です。受付202のstatusがqueuedでも作者完了とは呼びません。
+
+送信後の切断・timeout・不正応答・5xxではeffect:unknownを保持する場合があります。同じIDでplugin operationを実行して結果だけ確認してください。known IDの読取が認証や送信前に失敗した場合も、参照先のeffectはunknownとして返します。not_foundでも保持期限後や別sessionであれば未実行の証明にはなりません。結果が不明なまま新IDで自動再送しません。返答のschema/result_jsonはopaqueなJSON文字列として出力し、作者本文を固定診断へ貼りません。
+
+複数instanceで409になった場合、CLIは現在stateをread-onlyで確認し、複数の候補があればcandidate_instance_idsを返します。これは後から読んだ現在値のヒントで、失敗した受付時点の対象や実行権限の保証ではありません。自動で対象を選び直さず、利用者が完全なinstance IDを指定します。localのplugin pack/install/list/enable/disable/removeとは別入口です。

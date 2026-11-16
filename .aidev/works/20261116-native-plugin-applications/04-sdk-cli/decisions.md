@@ -47,3 +47,9 @@
 - 決定: app.call branchで元のline長を共有CALL_BYTESへ直接検査する。既存native JSON/個別shape/params/depth/nodeと他eventの約8MiB枠を維持し、別のparserや互換readerを増やさない。
 - 理由 / 代替案: 入力lineと再encode値の予算を混同しない。exact70KiBはpass、1byte超過はObservationLimitを実SDK decoderで確認。修正前コードの実buildで指定FAILED、そのguardだけの再負対照もFAILED/bytes SHA exact復元。
 - 影響: 正式review→codingへsent_back/承認取消を正順で記録。Rust SDK全36＋実stdio、clippy/fmtを再確認。固有139、selected negative21。Node48/CLI52/他stdio/TLSは変更無しで前回結果を再利用し、committed外部はRust decoder/実作者例だけ再smokeする。修正差分のみ正式review R2へ。追加探索0、累計2。
+
+## D9: SDK/CLI単独受入後05へ自動継続する
+- 背景: 正式review R1のRust raw上限修正をR2指摘0で受入。
+- 決定: SDK/CLIの139unique/21selected negativesとtaskcheck/cross/fresh final、外部6入口＋修正2入口GOを子scopeとして受入し05へ進む。
+- 理由 / 代替案: 現在手順と未結合scopeをtest-result/walkthrough/docsへ記録し、親のactual SDK/native Authority/API/CLI/served Vue全結合を単独fixtureで代替しない。
+- 影響: 恒久22設定exact維持、途中push無し、UI/残provider/全体移行・他OS・正式資源は引き続き未完了。
