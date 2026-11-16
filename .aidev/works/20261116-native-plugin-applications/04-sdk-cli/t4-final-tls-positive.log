@@ -1,0 +1,1 @@
+semantic CLI TLS contract: verified owned CA and hostname, unknown/wrong CA and hostname rejected, unsafe/oversized/invalid CA rejected before send, fixed ID/outcome retained, only one request: pass

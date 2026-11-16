@@ -1,0 +1,19 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/dbfbdfe6868048d7/out/plugin_operations-dbfbdfe6868048d7)
+
+running 11 tests
+test actual_cli_call_sends_one_native_intent_with_generated_id_and_no_screen ... ok
+test ambiguity_hints_use_read_only_current_state_and_never_retarget_or_resubmit ... ok
+test malformed_input_and_noncanonical_session_do_not_contact_the_network ... ok
+test actual_cli_list_and_known_read_preserve_opaque_u64_json_strings ... ok
+test lost_reply_retains_generated_uuid_and_explicit_known_read_never_resends_mutation ... ok
+test semantic_cli_ignores_proxy_and_does_not_follow_redirects ... ok
+test response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting ... ok
+test strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation ... ok
+test non_success_http_keeps_id_distinguishes_rejection_and_never_echoes_author_or_headers ... ok
+test strict_record_rejects_wrong_id_domain_extra_fields_effects_and_malformed_raw_results ... ok
+test timeout_keeps_call_id_without_retry_or_claiming_the_operation_was_cancelled ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.02s
+

@@ -1,0 +1,76 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error[E0277]: can't compare `&Value` with `Value`
+   --> crates/sodactl/tests/plugin_operations.rs:170:9
+    |
+170 |         assert_eq!(v, json!({"operation_id":ID}));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `&Value == Value`
+    |
+    = help: the trait `PartialEq<Value>` is not implemented for `&Value`
+help: the trait `PartialEq` is implemented for `Value`
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/mod.rs:115:21
+    |
+115 | #[derive(Clone, Eq, PartialEq, Hash)]
+    |                     ^^^^^^^^^
+
+error[E0599]: no associated function or constant named `new_v4` found for struct `Uuid` in the current scope
+   --> crates/sodactl/tests/plugin_operations.rs:388:36
+    |
+388 |         let instance = uuid::Uuid::new_v4();
+    |                                    ^^^^^^ associated function or constant not found in `Uuid`
+    |
+note: if you're trying to build a new `Uuid` consider using one of the following associated functions:
+      uuid::builder::<impl Uuid>::nil
+      uuid::builder::<impl Uuid>::max
+      uuid::builder::<impl Uuid>::from_fields
+      uuid::builder::<impl Uuid>::from_fields_le
+      and 10 others
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.29.2/src/builder.rs:72:5
+    |
+ 72 |     pub const fn nil() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 98 |     pub const fn max() -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+122 |     pub const fn from_fields(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+168 |     pub const fn from_fields_le(d1: u32, d2: u16, d3: u16, d4: &[u8; 8]) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no variant named `Leaf` found for enum `sodashitsu_domain::Layout`
+   --> crates/sodactl/tests/plugin_operations.rs:402:49
+    |
+402 |         tab.layout = sodashitsu_domain::Layout::Leaf { pane_id: anchor };
+    |                                                 ^^^^ variant not found in `sodashitsu_domain::Layout`
+
+error[E0599]: no associated function or constant named `from_snapshot` found for struct `SessionDocument` in the current scope
+   --> crates/sodactl/tests/plugin_operations.rs:403:55
+    |
+403 |         let doc = sodashitsu_domain::SessionDocument::from_snapshot(sodashitsu_domain::Snapshot {
+    |                                                       ^^^^^^^^^^^^^ associated function or constant not found in `SessionDocument`
+    |
+note: if you're trying to build a new `SessionDocument` consider using one of the following associated functions:
+      SessionDocument::new
+      SessionDocument::empty
+      SessionDocument::parse
+   --> crates/domain/src/lib.rs:70:5
+    |
+ 70 |     pub fn new(snapshot: Snapshot) -> Result<Self> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 77 |     pub fn empty(saved_ms: u64) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 80 |     pub fn parse(bytes: &[u8]) -> Result<Self> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is a method `snapshot` with a similar name, but with different arguments
+   --> crates/domain/src/lib.rs:88:5
+    |
+ 88 |     pub fn snapshot(&self) -> &Snapshot {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Some errors have detailed explanations: E0277, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `sodactl` (test "plugin_operations") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...

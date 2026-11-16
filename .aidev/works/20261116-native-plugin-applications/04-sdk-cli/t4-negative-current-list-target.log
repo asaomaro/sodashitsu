@@ -1,0 +1,52 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodactl --test plugin_operations strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation -- --exact
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: unused variable: `key`
+  --> crates/sodactl/src/operations/network.rs:34:24
+   |
+34 | fn list(value: &Value, key: &str, selector: &Selector) -> Result<(), Failure> {
+   |                        ^^^ help: if this is intentional, prefix it with an underscore: `_key`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `selector`
+  --> crates/sodactl/src/operations/network.rs:34:35
+   |
+34 | fn list(value: &Value, key: &str, selector: &Selector) -> Result<(), Failure> {
+   |                                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_selector`
+
+warning: unused variable: `target`
+  --> crates/sodactl/src/operations/network.rs:36:9
+   |
+36 |     let target = CallTarget::from_value(object["target"].clone()).map_err(|_| client::network())?;
+   |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_target`
+
+warning: function `selected` is never used
+  --> crates/sodactl/src/operations/network.rs:21:4
+   |
+21 | fn selected(target: &CallTarget, key: &str, selector: &Selector) -> bool {
+   |    ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodactl` (bin "sodactl") generated 4 warnings (run `cargo fix --bin "sodactl" -p sodactl` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.86s
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/dbfbdfe6868048d7/out/plugin_operations-dbfbdfe6868048d7)
+
+running 1 test
+test strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation ... FAILED
+
+failures:
+
+---- strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation stdout ----
+
+thread 'strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation' (38403) panicked at crates/sodactl/tests/plugin_operations.rs:129:5:
+assertion failed: !output.status.success()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_operations`

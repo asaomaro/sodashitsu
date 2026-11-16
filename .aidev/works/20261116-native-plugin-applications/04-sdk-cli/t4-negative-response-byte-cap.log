@@ -1,0 +1,27 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodactl --test plugin_operations response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting -- --exact
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.87s
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/dbfbdfe6868048d7/out/plugin_operations-dbfbdfe6868048d7)
+
+running 1 test
+test response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting ... FAILED
+
+failures:
+
+---- response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting stdout ----
+
+thread '<unnamed>' (38932) panicked at crates/sodactl/tests/plugin_operations.rs:80:19:
+assertion failed: matches!(e.kind(), std::io::ErrorKind::ConnectionReset |
+    std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::BrokenPipe)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting' (38921) panicked at crates/sodactl/tests/plugin_operations.rs:125:19:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 3.34s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_operations`

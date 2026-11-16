@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodactl --test plugin_operations known_read_failure_never_claims_the_referenced_operation_was_not_executed -- --exact
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/dbfbdfe6868048d7/out/plugin_operations-dbfbdfe6868048d7)
+
+running 1 test
+test known_read_failure_never_claims_the_referenced_operation_was_not_executed ... FAILED
+
+failures:
+
+---- known_read_failure_never_claims_the_referenced_operation_was_not_executed stdout ----
+
+thread 'known_read_failure_never_claims_the_referenced_operation_was_not_executed' (47949) panicked at crates/sodactl/tests/plugin_operations.rs:134:5:
+assertion `left == right` failed
+  left: String("none")
+ right: "unknown"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    known_read_failure_never_claims_the_referenced_operation_was_not_executed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_operations`

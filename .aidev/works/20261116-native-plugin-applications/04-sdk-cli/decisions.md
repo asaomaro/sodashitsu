@@ -23,3 +23,15 @@
 - 決定: T3で現在parser/分類/実dispatchと最小HTTP consumerを接続し、既存clientのURL/CA/HTTP builder/bounded bodyを共用する。操作別のstrict response確認・本文type/status/correlation・fault/TLS契約の全面確認は予定どおりT4。fake screen/preview成功/Unsupported仮実装は作らない。
 - 理由 / 代替案: params native64KiB/d8/n4096、単一primary target＋optional instance、current key/name/UUID/prefix、重複/未知flag、現TLS/session/一回POSTを使用。生成call UUIDは入力確定後に一度保持しnetwork不明にもJSONで返す。既知の拒否4xx以外はcall効果をunknownとして保守的に扱う。
 - 影響: CLI40unique pass（new parser6/旧unit5＋既存integration29）、3single-policy negative/指定FAILED/実build/exact SHA復元、復元11unitとclippy/fmt pass。初期テストのFailure Debug不足は本文を含めない手動Debug、clippy as_chunks指摘は実修正してraw保持。追加探索0。T4のstrict現在結果/実network故障確認は未完了。
+
+## D5: T4はcurrent応答相関と実CLIの故障・TLSを確認する
+- 背景: T3の最小consumerにendpoint別のstrict応答確認が必要。また複数instanceの409時にCLIへ現在IDの手掛かりを返す必要があるがsemantic API自体は現在generic conflictを返す。
+- 決定: network ownerを専用moduleへ移し、strict現在list/CallTarget/KEY-prefix照合/opaque schema、known recordのID/domain/status/effect/delivery/error/result_jsonを検査する。JSON content-type単一・expected200/202・native duplicate/depth/node/512KiB+4096byteを確認し、no proxy/redirect/retry・一度POST/生成ID保持を維持する。
+- 理由 / 代替案: 呼出後のtransport/不正応答/5xxはunknown、明示拒否4xxはnoneを保持。409で範囲指定が曖昧になり得る場合のみ、実sessionで現在stateをread-onlyに取り、現在候補instance UUIDだけをJSON hintへ加える。別対象への自動再送/画面偽装/新author grantを作らず、hintを受付時点の権限保証にしない。
+- 影響: CLI51unique（new11含む）、literal verified TLS1、no-screen/生成ID/最大native整数・strict不正返答/失われたreply→明示known read/10秒timeout/response cap/候補UUID/private TLSを確認。T4の6single-policy negativeは指定FAILED/実rebuild/exact SHA復元。全CLI/復元TLS/clippy/workspacealltarget/fmt成功、既存integration unused Duration warningはraw保持。初期fixtureのdomain constructor/layout/UUIDの誤記compile rawを残しcurrent型へ修正。現在domain/journal出力のアンカー補完探索1（累計2）。
+
+## D6: T4 R1のknown読取失敗は参照先の実効果unknownを保持する
+- 背景: 独立R1 must1。known読取の404/認証失効/通信断/不正応答でeffect:noneを返すと、期限を過ぎた実行済み操作まで未実行と誤認させる。
+- 決定: 有効なknown IDの読取では送信前の認証/CA/runtime構築失敗、HTTP拒否、transport、不正応答、stdout書込失敗も参照先効果unknownを保持する。listのnone、call送信前のnone/送信後unknown/明示拒否は区別を維持する。
+- 理由 / 代替案: read-only要求自身の効果と参照先の効果を同じnoneへ丸めない。実CLIの401/404/503/不正shape/type/別ID/切断/不正sessionでUUID維持とunknownを確認。修正前の実rebuildで指定FAILED、同じ二file修正を戻す再負対照でもFAILED/bytes SHA exact復元。
+- 影響: CLI52unique（new known-read1）、T4selected negatives7（before-fix再実行は重複加算無し）。全CLI/復元TLS/clippy/fmtを修正後に再確認してR2へ。追加探索0。

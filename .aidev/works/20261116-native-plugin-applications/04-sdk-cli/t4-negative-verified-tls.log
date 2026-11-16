@@ -1,0 +1,36 @@
+$ /home/asaomaro/.cargo/bin/cargo build -p sodactl
+   Compiling tokio v1.54.1
+   Compiling hyper v1.12.0
+   Compiling tokio-rustls v0.26.6
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling hyper-util v0.1.21
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.07s
+$ python3 /tmp/test_soda_cli_tls.py
+test_current_cli_tls_verification (__main__.CliTls.test_current_cli_tls_verification) ... FAIL
+
+======================================================================
+FAIL: test_current_cli_tls_verification (__main__.CliTls.test_current_cli_tls_verification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/test_soda_cli_tls.py", line 5, in test_current_cli_tls_verification
+    self.assertEqual(p.returncode,0,p.stdout)
+AssertionError: 1 != 0 : Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_app_cli_tls.py", line 48, in <module>
+    cli(url,root/'wrong.pem',1,True)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_app_cli_tls.py", line 39, in cli
+    assert run.returncode==expected
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.659s
+
+FAILED (failures=1)

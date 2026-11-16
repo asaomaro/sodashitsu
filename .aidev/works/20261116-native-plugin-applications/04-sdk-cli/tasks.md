@@ -22,7 +22,7 @@ Rustはpure appsのAppCallからcurrent target/UUID/params予算を一元consume
   依存: T2
   AC: AC4, AC5, AC6, AC7
   検証: plugin operations KEY target/optional instance、call KEY OP target --params JSON/optional --operation-id、operation UUIDの現在仕様。target一つ/正規prefix/未知・重複flag/params object64KiB/encoded input native JSON、known UUID生成保持、local package入口維持。parseは認可や現在一意性の証拠ではない。
-- [ ] T4: semantic CLIを実session/TLS/結果APIへ接続する
+- [x] T4: semantic CLIを実session/TLS/結果APIへ接続する
   対象: research A8、crates/sodactl/src/{client.rs,operations.rs,main.rs}、new operations/network.rs、tests/new plugin_operations.rs、tests/server_client.rs、scripts/smoke_sdk.py/smoke_node_sdk.pyの契約構造参照
   依存: T3
   AC: AC4, AC5, AC6, AC7

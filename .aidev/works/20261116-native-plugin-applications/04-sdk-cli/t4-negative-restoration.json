@@ -1,0 +1,56 @@
+[
+  {
+    "policy": "result-correlation",
+    "path": "crates/sodactl/src/operations/network.rs",
+    "before_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb"
+  },
+  {
+    "policy": "current-list-target",
+    "path": "crates/sodactl/src/operations/network.rs",
+    "before_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb"
+  },
+  {
+    "policy": "response-content-type",
+    "path": "crates/sodactl/src/operations/network.rs",
+    "before_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb"
+  },
+  {
+    "policy": "response-byte-cap",
+    "path": "crates/sodactl/src/operations/network.rs",
+    "before_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb"
+  },
+  {
+    "policy": "sent-outcome-unknown",
+    "path": "crates/sodactl/src/operations/network.rs",
+    "before_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "23b4a86968ad8336c9307442a025e2ea41087997db63a073bee0fd78d867f7cb"
+  },
+  {
+    "policy": "verified-tls",
+    "path": "crates/sodactl/src/client.rs",
+    "before_sha256": "fc0c2c450d54c4a6db7dae28a59e22447eaac10cc4af01d5071a21493dc81b3b",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "fc0c2c450d54c4a6db7dae28a59e22447eaac10cc4af01d5071a21493dc81b3b"
+  }
+]

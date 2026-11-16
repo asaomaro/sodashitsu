@@ -1,0 +1,14 @@
+[
+  {
+    "path": "crates/sodactl/src/operations.rs",
+    "exact_bytes_restored": true,
+    "before_sha256": "8b842a6dc7f36b8def2d6d82334452780fd521986c4707ace606f51d3d4b8ee7",
+    "after_sha256": "8b842a6dc7f36b8def2d6d82334452780fd521986c4707ace606f51d3d4b8ee7"
+  },
+  {
+    "path": "crates/sodactl/src/operations/network.rs",
+    "exact_bytes_restored": true,
+    "before_sha256": "f505c387f07ae5d00a15d024017bf1ba1b766bddec8f3b50d5848a9bf77ccbc0",
+    "after_sha256": "f505c387f07ae5d00a15d024017bf1ba1b766bddec8f3b50d5848a9bf77ccbc0"
+  }
+]
