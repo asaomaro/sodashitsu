@@ -1,0 +1,23 @@
+$ pnpm --dir web exec vitest run tests/protocol.test.ts -t rejects a view anchor
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (40 tests | 1 failed | 39 skipped) 5ms
+   ❯ current native app and view document (6)
+     × rejects a view anchor that is not an actual pane in the same tab 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > current native app and view document > rejects a view anchor that is not an actual pane in the same tab
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/protocol.test.ts:105:170
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 39 skipped (40)
+   Start at  04:21:02
+   Duration  152ms (transform 71%, import 19%, tests 7%, worker 3%)
+

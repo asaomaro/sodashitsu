@@ -27,3 +27,9 @@
 - 枯渇: prepare_publishとpublish両方で次revisionを検査し、枯渇時は保存/Registry公開前に拒否。新プロセスでrevision再開しても古い接続許可を再利用しない（03担当）。
 - metadata: explicit project_dir/content/実anchorだけのview instanceをscopeへ公開し、display workspace guardも同じcurrent projectを使う。old cwd/shell pane aliasは追加しない。現在author ID/targetmetadataの既存camel fieldは現在契約のまま。
 - 検証: coherent version/old・捏造・publication中拒否/枯渇、2paneのview anchor分離、実admitted Authorityのproject変更とwatch前失効、実display author/project bindingを確認。6single-policy negatives指定FAILED/exact復元。追加探索0。
+
+## D6: Vue current DTOと端末対象を更新し、未提供appを端末で隠さない
+- 決定: strict content/project/views/instance ID・key/anchor/配置/予算を現在型としてparseする。App.vueはreal visible全paneをDisplayClientへ、terminalだけをClientへ渡す。Clientもknown appの端末購読を拒否し、PaneViewは旧terminal statusが残ってもappにTerminalPaneをmountしない。完成main/追加viewのcurrent宣言表示は05へ残し、現段階はアプリ表示未提供を明示する。明示的に新しい端末を分割する際だけworkspace.cwdと入力フォームのshell既定を使い、appの偽shellにはしない。
+- 検証: Vue pure267、actual browser5回帰+new app restore1+real SFC/fake transport new stale-status1=7unique。private current stateのseedは当該試験server停止中だけ、actual browser DOM/requests/framesで無terminal/無購読/無入力を判定し、fixture testをactual native app providerと呼ばない。
+- negative: 5single-policy guardで指定FAILED/actual transform、App visible filterは実web build→release embedded server build→actual browserで失敗、source/dist exact復元→positive release再build。初回grepの^指定はfull test名に一致せずNo tests found、検出成功に含めずraw保存し、取り直した実FAILEDだけを採用した。
+- fixture追従: 新testのW import漏れ1と、既存Rust ext snapshot期待値の旧pane fields1のraw失敗を保存し修正。server lib初回123pass/1fixture fail後、その1件だけ再pass。test-only修正なので123を再利用しserver124uniqueと数える（全体を二重実行しない）。追加探索0（子累計1）。

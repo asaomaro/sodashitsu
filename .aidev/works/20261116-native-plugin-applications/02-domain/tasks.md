@@ -34,7 +34,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: T4
   AC: AC1, AC2, AC5, AC6, AC7
   検証: Doc+revisionは同RW lock、initial1/checked increment/u53内、Registry→Doc→notify順とpublishing fence保持、project_dirをFolder明示projectへ反映、actual ext.panesへcontent/instances/current metadataを公開、旧watch/同値別Arc/revision枯渇の拒否。既存display actual grant/lock順を壊さない。
-- [ ] T6: Vue/CLIと既存fixtureを現在DTOへ揃える
+- [x] T6: Vue/CLIと既存fixtureを現在DTOへ揃える
   対象: research A9/A10、web/src/{protocol,client,App,workspace}.ts/Vue、components/{PaneView,PaneLayout}.vue、web/tests/{fixtures,harness,browser,display-browser}、server/tests/current fixtures、sodactl既存document consumer
   依存: T5
   AC: AC2, AC3, AC6, AC7, AC-I5

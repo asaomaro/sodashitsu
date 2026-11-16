@@ -1,0 +1,23 @@
+$ pnpm --dir web exec vitest run tests/protocol.test.ts -t includes main and view instance IDs
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (40 tests | 1 failed | 39 skipped) 6ms
+   ❯ current native app and view document (6)
+     × includes main and view instance IDs in global UUID validation 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > current native app and view document > includes main and view instance IDs in global UUID validation
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/protocol.test.ts:98:202
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 39 skipped (40)
+   Start at  04:21:01
+   Duration  162ms (transform 73%, import 16%, tests 7%, worker 4%)
+

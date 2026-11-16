@@ -1,0 +1,7 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 24.97s

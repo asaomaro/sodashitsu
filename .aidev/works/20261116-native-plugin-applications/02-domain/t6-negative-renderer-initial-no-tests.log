@@ -1,0 +1,5 @@
+$ pnpm --dir web exec playwright test display-ui.spec.ts --grep ^app content unmounts
+Error: No tests found.
+Make sure that arguments are regular expressions matching test files.
+You may need to escape symbols like "$" or "*" and quote the arguments.
+

@@ -1,0 +1,63 @@
+$ pnpm --dir web build
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 50 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   17.48 kB │ gzip:   4.46 kB
+dist/assets/app.js   559.32 kB │ gzip: 158.43 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 609ms
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked -p sodashitsu-server --bin soda
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 16.95s
+$ pnpm --dir web exec playwright test browser.spec.ts --grep restored app content
+
+Running 1 test using 1 worker
+
+(node:3613772) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+  1) tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('[data-pane-id="1441c51d-75eb-4652-a22c-d97706580181"] .pane-empty')
+    Expected substring: "端末は停止しています"
+    Received string:    "端末の状態を取得しています。"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" locator('[data-pane-id="1441c51d-75eb-4652-a22c-d97706580181"] .pane-empty') with timeout 8000ms
+      - waiting for locator('[data-pane-id="1441c51d-75eb-4652-a22c-d97706580181"] .pane-empty')
+        20 × locator resolved to <div class="pane-empty">端末の状態を取得しています。</div>
+           - unexpected value "端末の状態を取得しています。"
+
+
+      467 |  await page.getByRole('button',{name:`アプリ ${app.slice(0,8)} を選択`,exact:true}).focus();await page.keyboard.press('x');
+      468 |  await expect(page.locator(`[data-pane-id="${terminal}"]`)).toBeVisible();
+    > 469 |  await expect(page.locator(`[data-pane-id="${terminal}"] .pane-empty`)).toContainText('端末は停止しています');
+          |                                                                         ^
+      470 |  expect(requests.some(path=>path.startsWith(`/api/v1/panes/${app}/`))).toBe(false);
+      471 |  expect(wire.sent.some(frame=>frame.method==='pane_subscribe'&&(frame.params as {pane_id?:string})?.pane_id===app)).toBe(false);
+      472 |  expect(wire.bytes().length).toBe(0);
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:469:73
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-restored-app-conte-f9c9c-r-or-terminal-subscriptions/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-restored-app-conte-f9c9c-r-or-terminal-subscriptions/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions 

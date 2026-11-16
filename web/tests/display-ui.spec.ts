@@ -240,3 +240,10 @@ test('author updates retain local disclosure and fetch the latest body only when
  await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await expect.poll(()=>tape(page,'reads')).toHaveLength(reads+1);
  await call(page,'remove');await call(page,'add','panel',true);await expect(disclosure).toHaveAttribute('aria-expanded','false');await disclosure.click();await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();await call(page,'update');await expect(disclosure).toHaveAttribute('aria-expanded','true');await expect(page.frameLocator('iframe').getByText('Updated body')).toBeVisible();
 });
+
+test('app content unmounts the terminal even while old terminal status is still present',async({page,soda})=>{
+ await prepare(page,soda);await expect(page.locator('.terminal-host')).toHaveCount(1);
+ await call(page,'app');await expect(page.locator('.terminal-host')).toHaveCount(0);
+ await expect(page.locator('.pane-empty')).toContainText('アプリ');
+ await expect(page.getByRole('button',{name:/アプリ .* を選択/})).toBeVisible();
+});

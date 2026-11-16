@@ -1,0 +1,15 @@
+
+Running 7 tests using 1 worker
+
+(node:3607205) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/7] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/7] tests/browser.spec.ts:146:1 › workspace tabs add, split, name, reorder and close real panes
+[3/7] tests/browser.spec.ts:261:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[4/7] tests/browser.spec.ts:387:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[5/7] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[6/7] tests/display-ui.spec.ts:23:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[7/7] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+  7 passed (30.3s)

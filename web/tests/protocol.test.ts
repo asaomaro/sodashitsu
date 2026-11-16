@@ -1,3 +1,4 @@
+import { C, W } from './fixtures';
 import { describe, expect, it } from 'vitest';
 import { cells, document, packet, parseJSON, ProtocolError, TerminalModel, type Begin, type Commit, type Packet } from '../src/protocol';
 import { commit, domain, header, nativeRow, P, R, rows, style } from './fixtures';
@@ -84,4 +85,23 @@ it('accounts for pending and retained row payloads and releases them on clear or
  apply(m,header('2','1'));expect(m.retainedBytes).toBeGreaterThan(current);
  apply(m,rows([],'2'));apply(m,commit('2'));expect(m.retainedBytes).toBeGreaterThan(current*0.9);expect(m.retainedBytes).toBeLessThan(current*1.1);
  m.clear();expect(m.retainedBytes).toBe(0);m.expect(P,R);complete(m);expect(m.retainedBytes).toBeGreaterThan(0);m.expect(P,P);expect(m.retainedBytes).toBe(0);
+});
+
+describe('current native app and view document',()=>{
+ function app(){const d=domain(),w=d.snapshot.workspaces[0]!,t=w.tabs[0]!;w.project_dir='/project';t.panes[0]!.content={kind:'app',binding:{id:R,extension_key:'opaque:app'}};t.views=[{id:C,extension_key:'opaque:view',view_id:'side',target:'tab',pane_id:P,placement:'float'}];return d;}
+ it('accepts the current app/project/view shape with stable identity',()=>{const d=app();expect(document(d)).toEqual(d);expect(document(domain())).toEqual(domain());});
+ it('requires new fields and rejects old or mixed pane shapes',()=>{
+  for(const field of ['project_dir','content','views','binding']){const d=app() as unknown as any,w=d.snapshot.workspaces[0],t=w.tabs[0],p=t.panes[0];delete (field==='project_dir'?w:field==='views'?t:field==='content'?p:p.content)[field];expect(()=>document(d)).toThrow(ProtocolError);}
+  const d=app() as unknown as any;d.snapshot.workspaces[0].tabs[0].panes[0]={id:P,label:null,cwd:'/tmp',shell:'/bin/sh'};expect(()=>document(d)).toThrow(ProtocolError);
+  const mixed=app() as unknown as any;mixed.snapshot.workspaces[0].tabs[0].panes[0].content.cwd='/tmp';expect(()=>document(mixed)).toThrow(ProtocolError);
+ });
+ it('includes main and view instance IDs in global UUID validation',()=>{for(const duplicate of [P,R,W]){const d=app();d.snapshot.workspaces[0]!.tabs[0]!.views[0]!.id=duplicate;expect(()=>document(d)).toThrow(ProtocolError);}});
+ it('rejects invalid keys, declaration IDs, targets, project paths and byte limits',()=>{
+  for(const key of ['', 'x\nkey','x'.repeat(2049)]){const d=app();d.snapshot.workspaces[0]!.tabs[0]!.views[0]!.extension_key=key;expect(()=>document(d)).toThrow(ProtocolError);}
+  for(const id of ['', 'Upper','bad.name','x'.repeat(65)]){const d=app();d.snapshot.workspaces[0]!.tabs[0]!.views[0]!.view_id=id;expect(()=>document(d)).toThrow(ProtocolError);}
+  for(const path of ['', 'relative','/path\nprivate','/'+ 'x'.repeat(4096)]){const d=app();d.snapshot.workspaces[0]!.project_dir=path;expect(()=>document(d)).toThrow(ProtocolError);}
+  for(const path of ['/project','C:\\project','\\\\host\\share']){const d=app();d.snapshot.workspaces[0]!.project_dir=path;expect(document(d)).toEqual(d);}
+ });
+ it('rejects a view anchor that is not an actual pane in the same tab',()=>{const d=app();d.snapshot.workspaces[0]!.tabs[0]!.views[0]!.pane_id=R;expect(()=>document(d)).toThrow(ProtocolError);});
+ it('checks the per-tab view budget independently of document bytes',()=>{const d=app(),t=d.snapshot.workspaces[0]!.tabs[0]!,v=t.views[0]!;t.views=Array.from({length:8},()=>({...v,id:crypto.randomUUID()}));expect(document(d)).toEqual(d);t.views.push({...v,id:crypto.randomUUID()});expect(()=>document(d)).toThrow(ProtocolError);});
 });

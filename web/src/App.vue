@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,provide,nextTick,onBeforeUnmount,onMounted,ref,shallowReactive,shallowRef,watch } from 'vue';
 import { Client,type Phase,OperationError } from './client';
-import type { Document,PaneStatus,UUID,Layout } from './protocol';
+import { paneCaption, type Document,type PaneStatus,type UUID,type Layout } from './protocol';
 import type { WorkspaceEdit } from './workspace';
 import LoginView from './components/LoginView.vue';
 import PaneView from './components/PaneView.vue';
@@ -44,6 +44,8 @@ const current=computed(()=>items.value.find(item=>item.pane.id===selected.value)
 const ready=computed(()=>phase.value==='ready');
 const visible=computed(()=>current.value?(current.value.tab.zoomed_pane_id?[current.value.tab.zoomed_pane_id]:layoutPanes(current.value.tab.layout)):[]);
 const visibleKey=computed(()=>visible.value.join(','));
+const terminalVisible=computed(()=>visible.value.filter(id=>paneOf(id)?.content.kind==='terminal'));
+const terminalVisibleKey=computed(()=>terminalVisible.value.join(','));
 watch(()=>[visibleKey.value,phase.value],()=>displays.view(visible.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
 function layoutPanes(node:Layout):UUID[]{return node.kind==='pane'?[node.pane_id]:[...layoutPanes(node.first),...layoutPanes(node.second)];}
 const displayLayout=computed<Layout|null>(()=>current.value?(current.value.tab.zoomed_pane_id?{kind:'pane',pane_id:current.value.tab.zoomed_pane_id}:current.value.tab.layout):null);
@@ -55,7 +57,7 @@ watch(()=>[visibleKey.value,phase.value,...[...statuses].map(([pane,status])=>pa
 const running=computed(()=>ready.value&&status.value?.status==='running');
 const tabIndex=computed(()=>current.value?.workspace.tabs.findIndex(t=>t.id===current.value?.tab.id)??-1);
 const phaseLabel=computed(()=>({auth_required:'ログインが必要です',connecting:'接続中',ready:'接続済み',reconnecting:'再接続中',protocol_error:'更新エラー',offline:'未接続'})[phase.value]);
-const statusLabel=computed(()=>({not_running:'停止中',running:'稼働中',exited:'終了',failed:'起動・入出力エラー'})[status.value?.status??'not_running']);
+const statusLabel=computed(()=>current.value?.pane.content.kind==='app'?'アプリ':({not_running:'停止中',running:'稼働中',exited:'終了',failed:'起動・入出力エラー'})[status.value?.status??'not_running']);
 const launching=computed(()=>modal.value==='create'||modal.value==='add_tab'||modal.value==='split_right'||modal.value==='split_down');
 const renaming=computed(()=>modal.value==='rename_tab'||modal.value==='rename_pane');
 const modalTitle=computed(()=>({create:'ワークスペースを作成',delete:'ワークスペースを削除しますか？',stop:'端末を停止しますか？',add_tab:'タブを追加',split_right:'右に端末を分割',split_down:'下に端末を分割',rename_tab:'タブ名を変更',rename_pane:'ペイン名を変更',close_tab:'タブを閉じますか？',close_pane:'ペインを閉じますか？'})[modal.value??'create']);
@@ -77,8 +79,8 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
    else{await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});await client.refreshState();if(request!==selectionRequest)return;}
   }
   selected.value=pane;
-  requestedView=visibleKey.value+'/'+(pane??'');
-  await client.view(visible.value,pane&&visible.value.includes(pane)?pane:null);await nextTick();
+  requestedView=terminalVisibleKey.value+'/'+(pane??'');
+  await client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);await nextTick();
   if(focusTerminal&&request===selectionRequest&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();
  }catch(error){
   if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){
@@ -90,15 +92,15 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
 }
 function activate(pane:UUID,focus:boolean){if(pane!==selected.value||focus)void choose(pane,focus);}
 function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.zoomed_pane_id??tab.focused_pane_id,false);}
-watch(visibleKey,()=>{
+watch(()=>visibleKey.value+';'+terminalVisibleKey.value,()=>{
  // A removed local selection temporarily has no tab. Let items repair it
  // before publishing a view; otherwise surviving panes are needlessly drained.
  if(selected.value&&!current.value&&items.value.length)return;
  if(selected.value&&current.value&&!visible.value.includes(selected.value)){
   show('view_changed');void choose(visible.value[0]??null,false,false);return;
  }
- const key=visibleKey.value+'/'+(selected.value??'');if(key===requestedView)return;requestedView=key;
- void client.view(visible.value,selected.value&&visible.value.includes(selected.value)?selected.value:null).catch(error=>client.report(error));
+ const key=terminalVisibleKey.value+'/'+(selected.value??'');if(key===requestedView)return;requestedView=key;
+ void client.view(terminalVisible.value,selected.value&&terminalVisible.value.includes(selected.value)?selected.value:null).catch(error=>client.report(error));
 });
 watch(items,values=>{
  if(selected.value&&values.some(i=>i.pane.id===selected.value))return;
@@ -117,8 +119,8 @@ function openModal(kind:Modal){
  if(!ready.value||pending.value||managementOpen.value||kind!=='create'&&!current.value)return;
  opener=document.activeElement as HTMLElement;notice.value='';modal.value=kind;
  const c=current.value;
- target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(c.pane.label||c.pane.shell),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1}:null;
- cwd.value=kind==='create'?'':c?.pane.cwd??'';shell.value=kind==='create'?'/bin/sh':c?.pane.shell??'/bin/sh';label.value=kind==='rename_tab'?c?.tab.label??'':c?.pane.label??'';
+ target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(paneCaption(c.pane)),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1}:null;
+ cwd.value=kind==='create'?'':c?(c.pane.content.kind==='terminal'?c.pane.content.cwd:c.workspace.cwd):'';shell.value=kind==='create'?'/bin/sh':c?.pane.content.kind==='terminal'?c.pane.content.shell:'/bin/sh';label.value=kind==='rename_tab'?c?.tab.label??'':c?.pane.label??'';
  void nextTick().then(()=>{dialog.value?.showModal();if(launching.value)cwdInput.value?.focus();else if(renaming.value){nameInput.value?.focus();nameInput.value?.select();}else cancelButton.value?.focus();});
 }
 function closeModal(restore=true){dialog.value?.close();modal.value=null;cwd.value='';shell.value='/bin/sh';label.value='';if(restore)restoreOpener();closedFocusRevision=focusRevision;}
@@ -205,10 +207,10 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
       <aside class="sidebar"><div class="section-label">ワークスペース</div><button ref="createButton" class="create-workspace" :disabled="!ready||pending" @click="openModal('create')">＋ 新規作成</button>
-        <div class="workspace-list"><div v-for="w in workspaces" :key="w.id" class="workspace-group"><h2>{{w.label||w.cwd}}</h2><template v-for="tab in w.tabs" :key="tab.id"><button v-for="pane in tab.panes" :key="pane.id" :aria-current="selected===pane.id?'true':undefined" :disabled="!ready" @click="choose(pane.id)"><span>{{pane.label||tab.label||pane.shell}}</span><small>{{pane.id.slice(0,8)}}</small></button></template></div></div>
+        <div class="workspace-list"><div v-for="w in workspaces" :key="w.id" class="workspace-group"><h2>{{w.label||w.cwd}}</h2><template v-for="tab in w.tabs" :key="tab.id"><button v-for="pane in tab.panes" :key="pane.id" :aria-current="selected===pane.id?'true':undefined" :disabled="!ready" @click="choose(pane.id)"><span>{{pane.label||tab.label||paneCaption(pane)}}</span><small>{{pane.id.slice(0,8)}}</small></button></template></div></div>
       </aside>
       <main class="workspace-main">
-        <div class="mobile-picker"><label for="pane-select">ワークスペース・端末</label><select id="pane-select" :value="selected??''" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value||null)"><option value="" disabled>端末を選択</option><option v-for="item in items" :key="item.pane.id" :value="item.pane.id">{{item.workspace.label||item.workspace.cwd}} · {{item.pane.label||item.pane.shell}}</option></select><button :disabled="!ready||pending" @click="openModal('create')">＋ 新規</button></div>
+        <div class="mobile-picker"><label for="pane-select">ワークスペース・端末</label><select id="pane-select" :value="selected??''" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value||null)"><option value="" disabled>端末を選択</option><option v-for="item in items" :key="item.pane.id" :value="item.pane.id">{{item.workspace.label||item.workspace.cwd}} · {{paneCaption(item.pane)}}</option></select><button :disabled="!ready||pending" @click="openModal('create')">＋ 新規</button></div>
         <WorkspaceTabs v-if="current" :tabs="current.workspace.tabs" :active="current.tab.id" :disabled="!ready" @select="chooseTab" />
         <section :id="current?`panel-${current.tab.id}`:undefined" :role="current?'tabpanel':undefined" :aria-labelledby="current?`tab-${current.tab.id}`:undefined" class="tab-panel">
         <div v-if="current" class="workspace-actions" role="group" aria-label="タブとペインの操作">
@@ -218,7 +220,7 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
           <button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_pane')">ペインを閉じる</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_tab')">タブを閉じる</button>
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||current.pane.label||current.pane.shell}}</strong><small>{{current.pane.cwd}} · {{statusLabel}}</small></div><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
         <div v-if="displayLayout" class="pane-layout-scroll"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :status="statuses.get(id)??null" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>

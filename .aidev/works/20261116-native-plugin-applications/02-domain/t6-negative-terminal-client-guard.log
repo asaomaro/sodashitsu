@@ -1,0 +1,36 @@
+$ pnpm --dir web exec vitest run tests/client.test.ts -t rejects known app panes
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (55 tests | 1 failed | 54 skipped) 31ms
+   × rejects known app panes before terminal status reads or subscriptions 30ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > rejects known app panes before terminal status reads or subscriptions
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ tests/client.test.ts:481:31
+    479|  f.sockets[0]!.frame({event:'state_changed',state:d});await tick();
+    480|  const fetched=f.fetches.length;
+    481|  await expect(f.c.view([P],P)).rejects.toMatchObject({code:'invalid_in…
+       |                               ^
+    482|  await f.c.view([],null);await tick();
+    483|  expect(f.fetches.length).toBe(fetched);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 54 skipped (55)
+   Start at  04:21:02
+   Duration  326ms (transform 74%, tests 13%, import 12%, worker 1%)
+

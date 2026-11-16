@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:3616087) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[2/2] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+  2 passed (4.2s)

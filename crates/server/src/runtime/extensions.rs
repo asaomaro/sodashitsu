@@ -411,7 +411,8 @@ mod tests {
         assert_eq!(
             output.panes[0].value,
             json!({"id":workspace.tabs[0].panes[0].id,
-            "workspaceId":workspace.id,"tabId":workspace.tabs[0].id,"label":null,"cwd":"/tmp","shell":"/bin/sh"})
+            "workspaceId":workspace.id,"tabId":workspace.tabs[0].id,"label":null,
+                "content":{"kind":"terminal","cwd":"/tmp","shell":"/bin/sh"},"project_dir":null,"views":[]})
         );
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

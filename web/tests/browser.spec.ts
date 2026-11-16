@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, type Page, type WebSocketRoute, type Locator } from '@playwright/test';
 import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -444,4 +445,32 @@ test('an accepted resize reports its original pane and run after switching tabs'
   const alert=page.getByRole('alert');await expect(alert).toContainText(`端末 ${oldPane.slice(0,8)}（実行 ${run.slice(0,8)}）`);await expect(alert).toContainText('操作結果を確認できませんでした');await expect(activePane(page)).toHaveAttribute('data-pane-id',otherPane);
   await input(page).click();await command(page,"printf 'NEW_''PANE_OK\\n'",'NEW_PANE_OK');expect(requests).toBe(1);
  }finally{release();}
+});
+
+test('restored app content has no terminal renderer or terminal subscriptions',async({page,soda})=>{
+ await soda.stop();
+ const workspace=randomUUID(),tab=randomUUID(),app=randomUUID(),terminal=randomUUID();
+ const fixture:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:{workspace_id:workspace,tab_id:tab,pane_id:app},workspaces:[{
+  id:workspace,label:'アプリの作業',cwd:soda.project,project_dir:null,group_id:null,active_tab_id:tab,tabs:[{
+   id:tab,label:'混在',focused_pane_id:app,zoomed_pane_id:null,views:[],layout:{kind:'split',id:randomUUID(),direction:'right',ratio:0.5,first:{kind:'pane',pane_id:app},second:{kind:'pane',pane_id:terminal}},
+   panes:[{id:app,label:'表示用アプリ',content:{kind:'app',binding:{id:randomUUID(),extension_key:'opaque:inactive-fixture'}}},{id:terminal,label:'通常の端末',content:{kind:'terminal',cwd:soda.project,shell:'/bin/sh'}}]
+  }]
+ }]}};
+ // Seed current-format private state only while this test's server is stopped.
+ await writeFile(join(soda.directory,'state/session.json'),JSON.stringify(fixture),{mode:0o600});await soda.start();
+ const wire=frames(page),requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname));
+ await login(page,soda);
+ const appPane=page.locator(`[data-pane-id="${app}"]`);
+ await expect(appPane).toBeVisible();await expect(appPane.locator('.pane-empty')).toContainText('アプリ');
+ await expect(appPane.locator('.terminal-host')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'起動',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:`アプリ ${app.slice(0,8)} を選択`,exact:true}).focus();await page.keyboard.press('x');
+ await expect(page.locator(`[data-pane-id="${terminal}"]`)).toBeVisible();
+ await expect(page.locator(`[data-pane-id="${terminal}"] .pane-empty`)).toContainText('端末は停止しています');
+ expect(requests.some(path=>path.startsWith(`/api/v1/panes/${app}/`))).toBe(false);
+ expect(wire.sent.some(frame=>frame.method==='pane_subscribe'&&(frame.params as {pane_id?:string})?.pane_id===app)).toBe(false);
+ expect(wire.bytes().length).toBe(0);
+ await page.setViewportSize({width:390,height:728});await expect(appPane).toBeVisible();await expect(appPane.locator('.terminal-host')).toHaveCount(0);
+ await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();
+ await expect(appPane).toHaveCount(0);await expect(page.locator(`[data-pane-id="${terminal}"]`)).toBeVisible();
 });

@@ -7,7 +7,7 @@ import type { Phase } from '../../src/client';
 import PaneView from '../../src/components/PaneView.vue';
 import { DisplayClient, type DisplayTransport } from '../../src/display-client';
 import { displayMetadata, displayOperation, type DisplayIntent, type DisplayPreferences, type DisplayOperation } from '../../src/displays';
-import type { UUID } from '../../src/protocol';
+import type { UUID,Pane } from '../../src/protocol';
 import '../../src/style.css';
 import '@xterm/xterm/css/xterm.css';
 const P='11111111-1111-4111-8111-111111111111',R='33333333-3333-4333-8333-333333333333';
@@ -40,12 +40,13 @@ const transport:DisplayTransport={phase:'ready',displayGeneration:1,
  async displayOperation(id,kind){operationReads.push(id);if(pendingResults)return displayOperation({operation_id:id,status:'uncertain',effect:'unknown',cleanup_incomplete:false,error:null,result:null},kind);const value=journal.get(id);if(!value)throw Error('unknown fixture operation');return displayOperation(value,kind);},
 };
 const manager=new DisplayClient(transport,()=>{revision.value++;});
-const pane={id:P,label:'端末',shell:'/bin/sh',cwd:'/fixture'},status={pane_id:P,run_id:R,status:'running' as const,pid:1,exit:null,terminal:null,error:null};
-createApp({setup:()=>()=>{void revision.value;return h(Fragment,null,[h(PaneView,{pane,status,active:true,blocked:blocked.value||settingsOpen.value,displays:manager.views,displayManager:manager,displayOperations:manager.operations.views}),h(DisplaySettings,{client:settingsClient,phase:phase.value,open:settingsOpen.value,owner:manager.operations,operations:manager.operations.views,onClose:()=>{settingsOpen.value=false;}})]);}}).provide(displayFocusKey,focus).mount('#fixture');
+const pane=shallowRef<Pane>({id:P,label:'端末',content:{kind:'terminal',shell:'/bin/sh',cwd:'/fixture'}}),status={pane_id:P,run_id:R,status:'running' as const,pid:1,exit:null,terminal:null,error:null};
+createApp({setup:()=>()=>{void revision.value;return h(Fragment,null,[h(PaneView,{pane:pane.value,status,active:true,blocked:blocked.value||settingsOpen.value,displays:manager.views,displayManager:manager,displayOperations:manager.operations.views}),h(DisplaySettings,{client:settingsClient,phase:phase.value,open:settingsOpen.value,owner:manager.operations,operations:manager.operations.views,onClose:()=>{settingsOpen.value=false;}})]);}}).provide(displayFocusKey,focus).mount('#fixture');
 const opener=document.createElement('button');opener.id='settings-opener';opener.textContent='表示設定';opener.style.cssText='position:fixed;bottom:8px;right:8px';opener.onclick=()=>{settingsOpen.value=true;};document.body.append(opener);
 manager.view([P],{panel:true,band:true,actions:true,script_html:true,collapse:true});
 function publish(){manager.receive({event:'displays_changed',subscription,message_id:crypto.randomUUID(),epoch:crypto.randomUUID(),displays:rows.value});}
 Object.assign(globalThis,{ui:{mutations,resources,reads,manager,preferenceReads,operationReads,boundary,
+ app(){pane.value={id:P,label:'表示用アプリ',content:{kind:'app',binding:{id:crypto.randomUUID(),extension_key:'opaque:fixture'}}};},
  advanceEpoch(){Object.assign(transport,{displayGeneration:transport.displayGeneration+1});},pendingResults(){pendingResults=true;},holdRead(){holdRead=true;},releaseRead(){for(const resolve of readGates.splice(0))resolve();},
  holdSend(){holdSend=true;},releaseSend(){for(const resolve of sendGates.splice(0))resolve();},
  outcome(value:typeof outcome){outcome=value;},preferences(value:boolean){preferences={schema_version:1,version:crypto.randomUUID(),script_html_enabled:value};},

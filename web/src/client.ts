@@ -267,7 +267,7 @@ export class Client {
   }
   private publish(value: Document): void {
     this.state = value; this.hooks.state(value);
-    const existing = new Set(value.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.map(p => p.id))));
+    const existing = new Set(value.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'terminal').map(p => p.id))));
     for (const [pane, entry] of this.entries) if (!existing.has(pane)) {
       entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
       if (pane === this.active) this.discardInput();
@@ -323,6 +323,8 @@ export class Client {
     if (panes.length > 64 || new Set(panes).size !== panes.length) throw new OperationError('observation_limit');
     for (const pane of panes) uuid(pane);
     if (active !== null && !panes.includes(uuid(active))) throw new OperationError('invalid_input');
+    const apps = new Set(this.state?.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'app').map(p => p.id))) ?? []);
+    if (panes.some(pane => apps.has(pane))) throw new OperationError('invalid_input');
     const previous = this.active;
     this.visible = new Set(panes); this.active = active;
     const revision = ++this.viewRevision, epoch = this.epoch;

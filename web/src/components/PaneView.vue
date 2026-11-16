@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick,onBeforeUnmount,ref } from 'vue';
-import type { Pane,PaneStatus,Snapshot,UUID } from '../protocol';
+import { paneCaption,type Pane,type PaneStatus,type Snapshot,type UUID } from '../protocol';
 import TerminalPane from './TerminalPane.vue';
 import DisplaySurface from './DisplaySurface.vue';
 import type { DisplayClient, DisplayView } from '../display-client';
@@ -13,7 +13,7 @@ const panels=computed(()=>props.displays?.filter(view=>view.metadata.kind==='pan
 const terminal=ref<InstanceType<typeof TerminalPane>>(),title=ref('');let disposed=false;
 async function apply(snapshot:Snapshot):Promise<boolean>{
  await nextTick();const view=terminal.value;
- if(disposed||!view||snapshot.header.pane_id!==props.pane.id||snapshot.header.run_id!==props.status?.run_id)return false;
+ if(props.pane.content.kind!=='terminal'||disposed||!view||snapshot.header.pane_id!==props.pane.id||snapshot.header.run_id!==props.status?.run_id)return false;
  title.value=snapshot.header.metadata.title;await view.apply(snapshot);
  return !disposed&&view===terminal.value&&snapshot.header.run_id===props.status?.run_id;
 }
@@ -24,12 +24,13 @@ defineExpose({apply,focus,fit:()=>terminal.value?.fit(),selectAll:()=>terminal.v
 onBeforeUnmount(()=>{disposed=true;});
 </script>
 <template>
- <section :id="`layout-${pane.id}`" class="pane-surface" :data-pane-id="pane.id" :data-active="active?'true':'false'" :aria-label="`端末 ${pane.id.slice(0,8)}`" @pointerdown.capture="activate" @focusin.capture="activate">
-  <div class="pane-heading"><button class="quiet" :aria-pressed="active" :aria-label="`端末 ${pane.id.slice(0,8)} を選択`" :disabled="blocked" @click="emit('activate',pane.id,true)"><span>{{title||pane.label||pane.shell}}</span><small>{{pane.id.slice(0,8)}}{{active?' · 入力先':''}}</small></button><span class="pane-state">{{status?.status==='running'?'稼働中':status?.status==='exited'?'終了':status?.status==='failed'?'エラー':status?'停止中':'取得中'}}</span></div>
+ <section :id="`layout-${pane.id}`" class="pane-surface" :data-pane-id="pane.id" :data-active="active?'true':'false'" :aria-label="`${pane.content.kind==='app'?'アプリ':'端末'} ${pane.id.slice(0,8)}`" @pointerdown.capture="activate" @focusin.capture="activate">
+  <div class="pane-heading"><button class="quiet" :aria-pressed="active" :aria-label="`${pane.content.kind==='app'?'アプリ':'端末'} ${pane.id.slice(0,8)} を選択`" :disabled="blocked" @click="emit('activate',pane.id,true)"><span>{{title||paneCaption(pane)}}</span><small>{{pane.id.slice(0,8)}}{{active?' · 入力先':''}}</small></button><span class="pane-state">{{pane.content.kind==='app'?'アプリ':status?.status==='running'?'稼働中':status?.status==='exited'?'終了':status?.status==='failed'?'エラー':status?'停止中':'取得中'}}</span></div>
   <div v-if="displayManager&&bands.length" class="display-bands"><DisplaySurface v-for="entry in bands" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></div>
   <div class="pane-content" :class="{'has-display-panels':panels.length>0}">
   <div class="pane-terminal">
-  <TerminalPane v-if="status?.run_id" ref="terminal" :key="status.run_id" :enabled="active&&status.status==='running'" :resizable="status.status==='running'" :blocked="blocked" @input="bytes=>emit('input',pane.id,bytes)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
+  <TerminalPane v-if="pane.content.kind==='terminal'&&status?.run_id" ref="terminal" :key="status.run_id" :enabled="active&&status.status==='running'" :resizable="status.status==='running'" :blocked="blocked" @input="bytes=>emit('input',pane.id,bytes)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
+  <div v-else-if="pane.content.kind==='app'" class="pane-empty">アプリの表示はまだ利用できません。</div>
   <div v-else class="pane-empty">{{status?'端末は停止しています。入力先に選び、起動してください。':'端末の状態を取得しています。'}}</div>
   </div>
   <aside v-if="displayManager&&panels.length" class="display-panels" aria-label="拡張のパネル" :style="{width:`${Math.max(...panels.map(entry=>entry.metadata.size))}px`}"><DisplaySurface v-for="entry in panels" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></aside>

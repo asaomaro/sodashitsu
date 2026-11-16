@@ -1,0 +1,28 @@
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/protocol.test.ts (40 tests | 1 failed) 63ms
+   ❯ current native app and view document (6)
+     × includes main and view instance IDs in global UUID validation 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/protocol.test.ts > current native app and view document > includes main and view instance IDs in global UUID validation
+ReferenceError: W is not defined
+ ❯ tests/protocol.test.ts:98:102
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 15 passed (16)
+      Tests  1 failed | 266 passed (267)
+   Start at  04:16:56
+   Duration  2.52s (transform 41%, tests 39%, import 18%, worker 1%)
+
+  Transform  transforming modules took 3.56s · 41% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+[ELIFECYCLE] Test failed. See above for more details.

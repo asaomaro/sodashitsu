@@ -18,3 +18,5 @@ plugin_domain_tasks_doccheck: CHECK: ok/FINDINGS: 0。凍結scope・対象/依�
 - T4 R1: plugin_domain_hub_taskcheck CHECK: ok/FINDINGS: 0。terminal-only slots/launch、domain総数予算、app閉鎖/reanchorと公開後cleanup失敗反映/未公開rollbackを確認。panes18/storage9/owner4=31unique server pass、新4単独testと4negative指定FAILED/exact復元。clippy lib -Dwarnings/workspacealltarget/fmt成功。追加探索0（子累計1）。実app admission/APIは03へ。
 
 - T5 R1: plugin_domain_source_taskcheck CHECK: ok/FINDINGS: 0。Doc/revision同lock/actual Arc/expected revision/fence、保存前枯渇拒否、Registry先行→Doc→guard外通知、project/view実anchor metadataとdisplay current projectを確認。最新panes21/display6/storage9の36unique pass、T4 owner4と合わせserver40/domain31は子累計71。6negative指定FAILED/exact復元、workspacealltarget/clippy/fmt成功。追加探索0（子累計1）。
+
+- T6 R1: plugin_domain_vue_taskcheck CHECK: ok/FINDINGS: 0。strict current DTO/terminal購読・入力境界/real display anchor保持/app非Terminal mountと資源回収を確認。Vue267/browser7uniqueとnegative後new2再pass、native31+server124（123+修正fixture1）を合わせ子429unique。5negative指定FAILED/exact source+dist復元/positive release再build、型/全consumer/fmt成功。初回No tests foundは検出数に含めない。追加探索0（子累計1）。03/05未結合を明示。

@@ -1,0 +1,52 @@
+[
+  {
+    "policy": "main-binding-identity",
+    "source": "web/src/protocol.ts",
+    "named_test": "includes main and view instance IDs",
+    "before_sha256": "bd69859ad30dedac667addd547e53528ad5a661cb9ba95c4e8f1063bd43c9dac",
+    "after_sha256": "bd69859ad30dedac667addd547e53528ad5a661cb9ba95c4e8f1063bd43c9dac",
+    "exact_source_restored": true,
+    "exact_dist_restored": true,
+    "restored_release_build_exit": 0
+  },
+  {
+    "policy": "same-tab-anchor",
+    "source": "web/src/protocol.ts",
+    "named_test": "rejects a view anchor",
+    "before_sha256": "bd69859ad30dedac667addd547e53528ad5a661cb9ba95c4e8f1063bd43c9dac",
+    "after_sha256": "bd69859ad30dedac667addd547e53528ad5a661cb9ba95c4e8f1063bd43c9dac",
+    "exact_source_restored": true,
+    "exact_dist_restored": true,
+    "restored_release_build_exit": 0
+  },
+  {
+    "policy": "terminal-client-guard",
+    "source": "web/src/client.ts",
+    "named_test": "rejects known app panes",
+    "before_sha256": "40557c74a56730a2275b6c6ba200cc0ac15348cef48ef8a97564b7422092b2eb",
+    "after_sha256": "40557c74a56730a2275b6c6ba200cc0ac15348cef48ef8a97564b7422092b2eb",
+    "exact_source_restored": true,
+    "exact_dist_restored": true,
+    "restored_release_build_exit": 0
+  },
+  {
+    "policy": "terminal-renderer-guard",
+    "source": "web/src/components/PaneView.vue",
+    "named_test": "app content unmounts",
+    "before_sha256": "40751f18b810e5bc276297c249935769bed92da3cba2d2e0e06237fc82a3e338",
+    "after_sha256": "40751f18b810e5bc276297c249935769bed92da3cba2d2e0e06237fc82a3e338",
+    "exact_source_restored": true,
+    "exact_dist_restored": true,
+    "restored_release_build_exit": 0
+  },
+  {
+    "policy": "terminal-view-filter",
+    "source": "web/src/App.vue",
+    "named_test": "restored app content",
+    "before_sha256": "ca21c32c9343f09dabdacda23a7dd43b76cf6adac6101db7834bfb76a9c65001",
+    "after_sha256": "ca21c32c9343f09dabdacda23a7dd43b76cf6adac6101db7834bfb76a9c65001",
+    "exact_source_restored": true,
+    "exact_dist_restored": true,
+    "restored_release_build_exit": 0
+  }
+]

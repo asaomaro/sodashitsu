@@ -472,3 +472,14 @@ describe('display control completion cannot block terminal retirement',()=>{
   f.c.dispose();await Promise.all(held);
  });
 });
+
+it('rejects known app panes before terminal status reads or subscriptions',async()=>{
+ const f=fixture();await f.ready();const d=domain();
+ d.snapshot.workspaces[0]!.tabs[0]!.panes[0]!.content={kind:'app',binding:{id:R,extension_key:'opaque:app'}};
+ f.sockets[0]!.frame({event:'state_changed',state:d});await tick();
+ const fetched=f.fetches.length;
+ await expect(f.c.view([P],P)).rejects.toMatchObject({code:'invalid_input'});
+ await f.c.view([],null);await tick();
+ expect(f.fetches.length).toBe(fetched);
+ expect(f.sockets[0]!.sent.some(v=>v.method==='pane_subscribe')).toBe(false);
+});
