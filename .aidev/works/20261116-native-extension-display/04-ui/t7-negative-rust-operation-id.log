@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `release` profile [optimized] target(s) in 3.55s
+     Running tests/display_events.rs (target/release/build/sodashitsu-extension-sdk/7d9d253c901fc9db/out/display_events-7d9d253c901fc9db)
+
+running 1 test
+test missing_legacy_alias_unknown_fields_and_bad_target_ids_fail ... FAILED
+
+failures:
+
+---- missing_legacy_alias_unknown_fields_and_bad_target_ids_fail stdout ----
+
+thread 'missing_legacy_alias_unknown_fields_and_bad_target_ids_fail' (2894859) panicked at crates/extension-sdk/tests/display_events.rs:22:5:
+invalid current display envelope accepted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    missing_legacy_alias_unknown_fields_and_bad_target_ids_fail
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test display_events`

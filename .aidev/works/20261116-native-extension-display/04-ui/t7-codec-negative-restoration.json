@@ -1,0 +1,82 @@
+[
+  {
+    "protection": "rust-closed-current",
+    "file": "crates/extension-sdk/src/codec.rs",
+    "sha256": "cab5e120617e62e10f6cb116387a1dab1e59d7861d2aa95005556792d93efa93",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual cargo release test rebuild"
+  },
+  {
+    "protection": "node-closed-current",
+    "file": "packages/extension-sdk/src/wire.mjs",
+    "sha256": "370deb6aa2460769f38df868afcf6f25e82d930da8ddb8de450c97cd3161498e",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Node module load"
+  },
+  {
+    "protection": "rust-operation-id",
+    "file": "crates/extension-sdk/src/codec.rs",
+    "sha256": "cab5e120617e62e10f6cb116387a1dab1e59d7861d2aa95005556792d93efa93",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual cargo release test rebuild"
+  },
+  {
+    "protection": "node-operation-id",
+    "file": "packages/extension-sdk/src/wire.mjs",
+    "sha256": "370deb6aa2460769f38df868afcf6f25e82d930da8ddb8de450c97cd3161498e",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Node module load"
+  },
+  {
+    "protection": "rust-data-bytes",
+    "file": "crates/extension-sdk/src/codec.rs",
+    "sha256": "cab5e120617e62e10f6cb116387a1dab1e59d7861d2aa95005556792d93efa93",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual cargo release test rebuild"
+  },
+  {
+    "protection": "node-data-bytes",
+    "file": "packages/extension-sdk/src/wire.mjs",
+    "sha256": "370deb6aa2460769f38df868afcf6f25e82d930da8ddb8de450c97cd3161498e",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Node module load"
+  },
+  {
+    "protection": "rust-reason",
+    "file": "crates/extension-sdk/src/codec.rs",
+    "sha256": "cab5e120617e62e10f6cb116387a1dab1e59d7861d2aa95005556792d93efa93",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual cargo release test rebuild"
+  },
+  {
+    "protection": "node-reason",
+    "file": "packages/extension-sdk/src/wire.mjs",
+    "sha256": "370deb6aa2460769f38df868afcf6f25e82d930da8ddb8de450c97cd3161498e",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Node module load"
+  },
+  {
+    "protection": "rust-target-ids",
+    "file": "crates/extension-sdk/src/codec.rs",
+    "sha256": "cab5e120617e62e10f6cb116387a1dab1e59d7861d2aa95005556792d93efa93",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual cargo release test rebuild"
+  },
+  {
+    "protection": "node-target-ids",
+    "file": "packages/extension-sdk/src/wire.mjs",
+    "sha256": "370deb6aa2460769f38df868afcf6f25e82d930da8ddb8de450c97cd3161498e",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Node module load"
+  }
+]

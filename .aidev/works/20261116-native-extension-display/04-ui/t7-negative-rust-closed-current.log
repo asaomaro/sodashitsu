@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `release` profile [optimized] target(s) in 3.47s
+     Running tests/display_events.rs (target/release/build/sodashitsu-extension-sdk/7d9d253c901fc9db/out/display_events-7d9d253c901fc9db)
+
+running 1 test
+test current_closed_preserves_target_and_accepts_only_native_reasons ... FAILED
+
+failures:
+
+---- current_closed_preserves_target_and_accepts_only_native_reasons stdout ----
+
+thread 'current_closed_preserves_target_and_accepts_only_native_reasons' (2894405) panicked at crates/extension-sdk/tests/display_events.rs:15:46:
+current display envelope: SdkError { kind: Protocol }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    current_closed_preserves_target_and_accepts_only_native_reasons
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test display_events`

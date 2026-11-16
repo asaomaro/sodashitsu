@@ -1,0 +1,37 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `release` profile [optimized] target(s) in 3.04s
+     Running tests/display_events.rs (target/release/build/sodashitsu-extension-sdk/7d9d253c901fc9db/out/display_events-7d9d253c901fc9db)
+
+running 4 tests
+test current_action_preserves_target_operation_and_optional_string_data ... ok
+test display_names_actions_times_and_data_have_current_bounds ... FAILED
+test missing_legacy_alias_unknown_fields_and_bad_target_ids_fail ... FAILED
+test current_closed_preserves_target_and_accepts_only_native_reasons ... FAILED
+
+failures:
+
+---- display_names_actions_times_and_data_have_current_bounds stdout ----
+
+thread 'display_names_actions_times_and_data_have_current_bounds' (2695521) panicked at crates/extension-sdk/tests/display_events.rs:10:25:
+invalid current display envelope accepted
+
+---- missing_legacy_alias_unknown_fields_and_bad_target_ids_fail stdout ----
+
+thread 'missing_legacy_alias_unknown_fields_and_bad_target_ids_fail' (2695522) panicked at crates/extension-sdk/tests/display_events.rs:10:25:
+invalid current display envelope accepted
+
+---- current_closed_preserves_target_and_accepts_only_native_reasons stdout ----
+
+thread 'current_closed_preserves_target_and_accepts_only_native_reasons' (2695520) panicked at crates/extension-sdk/tests/display_events.rs:9:90:
+current display envelope: SdkError { kind: Protocol }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    current_closed_preserves_target_and_accepts_only_native_reasons
+    display_names_actions_times_and_data_have_current_bounds
+    missing_legacy_alias_unknown_fields_and_bad_target_ids_fail
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test display_events`

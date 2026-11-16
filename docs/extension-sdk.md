@@ -91,3 +91,5 @@ stdoutはSDK専用です。ログ・診断はstderrへ出します。SDKのDebug
 ```
 
 SDK unit/duplex/実pipe、開いたstdinを保ったままの実例終了、実サーバのuser/project登録・実画面接続による承認・root限定pane通知・新digestの再承認・失効・通常再起動を検証します。すべて隔離state/portです。Node実行の回帰は`./scripts/smoke --extensions`で確認します。OS実機・正式性能測定・配布パッケージ・業務サービスは全体計画の後続項目です。
+
+表示面のset/send/action/closeを扱う現在の実例と、許可・上限・結果の意味は[拡張の表示面](display.md)を参照してください。

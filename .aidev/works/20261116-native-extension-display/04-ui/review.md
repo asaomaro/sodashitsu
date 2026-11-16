@@ -16,3 +16,8 @@
 - T6 R1 [should] 表示設定header追加で幅681〜720pxのlogoutが切れる指摘。headerを常時wrap可能にし、actual served Appで681/700/720/390の全header操作の矩形/可視性と設定開閉を回帰確認。変更前FAILED、actual Vue/release nativeの両状態rebuild→巻戻しFAILED→全source/dist exact復元/native rebuildを保存。[conv:-]
 
 - T6 R2: 修正差分のdelegated taskcheck CHECK ok/FINDINGS0。新15＋旧UI11=26browser/typecheck/current Vue build/native release、17成功負対照/exact source・必要箇所の全dist復元とnative再build、R1修正の3browser再成功を記録。T6追加探索1（子累計3）。
+
+- T7 R1 [should] 親向けE2Eのpolicy保存待ちが過去の同値成功行を拾う指摘。新規発行settings IDをUIから差分取得し、その行の完了/反映/値だけを待つ共有helperへ修正。制御された旧同値履歴と遅い現在応答のDOM回帰1件、およびID選択を旧行へ変えたnamed FAILED/exact復元を保存。[conv:e2e-observe-browser!]
+- T7 R1 [should] DOM 10000/depth64を全formatの上限のように記載した指摘。sanitizeだけの静的表示上限と限定し、scriptの硬いCPU/heap制限無しを維持した。rootがsanitize/scriptの実物を照合。[conv:-]
+
+- T7 R2: 修正差分のdelegated taskcheck CHECK ok/FINDINGS0。SDK75＋Current operation-ID helper1=76 unique、13成功負対照/actual rebuild・load・exact復元、typecheck/fmt/syntax/E2E discovery3を記録。新実SDK/Native/servedVue全結合と恒久smoke全実行は親へ保留。T7追加探索1（子累計4）。

@@ -1,0 +1,12 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `release` profile [optimized] target(s) in 4.98s
+     Running tests/display_events.rs (target/release/build/sodashitsu-extension-sdk/7d9d253c901fc9db/out/display_events-7d9d253c901fc9db)
+
+running 4 tests
+test current_action_preserves_target_operation_and_optional_string_data ... ok
+test current_closed_preserves_target_and_accepts_only_native_reasons ... ok
+test missing_legacy_alias_unknown_fields_and_bad_target_ids_fail ... ok
+test display_names_actions_times_and_data_have_current_bounds ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

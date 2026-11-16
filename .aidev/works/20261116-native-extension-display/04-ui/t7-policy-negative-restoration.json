@@ -1,0 +1,8 @@
+{
+  "protection": "actual submitted settings operation ID rather than identical historical value",
+  "file": "web/tests/display-policy.ts",
+  "sha256": "077a15b5f0dd2da5ef98728aa42738d4a983a7e0430e98a2fd148f1fc9930cdc",
+  "restored": true,
+  "expected_named_failed": true,
+  "compile": "actual current Playwright TS helper transform, Vite Vue fixture and browser DOM"
+}

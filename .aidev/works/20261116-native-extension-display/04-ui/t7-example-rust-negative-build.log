@@ -1,0 +1,11 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+warning: unused variable: `version`
+   --> crates/extension-sdk/examples/display.rs:108:61
+    |
+108 |                 && script_target.as_ref().is_some_and(|(id, version)| {
+    |                                                             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_version`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-sdk` (example "display") generated 1 warning (run `cargo fix --example "display" -p sodashitsu-extension-sdk` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 4.29s

@@ -66,3 +66,14 @@
 - 境界: controlled contract transport/native public frameを使う。controlled paste/wheel通知の境界試験はactual OS clipboard/PTY漏れの証明ではなく、actual current connection grant/SDK/served App結合と既存全browserは親へ残す。実OS/正式資源/残native全体を完了扱いしない。
 
 - D8追記（T6 R1後）: 独立点検でepoch不一致後のfocusと中間幅header clippingの2shouldを受けた。submit/ask前の確認破棄時だけlive headingへ戻す世代付き処理を加え、headerを常時wrapへ最小修正。元の24にserved headerとask前epochの2回帰を加え26 browser成功。served headerは隔離serverのactual App/login/現在settings read/開閉だけを確認し、SDK/作者renderer全結合を代弁しない。変更前3named FAILED、各保護巻戻し3追加negativeを記録し合計17成功負対照。headerはVue/main assetsとrelease nativeをmutant/restore両方でrebuildし、全dist/source exact復元後、追加3browser成功。既存14のmanifestはR1前の各source、追加3はR1修正後の各sourceのSHAとして区別する。
+
+## D9: 現在SDK通知の不一致を直し、実作者の結合入口を親へ用意する
+- 背景: 実stdioの表示例を接続すると、現在hostのdisplay.closed（paneId/displayId/version/name/reason/at）を両SDKの古いpaneId/name/reason/at限定codecが拒否した。action側も対象/operationId/shape/dataの検査が不足していた。現在host ports.rs/core wire/typesをrootが直読し、両SDKの変更前4テスト中3件ずつのnamed FAILEDを保存した。
+- 決定: 古い通知形式は廃止し、現在closed/actionのexact keys/UUID/name/action/at/理由列挙/string map64項目・key64scalar/data8KiBを検査する。大きな値もoutbound符号化へ回す前に拒否し、host入力の違反をProtocolとして扱う。旧shape/alias/固定成功/fallbackは作らない。T7の当初アンカーより深い両SDK codecを探索したためunplanned_lookups1（子累計4）とAC1対応を追加した。
+- 例: Rust/Nodeとも現在ext.panesから最初のpaneを選び、静的panel/band・action・現在features確認・script set・実作者起動後のsend・closeを扱う。old closedのid/versionで新しいscript targetを消さない。Rust u64/Node BigIntを標準JSON整数で送り、queuedは実行完了と呼ばない。禁止中は作者の静的表示を更新し、実処理を画面で観測できるようにした。
+- 単独検証: Rust SDK全30、Node SDK全43（既存native JSON codec interop含む）、両実processのstdio/SDK表示例2=75 unique成功。現在通知の新8テストは両全体suiteに含む。12保護（両言語の現在closed形/operation UUID/JSON data bytes/理由/target UUID、両例のversion寿命）を個別変異→actual cargo/Node load・必要なexample rebuild→指定FAILED→exact SHA復元。復元後、新8 unitと例2を成功させた。既存単独suiteの再実行分を重複加算しない。
+- 親入口: real Rust/Node SDK→actual server/current browser connection/body/server ready→served Vue/actual author JSのE2E3件を追加した。static/script・u64・変更時のrealm/focus保持・reconnect・policy off/明示new set・registration allow・actual PTY入力前後/設定中の非漏洩を観測する。childはtypecheck/discoveryまでで実行せず、親が既存全browserと一度まとめて実行する。
+- 恒久smoke: 既存21本は残し22本目--displayを追加。現在core/server display単独と実例のfake peer契約を担当し、actual renderer/author全結合は--webが担当する。--webはcurrent Rust表示例をbuildし明示SODA_TEST_DISPLAY_BINで渡す。Node24以上が現在SDKの前提で、実行バイナリを選ぶ（手元system Node20の救済/polyfillはしない）。source build/stdin例/syntax/discoveryの範囲を超える新smoke全実行は親へ残す。
+- 文書: 新display.mdに現在UI/SDK、camel入力とsnake metadata、二条件/既定false、readonly結果観測、予算、安全の限界を記述。READMEの古いVue未実装記述を現在状態へ直し、両SDK手順からリンク。高度配置/CLI/TUI/他OS/正式資源/残T7以降は未完了を維持する。
+
+- D9追記（T7 R1後）: 親向けpolicy確認を、今回UIへ発行されたsettings操作IDの行の「完了」「反映済み」「値」へ限定し、過去の同値履歴で保存を完了扱いしない。test helperをdisplay-policy.tsへ分離し、旧同値成功行＋遅い新行のcontrolled DOM回帰1件を追加。ID条件を外して旧行へ戻す1変異は指定FAILED、exact復元後成功。これによりT7単独はSDK75＋helper1=76 unique、成功負対照13。実SDK/Native/served Vue E2E3は引き続き親実行まで保留。DOM上限の説明も静的sanitizeだけと明記し、任意scriptのDOM/CPU/heap上限とはしない。今回の修正はhelper/試験/文書だけで、SDK product sourceはR1から不変更。

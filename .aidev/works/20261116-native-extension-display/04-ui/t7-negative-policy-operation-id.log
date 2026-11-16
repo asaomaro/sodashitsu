@@ -1,0 +1,32 @@
+
+Running 1 test using 1 worker
+
+(node:2951477) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences
+  1) tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "7a5ee98e-e5c8-4e58-a524-cd11637fc0a9"
+    Received: "1c60e038-1a26-4a32-9bb7-958cc42f6395"
+
+      232 |  await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'preferences',false);await call(page,'holdSend');await openSettings(page);await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+      233 |  await expect(dialog.locator('[data-display-operation]')).toHaveCount(2);const id=(await dialog.locator('[data-display-operation]').allTextContents()).find(id=>id!==oldId)!;const current=dialog.getByRole('region',{name:'表示操作の結果',exact:true}).filter({hasText:id});await expect(current.getByRole('status')).toHaveText('表示設定 · 送信中');
+    > 234 |  const waiting=waitPolicyResult(dialog,id,true);await call(page,'releaseSend');expect(await waiting).toBe(id);await expect(current.getByRole('status')).toHaveText('表示設定 · 完了');
+          |                                                                                                      ^
+      235 | });
+      236 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:234:102
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-policy-result-w-c406e-cal-older-saved-preferences/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-policy-result-w-c406e-cal-older-saved-preferences/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences 

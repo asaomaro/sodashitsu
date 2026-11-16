@@ -13,6 +13,19 @@ function keys(value,required,optional=[]){
 function names(value,max){if(!Array.isArray(value)||value.length>max||value.some(name=>!identifier(name)))fail();}
 function positive(value){return (typeof value==='number'&&Number.isSafeInteger(value)&&value>0)||(typeof value==='bigint'&&value>0n&&value<=18446744073709551615n);}
 function freeze(value){if(object(value)||Array.isArray(value)){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;}
+function displayEvent(type,value){
+  if(type==='display.closed'){
+    keys(value,['type','paneId','displayId','version','name','reason','at']);
+    if(!['closed','dismissed','ttl','pane_closed','out_of_scope','run_stopped','script_disabled','render_failed','navigated','unresponsive','focus_steal'].includes(value.reason))fail();
+  }else{
+    keys(value,['type','paneId','displayId','version','operationId','name','action','at'],['data']);
+    if(!uuid(value.operationId)||!identifier(value.action))fail();
+    if(Object.hasOwn(value,'data')){
+      if(!object(value.data)||Object.keys(value.data).length>64||Object.entries(value.data).some(([key,value])=>!key.length||Buffer.byteLength(key)>256||[...key].length>64||typeof value!=='string'||value.length>8192)||encodeJSON(value.data).byteLength>8192)fail();
+    }
+  }
+  if(!['paneId','displayId','version'].every(key=>uuid(value[key]))||typeof value.name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(value.name)||typeof value.at!=='string'||!value.at.length||Buffer.byteLength(value.at)>40||/[\u0000-\u001f\u007f-\u009f]/.test(value.at))fail();
+}
 export function decodeHostLine(bytes){
   const value=parseJSON(bytes);if(!object(value)||typeof value.type!=='string')fail();
   const type=value.type;
@@ -43,13 +56,7 @@ export function decodeHostLine(bytes){
   if(type==='ext.panes'){keys(value,['type','panes']);if(!Array.isArray(value.panes))fail();}
   else if(type==='ext.error'){keys(value,['type','code','message']);if(typeof value.code!=='string'||typeof value.message!=='string')fail();}
   else if(type==='ext.dropped'){keys(value,['type','count']);if(!positive(value.count))fail();}
-  else if(type==='display.action'||type==='display.closed'){
-    if(!uuid(value.paneId))fail();
-    if(type==='display.closed'){
-      keys(value,['type','paneId','name','reason','at']);
-      for(const [key,max]of [['name',32],['reason',64],['at',40]])if(typeof value[key]!=='string'||[...value[key]].length>max)fail();
-    }
-  }else if(!identifier(type))fail();
+  else if(type==='display.action'||type==='display.closed')displayEvent(type,value);else if(!identifier(type))fail();
   return {kind:'event',type,value};
 }
 export function requestLine(method,params){

@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 159, in <module>
+    exercise([rust], "rust")
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 138, in exercise
+    until(lambda: len(sends()) == 2)
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 94, in until
+    assert ready, "example SDK request timed out"
+           ^^^^^
+AssertionError: example SDK request timed out

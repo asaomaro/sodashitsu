@@ -1,0 +1,12 @@
+✔ current closed preserves targets and accepts only native reasons (3.430876ms)
+✔ current action preserves target operation and optional string data (0.930951ms)
+✔ missing legacy alias unknown fields and bad target IDs fail (1.457336ms)
+✔ display names actions times and string data have current bounds (77.018098ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 180.002833

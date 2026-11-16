@@ -3,6 +3,7 @@ import {expect,type Page} from '@playwright/test';
 import {build} from 'vite';
 import vue from '@vitejs/plugin-vue';
 import {resolve} from 'node:path';
+import {waitPolicyResult} from './display-policy';
 let code:string,css:string;
 test.beforeAll(async()=>{
  const result=await build({configFile:false,logLevel:'silent',plugins:[vue()],define:{'process.env.NODE_ENV':'"production"'},build:{target:'es2022',lib:{entry:resolve('tests/fixtures/display-ui.ts'),name:'DisplayUIFixture',formats:['iife']},write:false}});
@@ -224,4 +225,11 @@ test('served header actions remain reachable at intermediate widths after adding
 
 test('an actual generation change before confirmation returns focus to the live dialog heading',async({page,soda})=>{
  await prepare(page,soda);await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await dialog.getByRole('checkbox').check();await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認へ進む'}).click();await expect(dialog).toContainText('接続が変わりました。');await expect(dialog.getByRole('heading',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+});
+
+test('policy result waiter observes the new operation among identical older saved preferences',async({page,soda})=>{
+ await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText('保存したスクリプト表示: 許可');const oldId=await dialog.locator('[data-display-operation]').innerText();
+ await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'preferences',false);await call(page,'holdSend');await openSettings(page);await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+ await expect(dialog.locator('[data-display-operation]')).toHaveCount(2);const id=(await dialog.locator('[data-display-operation]').allTextContents()).find(id=>id!==oldId)!;const current=dialog.getByRole('region',{name:'表示操作の結果',exact:true}).filter({hasText:id});await expect(current.getByRole('status')).toHaveText('表示設定 · 送信中');
+ const waiting=waitPolicyResult(dialog,id,true);await call(page,'releaseSend');expect(await waiting).toBe(id);await expect(current.getByRole('status')).toHaveText('表示設定 · 完了');
 });

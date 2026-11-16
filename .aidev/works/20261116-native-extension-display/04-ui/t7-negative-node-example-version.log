@@ -1,0 +1,10 @@
+display example rust: actual stdio/SDK calls, current target, action/send/close passed (fake peer)
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 160, in <module>
+    exercise([node, javascript], "node")
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 138, in exercise
+    until(lambda: len(sends()) == 2)
+  File "/workspaces/sodashiitsu-rust/scripts/check_display_examples.py", line 94, in until
+    assert ready, "example SDK request timed out"
+           ^^^^^
+AssertionError: example SDK request timed out

@@ -1,0 +1,5 @@
+Listing tests:
+  display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+  display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+  display-browser.spec.ts:48:1 › global script policy never substitutes for the actual extension allow
+Total: 3 tests in 1 file

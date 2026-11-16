@@ -1,0 +1,25 @@
+✖ current closed preserves targets and accepts only native reasons (0.831785ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.845498
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/display-events.test.mjs:10:1
+✖ current closed preserves targets and accepts only native reasons (0.831785ms)
+  Error [SdkError]: extension SDK: Protocol
+      at fail (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18:45)
+      at keys (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/wire.mjs:11:148)
+      at displayEvent (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/wire.mjs:18:5)
+      at decodeHostLine (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/wire.mjs:59:60)
+      at accepted (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/display-events.test.mjs:8:40)
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/display-events.test.mjs:11:169)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)

@@ -334,6 +334,83 @@ fn reply(mut map: Map<String, Value>) -> Result<Reply> {
     };
     Ok(Reply { id, result })
 }
+fn display_event(kind: &str, map: &Map<String, Value>) -> Result<()> {
+    if kind == "display.closed" {
+        keys(
+            map,
+            &["paneId", "displayId", "version", "name", "reason", "at"],
+            &[],
+        )?;
+        if !matches!(
+            map["reason"].as_str(),
+            Some(
+                "closed"
+                    | "dismissed"
+                    | "ttl"
+                    | "pane_closed"
+                    | "out_of_scope"
+                    | "run_stopped"
+                    | "script_disabled"
+                    | "render_failed"
+                    | "navigated"
+                    | "unresponsive"
+                    | "focus_steal"
+            )
+        ) {
+            return Err(protocol());
+        }
+    } else {
+        keys(
+            map,
+            &[
+                "paneId",
+                "displayId",
+                "version",
+                "operationId",
+                "name",
+                "action",
+                "at",
+            ],
+            &["data"],
+        )?;
+        uuid(map.get("operationId").cloned())?;
+        if map["action"].as_str().is_none_or(|name| !identifier(name)) {
+            return Err(protocol());
+        }
+        if let Some(data) = map.get("data") {
+            let fields = data.as_object().ok_or_else(protocol)?;
+            if fields.len() > 64
+                || fields.iter().any(|(key, value)| {
+                    key.is_empty()
+                        || key.len() > 256
+                        || key.chars().count() > 64
+                        || value.as_str().is_none_or(|text| text.len() > 8192)
+                })
+                || serde_json::to_vec(data).map_err(|_| protocol())?.len() > 8192
+            {
+                return Err(protocol());
+            }
+        }
+    }
+    for key in ["paneId", "displayId", "version"] {
+        uuid(map.get(key).cloned())?;
+    }
+    let name = map["name"].as_str().ok_or_else(protocol)?;
+    let at = map["at"].as_str().ok_or_else(protocol)?;
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        || at.is_empty()
+        || at.len() > 40
+        || at.chars().any(char::is_control)
+    {
+        return Err(protocol());
+    }
+    Ok(())
+}
+
 /// Decode one already-delimited host line. Advertisement checks belong to Session.
 pub fn decode(line: &[u8]) -> Result<Message> {
     let value = native::parse(
@@ -367,20 +444,7 @@ pub fn decode(line: &[u8]) -> Result<Message> {
                 return Err(protocol());
             }
         }
-        "display.action" | "display.closed" => {
-            uuid(map.get("paneId").cloned())?;
-            if kind == "display.closed" {
-                keys(&map, &["paneId", "name", "reason", "at"], &[])?;
-                for (name, maximum) in [("name", 32), ("reason", 64), ("at", 40)] {
-                    if map[name]
-                        .as_str()
-                        .is_none_or(|text| text.chars().count() > maximum)
-                    {
-                        return Err(protocol());
-                    }
-                }
-            }
-        }
+        "display.action" | "display.closed" => display_event(&kind, &map)?,
         _ if !identifier(&kind) => return Err(protocol()),
         _ => {}
     }

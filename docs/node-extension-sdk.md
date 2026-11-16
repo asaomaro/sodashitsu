@@ -77,3 +77,5 @@ SODA_TEST_NODE=/absolute/bin/node ./scripts/smoke --node-sdk
 ```
 
 Node24.22.2/26.13.1、実Rust JSON producer、実OS pipe・遅いstdout・EPIPE、実サーバと現在のWS grant/承認/root/失効、Rust SDKとの併存を検証します。試験は隔離state/HOME/portを使用します。旧Node版の保存・認証・互換adapterは追加しません。全機能移行、他OSの実機、正式資源比較、拡張配布と業務サービスは[親進捗](migration/progress.md)に残ります。
+
+表示面のset/send/action/closeを扱う現在の実例と、許可・上限・結果の意味は[拡張の表示面](display.md)を参照してください。

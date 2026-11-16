@@ -1,0 +1,18 @@
+[
+  {
+    "protection": "rust current script version",
+    "file": "crates/extension-sdk/examples/display.rs",
+    "sha256": "2e44957ec2ae562acb672e2d12fd66d9944fbe3df5a6bf4e4c999e05cd06bec2",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual release example rebuild in both states"
+  },
+  {
+    "protection": "node current script version",
+    "file": "packages/extension-sdk/examples/display.mjs",
+    "sha256": "9fd08728fa0761d1816950cfed40b83f4adbe14c94d4b1558c33b4cf5b43da88",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "actual current Node module/process"
+  }
+]

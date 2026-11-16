@@ -41,10 +41,20 @@ case "${1:-}" in
   --topology)
     exec "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --test topology
     ;;
+  --display)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'display: Node must be an absolute path' >&2; exit 1 ;; esac
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-display -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --lib runtime::displays -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example display
+    python3 scripts/check_display_examples.py "$soda_target/release/examples/display" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
+    exit 0
+    ;;
   --web)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example display
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
     "$soda_cargo" build --release --locked --quiet --bin soda -p sodashitsu-server
-    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
+    SODA_TEST_DISPLAY_BIN="$soda_target/release/examples/display" SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test
     exit 0
     ;;
   --extensions)
@@ -141,5 +151,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

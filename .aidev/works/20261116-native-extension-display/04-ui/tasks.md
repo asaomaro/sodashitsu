@@ -47,10 +47,10 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T3, T5
   AC: AC3, AC4, AC5, AC6, AC7, AC-I2, AC-I3, AC-I4, AC-I5
   検証: header入口/厳密read/checkbox→current版確認→一確定、取消/Escape/通信対象変更で未確定を破棄。native dialog Tab内閉じ/初期focus/生存opener復帰/PTYへ入力漏れ無し。accepted結果は閉じても保持し累計30回×2秒readだけ、後は手動read、uncertain/effect/cleanupを正確表示しmutation自動再送なし。
-- [ ] T7: 現在SDK例/利用手順と親の実結合・恒久smoke入口を用意する
-  対象: research A8/A9/A10、crates/extension-sdk/examples/observer.rs・packages/extension-sdk/examples/observer.mjsとnew display examples、crates/server/tests/extension_common/mod.rs、web/tests/harness.ts/new display-browser.spec.ts、scripts/smoke/.aidev/config.yml、new docs/display.mdとREADME入口
+- [x] T7: 現在SDK例/利用手順と親の実結合・恒久smoke入口を用意する
+  対象: research A8/A9/A10、crates/extension-sdk/examples/observer.rs・packages/extension-sdk/examples/observer.mjsとnew display examples、現在通知のSDK codec.rs/wire.mjsと単独tests（D9）、crates/server/tests/extension_common/mod.rs、web/tests/harness.ts/new display-browser.spec.ts、scripts/smoke/.aidev/config.yml、new docs/display.mdとREADME入口
   依存: T4, T5, T6
-  AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+  AC: AC1, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 実Rust/Node SDKで動く現在display set/send/action/closeの例、readiness/queuedと実行の違い・二条件/既定false・限界・操作結果/安全を記述。親がreal screen grant/actual API/body/frame.ready/served Vue/実作者を通すE2Eと新恒久display smokeを実行できるよう用意する。子ではcompile/単独SDK契約/fixture準備まで、親が全結合・既存全browser/全smokeを受入する。
 - [ ] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
   対象: T1〜T7、test-result/review/walkthrough、committed外部worktree/scoped smoke、親進捗
