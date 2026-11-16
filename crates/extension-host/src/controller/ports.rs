@@ -148,6 +148,26 @@ pub trait Ports: Send + Sync + 'static {
     ) -> ActionDelivery {
         ActionDelivery::Stale
     }
+    /// Registry guard is held. The provider must check its current document,
+    /// instance, operation version and deadline before calling send (at most once).
+    fn send_owned_app_call(
+        &self,
+        _context: &RunContext,
+        _call_id: sodashitsu_apps::Id,
+        _target: &sodashitsu_apps::CallTarget,
+        _send: &mut dyn FnMut() -> ActionDelivery,
+    ) -> ActionDelivery {
+        ActionDelivery::Stale
+    }
+    /// Called outside Registry guards only when this queued call was not sent.
+    /// Match the complete immutable identity before finishing any pending record.
+    fn app_call_not_sent(
+        &self,
+        _context: &RunContext,
+        _call_id: sodashitsu_apps::Id,
+        _target: &sodashitsu_apps::CallTarget,
+    ) {
+    }
     fn stopped(&self, _context: &RunContext) {}
     fn is_screen(&self, _client: &str) -> bool {
         false
@@ -260,12 +280,31 @@ impl Features {
 }
 /// 信頼するproviderが作った現在event。pumpは受付後もscopeとtargetを再検査する。
 pub struct OwnedEvent {
-    pub(super) pane: String,
-    pub(super) target: sodashitsu_display::Target,
-    pub(super) reason: Option<String>,
+    pub(super) kind: OwnedKind,
     pub(super) text: String,
 }
+pub(super) enum OwnedKind {
+    Display {
+        pane: String,
+        target: sodashitsu_display::Target,
+        reason: Option<String>,
+    },
+    AppCall {
+        call_id: sodashitsu_apps::Id,
+        target: sodashitsu_apps::CallTarget,
+    },
+}
 impl OwnedEvent {
+    pub fn from_app_call(call: sodashitsu_apps::AppCall) -> Result<Self, BusinessError> {
+        let text = call.encode().map_err(|_| BusinessError::internal())?;
+        Ok(Self {
+            kind: OwnedKind::AppCall {
+                call_id: call.call_id(),
+                target: call.target().clone(),
+            },
+            text,
+        })
+    }
     pub fn from_value(value: Value) -> Result<Self, BusinessError> {
         use sodashitsu_display::{Action, Id, Name, Target};
         let invalid = BusinessError::internal;
@@ -360,9 +399,11 @@ impl OwnedEvent {
         )
         .map_err(|_| invalid())?;
         Ok(Self {
-            pane: pane.to_string(),
-            target,
-            reason,
+            kind: OwnedKind::Display {
+                pane: pane.to_string(),
+                target,
+                reason,
+            },
             text,
         })
     }
@@ -433,7 +474,9 @@ mod event_tests {
         object.insert("type".into(), json!("display.closed"));
         object.insert("reason".into(), json!("render_failed"));
         let event = OwnedEvent::from_value(value.clone()).unwrap();
-        assert_eq!(event.reason.as_deref(), Some("render_failed"));
+        assert!(
+            matches!(&event.kind, OwnedKind::Display { reason: Some(reason), .. } if reason == "render_failed")
+        );
         assert_eq!(serde_json::from_str::<Value>(&event.text).unwrap(), value);
         for (key, bad) in [
             ("data", json!({"secret":"private"})),

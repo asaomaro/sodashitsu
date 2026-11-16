@@ -1845,6 +1845,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sodashitsu-apps",
  "sodashitsu-display",
  "sodashitsu-persist",
  "sodashitsu-protocol",

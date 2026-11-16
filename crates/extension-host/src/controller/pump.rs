@@ -2,7 +2,7 @@
 //! work finishes, even if the caller has timed out or revoked the run.
 use super::{
     model::{ExitReason, RunId},
-    ports::{ActionDelivery, BusinessError, Features, OwnedEvent, Ports, RunContext},
+    ports::{ActionDelivery, BusinessError, Features, OwnedEvent, OwnedKind, Ports, RunContext},
     runtime::{Run, Shared},
 };
 use crate::{
@@ -43,11 +43,36 @@ pub(super) enum ScopeMeta {
         target: sodashitsu_display::Target,
         reason: Option<String>,
     },
+    AppCall {
+        call_id: sodashitsu_apps::Id,
+        target: sodashitsu_apps::CallTarget,
+    },
 }
 pub(super) struct Item {
     pub text: String,
     pub delivery: Delivery,
     pub metadata: Option<ScopeMeta>,
+}
+impl Item {
+    pub(super) fn owned(event: OwnedEvent) -> Self {
+        let metadata = match event.kind {
+            OwnedKind::Display {
+                pane,
+                target,
+                reason,
+            } => ScopeMeta::Owned {
+                pane,
+                target,
+                reason,
+            },
+            OwnedKind::AppCall { call_id, target } => ScopeMeta::AppCall { call_id, target },
+        };
+        Self {
+            text: event.text,
+            delivery: Delivery::Droppable,
+            metadata: Some(metadata),
+        }
+    }
 }
 #[derive(Default)]
 struct Queue {
@@ -279,6 +304,11 @@ fn stale_reply(outbox: &mut TaggedOutbox<ScopeMeta>, id: &RequestId) -> SendStep
         SendStep::Changed
     }
 }
+fn app_not_sent(ports: &dyn Ports, context: &RunContext, metadata: &Option<ScopeMeta>) {
+    if let Some(ScopeMeta::AppCall { call_id, target }) = metadata {
+        ports.app_call_not_sent(context, *call_id, target);
+    }
+}
 fn send_front(
     ports: &dyn Ports,
     context: &RunContext,
@@ -327,6 +357,23 @@ fn send_front(
             }
             result => result,
         },
+        Some(ScopeMeta::AppCall { call_id, target }) => {
+            if target.run_id().to_string() != context.authority.run_id().as_str()
+                || target.extension_key().as_str() != context.app_declarations().key()
+            {
+                Ok(ActionDelivery::Stale)
+            } else {
+                context
+                    .authority
+                    .with_pane(&target.pane_id().to_string(), || {
+                        let mut attempted = None;
+                        let mut once = || *attempted.get_or_insert_with(&mut transport);
+                        let _reported =
+                            ports.send_owned_app_call(context, *call_id, target, &mut once);
+                        attempted.unwrap_or(ActionDelivery::Stale)
+                    })
+            }
+        }
         None => context.authority.with_run(&mut transport),
     };
     match result {
@@ -338,10 +385,16 @@ fn send_front(
         Ok(ActionDelivery::Closed) => SendStep::Stop,
         Ok(ActionDelivery::Stale) => {
             outbox.discard_front();
+            app_not_sent(ports, context, &metadata);
             SendStep::Changed
         }
         Err(_) if !context.authority.is_current() => SendStep::Stop,
         Err(_) => match metadata {
+            Some(metadata @ ScopeMeta::AppCall { .. }) => {
+                outbox.discard_front();
+                app_not_sent(ports, context, &Some(metadata));
+                SendStep::Changed
+            }
             Some(ScopeMeta::Panes(_)) => {
                 outbox.discard_front();
                 SendStep::Rebuild
@@ -758,16 +811,9 @@ mod scope_send_tests {
     fn queued_action(target: sodashitsu_display::Target) -> TaggedOutbox<ScopeMeta> {
         let event=super::super::ports::OwnedEvent::from_value(json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":"test","operationId":sodashitsu_display::Id::new().unwrap(),"action":"go","data":{"secret":"private-event-data"},"at":"2026-11-16T00:00:00.000Z"})).unwrap();
         let mut q = TaggedOutbox::default();
-        q.enqueue_tagged(
-            event.text,
-            Delivery::Droppable,
-            Some(ScopeMeta::Owned {
-                pane: event.pane,
-                target: event.target,
-                reason: event.reason,
-            }),
-        )
-        .unwrap();
+        let item = Item::owned(event);
+        q.enqueue_tagged(item.text, item.delivery, item.metadata)
+            .unwrap();
         q
     }
     #[test]
@@ -811,9 +857,12 @@ mod scope_send_tests {
         let ports = CurrentPorts::new(&c);
         let mut q = queued_action(ports.target());
         assert!(matches!(
-            send_front(&NoServices::new().unwrap(), &c, &mut q, |_| panic!(
-                "no current provider"
-            )),
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |_| panic!("no current provider")
+            ),
             SendStep::Changed
         ));
         ports.update(true);
@@ -1172,5 +1221,259 @@ mod scope_send_tests {
             .unwrap();
         let (item, _, _) = mailbox.take(&id);
         assert!(item.is_some());
+    }
+
+    // Standalone typed-provider contract. The real App Broker/Doc guard is in 03-runtime.
+    struct AppPorts {
+        expected: Mutex<sodashitsu_apps::CallTarget>,
+        checks: std::sync::atomic::AtomicUsize,
+        drops: std::sync::atomic::AtomicUsize,
+        fabricated: bool,
+    }
+    impl AppPorts {
+        fn new(target: sodashitsu_apps::CallTarget) -> Self {
+            Self {
+                expected: Mutex::new(target),
+                checks: 0.into(),
+                drops: 0.into(),
+                fabricated: false,
+            }
+        }
+    }
+    impl Ports for AppPorts {
+        fn features(&self, _: &RunContext) -> Result<Features, BusinessError> {
+            Err(BusinessError::internal())
+        }
+        fn handle<'a>(
+            &'a self,
+            _: &'a RunContext,
+            _: &'a crate::request::Request,
+        ) -> super::super::ports::HandlerFuture<'a> {
+            Box::pin(async { Err(BusinessError::internal()) })
+        }
+        fn send_owned_app_call(
+            &self,
+            _: &RunContext,
+            _: sodashitsu_apps::Id,
+            target: &sodashitsu_apps::CallTarget,
+            send: &mut dyn FnMut() -> ActionDelivery,
+        ) -> ActionDelivery {
+            use std::sync::atomic::Ordering;
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            if target != &*self.expected.lock().unwrap() {
+                return ActionDelivery::Stale;
+            }
+            if self.fabricated {
+                return ActionDelivery::Accepted;
+            }
+            let actual = send();
+            assert_eq!(send(), actual);
+            actual
+        }
+        fn app_call_not_sent(
+            &self,
+            _: &RunContext,
+            _: sodashitsu_apps::Id,
+            _: &sodashitsu_apps::CallTarget,
+        ) {
+            self.drops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    fn app_target(c: &RunContext) -> sodashitsu_apps::CallTarget {
+        use sodashitsu_apps::{CallTarget, Id};
+        CallTarget::from_value(json!({"workspace_id":WS,"tab_id":Id::new().unwrap(),"pane_id":PANE,"instance_id":Id::new().unwrap(),"run_id":c.authority.run_id().as_str(),"registration_version":Id::new().unwrap(),"extension_key":c.app_declarations().key()})).unwrap()
+    }
+    fn app_queue(target: sodashitsu_apps::CallTarget, params: Value) -> TaggedOutbox<ScopeMeta> {
+        use sodashitsu_apps::{AppCall, Id, OperationName};
+        let event = OwnedEvent::from_app_call(
+            AppCall::new(
+                Id::new().unwrap(),
+                OperationName::parse("update").unwrap(),
+                target,
+                params,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let item = Item::owned(event);
+        let mut q = TaggedOutbox::default();
+        q.enqueue_tagged(item.text, item.delivery, item.metadata)
+            .unwrap();
+        q
+    }
+    #[test]
+    fn app_front_retries_only_unsent_same_event_and_rechecks_registration_target() {
+        use std::sync::atomic::Ordering;
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target, json!({"u":u64::MAX}));
+        let original = q.front().unwrap().to_owned();
+        let mut attempts = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Err(SendError::Full)
+            }),
+            SendStep::Full
+        ));
+        assert_eq!(q.front(), Some(original.as_str()));
+        *ports.expected.lock().unwrap() = app_target(&c);
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Changed
+        ));
+        assert_eq!(attempts, 1);
+        assert_eq!(ports.checks.load(Ordering::SeqCst), 2);
+        assert_eq!(ports.drops.load(Ordering::SeqCst), 1);
+        assert!(q.front().is_none());
+        assert!(c.authority.is_current());
+    }
+    #[test]
+    fn app_front_accepts_transport_once_per_attempt_and_once_per_front_event() {
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target, json!({}));
+        let mut attempts = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Err(SendError::Full)
+            }),
+            SendStep::Full
+        ));
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Sent
+        ));
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Empty
+        ));
+        assert_eq!(attempts, 2);
+    }
+    #[test]
+    fn app_front_needs_actual_provider_send_and_matching_run_and_key() {
+        use std::sync::atomic::Ordering;
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let mut ports = AppPorts::new(target.clone());
+        ports.fabricated = true;
+        let mut q = app_queue(target.clone(), json!({}));
+        let mut attempts = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Changed
+        ));
+        assert_eq!(attempts, 0);
+        let mut q = app_queue(target.clone(), json!({}));
+        assert!(matches!(
+            send_front(
+                &super::super::ports::NoServices::new().unwrap(),
+                &c,
+                &mut q,
+                |_| {
+                    attempts += 1;
+                    Ok(())
+                }
+            ),
+            SendStep::Changed
+        ));
+        assert_eq!(attempts, 0);
+        for field in ["run_id", "extension_key"] {
+            let mut value = serde_json::to_value(&target).unwrap();
+            value[field] = if field == "run_id" {
+                json!(sodashitsu_apps::Id::new().unwrap())
+            } else {
+                json!("other-key")
+            };
+            let wrong = sodashitsu_apps::CallTarget::from_value(value).unwrap();
+            let ports = AppPorts::new(wrong.clone());
+            let mut q = app_queue(wrong, json!({}));
+            assert!(matches!(
+                send_front(&ports, &c, &mut q, |_| {
+                    attempts += 1;
+                    Ok(())
+                }),
+                SendStep::Changed
+            ));
+            assert_eq!(ports.checks.load(Ordering::SeqCst), 0);
+            assert_eq!(ports.drops.load(Ordering::SeqCst), 1);
+        }
+        assert_eq!(attempts, 0);
+    }
+    #[test]
+    fn app_front_obeys_real_registry_scope_loss_before_provider_or_transport() {
+        use std::sync::atomic::Ordering;
+        let (registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target, json!({}));
+        registry.publish(snapshot("/two", "new")).unwrap();
+        let mut attempts = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Changed | SendStep::Stop
+        ));
+        assert_eq!(attempts, 0);
+        assert_eq!(ports.checks.load(Ordering::SeqCst), 0);
+    }
+    #[test]
+    fn app_front_old_run_stop_and_actual_transport_close_never_claim_sent() {
+        let (registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target.clone(), json!({}));
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| Err(SendError::Closed)),
+            SendStep::Stop
+        ));
+        registry.stop();
+        let mut q = app_queue(target, json!({}));
+        let mut attempts = 0;
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| {
+                attempts += 1;
+                Ok(())
+            }),
+            SendStep::Stop
+        ));
+        assert_eq!(attempts, 0);
+    }
+    #[test]
+    fn typed_app_envelope_has_its_own_budget_without_relaxing_display_parsing() {
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let mut q = app_queue(
+            target,
+            json!({"s":"x".repeat(sodashitsu_apps::limits::PARAMS_BYTES-8)}),
+        );
+        assert!(q.front().unwrap().len() > 64 * 1024);
+        let value = native::parse(q.front().unwrap().as_bytes(), Limits::default()).unwrap();
+        assert_eq!(value["type"], "app.call");
+        assert!(OwnedEvent::from_value(value.clone()).is_err());
+        let call = sodashitsu_apps::AppCall::from_value(value).unwrap();
+        let item = Item::owned(OwnedEvent::from_app_call(call).unwrap());
+        assert!(matches!(item.metadata, Some(ScopeMeta::AppCall { .. })));
+        let target = CurrentPorts::new(&c).target();
+        let mut display = json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":"test","operationId":sodashitsu_display::Id::new().unwrap(),"action":"go","at":"now"});
+        display["data"] = json!({"s":"x".repeat(64*1024)});
+        assert!(OwnedEvent::from_value(display).is_err());
     }
 }

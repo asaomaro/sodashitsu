@@ -22,7 +22,7 @@ pure crateのstrict bytes/shape/UTF8/重複/UUID/値・encoded予算/精度/reda
   依存: T2
   AC: AC1, AC2, AC4, AC6, AC7
   検証: 実admitted Desiredのmain/view/digestだけをimmutable contextへ保持、未承認候補との混合無し・上限32run/既存8event予算維持、通常NoServices/display featuresはapp未提供を広告しない。scope/key/root/Debugの現在境界を保つ。
-- [ ] T4: typed AppCall owned eventと最終send hookを接続する
+- [x] T4: typed AppCall owned eventと最終send hookを接続する
   対象: research A3/F9、extension-host/src/controller/{ports.rs::OwnedEvent,pump.rs::ScopeMeta/send_front,runtime.rs::ControllerLink/owned event queue}、実host tests
   依存: T3
   AC: AC2, AC4, AC5, AC6, AC7

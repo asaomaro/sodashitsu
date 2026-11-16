@@ -1,0 +1,35 @@
+{
+  "mutations": [
+    {
+      "guard": "receiver-run-key",
+      "test": "controller::pump::scope_send_tests::app_front_needs_actual_provider_send_and_matching_run_and_key",
+      "exit": 101
+    },
+    {
+      "guard": "real-pane-scope",
+      "test": "controller::pump::scope_send_tests::app_front_obeys_real_registry_scope_loss_before_provider_or_transport",
+      "exit": 101
+    },
+    {
+      "guard": "actual-send-receipt",
+      "test": "controller::pump::scope_send_tests::app_front_needs_actual_provider_send_and_matching_run_and_key",
+      "exit": 101
+    },
+    {
+      "guard": "once-per-attempt",
+      "test": "controller::pump::scope_send_tests::app_front_accepts_transport_once_per_attempt_and_once_per_front_event",
+      "exit": 101
+    },
+    {
+      "guard": "provider-target-recheck",
+      "test": "controller::pump::scope_send_tests::app_front_retries_only_unsent_same_event_and_rechecks_registration_target",
+      "exit": 101
+    },
+    {
+      "guard": "not-sent-notification",
+      "test": "controller::pump::scope_send_tests::app_front_retries_only_unsent_same_event_and_rechecks_registration_target",
+      "exit": 101
+    }
+  ],
+  "exact_restored_sha256": "d3fca73128d75abafbb3b12b868a6f96c2e134bbb745018f4cfe07b32e17ec29"
+}

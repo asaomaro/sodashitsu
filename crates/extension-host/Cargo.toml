@@ -9,7 +9,7 @@ publish.workspace = true
 default = []
 registration = ["json", "dep:serde", "dep:sha2", "dep:uuid"]
 trust = ["registration", "dep:sha2"]
-controller = ["store", "process", "json", "dep:getrandom", "dep:sodashitsu-display"]
+controller = ["store", "process", "json", "dep:getrandom", "dep:sodashitsu-display", "dep:sodashitsu-apps"]
 process = ["dep:tokio", "dep:nix"]
 json = ["dep:sodashitsu-protocol", "dep:serde_json"]
 store = ["trust", "dep:sodashitsu-persist", "dep:nix", "dep:gix-config"]
@@ -17,6 +17,7 @@ test-support = ["process", "json", "dep:serde_json"]
 
 [dependencies]
 sodashitsu-display = { workspace = true, optional = true }
+sodashitsu-apps = { workspace = true, optional = true }
 gix-config = { version = "=0.62.2", optional = true, default-features = false, features = ["sha1"] }
 serde = { workspace = true, optional = true, features = ["derive"] }
 getrandom = { version = "=0.4.3", optional = true }

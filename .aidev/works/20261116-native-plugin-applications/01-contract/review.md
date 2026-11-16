@@ -9,3 +9,5 @@ plugin_contract_tasks_doccheck: CHECK: ok/FINDINGS: 0。四実装taskと確認ta
 - T2 R1: plugin_call_values_taskcheck CHECK: ok/FINDINGS: 0。8新unit＋2新compilefail、T1込み24unique pass。5single-policy negativesで指定FAILED・exact SHA復元/再24pass、clippy全target/fmt成功。opaque target parseと認可を分け、各UUID/登録版を生成し直さず保持。追加探索0。
 
 - T3 R1: plugin_admitted_declarations_taskcheck CHECK: ok/FINDINGS: 0。実admit後のkey/digest/main/viewをreadonlyに固定。host lib46＋runtime20＋新3=69unique成功、3フィールド負対照の実process指定FAILED/exact復元。assert失敗は所有processをstop/reap後に伝播。clippy対象lib/new test -Dwarnings、workspace全targetcheck/fmt成功。追加探索0。
+
+- T4 R1: plugin_owned_call_taskcheck CHECK: ok/FINDINGS: 0。typed Display/App metadataと実run/key/Registry pane/defaultStale hook、各試行once/実sendのみ/Full固定target再検査/unsent通知を接続。host lib52/runtime20/admitted3/actual native peer1=76unique、pure24を合わせ子100unique。6guard negatives指定FAILED/exact復元、workspace全targetcheck/clippy lib+newtests -Dwarnings/fmt成功。actual weak-link/processへ64KiB超とu64maxを配送/照合/実reap。初回のtest namespace/mutable queueのcompileエラーはt4-initial-compile.logに保存し訂正。追加探索0。

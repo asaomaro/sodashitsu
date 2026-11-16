@@ -1,0 +1,31 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+error[E0433]: cannot find type `NoServices` in this scope
+    --> crates/extension-host/src/controller/pump.rs:1381:25
+     |
+1381 |             send_front(&NoServices::new().unwrap(), &c, &mut q, |_| {
+     |                         ^^^^^^^^^^ use of undeclared type `NoServices`
+     |
+help: consider importing this struct
+     |
+ 745 +     use crate::controller::ports::NoServices;
+     |
+
+error[E0596]: cannot borrow `q` as mutable, as it is not declared as mutable
+    --> crates/extension-host/src/controller/pump.rs:1455:13
+     |
+1455 |         let q = app_queue(
+     |             ^ not mutable
+...
+1459 |         assert!(q.front().unwrap().len() > 64 * 1024);
+     |                 - cannot borrow as mutable
+1460 |         let value = native::parse(q.front().unwrap().as_bytes(), Limits::default()).unwrap();
+     |                                   - cannot borrow as mutable
+     |
+help: consider changing this to be mutable
+     |
+1455 |         let mut q = app_queue(
+     |             +++
+
+Some errors have detailed explanations: E0433, E0596.
+For more information about an error, try `rustc --explain E0433`.
+error: could not compile `sodashitsu-extension-host` (lib test) due to 2 previous errors

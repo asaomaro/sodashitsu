@@ -2,11 +2,10 @@
 use super::{
     model::*,
     ports::{NoServices, OwnedEvent, Ports, RunContext},
-    pump::{self, Item, Mailbox, ScopeMeta},
+    pump::{self, Item, Mailbox},
     reconcile::{CheckError, Desired, Files},
 };
 use crate::{
-    flow::Delivery,
     launch::{self, Environment, PrepareError},
     logs::{LogBuffer, LogSnapshot},
     process::{self, LaunchSpec, Process, ReadLimits, SharedInput, StartError},
@@ -617,18 +616,7 @@ impl ControllerLink {
                 notify: None,
             };
         };
-        let (accepted, notify) = shared.mailbox.post_deferred(
-            run_id,
-            Item {
-                text: event.text,
-                delivery: Delivery::Droppable,
-                metadata: Some(ScopeMeta::Owned {
-                    pane: event.pane,
-                    target: event.target,
-                    reason: event.reason,
-                }),
-            },
-        );
+        let (accepted, notify) = shared.mailbox.post_deferred(run_id, Item::owned(event));
         OwnedPost { accepted, notify }
     }
 }
@@ -650,18 +638,7 @@ impl Shared {
         Ok(())
     }
     pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
-        self.mailbox.post(
-            run_id,
-            Item {
-                text: event.text,
-                delivery: Delivery::Droppable,
-                metadata: Some(ScopeMeta::Owned {
-                    pane: event.pane,
-                    target: event.target,
-                    reason: event.reason,
-                }),
-            },
-        )
+        self.mailbox.post(run_id, Item::owned(event))
     }
 
     fn stop_all(&self) -> super::model::StopCapture {
