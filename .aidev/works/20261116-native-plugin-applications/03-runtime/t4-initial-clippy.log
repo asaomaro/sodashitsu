@@ -1,0 +1,26 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this `if` statement can be collapsed
+   --> crates/server/src/runtime/panes/hub.rs:467:9
+    |
+467 | /         if let Operation::App(app) = &job.operation {
+468 | |             if self.clients.status() != Status::Running
+469 | |                 || !self.auth.verify_session(Some(&job.secret))
+...   |
+480 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+467 ~         if let Operation::App(app) = &job.operation
+468 ~             && (self.clients.status() != Status::Running
+469 ~                 || !self.auth.verify_session(Some(&job.secret)))
+470 |             {
+...
+478 |                 return;
+479 ~             }
+    |
+
+error: could not compile `sodashitsu-server` (lib) due to 1 previous error

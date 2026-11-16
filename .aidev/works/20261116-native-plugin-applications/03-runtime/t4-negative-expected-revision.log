@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save ... FAILED
+
+failures:
+
+---- runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save stdout ----
+
+thread 'runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save' (3839711) panicked at crates/server/src/runtime/apps/control/tests.rs:252:9:
+assertion `left == right` failed
+  left: String("succeeded")
+ right: "rejected"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 151 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

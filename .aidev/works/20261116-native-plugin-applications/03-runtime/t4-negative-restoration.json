@@ -1,0 +1,82 @@
+[
+  {
+    "policy": "expected-revision",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "current-declaration-digest",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "hub-current-connection",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::expired_actual_connection_is_rechecked_in_the_hub_after_queue_acceptance",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "explicit-project",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::explicit_project_requirement_is_checked_at_config_selection_and_not_inferred_from_cwd",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "declared-placement",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "owned-config-start",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::shutdown_waits_for_caller_independent_actual_app_save_before_joining_journal_and_releasing_lease",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "actual-persist-effect",
+    "source": "panes/topology.rs",
+    "test": "runtime::apps::control::tests::actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none",
+    "exact_restored": true,
+    "before_sha256": "c89791941b2d74b3bcffd841e39b660a134e5168d62a303d1795784ea16af609",
+    "after_sha256": "c89791941b2d74b3bcffd841e39b660a134e5168d62a303d1795784ea16af609"
+  },
+  {
+    "policy": "actual-cleanup-report",
+    "source": "panes/topology.rs",
+    "test": "runtime::apps::control::tests::actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none",
+    "exact_restored": true,
+    "before_sha256": "c89791941b2d74b3bcffd841e39b660a134e5168d62a303d1795784ea16af609",
+    "after_sha256": "c89791941b2d74b3bcffd841e39b660a134e5168d62a303d1795784ea16af609"
+  },
+  {
+    "policy": "known-with-full-queue",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::known_result_remains_read_only_when_the_actual_hub_queue_has_no_free_slot",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  },
+  {
+    "policy": "replaced-error-uncertain",
+    "source": "apps/control.rs",
+    "test": "runtime::apps::control::tests::actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none",
+    "exact_restored": true,
+    "before_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207",
+    "after_sha256": "e6eeeebda68da6ef46556a7eebf4b664c542386a9823c4f397cf31b601fc4207"
+  }
+]

@@ -248,6 +248,21 @@ impl State {
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
+            Operation::App(job) => {
+                #[cfg(test)]
+                job.before_select().await;
+                let (expected, revision) = self.source.current_with_revision()?;
+                let report = match job.select(&expected, revision, now()?) {
+                    Ok(change) => self.apply_change_report(expected, change).await,
+                    Err(error) => super::AppReport {
+                        result: Err(error),
+                        effect: sodashitsu_persist::TargetEffect::None,
+                        cleanup_incomplete: false,
+                        published: false,
+                    },
+                };
+                job.complete(report)
+            }
             Operation::Create { cwd, shell } => {
                 if !valid_path(&cwd) || !valid_path(&shell) {
                     return Err(Error::InvalidInput);
@@ -298,6 +313,9 @@ impl State {
                     .iter()
                     .find(|workspace| workspace.id == id)
                     .ok_or(Error::NotFound)?;
+                if topology::workspace_has_apps(workspace) {
+                    return Err(Error::Conflict);
+                }
                 let ids: Vec<_> = workspace
                     .tabs
                     .iter()
@@ -449,6 +467,19 @@ impl State {
         }
     }
     async fn job(&mut self, job: Job) {
+        if let Operation::App(app) = &job.operation
+            && (self.clients.status() != Status::Running
+                || !self.auth.verify_session(Some(&job.secret)))
+        {
+            let error = if self.clients.status() == Status::Running {
+                Error::Unauthorized
+            } else {
+                Error::Closed
+            };
+            let result = app.reject(error);
+            let _ = job.reply.send(result);
+            return;
+        }
         let result = if self.clients.status() == Status::Fault {
             Err(Error::Persistence)
         } else if self.auth.verify_session(Some(&job.secret)) {

@@ -14,12 +14,43 @@ impl State {
             EditError::Limit => Error::Busy,
             EditError::Entropy => Error::Internal,
         })?;
+        if protected(&expected) != protected(&change.document) {
+            return Err(Error::Conflict);
+        }
         self.apply_change(expected, change).await
     }
     pub(super) async fn apply_change(
         &mut self,
         expected: Arc<SessionDocument>,
         change: Change,
+    ) -> Result<serde_json::Value> {
+        self.apply_change_report(expected, change).await.result
+    }
+    pub(super) async fn apply_change_report(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+    ) -> super::super::AppReport {
+        let mut publication = None;
+        let result = self
+            .apply_change_inner(expected, change, &mut publication)
+            .await;
+        super::super::AppReport {
+            result,
+            effect: publication
+                .as_ref()
+                .map_or(sodashitsu_persist::TargetEffect::None, |p| p.saved.effect),
+            cleanup_incomplete: publication
+                .as_ref()
+                .is_some_and(|p| p.saved.cleanup_incomplete),
+            published: publication.as_ref().is_some_and(|p| p.published),
+        }
+    }
+    async fn apply_change_inner(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+        actual: &mut Option<super::Publication>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
         // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
@@ -68,15 +99,19 @@ impl State {
             return Err(Error::ShutdownIncomplete);
         }
         let publication = match self.publish(expected, change.document.clone()).await {
-            Ok(report) if report.published => report,
-            report => {
+            Ok(report) => report,
+            Err(error) => {
                 rollback(&mut launched).await?;
-                return Err(match report {
-                    Err(error) => error,
-                    Ok(report) => report.saved.result.err().unwrap_or(Error::Persistence),
-                });
+                return Err(error);
             }
         };
+        let published = publication.published;
+        let saved_result = publication.saved.result;
+        *actual = Some(publication);
+        if !published {
+            rollback(&mut launched).await?;
+            return Err(saved_result.err().unwrap_or(Error::Persistence));
+        }
         for id in change.removed {
             self.slots.remove(&id);
         }
@@ -95,9 +130,75 @@ impl State {
                 }
             }
         }
-        publication.saved.result?;
+        saved_result?;
         serde_json::to_value(change.outcome).map_err(|_| Error::Internal)
     }
+}
+// Compare only app identity/scope and actual view binding metadata. Ordinary
+// focus, labels, pane geometry, and unrelated terminal additions remain normal.
+#[derive(Clone, Copy, PartialEq)]
+struct Scope<'a> {
+    id: Uuid,
+    cwd: &'a str,
+    project: &'a Option<String>,
+}
+#[derive(PartialEq)]
+enum Protected<'a> {
+    Main {
+        scope: Scope<'a>,
+        tab: Uuid,
+        pane: Uuid,
+        binding: &'a sodashitsu_domain::AppBinding,
+    },
+    View {
+        scope: Scope<'a>,
+        tab: Uuid,
+        binding: &'a sodashitsu_domain::ViewBinding,
+    },
+}
+fn protected(document: &SessionDocument) -> std::collections::BTreeMap<Uuid, Protected<'_>> {
+    let mut bindings = std::collections::BTreeMap::new();
+    for w in &document.snapshot().workspaces {
+        let scope = Scope {
+            id: w.id,
+            cwd: &w.cwd,
+            project: &w.project_dir,
+        };
+        for t in &w.tabs {
+            for p in &t.panes {
+                if let sodashitsu_domain::PaneContent::App { binding } = &p.content {
+                    bindings.insert(
+                        binding.id,
+                        Protected::Main {
+                            scope,
+                            tab: t.id,
+                            pane: p.id,
+                            binding,
+                        },
+                    );
+                }
+            }
+            for binding in &t.views {
+                bindings.insert(
+                    binding.id,
+                    Protected::View {
+                        scope,
+                        tab: t.id,
+                        binding,
+                    },
+                );
+            }
+        }
+    }
+    bindings
+}
+pub(super) fn workspace_has_apps(w: &sodashitsu_domain::Workspace) -> bool {
+    w.tabs.iter().any(|t| {
+        !t.views.is_empty()
+            || t.panes
+                .iter()
+                .any(|p| matches!(p.content, sodashitsu_domain::PaneContent::App { .. }))
+    })
 }
 async fn rollback(launched: &mut [(sodashitsu_domain::Pane, Uuid, super::Handle)]) -> Result<()> {
     for (_, _, handle) in launched.iter() {

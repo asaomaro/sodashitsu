@@ -1,0 +1,12 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.40s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 4 tests
+test runtime::panes::hub::app_tests::trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slot ... ok
+test runtime::panes::hub::app_tests::total_pane_budget_counts_apps_even_with_zero_terminal_slots ... ok
+test runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids ... ok
+test runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 149 filtered out; finished in 0.23s
+

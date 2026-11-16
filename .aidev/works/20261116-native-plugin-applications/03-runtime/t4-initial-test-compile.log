@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0425]: cannot find function `registration` in module `super::super::super::tests`
+  --> crates/server/src/runtime/apps/control/tests.rs:24:37
+   |
+24 |         super::super::super::tests::registration(&path, "App control", project);
+   |                                     ^^^^^^^^^^^^ not found in `super::super::super::tests`
+   |
+help: consider importing this function
+   |
+ 1 + use crate::runtime::apps::tests::registration;
+   |
+help: if you import `registration`, refer to it directly
+   |
+24 -         super::super::super::tests::registration(&path, "App control", project);
+24 +         registration(&path, "App control", project);
+   |
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error

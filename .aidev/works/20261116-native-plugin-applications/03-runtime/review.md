@@ -10,3 +10,6 @@ plugin_runtime_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope/対象/依存/
 - T2 R1: plugin_runtime_catalog_taskcheck CHECK: ok/FINDINGS: 0。実admitted宣言/context・現在binding・same-session grant・Registry→Doc→Modelと競合/encoded予算を独立点検。134unique server lib、7負対照指定FAILED/exact復元、clippy/workspacecheck/fmt pass。
 
 - T3 R1: plugin_runtime_journal_taskcheck CHECK: ok/FINDINGS: 0。bounded accepted intent、actual session/domain/read-only known ID、deadline/retention/rate/delivery段階とunsettled保存・weak worker/joinを独立点検。142unique server lib、新8と10負対照指定FAILED/exact復元、clippylib/check/fmt pass。
+- [must][conv:-] T4 R1 plugin_runtime_config_taskcheck: 通常topologyのapp削除/移動、view削除/reanchor、workspace削除が構成admissionを迂回する（panes/topology.rs::State.edit、hub.rs::Operation::Remove、http.rs::workspace_operation）。対応: pure plan後/IO前のprotected集合比較とworkspace guardをactual Hubへ追加。guarded closeはview付きterminal anchorも許可。実session-only HTTP regressionと二つの保護の修正前相当negative指定FAILED/exact復元、実grantへ旧3fixture更新後153unique union pass。修正差分をR2へ。
+
+- T4 R2: plugin_runtime_config_taskcheck CHECK: ok/FINDINGS: 0。通常Hub入口のapp/view保護と正規guarded close・実HTTP regression・actual grantへ更新したfixtureの修正差分を再点検。153unique union pass、12single-policy negatives/exact復元、clippylib/check/fmt pass。

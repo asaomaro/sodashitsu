@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.42s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 7 tests
+test runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save ... FAILED
+test runtime::apps::control::tests::shutdown_waits_for_caller_independent_actual_app_save_before_joining_journal_and_releasing_lease ... ok
+test runtime::apps::control::tests::same_known_intent_is_never_replayed_after_the_source_revision_advances ... ok
+test runtime::apps::control::tests::expired_actual_connection_is_rechecked_in_the_hub_after_queue_acceptance ... ok
+test runtime::apps::control::tests::explicit_project_requirement_is_checked_at_config_selection_and_not_inferred_from_cwd ... ok
+test runtime::apps::control::tests::actual_hub_creates_moves_removes_views_sets_project_and_closes_apps_without_pty ... ok
+test runtime::apps::control::tests::actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none ... ok
+
+failures:
+
+---- runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save stdout ----
+
+thread 'runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save' (3833327) panicked at crates/server/src/runtime/apps/control/tests.rs:103:184:
+called `Result::unwrap()` on an `Err` value: Invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 142 filtered out; finished in 2.08s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

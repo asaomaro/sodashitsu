@@ -179,6 +179,7 @@ impl Server {
         )?;
         let displays = extensions.displays();
         let apps = extensions.apps();
+        apps.bind(panes.app_handle())?;
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),

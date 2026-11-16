@@ -61,6 +61,40 @@ async fn start(document: SessionDocument) -> (Temp, ServerHandle, Secret) {
     };
     (Temp(path), server, secret)
 }
+// Public app mutations require the actual current session/connection/revision,
+// including restored inactive bindings with no running author.
+async fn app_change(server: &ServerHandle, secret: Secret, change: Value) -> Result<Value> {
+    let lease = server
+        .shared
+        .clients
+        .register(&server.shared.auth, secret.clone())?;
+    let grant =
+        server
+            .shared
+            .clients
+            .connection(&server.shared.auth, secret.clone(), lease.id())?;
+    let caller = server.shared.apps.caller(secret)?;
+    let id = sodashitsu_apps::Id::new().unwrap();
+    let request=sodashitsu_apps::ConfigRequest::from_value(json!({"operation_id":id,"expected_revision":server.shared.panes.source().current_with_revision()?.1,"change":change})).unwrap();
+    server
+        .shared
+        .apps
+        .change(caller.clone(), grant.clone(), request)?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        loop {
+            let value = server.shared.apps.config_operation(&caller, &grant, id)?;
+            match value["status"].as_str() {
+                Some("succeeded") => break Ok(value),
+                Some("rejected" | "uncertain") => break Err(Error::Conflict),
+                _ => tokio::task::yield_now().await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    drop(lease);
+    result
+}
 #[tokio::test]
 async fn restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids() {
     let doc = app_document();
@@ -77,11 +111,7 @@ async fn restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_
         .call(secret.clone(), Operation::Start(app))
         .await;
     let restored = server.shared.panes.current().unwrap();
-    let closed = server
-        .shared
-        .panes
-        .call(secret, Operation::Edit(Edit::ClosePane { pane_id: app }))
-        .await;
+    let closed = app_change(&server, secret, json!({"kind":"close_pane","pane_id":app})).await;
     let after = server.shared.panes.current().unwrap();
     let stopped = server.shutdown().await.unwrap();
     let restart = Server::start(Config {
@@ -121,12 +151,8 @@ async fn total_pane_budget_counts_apps_even_with_zero_terminal_slots() {
             },
         )
         .await;
-    let first = doc.snapshot().workspaces[0].id;
-    let removed = server
-        .shared
-        .panes
-        .call(secret, Operation::Remove(first))
-        .await;
+    let first = doc.snapshot().workspaces[0].tabs[0].id;
+    let removed = app_change(&server, secret, json!({"kind":"close_tab","tab_id":first})).await;
     let after = server.shared.panes.current().unwrap();
     let stopped = server.shutdown().await.unwrap();
     assert_eq!(denied, Err(Error::Busy));
@@ -142,7 +168,7 @@ async fn total_pane_budget_counts_apps_even_with_zero_terminal_slots() {
 async fn closing_app_reanchors_tab_view_without_retiring_live_terminal() {
     let doc = app_document();
     let w = &doc.snapshot().workspaces[0];
-    let (wid, tid, app) = (w.id, w.tabs[0].id, w.tabs[0].panes[0].id);
+    let (tid, app) = (w.tabs[0].id, w.tabs[0].panes[0].id);
     let split = doc
         .plan(
             Edit::SplitPane {
@@ -187,25 +213,19 @@ async fn closing_app_reanchors_tab_view_without_retiring_live_terminal() {
         .call(secret.clone(), Operation::Status(terminal))
         .await
         .unwrap();
-    let closed = server
-        .shared
-        .panes
-        .call(
-            secret.clone(),
-            Operation::Edit(Edit::ClosePane { pane_id: app }),
-        )
-        .await;
+    let closed = app_change(
+        &server,
+        secret.clone(),
+        json!({"kind":"close_pane","pane_id":app}),
+    )
+    .await;
     let after = server
         .shared
         .panes
         .call(secret.clone(), Operation::Status(terminal))
         .await;
     let current = server.shared.panes.current().unwrap();
-    let removed = server
-        .shared
-        .panes
-        .call(secret, Operation::Remove(wid))
-        .await;
+    let removed = app_change(&server, secret, json!({"kind":"close_tab","tab_id":tid})).await;
     let stopped = server.shutdown().await.unwrap();
     assert!(started["started"].as_bool().unwrap());
     assert_eq!(before["status"], "running");

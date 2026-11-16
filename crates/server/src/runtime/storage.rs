@@ -252,6 +252,27 @@ impl StateFiles {
         (receiver, release)
     }
     #[cfg(test)]
+    pub(super) fn pause_next_domain_prepared(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        assert!(
+            self.domain_prepared_pause
+                .lock()
+                .unwrap()
+                .replace(PausedSave {
+                    entered,
+                    release: blocked
+                })
+                .is_none()
+        );
+        (ready, release)
+    }
+    #[cfg(test)]
     pub(super) fn pause_next_domain_save(
         &self,
     ) -> (

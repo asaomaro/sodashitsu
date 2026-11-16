@@ -28,6 +28,7 @@ pub(super) enum Operation {
     },
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
+    App(crate::runtime::apps::control::AppJob),
     Info(Uuid),
     Status(Uuid),
     Start(Uuid),
@@ -45,6 +46,39 @@ struct Job {
     secret: Secret,
     operation: Operation,
     reply: oneshot::Sender<Result<serde_json::Value>>,
+}
+#[derive(Clone)]
+pub(in crate::runtime) struct AppHandle {
+    send: mpsc::Sender<Job>,
+}
+pub(in crate::runtime) struct AppPermit(mpsc::OwnedPermit<Job>);
+impl AppHandle {
+    pub fn reserve(&self) -> Result<AppPermit> {
+        self.send
+            .clone()
+            .try_reserve_owned()
+            .map(AppPermit)
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })
+    }
+}
+impl AppPermit {
+    pub fn submit(self, secret: Secret, job: crate::runtime::apps::control::AppJob) {
+        let (reply, _) = oneshot::channel();
+        self.0.send(Job {
+            secret,
+            operation: Operation::App(job),
+            reply,
+        });
+    }
+}
+pub(in crate::runtime) struct AppReport {
+    pub result: Result<serde_json::Value>,
+    pub effect: sodashitsu_persist::TargetEffect,
+    pub cleanup_incomplete: bool,
+    pub published: bool,
 }
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
@@ -95,6 +129,11 @@ impl Hub {
             clients,
             join: Mutex::new(Some(tokio::spawn(future))),
         })
+    }
+    pub(in crate::runtime) fn app_handle(&self) -> AppHandle {
+        AppHandle {
+            send: self.send.clone(),
+        }
     }
     pub fn source(&self) -> Source {
         self.source.clone()

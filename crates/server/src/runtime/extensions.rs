@@ -83,7 +83,6 @@ struct Cleanup {
     controller: Controller,
     clients: Arc<Clients>,
     _files: Arc<StateFiles>,
-    apps: Arc<crate::runtime::apps::Broker>,
     journal: Arc<Journal>,
 }
 struct Guard(Option<Cleanup>);
@@ -102,7 +101,6 @@ impl Drop for Guard {
 }
 async fn drain(cleanup: &Cleanup) -> Result<()> {
     let report = cleanup.controller.stop().await;
-    let apps_result = cleanup.apps.shutdown().await;
     loop {
         let resources = cleanup.controller.resources();
         if resources.controlled_children == 0
@@ -112,7 +110,7 @@ async fn drain(cleanup: &Cleanup) -> Result<()> {
             && !resources.approval_poll_busy
             && resources.write.is_none()
         {
-            return if report.complete && report.write.is_none() && apps_result.is_ok() {
+            return if report.complete && report.write.is_none() {
                 Ok(())
             } else {
                 Err(Error::ShutdownIncomplete)
@@ -212,7 +210,6 @@ impl Host {
             controller: controller.clone(),
             clients: clients.clone(),
             _files: files,
-            apps: apps.clone(),
             journal: journal.clone(),
         }));
         let join = tokio::spawn(run(guard, auth, receive, startup.clone()));
@@ -299,7 +296,9 @@ impl Host {
         let mut join = self.join.lock().await;
         let result = join.as_mut().ok_or(Error::Closed)?.await;
         join.take();
-        result.map_err(|_| Error::ShutdownIncomplete)?
+        let result = result.map_err(|_| Error::ShutdownIncomplete)?;
+        let apps = self.apps.shutdown().await;
+        result.and(apps)
     }
 }
 async fn run(

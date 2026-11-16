@@ -50,3 +50,73 @@ pub(super) async fn catalog(
         Err(e) => operation_error(e),
     }
 }
+pub(super) async fn change(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let result = (|| {
+        let (secret, grant) = displays::grant(&headers, &shared)?;
+        if single(&headers, "content-type").and_then(|v| v.split(';').next())
+            != Some("application/json")
+        {
+            return Err(super::super::Error::InvalidInput);
+        }
+        let request = sodashitsu_apps::ConfigRequest::parse(&body).map_err(|e| {
+            if e == sodashitsu_apps::Error::Limit {
+                super::super::Error::ObservationLimit
+            } else {
+                super::super::Error::InvalidInput
+            }
+        })?;
+        shared
+            .apps
+            .change(shared.apps.caller(secret)?, grant, request)
+    })();
+    match result {
+        Ok(value) => (StatusCode::ACCEPTED, Json(value)).into_response(),
+        Err(e) => operation_error(e),
+    }
+}
+pub(super) async fn operation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let result = (|| {
+        let (secret, grant) = displays::grant(&headers, &shared)?;
+        if single(&headers, "content-type").and_then(|v| v.split(';').next())
+            != Some("application/json")
+        {
+            return Err(super::super::Error::InvalidInput);
+        }
+        let value = sodashitsu_protocol::json::parse(
+            &body,
+            sodashitsu_protocol::json::Limits {
+                input_bytes: 1024,
+                output_bytes: 1024,
+                max_depth: 2,
+                max_nodes: 4,
+            },
+        )
+        .map_err(|_| super::super::Error::InvalidInput)?;
+        let object = value.as_object().ok_or(super::super::Error::InvalidInput)?;
+        if object.len() != 1 {
+            return Err(super::super::Error::InvalidInput);
+        }
+        let id = sodashitsu_apps::Id::parse(
+            object
+                .get("operation_id")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(super::super::Error::InvalidInput)?,
+        )
+        .map_err(|_| super::super::Error::InvalidInput)?;
+        shared
+            .apps
+            .config_operation(&shared.apps.caller(secret)?, &grant, id)
+    })();
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => operation_error(e),
+    }
+}

@@ -1,0 +1,18 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `ViewBinding`
+  --> crates/server/src/runtime/apps/control.rs:14:69
+   |
+14 |     AppEdit, Change, Edit, EditError, PaneContent, SessionDocument, ViewBinding,
+   |                                                                     ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0063]: missing field `apps` in initializer of `extensions::Cleanup`
+   --> crates/server/src/runtime/extensions.rs:210:32
+    |
+210 |         let guard = Guard(Some(Cleanup {
+    |                                ^^^^^^^ missing `apps`
+
+For more information about this error, try `rustc --explain E0063`.
+warning: `sodashitsu-server` (lib) generated 1 warning
+error: could not compile `sodashitsu-server` (lib) due to 1 previous error; 1 warning emitted

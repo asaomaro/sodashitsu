@@ -31,6 +31,9 @@ impl CallerGrant {
             Ok(())
         }
     }
+    pub(super) fn session(&self) -> Secret {
+        self.secret.clone()
+    }
     pub(super) fn owner(&self) -> crate::auth::Verifier {
         crate::auth::verifier(&self.secret)
     }

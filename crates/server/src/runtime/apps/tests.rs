@@ -215,7 +215,7 @@ impl Fixture {
         assert!(report.complete);
     }
 }
-fn registration(path: &std::path::Path, title: &str, requires_project: bool) {
+pub(super) fn registration(path: &std::path::Path, title: &str, requires_project: bool) {
     let value = json!({"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sleep","args":["60"]},"main_view":{"title":title,"display":"main","requires_project":requires_project},"views":[{"id":"details","title":"Details","placements":["right","float"],"targets":["tab","pane"]}]}]});
     std::fs::write(
         path.join("extensions.json"),

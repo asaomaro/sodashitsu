@@ -1,6 +1,7 @@
 //! Current app declarations and bindings. Persistent domain state is the only
 //! instance table; admission of a declaration never starts an extension.
 mod catalog;
+pub(in crate::runtime) mod control;
 mod grants;
 mod journal;
 use crate::{
@@ -40,8 +41,16 @@ pub(in crate::runtime) struct Broker {
     auth: AuthService,
     state: Mutex<State>,
     journal: Arc<journal::Journal>,
+    hub: std::sync::OnceLock<crate::runtime::panes::AppHandle>,
     #[cfg(test)]
     catalog_pause: Mutex<Option<CatalogPause>>,
+    #[cfg(test)]
+    control_pause: Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
 }
 impl Broker {
     pub(in crate::runtime) fn new(
@@ -51,11 +60,14 @@ impl Broker {
     ) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
             journal: journal::Journal::start(),
+            hub: std::sync::OnceLock::new(),
             source,
             clients,
             auth,
             #[cfg(test)]
             catalog_pause: Mutex::new(None),
+            #[cfg(test)]
+            control_pause: Mutex::new(None),
             state: Mutex::new(State {
                 epoch: Id::new().map_err(|_| Error::Internal)?,
                 generation: 1,

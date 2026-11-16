@@ -24,7 +24,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T2
   AC: AC2, AC4, AC5, AC6, AC7
   検証: 同session/known UUID/immutable intent、同intent再送無し/別intent conflict、pending全32/1run8/20s率/受付30秒/terminal5分、作者encoded結果256KiB。queued/running/succeeded/rejected/uncertainとnone/enqueued/unknown、caller drop後もworker/期限/result/cleanupを所有。未終端をevictしない、idleにpollし続けない。configとsemantic resultのdomain混同/別session readを拒否する。
-- [ ] T4: 実Hubへ現在宣言付き構成admissionとowned保存結果を接続する
+- [x] T4: 実Hubへ現在宣言付き構成admissionとowned保存結果を接続する
   対象: research A2/A4/A5/A6、new apps/control.rs、panes/{mod,hub,topology}.rs::Hub handle/Job/State.apply_change/Publication、storage.rs::DomainSave、HTTP構成adapterの最小consumer
   依存: T3
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I2

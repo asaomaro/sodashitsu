@@ -1,0 +1,16 @@
+[
+  {
+    "policy": "ordinary-topology-guard",
+    "test": "runtime::apps::control::tests::actual_session_only_topology_http_cannot_bypass_app_or_view_admission",
+    "before_sha256": "da294644370e693af0ef333a4cc2a5bb566b5f1cafe0edd0080729db88fd5c08",
+    "after_sha256": "da294644370e693af0ef333a4cc2a5bb566b5f1cafe0edd0080729db88fd5c08",
+    "exact_restored": true
+  },
+  {
+    "policy": "workspace-removal-guard",
+    "test": "runtime::apps::control::tests::actual_session_only_topology_http_cannot_bypass_app_or_view_admission",
+    "before_sha256": "334bf3c0b88300bf72e61e070b694c9d532dfa72392a368c9445d9e3e3d19cc4",
+    "after_sha256": "334bf3c0b88300bf72e61e070b694c9d532dfa72392a368c9445d9e3e3d19cc4",
+    "exact_restored": true
+  }
+]

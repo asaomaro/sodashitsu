@@ -16,13 +16,13 @@ pub(super) enum Domain {
     Config,
     Call,
 }
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "T4/T5 construct current accepted intents")
-)]
 #[derive(Clone, PartialEq)]
 pub(super) enum Intent {
     Config(ConfigRequest),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "T5 constructs accepted semantic calls")
+    )]
     Call(CallRequest),
 }
 impl Intent {
@@ -43,10 +43,6 @@ impl Intent {
 pub(super) enum Effect {
     None,
     Enqueued,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4 supplies actual save effects")
-    )]
     Applied,
     Unknown,
 }
@@ -64,10 +60,6 @@ impl Effect {
 pub(super) enum Status {
     Queued,
     Running,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4/T5 supply actual successful completions")
-    )]
     Succeeded,
     Rejected,
     Uncertain,
@@ -198,10 +190,6 @@ impl State {
             .min()
     }
 }
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "T4/T5 consume new versus known acceptance")
-)]
 pub(super) enum Reservation {
     New(Id),
     Known(Value),
@@ -251,10 +239,18 @@ impl Journal {
     }
     // The producer/transport consumers are connected by T4/T5. No HTTP mutation
     // is advertised until the actual provider exists.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4/T5 consume the accepted journal interface")
-    )]
+    pub fn known(&self, caller: &CallerGrant, intent: &Intent) -> Result<Option<Value>> {
+        caller.check()?;
+        let mut s = self.state.lock().map_err(|_| Error::Internal)?;
+        s.maintain(Instant::now());
+        match s.records.get(&intent.id()) {
+            Some(r) if r.owner == caller.owner() && r.intent == *intent => {
+                Ok(Some(r.value(intent.id())))
+            }
+            Some(_) => Err(Error::Conflict),
+            None => Ok(None),
+        }
+    }
     pub fn reserve(
         &self,
         caller: CallerGrant,
@@ -323,10 +319,6 @@ impl Journal {
         self.wake.notify_one();
         Ok(Reservation::New(id))
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T7 connects authenticated known-result reads")
-    )]
     pub fn get(&self, caller: &CallerGrant, id: Id, domain: Domain) -> Result<Value> {
         caller.check()?;
         let mut s = self.state.lock().map_err(|_| Error::Internal)?;
@@ -338,10 +330,6 @@ impl Journal {
             .ok_or(Error::NotFound)?;
         Ok(r.value(id))
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4/T5 consume guarded record transitions")
-    )]
     pub fn with_record<T>(&self, id: Id, f: impl FnOnce(&mut Record) -> Result<T>) -> Result<T> {
         let mut s = self.state.lock().map_err(|_| Error::Internal)?;
         s.maintain(Instant::now());
@@ -355,10 +343,6 @@ impl Journal {
         self.wake.notify_one();
         result
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4 supplies actual config settlement")
-    )]
     pub fn begin_config(&self, id: Id) -> Result<()> {
         self.with_record(id, |r| {
             if r.intent.domain() != Domain::Config || r.status != Status::Queued {
@@ -371,15 +355,15 @@ impl Journal {
             Ok(())
         })
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T4/T5 supply actual completion")
-    )]
     pub fn finish(&self, id: Id, c: Completion) -> Result<()> {
         self.with_record(id, |r| {
             r.finish(c, Instant::now());
             Ok(())
         })
+    }
+    #[cfg(test)]
+    pub(super) fn test_value(&self, id: Id) -> Value {
+        self.state.lock().unwrap().records[&id].value(id)
     }
     pub async fn shutdown(&self) -> Result<()> {
         {
