@@ -1,5 +1,7 @@
 //! Current inert extension packages. Parsing or binding grants no execution rights.
+mod bundle;
 mod error;
 mod manifest;
+pub use bundle::{Builder, CONTAINER_BYTES, FILE_BYTES, FileInfo, HEADER_BYTES, Metadata, Package};
 pub use error::{Error, Result};
 pub use manifest::{FileSpec, MANIFEST_BYTES, Manifest, NativeArch, NativeOs, NativeTarget};

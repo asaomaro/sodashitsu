@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test failed_push_poison_is_permanent_and_finish_requires_every_declared_file ... FAILED
+
+failures:
+
+---- failed_push_poison_is_permanent_and_finish_requires_every_declared_file stdout ----
+
+thread 'failed_push_poison_is_permanent_and_finish_requires_every_declared_file' (573882) panicked at crates/extension-package/tests/bundle.rs:221:42:
+called `Result::unwrap_err()` on an `Ok` value: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    failed_push_poison_is_permanent_and_finish_requires_every_declared_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.55s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test hashes_association_record_order_count_and_lengths_are_validated_before_exposure ... FAILED
+
+failures:
+
+---- hashes_association_record_order_count_and_lengths_are_validated_before_exposure stdout ----
+
+thread 'hashes_association_record_order_count_and_lengths_are_validated_before_exposure' (572845) panicked at crates/extension-package/tests/bundle.rs:176:47:
+called `Result::unwrap_err()` on an `Ok` value: Package { bytes: 563, files: 2, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    hashes_association_record_order_count_and_lengths_are_validated_before_exposure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`

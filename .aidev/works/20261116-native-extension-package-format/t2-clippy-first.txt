@@ -1,0 +1,19 @@
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+error: needlessly taken reference of both operands
+  --> crates/extension-package/src/bundle.rs:97:12
+   |
+97 |         if &bytes[..7] != &MAGIC[..7] {
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#op_ref
+   = note: `-D clippy::op-ref` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::op_ref)]`
+help: use the values directly
+   |
+97 -         if &bytes[..7] != &MAGIC[..7] {
+97 +         if bytes[..7] != MAGIC[..7] {
+   |
+
+error: could not compile `sodashitsu-extension-package` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-extension-package` (lib test) due to 1 previous error

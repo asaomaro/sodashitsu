@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected ... FAILED
+
+failures:
+
+---- exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected stdout ----
+
+thread 'exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected' (573318) panicked at crates/extension-package/tests/bundle.rs:273:13:
+assertion failed: matches!(builder.finish(), Err(Error::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1.56s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`

@@ -15,7 +15,7 @@ T1–T4は公開契約/形式/IO/取消所有の重要taskcheck。各taskの追�
   依存: なし
   AC: AC1, AC2, AC3, AC6
   点検: 重要taskcheck。単一schema/strict JSON/版/portable path/casefold/prefix/limit、native targetとJS、Entry bindの絶対化/disabled/権限・View/args/target不一致を検証。未実装のcontainer/IO/CLI stubを公開しない。
-- [ ] T2: binary container/借用Package/有界Builderを実装する
+- [x] T2: binary container/借用Package/有界Builderを実装する
   対象: research A2、architecture payload owner、新crates/extension-package/src/bundle.rs・tests/bundle.rs、src/lib.rs/error.rs
   依存: T1
   AC: AC1, AC2, AC3, AC6

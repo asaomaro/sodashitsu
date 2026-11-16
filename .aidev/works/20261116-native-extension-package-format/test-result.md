@@ -150,3 +150,111 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; 
 
 error: test failed, to rerun pass `-p sodashitsu-extension-package --test manifest`
 ```
+
+## T2 container/Builder
+- locked14unique passed/failed0/skip0（T1manifest7+T2bundle7）、scoped clippy -Dwarnings/fmt pass。borrowed rawbinary/空file/Unicode metadata、strict header128KiB exact/over/depth/node、magic/version/旧JSON拒否・file順/個数/bytes/hash・切断/余剰、128files、8MiB/fileと32MiB全体exact/+1、Builder不足/poison、metadata非payload/Debug非漏洩を確認。
+- hash照合/record path対応/最終container cap/Builder poisonの単一保護を各actual Rust rebuildして負対照FAILED、元bytes/SHA256 `944155375995c7010c133080a33889dafdf038dcaf80cd054cf37311082b25f5`へ厳密復元→rebuild正対照passed。巨大Vecをpanicで全文dumpしないassertionを用いた。
+
+### T2 raw negative: integrity
+```text
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test hashes_association_record_order_count_and_lengths_are_validated_before_exposure ... FAILED
+
+failures:
+
+---- hashes_association_record_order_count_and_lengths_are_validated_before_exposure stdout ----
+
+thread 'hashes_association_record_order_count_and_lengths_are_validated_before_exposure' (572398) panicked at crates/extension-package/tests/bundle.rs:158:42:
+called `Result::unwrap_err()` on an `Ok` value: Package { bytes: 563, files: 2, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    hashes_association_record_order_count_and_lengths_are_validated_before_exposure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`
+```
+
+### T2 raw negative: association
+```text
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.55s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test hashes_association_record_order_count_and_lengths_are_validated_before_exposure ... FAILED
+
+failures:
+
+---- hashes_association_record_order_count_and_lengths_are_validated_before_exposure stdout ----
+
+thread 'hashes_association_record_order_count_and_lengths_are_validated_before_exposure' (572845) panicked at crates/extension-package/tests/bundle.rs:176:47:
+called `Result::unwrap_err()` on an `Ok` value: Package { bytes: 563, files: 2, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    hashes_association_record_order_count_and_lengths_are_validated_before_exposure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`
+```
+
+### T2 raw negative: container-limit
+```text
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected ... FAILED
+
+failures:
+
+---- exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected stdout ----
+
+thread 'exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected' (573318) panicked at crates/extension-package/tests/bundle.rs:273:13:
+assertion failed: matches!(builder.finish(), Err(Error::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1.56s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`
+```
+
+### T2 raw negative: poison
+```text
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/fc555ccfa50c8713/out/bundle-fc555ccfa50c8713)
+
+running 1 test
+test failed_push_poison_is_permanent_and_finish_requires_every_declared_file ... FAILED
+
+failures:
+
+---- failed_push_poison_is_permanent_and_finish_requires_every_declared_file stdout ----
+
+thread 'failed_push_poison_is_permanent_and_finish_requires_every_declared_file' (573882) panicked at crates/extension-package/tests/bundle.rs:221:42:
+called `Result::unwrap_err()` on an `Ok` value: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    failed_push_poison_is_permanent_and_finish_requires_every_declared_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`
+```
