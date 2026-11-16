@@ -14,3 +14,8 @@
 - 背景: 未知name/ownerでmapを増やすと有限性が崩れる。coreには実renderer/transportが存在しない。
 - 決定: Modelの固定run枠にbucketを保持し、現在owner/format/対象/容量/UUID生成まで通ったsetと現在scriptへのsend準備で計上する。setの件数とbyteは原子的にdebitし、不正・容量・entropyの失敗では消費しない。接続のaction bucketは実Brokerがlease寿命で保持する。
 - 影響: pure準備結果へqueued件数や実配送成功のstubを置かない。後続Brokerが実queue受付数を返し、current guard内でtransportへ渡す。既存容量試験にはrate境界とは独立した有限仮想時刻を使う。
+
+## D4: Controller経由のsnapshot公開は初期bootstrapと生存期間に限定する
+- 背景: 弱いlinkがworkerのShared参照だけで生存し続ける場合にも、停止や最後の利用者解放後に復活させてはならない。開始前にHubの初期snapshotを公開する経路は必要。
+- 決定: linkはWeakと実user数を検査し、本Controllerと同じShared処理へ委譲する。Controller向けsnapshot公開はRegistryの同一lockでepoch0 bootstrapまたは生存を要求する。純粋Registry.publishの用途は維持する。
+- 影響: 実再開は既存startが新epochを開く。owned_eventは既存Authority callbackからの再入deadlockを避け、Registryを再lockしない。mailbox受付と最終配送を区別し、後続T5のcurrent target検査を実transport受付直前に置く。

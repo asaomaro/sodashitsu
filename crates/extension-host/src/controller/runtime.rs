@@ -18,7 +18,7 @@ use std::{
     fmt,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -366,22 +366,13 @@ impl Controller {
             .find(|d| d.key == key)
             .cloned()
     }
-    pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
-        self.shared
-            .registry
-            .publish_checked(snapshot)
-            .map_err(|(_, epoch)| {
-                self.shared.retire_through(epoch);
-                Error::Scope
-            })?;
-        {
-            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-            let now = self.shared.now();
-            let first = *state.panes_first.get_or_insert(now);
-            state.panes_due = Some(now.saturating_add(100).min(first.saturating_add(500)));
+    pub fn link(&self) -> ControllerLink {
+        ControllerLink {
+            shared: Arc::downgrade(&self.shared),
         }
-        self.shared.request_reconcile();
-        Ok(())
+    }
+    pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
+        self.shared.publish_snapshot(snapshot)
     }
     pub fn log(&self, key: &str) -> Result<LogSnapshot, Error> {
         let (run, saved, evicted) = {
@@ -413,17 +404,7 @@ impl Controller {
         ))
     }
     pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
-        self.shared.mailbox.post(
-            run_id,
-            Item {
-                text: event.text,
-                delivery: Delivery::Droppable,
-                metadata: Some(ScopeMeta::Owned {
-                    pane: event.pane,
-                    reason: event.reason,
-                }),
-            },
-        )
+        self.shared.owned_event(run_id, event)
     }
     pub fn completion(&self, key: &str) -> Option<process::Completion> {
         self.shared
@@ -591,7 +572,57 @@ impl Controller {
         }
     }
 }
+/// providerがControllerを強参照する循環を作らない同期接点。
+/// workerだけがSharedを保持していても、最後の利用者の解放後は拒否する。
+#[derive(Clone)]
+pub struct ControllerLink {
+    shared: Weak<Shared>,
+}
+impl ControllerLink {
+    pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
+        let shared = self.shared.upgrade().ok_or(Error::Stale)?;
+        if shared.users.load(Ordering::Acquire) == 0 {
+            return Err(Error::Stale);
+        }
+        shared.publish_snapshot(snapshot)
+    }
+    pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
+        self.shared.upgrade().is_some_and(|shared| {
+            shared.users.load(Ordering::Acquire) > 0 && shared.owned_event(run_id, event)
+        })
+    }
+}
 impl Shared {
+    pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
+        self.registry
+            .publish_checked(snapshot)
+            .map_err(|(_, epoch)| {
+                self.retire_through(epoch);
+                Error::Scope
+            })?;
+        {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let now = self.now();
+            let first = *state.panes_first.get_or_insert(now);
+            state.panes_due = Some(now.saturating_add(100).min(first.saturating_add(500)));
+        }
+        self.request_reconcile();
+        Ok(())
+    }
+    pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
+        self.mailbox.post(
+            run_id,
+            Item {
+                text: event.text,
+                delivery: Delivery::Droppable,
+                metadata: Some(ScopeMeta::Owned {
+                    pane: event.pane,
+                    reason: event.reason,
+                }),
+            },
+        )
+    }
+
     fn stop_all(&self) -> super::model::StopCapture {
         let cut = self.registry.stop_cut();
         self.retire_through(cut.epoch);
@@ -1684,5 +1715,73 @@ async fn driver_sleep(delay: Option<Duration>) {
     match delay {
         Some(delay) => tokio::time::sleep(delay).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod weak_link_tests {
+    use super::*;
+    fn controller() -> Controller {
+        let private =
+            std::env::temp_dir().join(format!("soda-link-{}", RunId::new().unwrap().as_str()));
+        Controller::new(Options::new(
+            private.join("state"),
+            private.join("session"),
+            private,
+        ))
+        .unwrap()
+    }
+    fn event() -> OwnedEvent {
+        OwnedEvent::from_value(serde_json::json!({"type":"display.closed",
+            "paneId":"11111111-1111-4111-8111-111111111111","name":"x",
+            "displayId":"22222222-2222-4222-8222-222222222222",
+            "version":"33333333-3333-4333-8333-333333333333",
+            "reason":"closed","at":"2026-11-16T00:00:00.000Z"}))
+        .unwrap()
+    }
+    #[test]
+    fn weak_link_shares_publication_and_bounded_mailbox_without_counting_as_user() {
+        let c = controller();
+        let before = Arc::strong_count(&c.shared);
+        let link = c.link();
+        assert_eq!(Arc::strong_count(&c.shared), before);
+        assert_eq!(c.shared.users.load(Ordering::Relaxed), 1);
+        link.publish_snapshot(SessionSnapshot::default()).unwrap();
+        c.publish_snapshot(SessionSnapshot::default()).unwrap();
+        let run = RunId::new().unwrap();
+        c.shared
+            .mailbox
+            .register(run.clone(), Arc::new(Notify::new()));
+        for _ in 0..16 {
+            assert!(link.owned_event(&run, event()));
+            assert!(c.owned_event(&run, event()));
+        }
+        assert!(!link.owned_event(&run, event()));
+        assert!(!c.owned_event(&run, event()));
+        c.stop_now();
+        assert!(link.publish_snapshot(SessionSnapshot::default()).is_err());
+        assert!(c.publish_snapshot(SessionSnapshot::default()).is_err());
+        c.shared.mailbox.remove(&run);
+    }
+    #[test]
+    fn last_user_drop_revokes_weak_link_even_when_worker_retains_shared() {
+        let c = controller();
+        let link = c.link();
+        let worker = c.shared.clone();
+        let run = RunId::new().unwrap();
+        worker
+            .mailbox
+            .register(run.clone(), Arc::new(Notify::new()));
+        let clone = c.clone();
+        drop(c);
+        assert!(link.owned_event(&run, event()));
+        drop(clone);
+        assert_eq!(worker.users.load(Ordering::Relaxed), 0);
+        assert!(!link.owned_event(&run, event()));
+        assert!(link.publish_snapshot(SessionSnapshot::default()).is_err());
+        drop(worker);
+        assert!(link.shared.upgrade().is_none());
+        assert!(!link.owned_event(&run, event()));
+        assert!(link.publish_snapshot(SessionSnapshot::default()).is_err());
     }
 }

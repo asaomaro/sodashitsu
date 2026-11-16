@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/0b5d4cf605fecfb9/out/sodashitsu_extension_host-0b5d4cf605fecfb9)
+
+running 1 test
+test controller::runtime::weak_link_tests::last_user_drop_revokes_weak_link_even_when_worker_retains_shared ... FAILED
+
+failures:
+
+---- controller::runtime::weak_link_tests::last_user_drop_revokes_weak_link_even_when_worker_retains_shared stdout ----
+
+thread 'controller::runtime::weak_link_tests::last_user_drop_revokes_weak_link_even_when_worker_retains_shared' (1328441) panicked at crates/extension-host/src/controller/runtime.rs:1780:9:
+assertion failed: !link.owned_event(&run, event())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::runtime::weak_link_tests::last_user_drop_revokes_weak_link_even_when_worker_retains_shared
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

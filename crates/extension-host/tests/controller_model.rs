@@ -28,6 +28,116 @@ fn snapshot(path: &str) -> SessionSnapshot {
 fn digest() -> Digest {
     Digest::from_hex(&"0".repeat(64)).unwrap()
 }
+
+#[test]
+fn pane_binding_checks_exact_workspace_and_allow_before_callback() {
+    let r = Registry::new();
+    let initial = snapshot("/project");
+    let expected = initial.workspaces[0].clone();
+    r.publish(initial).unwrap();
+    let epoch = r.begin().unwrap();
+    let a = r
+        .register(
+            epoch,
+            "user:fixture".into(),
+            RunId::new().unwrap(),
+            Scope::User,
+            None,
+            vec![Allow::ScriptHtml],
+        )
+        .unwrap();
+    assert_eq!(
+        a.with_pane_binding(PANE, &expected, Some(Allow::ScriptHtml), || 42),
+        Ok(42)
+    );
+    for wrong in [
+        Workspace {
+            id: RunId::new().unwrap().as_str().into(),
+            ..expected.clone()
+        },
+        Workspace {
+            cwd: "/changed".into(),
+            ..expected.clone()
+        },
+        Workspace {
+            project_dir: Some("/project".into()),
+            ..expected.clone()
+        },
+    ] {
+        assert_eq!(
+            a.with_pane_binding(PANE, &wrong, None, || panic!("stale binding")),
+            Err(ModelError::Stale)
+        );
+    }
+    assert_eq!(
+        a.with_pane_binding(PANE, &expected, Some(Allow::AgentStart), || panic!(
+            "missing allow"
+        )),
+        Err(ModelError::OutOfScope)
+    );
+    assert_eq!(
+        a.with_pane_binding(
+            "00000000-0000-4000-8000-000000000099",
+            &expected,
+            None,
+            || panic!("missing pane")
+        ),
+        Err(ModelError::OutOfScope)
+    );
+    r.publish(snapshot("/changed")).unwrap();
+    assert_eq!(
+        a.with_pane_binding(PANE, &expected, None, || panic!("changed workspace")),
+        Err(ModelError::Stale)
+    );
+    let current = r.snapshot().workspaces[0].clone();
+    assert!(a.with_pane_binding(PANE, &current, None, || ()).is_ok());
+    r.stop();
+    assert!(
+        a.with_pane_binding(PANE, &current, None, || panic!("stopped"))
+            .is_err()
+    );
+}
+
+#[test]
+fn pane_binding_cannot_bypass_project_root_or_revoked_run() {
+    let r = Registry::new();
+    r.publish(snapshot("/project")).unwrap();
+    let epoch = r.begin().unwrap();
+    let expected = r.snapshot().workspaces[0].clone();
+    r.publish_roots(
+        epoch,
+        BTreeMap::from([(
+            WS.into(),
+            RootBinding {
+                folder: expected.folder(),
+                root: Some("/root".into()),
+            },
+        )]),
+    )
+    .unwrap();
+    let run = RunId::new().unwrap();
+    let a = r
+        .register(
+            epoch,
+            "project:fixture".into(),
+            run.clone(),
+            Scope::Project,
+            Some("/root".into()),
+            vec![],
+        )
+        .unwrap();
+    assert!(a.with_pane_binding(PANE, &expected, None, || ()).is_ok());
+    r.publish_roots(epoch, BTreeMap::new()).unwrap();
+    assert_eq!(
+        a.with_pane_binding(PANE, &expected, None, || panic!("root revoked")),
+        Err(ModelError::OutOfScope)
+    );
+    assert!(r.revoke("project:fixture", &run));
+    assert_eq!(
+        a.with_pane_binding(PANE, &expected, None, || panic!("run revoked")),
+        Err(ModelError::Stale)
+    );
+}
 #[test]
 fn native_exit_backoff_retry_and_success_transitions() {
     let mut state = Status::new(digest());

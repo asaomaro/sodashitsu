@@ -1,0 +1,30 @@
+[
+  {
+    "protection": "binding",
+    "source": "crates/extension-host/src/controller/model.rs",
+    "test": "pane_binding_checks_exact_workspace_and_allow_before_callback",
+    "exit": 101,
+    "restored_sha256": "a44009af1026f8e9aa3b085f7dda7a5eb79bbb0f4ad0263db14fd0e1ab771389"
+  },
+  {
+    "protection": "weak-user",
+    "source": "crates/extension-host/src/controller/runtime.rs",
+    "test": "controller::runtime::weak_link_tests::last_user_drop_revokes_weak_link_even_when_worker_retains_shared",
+    "exit": 101,
+    "restored_sha256": "5f76b92674581d070a7af064ad417120a39e5723389433aff636635c14be644e"
+  },
+  {
+    "protection": "stopped-publish",
+    "source": "crates/extension-host/src/controller/model.rs",
+    "test": "controller::runtime::weak_link_tests::weak_link_shares_publication_and_bounded_mailbox_without_counting_as_user",
+    "exit": 101,
+    "restored_sha256": "a44009af1026f8e9aa3b085f7dda7a5eb79bbb0f4ad0263db14fd0e1ab771389"
+  },
+  {
+    "protection": "single-lock",
+    "source": "crates/extension-host/src/controller/model.rs",
+    "test": "controller::model::revision_tests::pane_binding_holds_one_registry_lock_through_callback",
+    "exit": 101,
+    "restored_sha256": "a44009af1026f8e9aa3b085f7dda7a5eb79bbb0f4ad0263db14fd0e1ab771389"
+  }
+]

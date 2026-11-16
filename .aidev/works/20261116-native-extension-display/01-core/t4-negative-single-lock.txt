@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.28s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/0b5d4cf605fecfb9/out/sodashitsu_extension_host-0b5d4cf605fecfb9)
+
+running 1 test
+test controller::model::revision_tests::pane_binding_holds_one_registry_lock_through_callback ... FAILED
+
+failures:
+
+---- controller::model::revision_tests::pane_binding_holds_one_registry_lock_through_callback stdout ----
+
+thread 'controller::model::revision_tests::pane_binding_holds_one_registry_lock_through_callback' (1329130) panicked at crates/extension-host/src/controller/model.rs:1055:13:
+assertion failed: matches!(r.0.0.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::model::revision_tests::pane_binding_holds_one_registry_lock_through_callback
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

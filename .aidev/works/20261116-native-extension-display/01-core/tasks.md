@@ -27,7 +27,7 @@ T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対
   依存: T2
   AC: AC1, AC2, AC5, AC6, AC7
   検証: owner最大32/停止回収・close/setでrate reset不可、set/byte/send tokenと境界/overflow、Target version/policy/ownerと有界send/actionの検査、失敗時の容量保全。実transportやrenderer数を偽らずpure準備結果を返す。重要taskcheck。
-- [ ] T4: weak ControllerLinkと期待Workspaceの同期guardを追加する
+- [x] T4: weak ControllerLinkと期待Workspaceの同期guardを追加する
   対象: 親research A1、host/controller/runtime.rs::Controller/Shared/publish_snapshot/owned_event、model.rs::Authority/Registry、hostのlink/binding単独tests
   依存: T3
   AC: AC2, AC5, AC6, AC7

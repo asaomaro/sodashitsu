@@ -244,7 +244,7 @@ impl Folder {
         }
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
     pub id: String,
     pub cwd: String,
@@ -617,14 +617,26 @@ impl Registry {
         }
     }
     pub fn publish(&self, snapshot: SessionSnapshot) -> Result<(), ModelError> {
-        self.publish_checked(snapshot).map_err(|(error, _)| error)
+        self.publish_inner(snapshot, false)
+            .map_err(|(error, _)| error)
     }
     pub(super) fn publish_checked(
         &self,
         snapshot: SessionSnapshot,
     ) -> Result<(), (ModelError, u64)> {
+        self.publish_inner(snapshot, true)
+    }
+    fn publish_inner(
+        &self,
+        snapshot: SessionSnapshot,
+        controller: bool,
+    ) -> Result<(), (ModelError, u64)> {
         let valid = snapshot.validate();
         let mut f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        // 初期bootstrapだけは開始前に公開できる。停止後の公開では復活させない。
+        if controller && f.stopped && f.epoch != 0 {
+            return Err((ModelError::Stopped, f.epoch));
+        }
         if let Err(error) = valid {
             f.invalidate_snapshot();
             self.0.1.send_replace(f.epoch);
@@ -944,10 +956,10 @@ impl Authority {
         Ok(mutation())
     }
     pub fn with_run<T>(&self, mutation: impl FnOnce() -> T) -> Result<T, ModelError> {
-        self.guarded(None, None, mutation)
+        self.guarded(None, None, None, mutation)
     }
     pub fn with_pane<T>(&self, pane: &str, mutation: impl FnOnce() -> T) -> Result<T, ModelError> {
-        self.guarded(Some(pane), None, mutation)
+        self.guarded(Some(pane), None, None, mutation)
     }
     pub fn with_allow<T>(
         &self,
@@ -955,12 +967,24 @@ impl Authority {
         allow: Allow,
         mutation: impl FnOnce() -> T,
     ) -> Result<T, ModelError> {
-        self.guarded(pane, Some(allow), mutation)
+        self.guarded(pane, Some(allow), None, mutation)
+    }
+    /// Registryの一つのlock内で、現在pane/scope/allowと期待するworkspaceを照合する。
+    /// callbackは同期であり、await・Registryへの再入・通知を行わない。
+    pub fn with_pane_binding<T>(
+        &self,
+        pane: &str,
+        expected: &Workspace,
+        allow: Option<Allow>,
+        mutation: impl FnOnce() -> T,
+    ) -> Result<T, ModelError> {
+        self.guarded(Some(pane), allow, Some(expected), mutation)
     }
     fn guarded<T>(
         &self,
         pane: Option<&str>,
         allow: Option<Allow>,
+        expected: Option<&Workspace>,
         mutation: impl FnOnce() -> T,
     ) -> Result<T, ModelError> {
         let inner = self.registry.upgrade().ok_or(ModelError::Stopped)?;
@@ -987,6 +1011,9 @@ impl Authority {
                 .get(&p.workspace_id)
                 .and_then(|i| f.snapshot.workspaces.get(*i))
                 .ok_or(ModelError::OutOfScope)?;
+            if expected.is_some_and(|expected| expected != w) {
+                return Err(ModelError::Stale);
+            }
             if !workspace_in_scope(run, w, f.roots.get(&w.id)) {
                 return Err(ModelError::OutOfScope);
             }
@@ -998,6 +1025,40 @@ impl Authority {
 #[cfg(test)]
 mod revision_tests {
     use super::*;
+    #[test]
+    fn pane_binding_holds_one_registry_lock_through_callback() {
+        let r = Registry::new();
+        let workspace = workspace();
+        let pane = "00000000-0000-4000-8000-000000000002";
+        r.publish(SessionSnapshot {
+            workspaces: vec![workspace.clone()],
+            panes: vec![Pane {
+                id: pane.into(),
+                workspace_id: workspace.id.clone(),
+                value: serde_json::json!({"id":pane,"workspaceId":workspace.id}),
+            }],
+        })
+        .unwrap();
+        let epoch = r.begin().unwrap();
+        let a = r
+            .register(
+                epoch,
+                "user:fixture".into(),
+                RunId::new().unwrap(),
+                Scope::User,
+                None,
+                vec![],
+            )
+            .unwrap();
+        a.with_pane_binding(pane, &workspace, None, || {
+            assert!(matches!(
+                r.0.0.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
+        })
+        .unwrap();
+        assert!(r.0.0.try_lock().is_ok());
+    }
     fn workspace() -> Workspace {
         Workspace {
             id: "00000000-0000-4000-8000-000000000001".into(),

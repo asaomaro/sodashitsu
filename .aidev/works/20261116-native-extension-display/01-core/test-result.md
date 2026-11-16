@@ -41,3 +41,10 @@ runの固定32枠へset/byte/sendの整数token bucketを付け、close/新版/�
 PreparedSend/PreparedActionは検査済みdataと現在metadata/operationを保持するだけで、実recipient数やtransport成功を返さない。current_send/with_current_actionが配送直前のversion/owner/TTL/policyを再確認し、callbackは最大一回。実Registry/document/grant/prepared frame/mailbox/接続leaseへの結線は後続task/子で行う。
 
 rate単独3＋delivery6を追加し、計35 unique passed / 0 failed / 0 skipped。`t3-positive.txt`は全test/clippy全target -D warnings/root fmt -- --checkのraw。5負対照（set token・byte token・send token・current version・action owner）は一箇所だけ除去して実rebuild/指定FAILED/exit101を確認し、exact bytes/SHA256復元後に全positiveを再実行した。生の失敗は`t3-negative-*.txt`、復元情報は`t3-negative-restoration.json`。
+
+## T4 開発中の検証
+Weak ControllerLinkのpublish_snapshot/owned_eventは本体と同じShared処理を使い、user数を増やさず、workerだけSharedを保持した最後のuser解放後も拒否する。初期epoch0だけ開始前のsnapshot bootstrapを許し、Controller経由の停止後公開は同一Registry lock内で拒否する。既存pure Registry.publishは試験/Authority構築用として変更しない。owned_eventは既存通りcallerのAuthority guard内から呼べ、再度Registry lockを取らない（実配送前scope検査はpump）。
+
+with_pane_bindingは実paneに属するWorkspaceのid/cwd/project_dirとscope/optional allowを一つのRegistry lockで検査し、callbackまで保持する。新5件と既存を含め70 unique（lib38/model12/runtime20）passed / 0 failed / 0 skipped。`t4-positive.txt`に全70・clippy全target -D warnings・registration-only minimal check・root fmtのraw。開発初回の新unit fixtureでworkspaceIdを省いてInvalidSnapshotになったため、現行Snapshot仕様に合わせて準備データを訂正した。製品のvalidationを弱めていない。
+
+4負対照（binding照合、weak user拒否、停止後公開拒否、callback中lock保持）は一箇所ずつ外し、実rebuild・指定FAILED/exit101・exact bytes/SHA256復元を確認した。`t4-negative-*.txt`と`t4-negative-restoration.json`。本体の既存20実process runtime testも復元後に通過。actual Hubの同期公開は後続02/親に残す。
