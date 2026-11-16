@@ -1,0 +1,22 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.91s
+     Running tests/plugin_managed.rs (target/debug/build/sodactl/28b72079e87ca5bb/out/plugin_managed-28b72079e87ca5bb)
+
+running 1 test
+test real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease ... FAILED
+
+failures:
+
+---- real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease stdout ----
+
+thread 'real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease' (986439) panicked at crates/sodactl/tests/plugin_managed.rs:540:13:
+signal handlers not installed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 3.02s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_managed`

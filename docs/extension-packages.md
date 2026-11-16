@@ -9,7 +9,7 @@ sodactl plugin inspect /absolute/private-output/example.sodaplugin
 
 sourceと出力の親は、利用者が所有し、group/worldに書込を許可していないディレクトリを使います。出力の親は事前に作ってください。共用書込の`/tmp`直下には作成できません。相対パスも使え、明示した現在の作業フォルダを基準とします。既存の出力は、通常ファイル・link・directoryのいずれでも置換しません。上書きの`--force`や自動の別名作成はありません。
 
-作成・検査に加え、明示した範囲への導入・更新と一覧を利用できます。導入は無効の登録として保存し、承認・コード実行は行いません。有効化・無効化・削除の管理コマンドと実サーバーの検証接続は後続です。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
+作成・検査に加え、明示した範囲への導入・更新・一覧・有効化・無効化・登録削除を利用できます。導入は無効の登録として保存し、承認・コード実行は行いません。実サーバーの検証resolver接続は後続です。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
 
 ## 導入と一覧
 
@@ -18,6 +18,9 @@ sodactl plugin install ./example.sodaplugin --state-dir /absolute/state
 sodactl plugin list --state-dir /absolute/state
 sodactl plugin install ./example.sodaplugin --project-dir /absolute/project
 sodactl plugin list --project-dir /absolute/project
+sodactl plugin enable example --state-dir /absolute/state
+sodactl plugin disable example --state-dir /absolute/state
+sodactl plugin remove example --state-dir /absolute/state
 ```
 
 範囲は`--state-dir`と`--project-dir`のどちらか一つを必ず指定します。指定する根は既存の、利用者が所有するcanonical directoryを使います。根のlinkや別の実パスを指すaliasは拒否します。一覧は根や`.soda`、登録を作成しません。プロジェクトの実起動rootは現在のhostのproject解決条件に従い、cwdからの検出ではGit rootが必要です。
@@ -25,6 +28,12 @@ sodactl plugin list --project-dir /absolute/project
 導入は全fileのhash・宣言・実行bit・native対象環境を確認し、userは`STATE/packages/UUID/`、projectは`ROOT/.soda/packages/UUID/`へ配置します。各導入物には元headerと`payload/`があり、directoryは0700、fileは0600または宣言に応じて0700です。登録は現在のextensions.jsonだけで管理し、別台帳は作りません。最後の登録更新だけを確定点にします。作成時だけ必要な旧版移行/初回引継ぎ処理は含みません。
 
 同じidの管理対象を再導入すると、新しいUUIDを作り、再び無効にします。古いcodeや利用者の制作データは削除しません。手動登録や管理参照に対応しない手動編集を上書きせず、同時編集は競合になります。管理参照・hashは作者署名や実行承認ではありません。project承認を自動付与しません。
+
+enable/disable/removeのIDはmanifestに書いた現在の拡張idを完全に指定します。install_idのUUIDやpathではありません。scopeは同じくどちらか一つ必須です。enableは対象環境・root・現在登録との対応・file inventory/hashを全検証し、実際の更新直前にも検査します。既に有効な場合も検証し、変更がなければ元の登録bytes/modeを保ちます。成功はstatus=enabled/disabled/removed、id/install_id/action/enabled/changedを返し、removeのenabledはnullです。
+
+disableはpayloadを読まず有効flagだけをfalseへ更新するため、code/headerが壊れていても停止意図を保存できます。手動変更でbindingが合わない場合も他fieldを保ったまま無効化できます。enableとremoveは現在bindingが合う管理登録だけを扱い、無関係な通常登録を管理対象とみなしません。removeは登録だけを外し、code・制作データを自動削除しません。壊れたpayloadでもbindingに対応する登録なら外せます。
+
+projectはenable後も、現在digestに対する実画面からの承認が別途必要です。有効flagの更新は承認の代行ではありません。各コマンドはローカル設定の更新で、単独で拡張コードを実行しません。実serverの起動処理へはContext付き検証resolverを接続する必要があります。単独hostの既定resolverは未検証managedを拒否します。
 
 一覧は登録と小さいheaderを読み、`unverified`（payload未検証）、`missing`（必要な保管先/metadataの欠落）、`invalid`（metadata等が不正）を区別します。正常なheaderでも全file検証済みとは表示しません。payloadが外部から改変されても一覧がunverifiedのままになることがあります。全検証は実行前に行うための別処理です。未管理の通常登録はpackage一覧に含めません。
 

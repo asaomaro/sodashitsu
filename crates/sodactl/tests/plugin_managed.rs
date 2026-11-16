@@ -308,6 +308,260 @@ impl Drop for OwnedChild {
     }
 }
 #[test]
+fn actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration() {
+    for native in [false, true] {
+        let temp = Temp::new();
+        temp.pack(native, false);
+        for project in [false, true] {
+            let flag = if project {
+                "--project-dir"
+            } else {
+                "--state-dir"
+            };
+            let dir = if project { "project" } else { "state" };
+            let installed =
+                success(temp.run(&["plugin", "install", "input.sodaplugin", flag, dir]));
+            let enabled = success(temp.run(&["plugin", "enable", "fixture", flag, dir]));
+            assert_eq!(enabled["status"], "enabled");
+            assert_eq!(enabled["enabled"], true);
+            assert_eq!(enabled["effect"], "replaced");
+            assert_eq!(enabled["install_id"], installed["install_id"]);
+            let unchanged = success(temp.run(&["plugin", "enable", "fixture", flag, dir]));
+            assert_eq!(unchanged["changed"], false);
+            assert_eq!(unchanged["effect"], "none");
+            let disabled = success(temp.run(&["plugin", "disable", "fixture", flag, dir]));
+            assert_eq!(disabled["status"], "disabled");
+            assert_eq!(disabled["enabled"], false);
+            let removed = success(temp.run(&["plugin", "remove", "fixture", flag, dir]));
+            assert_eq!(removed["status"], "removed");
+            assert!(removed["enabled"].is_null());
+            let base = if project {
+                temp.0.join("project/.soda")
+            } else {
+                temp.0.join("state")
+            };
+            let code = base
+                .join("packages")
+                .join(installed["install_id"].as_str().unwrap())
+                .join("payload")
+                .join(if native { "entry" } else { "entry.mjs" });
+            assert!(code.exists());
+            let listed = success(temp.run(&["plugin", "list", flag, dir]));
+            assert_eq!(listed["packages"], json!([]));
+            assert!(!temp.0.join("EXECUTED").exists());
+        }
+    }
+}
+#[test]
+fn cli_disable_and_remove_broken_packages_keep_user_data_and_current_error_effects() {
+    let temp = Temp::new();
+    temp.pack(false, false);
+    let installed = success(temp.run(&[
+        "plugin",
+        "install",
+        "input.sodaplugin",
+        "--state-dir",
+        "state",
+    ]));
+    success(temp.run(&["plugin", "enable", "fixture", "--state-dir", "state"]));
+    let folder = temp
+        .0
+        .join("state/packages")
+        .join(installed["install_id"].as_str().unwrap());
+    fs::remove_file(folder.join("package.header")).unwrap();
+    fs::write(folder.join("payload/user-data"), b"KEEP").unwrap();
+    let failed = temp.run(&["plugin", "enable", "fixture", "--state-dir", "state"]);
+    assert!(!failed.status.success());
+    let value: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(value["effect"], "none");
+    success(temp.run(&["plugin", "disable", "fixture", "--state-dir", "state"]));
+    success(temp.run(&["plugin", "remove", "fixture", "--state-dir", "state"]));
+    assert_eq!(fs::read(folder.join("payload/user-data")).unwrap(), b"KEEP");
+    assert!(folder.join("payload/entry.mjs").exists());
+    let value = failure(
+        temp.run(&["plugin", "remove", "fixture", "--state-dir", "state"]),
+        2,
+    );
+    assert_eq!(value["effect"], "none");
+    assert_eq!(value["error"]["kind"], "EntryMissing");
+}
+#[test]
+fn cli_management_rejects_invalid_ids_scopes_and_manual_entries_without_initialization() {
+    let temp = Temp::new();
+    for command in ["enable", "disable", "remove"] {
+        for id in ["../escape", "UPPER", "", "a.b", "-id"] {
+            let value = failure(
+                temp.run(&["plugin", command, id, "--project-dir", "project"]),
+                2,
+            );
+            assert_eq!(value["error"]["name"], "InputError");
+        }
+        failure(temp.run(&["plugin", command, "fixture"]), 2);
+        failure(
+            temp.run(&[
+                "plugin",
+                command,
+                "fixture",
+                "--state-dir",
+                "state",
+                "--project-dir",
+                "project",
+            ]),
+            2,
+        );
+        failure(
+            temp.run(&["plugin", command, "fixture", "--project-dir", "project"]),
+            2,
+        );
+        assert!(!temp.0.join("project/.soda").exists());
+    }
+    let original=br#"{"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/manual"}}]}"#;
+    fs::write(temp.config(false), original).unwrap();
+    for command in ["enable", "disable", "remove"] {
+        let value = failure(
+            temp.run(&["plugin", command, "fixture", "--state-dir", "state"]),
+            2,
+        );
+        assert_eq!(value["error"]["kind"], "NotManaged");
+        assert_eq!(fs::read(temp.config(false)).unwrap(), original);
+    }
+}
+#[test]
+fn management_output_failure_preserves_the_actual_disabled_registration_effect() {
+    let temp = Temp::new();
+    temp.pack(false, false);
+    success(temp.run(&[
+        "plugin",
+        "install",
+        "input.sodaplugin",
+        "--state-dir",
+        "state",
+    ]));
+    success(temp.run(&["plugin", "enable", "fixture", "--state-dir", "state"]));
+    let mut child = temp
+        .command(&["plugin", "disable", "fixture", "--state-dir", "state"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let failed = failure(child.wait_with_output().unwrap(), 1);
+    assert_eq!(failed["error"]["name"], "OutputError");
+    assert_eq!(failed["effect"], "replaced");
+    let value: Value = serde_json::from_slice(&fs::read(temp.config(false)).unwrap()).unwrap();
+    assert_eq!(value["extensions"][0]["enabled"], false);
+}
+#[test]
+fn real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease() {
+    use sodashitsu_persist::{
+        file::ParentDir,
+        lock::{LockLease, LockOptions},
+        operation::{OperationPool, Outcome},
+    };
+    use std::path::Path;
+    let temp = Temp::new();
+    temp.pack(false, false);
+    success(temp.run(&[
+        "plugin",
+        "install",
+        "input.sodaplugin",
+        "--state-dir",
+        "state",
+    ]));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (ready, entered) = std::sync::mpsc::channel();
+    let (leave, wait) = std::sync::mpsc::channel();
+    let state = temp.0.join("state");
+    struct Release(Option<std::sync::mpsc::Sender<()>>);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            if let Some(send) = self.0.take() {
+                let _ = send.send(());
+            }
+        }
+    }
+    let release = Release(Some(leave));
+    let operation = runtime.block_on(async {
+        OperationPool::new()
+            .start(Duration::from_secs(10), move |ctx| {
+                let parent = ParentDir::open(ctx, &state)?;
+                let lease = LockLease::acquire(
+                    ctx,
+                    &parent,
+                    Path::new("extensions.json"),
+                    LockOptions::default(),
+                )?;
+                ready.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
+                lease.release()
+            })
+            .unwrap()
+    });
+    entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    let timeout = failure(
+        temp.run(&[
+            "plugin",
+            "enable",
+            "fixture",
+            "--state-dir",
+            "state",
+            "--timeout-ms",
+            "1",
+        ]),
+        124,
+    );
+    assert_eq!(timeout["effect"], "none");
+    for (signal, code) in [("-INT", 130), ("-TERM", 143)] {
+        let mut child = OwnedChild(Some(
+            temp.command(&["plugin", "enable", "fixture", "--state-dir", "state"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        ));
+        let pid = child.0.as_ref().unwrap().id();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let caught = fs::read_to_string(format!("/proc/{pid}/status"))
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|line| line.starts_with("SigCgt:"))
+                        .and_then(|line| {
+                            u64::from_str_radix(line.split_whitespace().nth(1)?, 16).ok()
+                        })
+                });
+            if caught.is_some_and(|bits| bits & 0x4002 == 0x4002) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "signal handlers not installed");
+            assert!(child.0.as_mut().unwrap().try_wait().unwrap().is_none());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            Command::new("/bin/kill")
+                .args([signal, &pid.to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let value = failure(child.0.take().unwrap().wait_with_output().unwrap(), code);
+        assert_eq!(value["effect"], "none");
+        assert!(temp.0.join("state/extensions.json.lock").exists());
+    }
+    let value: Value = serde_json::from_slice(&fs::read(temp.config(false)).unwrap()).unwrap();
+    assert_eq!(value["extensions"][0]["enabled"], false);
+    drop(release);
+    match runtime.block_on(operation.wait()) {
+        Outcome::Finished(Ok(())) => {}
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(!temp.0.join("state/extensions.json.lock").exists());
+}
+#[test]
 fn real_signals_during_accepted_install_and_deadline_preserve_placement_information() {
     let temp = Temp::new();
     temp.pack(false, true);

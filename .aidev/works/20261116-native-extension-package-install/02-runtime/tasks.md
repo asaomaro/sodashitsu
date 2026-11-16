@@ -17,7 +17,7 @@
   依存: なし
   AC: AC3, AC4, AC5, AC6, AC7
   検証: 有効化の全検証とcommit内再検査、無効化の破損非依存、bindingに対応する削除とcode/data保持、現在id/scope/CAS/manual競合、実IO取消/期限/commit/cleanup、重要taskcheck。
-- [ ] T2: 明示scopeの管理CLIと手順を接続する
+- [x] T2: 明示scopeの管理CLIと手順を接続する
   対象: 親research A7、sodactl/plugin.rs/main.rs、plugin_managed実CLI tests、docs/extension-packages.md、scripts/smoke_package_format.py
   依存: T1
   AC: AC3, AC4, AC6, AC7

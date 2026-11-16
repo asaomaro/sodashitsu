@@ -17,3 +17,17 @@ typed ManagedIdは現在registrationの共通identifier規則を使い、無効i
 CLI管理操作・実server adapter・実grant結合/全体smokeはまだ未受入。
 
 復元後、package全59件＋host registration14/PackageRef4の77 uniqueが通過。all-target/all-features clippyとfmtも通過。T1 taskcheck R1は指摘0。新規core APIから承認台帳へ書く経路はなく、project有効化は現在の画面承認を代行しない。
+
+## T2 開発中の検証
+CLI enable/disable/removeを明示id/scopeへ接続。typed ManagedIdのparseは受付前、OS signal setupはStore.change前、以後の取消/期限/実commit待ちは既存observe_withを利用する。stdout損失でもphysical登録effectを保つ。Docsと既存package smokeのPython driverにも管理操作を追加した。
+
+Sodactl全34 unique（既存29+新規管理CLI5）が通過。新規はRust/Node×user/project操作、no-op/effect、破損停止/削除とdata保持、無効id/scope/通常登録保護、stdout切断、実LockLeaseを別workerで保持した状態の1ms deadlineと実SIGINT/SIGTERMを確認した。signal判定にはchild自身の/proc SigCgtを使い、leaseにより公開完了との競争を避けている。clippy/fmtも通過。
+
+2負対照（action dispatch入替/新管理分岐のOS signal setup除去）は実cargo rebuildで指定testのFAILEDを確認した。raw `t2-negative-*.txt`、source exact復元SHA256 `90111af407acfacf662eea92959e5df9b3fea504b573172142239327a59cf3c4`、復元後全34件を再buildして通過。負対照helper初版は同形signal blockが3つあることを検出し、2件目の変更前に停止した。その後Command::Change内の位置に限定して再実施し、誤った分岐の変更や件数加算はしていない。
+
+release CLIと実Rust SDK observer/完全Node SDK filesを使う独立Python検査も両scopeで通過。codeを起動せず、disabled install/update・enable/noop・header欠落後のdisable/remove・data保持を確認した。
+
+```text
+native: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+javascript: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+```

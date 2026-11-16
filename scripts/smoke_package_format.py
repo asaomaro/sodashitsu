@@ -109,10 +109,26 @@ with tempfile.TemporaryDirectory(prefix="soda-package-format-") as directory:
             updated = invoke(["install", str(output), flag, str(scope_root)])
             assert updated["updated"] is True and updated["enabled"] is False
             assert updated["install_id"] != installed["install_id"] and folder.is_dir()
+            enabled = invoke(["enable", manifest["id"], flag, str(scope_root)])
+            assert enabled["status"] == "enabled" and enabled["enabled"] is True
+            assert enabled["effect"] == "replaced"
+            enabled_again = invoke(["enable", manifest["id"], flag, str(scope_root)])
+            assert enabled_again["changed"] is False and enabled_again["effect"] == "none"
+            new_folder = base / "packages" / updated["install_id"]
+            (new_folder / "package.header").unlink()
+            (new_folder / "payload/USER-DATA").write_bytes(b"keep user data")
+            assert invoke(["enable", manifest["id"], flag, str(scope_root)], 1)["effect"] == "none"
+            disabled = invoke(["disable", manifest["id"], flag, str(scope_root)])
+            assert disabled["status"] == "disabled" and disabled["enabled"] is False
+            removed = invoke(["remove", manifest["id"], flag, str(scope_root)])
+            assert removed["status"] == "removed" and removed["enabled"] is None
+            assert invoke(["list", flag, str(scope_root)])["packages"] == []
+            assert (new_folder / "payload/USER-DATA").read_bytes() == b"keep user data"
+            assert folder.is_dir() and new_folder.is_dir()
         altered = bytearray(encoded)
         altered[-1] ^= 1
         output.write_bytes(altered)
         assert invoke(["inspect", str(output)], 2)["error"]["kind"] == "Integrity"
         assert not (root / "extensions.json").exists()
         assert not (root / "EXECUTED").exists()
-        print(kind + ": actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed")
+        print(kind + ": actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed")

@@ -33,6 +33,11 @@ enum Command {
     List {
         location: ConfigLocation,
     },
+    Change {
+        id: managed::ManagedId,
+        action: managed::Action,
+        location: ConfigLocation,
+    },
 }
 struct Options {
     command: Command,
@@ -189,7 +194,12 @@ fn absolute(value: &OsString) -> Result<PathBuf, Reply> {
 }
 fn parse(args: &[OsString]) -> Result<Options, Reply> {
     if args.first().is_some_and(|a| a == "plugin")
-        && args.get(1).is_some_and(|a| a == "install" || a == "list")
+        && args.get(1).is_some_and(|a| {
+            matches!(
+                a.to_str(),
+                Some("install" | "list" | "enable" | "disable" | "remove")
+            )
+        })
     {
         return parse_management(args);
     }
@@ -241,12 +251,27 @@ fn parse_management(args: &[OsString]) -> Result<Options, Reply> {
         return Err(Reply::input());
     }
     let install = args[1] == "install";
+    let action = match args[1].to_str() {
+        Some("enable") => Some(managed::Action::Enable),
+        Some("disable") => Some(managed::Action::Disable),
+        Some("remove") => Some(managed::Action::Remove),
+        _ => None,
+    };
     let input = if install {
         Some(absolute(args.get(2).ok_or_else(Reply::input)?)?)
     } else {
         None
     };
-    let mut index = if install { 3 } else { 2 };
+    let id = if action.is_some() {
+        let value = args
+            .get(2)
+            .and_then(|value| value.to_str())
+            .ok_or_else(Reply::input)?;
+        Some(managed::ManagedId::parse(value).map_err(|_| Reply::input())?)
+    } else {
+        None
+    };
+    let mut index = if install || action.is_some() { 3 } else { 2 };
     let mut location = None;
     let mut timeout = None;
     while index < args.len() {
@@ -277,7 +302,15 @@ fn parse_management(args: &[OsString]) -> Result<Options, Reply> {
     let location = location.ok_or_else(Reply::input)?;
     let command = match input {
         Some(input) => Command::Install { input, location },
-        None => Command::List { location },
+        None => match (id, action) {
+            (Some(id), Some(action)) => Command::Change {
+                id,
+                action,
+                location,
+            },
+            (None, None) => Command::List { location },
+            _ => return Err(Reply::input()),
+        },
     };
     Ok(Options {
         command,
@@ -443,6 +476,38 @@ async fn execute(options: Options) -> Reply {
                     let mut value =
                         serde_json::to_value(report).expect("package list serialization");
                     value["status"] = json!("listed");
+                    value
+                },
+                Reply::management,
+            )
+            .await
+        }
+        Command::Change {
+            id,
+            action,
+            location,
+        } => {
+            let signal = match signals() {
+                Ok(signal) => signal,
+                Err(reply) => return reply,
+            };
+            let store = managed::Store::with_timeout(pool, options.timeout);
+            let operation = match store.change(location, id, action) {
+                Ok(operation) => operation,
+                Err(error) => return Reply::persistence(error, none()),
+            };
+            observe_with(
+                operation,
+                signal,
+                |report| {
+                    let status = match report.action {
+                        managed::Action::Enable => "enabled",
+                        managed::Action::Disable => "disabled",
+                        managed::Action::Remove => "removed",
+                    };
+                    let mut value =
+                        serde_json::to_value(report).expect("package change serialization");
+                    value["status"] = json!(status);
                     value
                 },
                 Reply::management,

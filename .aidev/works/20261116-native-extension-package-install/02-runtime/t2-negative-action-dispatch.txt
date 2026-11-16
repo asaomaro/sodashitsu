@@ -1,0 +1,24 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.84s
+     Running tests/plugin_managed.rs (target/debug/build/sodactl/28b72079e87ca5bb/out/plugin_managed-28b72079e87ca5bb)
+
+running 1 test
+test actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration ... FAILED
+
+failures:
+
+---- actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration stdout ----
+
+thread 'actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration' (985862) panicked at crates/sodactl/tests/plugin_managed.rs:333:13:
+assertion `left == right` failed
+  left: String("enabled")
+ right: "disabled"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_managed`
