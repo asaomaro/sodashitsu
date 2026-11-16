@@ -10,3 +10,6 @@
 - architecture R1: node_sdk_architecture_doccheck、CHECK: ok / FINDINGS: 0。モジュール/図/owner表、Promise移譲・callback/timer・generic closeとstdio解除の内部一貫性を点検。
 
 - tasks R1: node_sdk_tasks_doccheck、CHECK: ok / FINDINGS: 0。5task/依存/8AC、T5の正式工程消化と点検/commit方針を独立確認。coverage strict8/8 gap0。
+
+## タスク点検ログ
+- T1 R1: node_sdk_codec_taskcheck別context、CHECK: ok / FINDINGS: 0。現在codec/framer/厳密標準JSON・値/制限/非実行hook・native producer往復を正確性/規約で点検。

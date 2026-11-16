@@ -1,0 +1,20 @@
+✔ standard values preserve Unicode, keys, i64/u64 and finite float bits (4.112644ms)
+✔ duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics (2.601436ms)
+✔ outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps (1.151381ms)
+✔ depth and node budgets stop before parsing invalid large tails (149.679088ms)
+✔ directional exact byte budgets stay separate (260.372055ms)
+✔ current hello is strict immutable metadata with user and project scope (3.149466ms)
+✔ requests use fresh SDK UUIDs and replies preserve absent and explicit null (6.54306ms)
+✔ current event shapes reject malformed data instead of treating it as a reply (0.62584ms)
+✔ framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF (1.193673ms)
+✔ framing accepts its exact line limit and releases storage on overrun (39.992271ms)
+✔ actual native parser and reply producer preserve Node values and SDK correlation IDs (18.482115ms)
+✔ native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply (535.642884ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 630.500456

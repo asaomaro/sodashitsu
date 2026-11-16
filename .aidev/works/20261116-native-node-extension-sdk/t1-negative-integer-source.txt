@@ -1,0 +1,45 @@
+✖ standard values preserve Unicode, keys, i64/u64 and finite float bits (2.873384ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 55.374356
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/codec.test.mjs:11:1
+✖ standard values preserve Unicode, keys, i64/u64 and finite float bits (2.873384ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      '$serde_json::private::RawValue': '{}',
+      ['__proto__']: {
+        x: 7
+      },
+      large: [
+  +     18446744073709552000,
+  +     -9223372036854776000,
+  -     18446744073709551615n,
+  -     -9223372036854775808n,
+        -0
+      ],
+      text: '日本語😀\n\r\t\x00"\\',
+      values: [
+        0.5544344855730212,
+  
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/codec.test.mjs:14:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { ['__proto__']: { x: 7 }, '$serde_json::private::RawValue': '{}', text: '日本語😀\n\r\t\x00"\\', values: [ 0.5544344855730212, 1.7976931348623157e+308, 5e-324 ], large: [ 18446744073709552000, -9223372036854776000, -0 ] },
+    expected: { ['__proto__']: { x: 7 }, '$serde_json::private::RawValue': '{}', text: '日本語😀\n\r\t\x00"\\', values: [ 0.5544344855730212, 1.7976931348623157e+308, 5e-324 ], large: [ 18446744073709551615n, -9223372036854775808n, -0 ] },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

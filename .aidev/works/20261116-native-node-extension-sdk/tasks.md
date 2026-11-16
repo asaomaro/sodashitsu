@@ -10,7 +10,7 @@
 T1–T3はprotocol/状態/所有の重要taskcheck。T4の実例/tests/docs/configはcrossへ集約、product重要修正が出れば該当taskを再点検。全coding後のcross/fresh finalを省かず、修正は一保護actual build負対照→元bytes/SHA厳密復元→正対照/再点検。負対照中は他edit/build/reviewerを重ねない。Node24/26で実行し、実stdio/OS pipe・native現在producer・realserver/WSgrantとRust SDK併存を検証。外部committed worktree/別targetの全20smokeと関連scoped試験を正式testへ。source不変のUI unitや全体testを理由なく二重実行しない。
 
 ## チェックリスト
-- [ ] T1: Node packageとstrict JSON/current wire/framerを実装する
+- [x] T1: Node packageとstrict JSON/current wire/framerを実装する
   対象: research A1/A2/A4/A6、architecture error/json/wire、新packages/extension-sdk/package.json・src/error.mjs/json.mjs/wire.mjs/index.mjs・index.d.tsの実装済型部分、tests/codec.test.mjs、crates/extension-host/examples/node_sdk_codec.rs（新規）とCargo.tomlのexample登録
   依存: なし
   AC: AC1, AC2, AC5, AC7

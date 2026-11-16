@@ -1,0 +1,2 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.39s

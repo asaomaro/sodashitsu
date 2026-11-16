@@ -85,3 +85,7 @@ required-features = ["registration"]
 [[example]]
 name = "trust_smoke"
 required-features = ["trust"]
+
+[[example]]
+name = "node_sdk_codec"
+required-features = ["json"]

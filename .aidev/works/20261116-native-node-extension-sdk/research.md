@@ -48,3 +48,6 @@ stdio解除をOS FD closeと混同しない。普通のowned streamsを破棄し
 
 ## design中の追加実probe
 Node24/26とも実stdout pipeへ2MiBをwriteするとfalse/queued2097152でcallback未完了の間にも20ms timerが進み、host側read再開後にcallback/process終了した（probe-backpressure.py / probe-backpressure-result.txt）。Linux pipeでread/期限と遅いwriteを独立に進める実現性の確認で、SDKの実装/正式性能受入ではない。
+
+## coding中の一次補足
+JSON encodeで任意hookを呼ばないため、rootが[Node24.22.2 util.types.isProxy原典](https://raw.githubusercontent.com/nodejs/node/v24.22.2/doc/api/util.md)を追加直読。Proxy/revoked Proxyをprototype/own key照合より前に拒否できる。getter/toJSON/Proxy trapの起動回数0をNode24/26で検証し、Proxy guardを除く単一変異ではactual fresh import試験が失敗した。A4に無かった追加API照合としてunplanned lookup1を記録する。
