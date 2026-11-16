@@ -375,3 +375,54 @@ failures:
 
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 106 filtered out; finished in 2.02s
 ```
+
+## 正式test工程: 本子の受入範囲
+この子は親のACを単独service/現実のIO・transport接点まで確認する。親のチェックボックスは更新せず、renderer/served Vue/full SDK結合の受入を代弁しない。
+
+| AC | 本子で確認した範囲 | 証拠 / 親へ残す範囲 |
+|---|---|---|
+| AC1 | current set/list/close/features/sendとlimits・metadata/本文の対応 | T2〜T6、最終server156/host46。実Rust/Node作者→frame/Vueの全結合は親 |
+| AC2 | 実Authority/期待Workspace/現在Source/Model owner/Target/grantの同期guardと越権拒否 | T1/T2の実scope・T3〜T6/crossのview/HTTP/WS。project全結合も親で確認 |
+| AC3 | backend二条件/既定false/現在Preferences保存復元・strict拒否/実解除 | T4/T5/T6の実IOとprivate actual server。非script無害化/隔離frame/browser制限は03/04 |
+| AC5 | TTL/owner/pane/scope/policy/接続・subscription世代、accepted IO/取消/late commit/cleanup/panicとactual Drop | T1〜T6/cross。結果に実effect/cleanupを保持、mutation replayなし |
+| AC6 | run/face/count/bytes/rate/depth/queue/ACK/body/journal/waitの有限化と非本文診断 | typed core継承＋各task負対照、current実Reader/Sink/lease。作者JSのOS hard CPU/heapは保証しない |
+| AC7 | 202 unique（current server156＋不変更host46）/minimal/static/各taskcheck/cross/負対照 | committed外部smokeとfresh finalをこの工程後半で記録。SDK+実browser/他OS/正式資源は未受入 |
+
+## 失敗の証跡（正式test工程）
+この正式testラウンドでは失敗が発生していない。coding/taskcheck/cross中の実失敗は上のraw出力と独立指摘履歴に保存し、greenへ書き換えない。
+
+## 未検証の穴（skip / 環境不足）
+- 親の03-renderer/04-uiが所有する固定page/CSP/MessageChannel/Marked→DOMPurify/作者script/navigation/focus/キー・paste/IME/配置と、実served Vue全操作は未実装・未受入。
+- 本子のHTTP logical lease fixtureは実認証/Clientsであり、実WSプロトコルはT6の別fixtureで確認した。実Rust/Node SDK作者からこれらの新serviceを呼ぶ全結合とframe受信/操作は親で閉じる。
+- CLI display/pane.sock/TUIと高度配置/float/D&D、artifact/app/task/desktop/media routingは親native T7/T8/T9/T10/T13へ残る。
+- Linux隔離state/実Native子/loopbackで確認。他OS実機、正式PSS/RSS/Private Bytes/CPU/latency/配布・通常更新はnative T11であり、今回受入済みとしない。
+- 恒久smokeの新display入口は、固定asset/served Vueが揃う04/親の結合段階で追加する（親tasksの凍結境界）。本子はcommitted独立targetの現在HTTP/WS実serverとcontrollerを3入口で起動確認し、既存21本のconfigを恒久的に減らさない。
+
+## 起動確認（smoke）
+- committed外部worktree `e82c53766d0ddc4d7c6adb090a488f6e81a52c80`、独立targetで3入口 **GO**。releaseでdisplay service/実HTTP-WS 58件、既存runtime/PTY 16件と実Rust/Node controller起動を確認。既存202 uniqueに重複加算しない。
+- `external-smoke-env.json`: external clean=true、configは21入口の元bytesへexact復元（SHA256 `169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c`）。aidev smokeの記録は親workへ刻まれた。全21入口を今回再実行したとは扱わない。
+
+```text
+smoke: 20261116-native-extension-display/02-runtime
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-extension-display に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --features test-support --lib runtime::displays -- --test-threads=4
+
+running 58 tests
+..........................................................
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 49 filtered out; finished in 21.47s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --features test-support --test runtime --test terminal_stream -- --test-threads=4
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.60s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+smoke: pass (exit 0, 3 本)
+```

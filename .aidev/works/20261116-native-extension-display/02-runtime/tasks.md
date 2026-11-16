@@ -44,7 +44,7 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: T5
   AC: AC1, AC2, AC3, AC5, AC6, AC7
   検証: 実WSlease/grantでdisplay_subscribe/frame/ackを処理、ready登録は本文取得/channel準備後の契約、current metadata/data_jsonを実ACK窓へ配送。3s未ACK→1013/全view回収、stale subscription/版/policy/sourceの失効、接続/認証失効とserver終了のbody/view/worker/lease所有。既存PTY global1ACK/64pane/resize2latest/選択所有を保ち、placeholder assetや偽rendererを配信しない。
-- [ ] T7: runtime consumerの正式検証/cross/fresh finalと引継ぎを完了する
+- [x] T7: runtime consumerの正式検証/cross/fresh finalと引継ぎを完了する
   対象: 子test-result/review/walkthroughとT1〜T6のscoped/static/負対照/committed外部smoke、親進捗
   依存: T1, T2, T3, T4, T5, T6
   AC: AC1, AC2, AC3, AC5, AC6, AC7

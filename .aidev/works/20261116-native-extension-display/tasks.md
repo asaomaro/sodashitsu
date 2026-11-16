@@ -27,7 +27,7 @@ capable subscriptionとprepared frameを区別し、id/version/subscriptionを�
   依存: なし
   AC: AC1, AC2, AC5, AC6, AC7
   検証: 子のpure/単独host契約・重要taskcheck/cross/fresh final。実server/画面は未結合として渡す。
-- [ ] T2: 実runtime/保存/transport consumerを子reviewまで完了する
+- [x] T2: 実runtime/保存/transport consumerを子reviewまで完了する
   対象: research A2〜A5、architecture「server ownership」、02-runtime
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7

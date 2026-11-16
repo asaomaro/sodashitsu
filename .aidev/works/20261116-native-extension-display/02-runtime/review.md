@@ -22,3 +22,10 @@ display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FIN
 - [must][conv:-] body.rs:80 / screen.rs:64 / view_api.rs:129 cross R1: Bodyが受付時subscriptionを保持せず、同pane置換または解除→再登録後に新subscriptionで再認可され旧readが継続。対応: 実bodyのbefore-fix指定FAILEDを先に採取し、current guard内のsubscription一致を追加、actual Dropまでpermit保持は維持する。
 
 - cross R1/R2 / display_runtime_cross: R1 CHECK: findings/FINDINGS: 1、R2 CHECK: ok/FINDINGS: 0。両CLI reportを修正前/読取直後に記録。旧bodyの購読再結合を受付UUID fenceで修正し、before-fix/一箇所負対照/156 current server+46 unchanged host/staticを保存。T4上限後の実結果保管と現在ticket/journal/終了所有も横断点検済み。
+
+## 正式ラウンド 1
+fresh context `display_runtime_final` が07e966f→e82c537の本子product差分と現在docsを全体点検。CHECK: ok / FINDINGS: 0。要件/価値/正確性/規約/保守性の5観点とslice境界、既修正の即時・期限後panic/実result保持/body購読fence、終了所有を確認した。外部一次資料照合や実装変更は委譲していない。
+
+既知のtaskcheck must2とcross must1は前工程で修正し、生のbefore-fix/負対照と再点検を残した。これらを正式review指摘数へ二重加算しない。正式review累計はmust0/should0/nit0。
+
+責務/依存/保存・権限・transportを横断する大きい差分なので、確定codeに対するwalkthrough.mdを作成した。未実装renderer/Vue/実SDK全結合は03/04/親へ残し、ここで全体ACを受入済みとしない。
