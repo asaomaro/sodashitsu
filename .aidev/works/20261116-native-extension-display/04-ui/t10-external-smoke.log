@@ -1,0 +1,15 @@
+smoke: 20261116-native-extension-display/04-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-extension-display に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm typecheck
+$ vue-tsc --noEmit
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm exec playwright test browser.spec.ts --grep 'hidden status HTTP read aborts'
+
+Running 1 test using 1 worker
+
+(node:3178928) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:364:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+  1 passed (3.8s)
+smoke: pass (exit 0, 2 本)

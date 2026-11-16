@@ -1,0 +1,12 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "a65dff33286bac04876a41f3cea92d74a2a505f2",
+  "config_original_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "current Client slow receiver retirement regression; real native server and PTY; single scoped browser, not full SDK display integration",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "external_clean_after": true
+}

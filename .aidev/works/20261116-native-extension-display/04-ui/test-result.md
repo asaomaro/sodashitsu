@@ -43,3 +43,31 @@ smoke: pass (exit 0, 2 本)
 ## 未検証の穴（skip / 環境不足）
 - 実SDK/native grants/served Vue全結合3件、全22smoke、全browser: 親T5が実行する凍結済み結合検証。子は意図的に全結合を受入しない。
 - 他OS/正式PSS・CPU・latency/高度配置/CLI・TUI/残りのnative移植: 上位native workで未完了。任意scriptのhard CPU/heap sandboxを保証しない。
+
+## 親統合からの差し戻し / T10再検証
+親初回の実browser100件は98pass/2fail。該当するblocked PTY回収の生出力は親test-result.mdとexternal-full-smoke.logに保存、親test sent_back→04 review/test/codingを逆順unapproveし修正した。
+
+新4単独回帰は変更前全FAILED（t10-before-fix.log）。display送信tail解放guardだけを旧動作へ戻す負対照も4FAILED（t10-negative.log）、元source SHA/bytes完全復元（t10-negative-restoration.json）。全体Promiseに段階を加える初案では既存state通知順1件FAILED（t10-positive.log）したため、非displayの旧継続順を維持して修正し関連78件成功（t10-positive-restored-order.log）。
+
+最終Client差分で全単体260passed/0failed/0skip（t10-full-unit.log）、typecheck含むVue build/native release build成功、既存実browser2回帰とも成功（t10-browser.log）。既成功UI28/SDK+例75と合わせ、この子の再受入は固有365件（260+28+75+修正した親由来2）。先の359件に再実行分を重複加算しない。displayの5秒timeout/epoch/同期receipt apply、全体32保留/80ms送信を維持した。
+
+再開後のsmoke結果はt10-external-smoke.log/env.json。親の恒久22入口の統合受入は引き続き保留（不変更の既成功16入口を再利用し、web以後6入口を新committed製品で再検証）。
+
+### T10 committed外部起動確認 raw
+```text
+smoke: 20261116-native-extension-display/04-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-extension-display に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm typecheck
+$ vue-tsc --noEmit
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm exec playwright test browser.spec.ts --grep 'hidden status HTTP read aborts'
+
+Running 1 test using 1 worker
+
+(node:3178928) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:364:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+  1 passed (3.8s)
+smoke: pass (exit 0, 2 本)
+```

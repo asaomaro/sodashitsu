@@ -62,7 +62,7 @@ T1〜T7と追加修正T9はprotocol/state/所有/focus/公開入口を変更す�
   依存: T2, T3, T9
   AC: AC4, AC5, AC6, AC7, AC-I5
   検証: 同じ80ms送信ペースと全体32queued/inflight上限・実reply同期apply・epoch fenceを保ち、display_subscribe/display_frameだけは送信済み後の応答を次control送信の条件にしない。実未応答displayの後でもpane_unsubscribeを送る単独回帰/変更前FAILED/一箇所negative/exact復元、実browser2件とSDK3件を含む全browserを再検証。重要taskcheck/local commit、最終独立修正再reviewを行う。
-- [ ] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
+- [x] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
   対象: T1〜T7、test-result/review/walkthrough、committed外部worktree/scoped smoke、親進捗
   依存: T1, T2, T3, T4, T5, T6, T7, T9, T10
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
