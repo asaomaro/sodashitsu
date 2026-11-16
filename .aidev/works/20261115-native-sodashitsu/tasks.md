@@ -91,3 +91,5 @@ T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client�
 T6同時表示補足: native-web-multipaneでf20c43d/61d7542/24998fd/b76cc7aと3b82f90/b400c18をlocal commit。64購読・個別model/ACK/input/resize、nested layout/ratio/zoomと生存widget所有を実装。182unique、committed専用target外部17smoke（browser27）、fresh final R2ゼロ。画像・フォーム・display・全設定等はT13に未完了として残る。
 
 T7パッケージ管理consumer補足: 02-runtime（501103f/1d954e6/8da9f1a）の管理CLIと実server verifierも完了。native-extension-package-install家族は実Rust/Node/current WS grantの親結合2件・served Vue58・独立targetのcommitted外部69ec893全21smoke GO・fresh final R1指摘0件で受入。証拠は同work/test-result.md。業務service routingとT7以降の残機能は未完了のまま継続する。
+
+T7表示service進行: T7表示serviceは20261116-native-extension-displayでfull/autonomousの要件・事前調査・設計・構造/親tasksを確定した。同期scope/弱いlink・actual grant・固定opaque frameと本文分離/ACK・現在設定の所有を設計し、4子の01-coreから実装する。まだ製品実装・結合受入は未完了。

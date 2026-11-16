@@ -19,3 +19,5 @@
 実装順はVue基盤T6 → 拡張/サービスT7/T8 → CLI/TUI/desktop/media T9/T10 → 残Vue/全体UI T13 → OS/性能/統合T11/T12。基盤が完了しても製品全機能の移植完了とは扱わない。未完了scopeは削減していない。
 
 パッケージ管理consumer補足: 02-runtime（501103f/1d954e6/8da9f1a）の管理CLIと実server verifierも完了。native-extension-package-install家族は実Rust/Node/current WS grantの親結合2件・served Vue58・独立targetのcommitted外部69ec893全21smoke GO・fresh final R1指摘0件で受入。証拠は同work/test-result.md。業務service routingとT7以降の残機能は未完了のまま継続する。
+
+表示service進行: T7表示serviceは20261116-native-extension-displayでfull/autonomousの要件・事前調査・設計・構造/親tasksを確定した。同期scope/弱いlink・actual grant・固定opaque frameと本文分離/ACK・現在設定の所有を設計し、4子の01-coreから実装する。まだ製品実装・結合受入は未完了。

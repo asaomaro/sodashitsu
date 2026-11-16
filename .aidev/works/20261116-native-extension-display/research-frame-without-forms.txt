@@ -1,0 +1,11 @@
+$ node /tmp/native-display-frame-probe.cjs
+console Connecting to 'http://127.0.0.1:45249/secret' violates the following Content Security Policy directive: "default-src 'none'". Note that 'connect-src' was not explicitly set, so 'default-src' is used as a fallback. The action has been blocked.
+console Fetch API cannot load http://127.0.0.1:45249/secret. Refused to connect because it violates the document's Content Security Policy.
+before submit [{"type":"ready","blocked":true,"origin":"null","fragment":"#nonce"},{"type":"fetch","blocked":true}]
+console Blocked form submission to '' because the form's frame is sandboxed and the 'allow-forms' permission is not set.
+after submit [{"type":"ready","blocked":true,"origin":"null","fragment":"#nonce"},{"type":"fetch","blocked":true}]
+page.waitForFunction: Timeout 5000ms exceeded.
+    at /tmp/native-display-frame-probe.cjs:7:721 {
+  log: [],
+  name: 'TimeoutError'
+}

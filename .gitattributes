@@ -182,3 +182,5 @@ web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
 .aidev/works/20261116-native-extension-package-install/01-install/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261116-native-extension-package-install/02-runtime/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 .aidev/works/20261116-native-extension-package-install/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261116-native-extension-display/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261116-native-extension-display/01-core/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
