@@ -5,7 +5,8 @@ use serde::{
 };
 use serde_json::{Map, Number, Value};
 use std::{fmt, io::Write};
-pub const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+pub const DEFAULT_INPUT_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DEPTH: usize = 64;
 pub const MAX_NODES: usize = 65_536;
@@ -19,7 +20,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            input_bytes: MAX_INPUT_BYTES,
+            input_bytes: DEFAULT_INPUT_BYTES,
             output_bytes: MAX_OUTPUT_BYTES,
             max_depth: 48,
             max_nodes: MAX_NODES,

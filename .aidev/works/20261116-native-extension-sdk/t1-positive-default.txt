@@ -1,0 +1,18 @@
+warning: unused workspace dependency `sodashitsu-extension-sdk`
+  --> Cargo.toml:18:1
+   |
+18 | sodashitsu-extension-sdk = { path = "crates/extension-sdk" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-extension-sdk`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running tests/native_json.rs (target/debug/build/sodashitsu-protocol/7757399c9fc086fe/out/native_json-7757399c9fc086fe)
+
+running 1 test
+test input_and_output_exact_and_over_budgets ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.44s
+

@@ -11,7 +11,7 @@ T1–T3はprotocol/状態/所有/OS IOの重要taskでtaskcheck。T4は実例/�
 codec変更はprotocol unit/現在consumer静的検証を一度。各task scoped unit/実IO/peer、正式testはcommitted外部独立targetでSDKの新smokeと関連現在consumerを検証。既存Node runtimeは実peerで確認。検証範囲/skipを明記し、全体suiteを理由なく二重実行しない。OS/正式性能の未受入はnative親へ。
 
 ## チェックリスト
-- [ ] T1: sharedJSONの方向別上限とSDK wire/framerを実装する
+- [x] T1: sharedJSONの方向別上限とSDK wire/framerを実装する
   対象: research A1/A2/A3/A4/A5、design「wireとcodec」、architecture protocol/lib/codec、crates/protocol/src/json.rs/tests/native_json.rs、Cargo workspace/lock、新crates/extension-sdkのCargo/lib/codecとunit
   依存: なし
   AC: AC1, AC2, AC5, AC7

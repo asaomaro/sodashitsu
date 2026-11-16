@@ -1,7 +1,8 @@
 #![cfg(feature = "json")]
 use serde_json::{Value, json};
 use sodashitsu_protocol::json::{
-    self as native, Error, Limits, MAX_DEPTH, MAX_INPUT_BYTES, MAX_NODES, MAX_OUTPUT_BYTES,
+    self as native, DEFAULT_INPUT_BYTES, Error, Limits, MAX_DEPTH, MAX_INPUT_BYTES, MAX_NODES,
+    MAX_OUTPUT_BYTES,
 };
 #[test]
 fn standard_values_unicode_escape_keys_and_integer_boundaries_roundtrip() {
@@ -150,7 +151,7 @@ fn hard_node_limit_stops_before_a_large_tail_is_parsed() {
 }
 #[test]
 fn input_and_output_exact_and_over_budgets() {
-    let mut input = vec![b' '; MAX_INPUT_BYTES];
+    let mut input = vec![b' '; DEFAULT_INPUT_BYTES];
     input[0] = b'0';
     assert_eq!(native::parse(&input, Limits::default()).unwrap(), 0);
     input.push(b' ');
@@ -158,6 +159,15 @@ fn input_and_output_exact_and_over_budgets() {
         native::parse(&input, Limits::default()),
         Err(Error::InputLimit)
     );
+    let explicit = Limits {
+        input_bytes: MAX_INPUT_BYTES,
+        ..Limits::default()
+    };
+    assert_eq!(native::parse(&input, explicit).unwrap(), 0);
+    input.resize(MAX_INPUT_BYTES, b' ');
+    assert_eq!(native::parse(&input, explicit).unwrap(), 0);
+    input.push(b' ');
+    assert_eq!(native::parse(&input, explicit), Err(Error::InputLimit));
     let limits = Limits {
         input_bytes: 2,
         output_bytes: 2,
