@@ -123,6 +123,19 @@ test('actual script frame preserves 64bit data, blocks parent/auth networking/ev
   await frame.getByRole('button', { name: '実行' }).click(); await expect.poll(() => events(page)).toEqual(['ready', { action: 'go', data: { value: 'ok' } }]);
 });
 
+test('static form is reachable from the parent head with Tab and submits with Enter', async ({ page, soda }) => {
+  await prepare(page, soda, 'static');
+  expect(await render(page, '<form data-soda-action="keyboard"><label>入力<input name="text" value=""></label><button>送信</button></form>', 'html')).toBe(true);
+  const field = page.frameLocator('iframe').getByRole('textbox', { name: '入力' });
+  await expect(page.locator('#head')).toBeFocused();
+  for (let i = 0; i < 4; i++) {
+    if (await field.evaluate(element => element.ownerDocument.activeElement === element)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(field).toBeFocused(); await page.keyboard.insertText('keyboard'); await page.keyboard.press('Enter');
+  await expect.poll(() => events(page)).toEqual(['ready', { action: 'keyboard', data: { text: 'keyboard' } }]);
+});
+
 test('actual trusted Escape is captured before author code and returns focus to the live parent head', async ({ page, soda }) => {
   await prepare(page, soda, 'script');
   expect(await render(page, '<input aria-label="作者入力"><script>addEventListener("keydown",event=>{if(event.key==="Escape")soda.action("author_escape");},{capture:true});</script>', 'script-html')).toBe(true);

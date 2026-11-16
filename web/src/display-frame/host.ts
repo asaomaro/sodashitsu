@@ -27,7 +27,7 @@ export class FrameHost {
     frame.title = mode === 'static' ? '拡張の表示' : '拡張のスクリプト表示';
     frame.setAttribute('sandbox', mode === 'static' ? 'allow-scripts allow-forms' : 'allow-scripts');
     frame.setAttribute('allow', "camera 'none'; microphone 'none'; clipboard-read 'none'; clipboard-write 'none'; geolocation 'none'; display-capture 'none'");
-    frame.referrerPolicy = 'no-referrer'; frame.tabIndex = -1;
+    frame.referrerPolicy = 'no-referrer'; frame.tabIndex = mode === 'static' ? 0 : -1;
     frame.addEventListener('load', this.#load);
     this.#window.addEventListener('message', this.#bootstrap);
     container.ownerDocument.addEventListener('visibilitychange', this.#visibility);

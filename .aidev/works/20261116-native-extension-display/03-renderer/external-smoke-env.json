@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "91dc71c5027b63b85cbb98fc26a93ed08bbd0bfc",
+  "config_original_sha256": "169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "entrypoints": 4,
+  "dependency_install": "pnpm install --frozen-lockfile completed; ignored node_modules only",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c",
+  "external_clean_after": true
+}

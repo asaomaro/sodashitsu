@@ -1,0 +1,46 @@
+smoke: 20261116-native-extension-display/03-renderer
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-extension-display に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm build
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 36 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   15.32 kB │ gzip:   4.02 kB
+dist/assets/app.js   512.42 kB │ gzip: 144.78 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 472ms
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::assets::tests
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo build --release --locked --quiet -p sodashitsu-server --bin soda
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm exec playwright test display-frame.spec.ts
+
+Running 10 tests using 1 worker
+
+(node:2141849) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests/display-frame.spec.ts:52:1 › fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry
+[2/10] tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[3/10] tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+[4/10] tests/display-frame.spec.ts:110:1 › actual script frame preserves 64bit data, blocks parent/auth networking/eval, and ignores public-window action forgeries
+[5/10] tests/display-frame.spec.ts:126:1 › actual trusted Escape is captured before author code and returns focus to the live parent head
+[6/10] tests/display-frame.spec.ts:134:1 › second iframe load closes the current realm and rejects old renderer/data observations
+[7/10] tests/display-frame.spec.ts:143:1 › queued old port actions are discarded on close and cannot affect a replacement frame
+[8/10] tests/display-frame.spec.ts:152:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[9/10] tests/display-frame.spec.ts:158:1 › visible frame ping has one pending ID, exact pong progress, and cleanup on close
+[10/10] tests/display-frame.spec.ts:168:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+  10 passed (34.2s)
+smoke: pass (exit 0, 4 本)

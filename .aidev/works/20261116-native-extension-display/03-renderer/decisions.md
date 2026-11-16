@@ -39,3 +39,9 @@
 - 検証: 実Rust release server/現物固定pageと実MessageChannelのbrowser10件、assets3件、前taskの不変更pure/DOM32件で本子45 unique。型/fmt成功。T4の9保護（親source/origin/nonce、一render/二回load、visible限定、main/static/script HTTP policy）を一つずつ現物rebuildし指定FAILED/raw/exact bytes-SHA復元、全browser10/asset3を復元後成功。T4 delegated taskcheck指摘0。
 - 調査/試験: HTTPの明示routesも更新が必要なことをhttp.rsで再探索したためunplanned_lookupsを更に1件（本子計2）。初期fixtureのMessageChannel tapは非同期bind前に元へ戻して観測できていなかったため、parent fixture lifetimeで保持へ直した（製品へinstrumentationなし）。CSP検証はsubstringではself+unsafe-inline追加を検出できないため、script-src/sandbox directiveの正確集合を検査する。偽bootstrapは本物opaque別window/不正nonce/mode/protocolと同source FIFO probeで、originは限定synthetic入力で独立に確認する。
 - 影響: 実Rust/Node作者→native API/body/ready→Vueの結合は04/親まで未受入。新固定page入口の恒久smokeは04/親の全結合と一緒に追加し、03ではcommitted独立worktreeの固定asset/実browserをscoped smokeで起動する。
+
+## D7: 正式keyboard受入でstaticへのTab不可を検出し、modeごとに初期tabIndexを分ける
+- 背景: 初回cross指摘0と45 unique/91dc71c外部4入口GOの後、正式testでstatic formのTab到達→Enter送信を追加し実FAILEDを捕捉した。script用tabIndex=-1をstaticにも適用していた。test-result/rawを先に保存し、test sent_back→unapprove coding→coding startで差し戻した。
+- 決定: FrameHostの初期tabIndexだけstatic=0/script=-1へ訂正する。scriptの明示engage/overlay/focuscooldownは04のまま。staticは親headから通常Tabでformに入れ、Enterで現在portへstring fieldsを送れる。
+- 検証: actual served static form/新keyboard/script Escapeの3件成功。修正1行だけを外し現物Host fixture再buildで同じkeyboard testのFAILED/raw/exact bytes-SHA復元、再3件成功。T4 round2修正独立点検/cross round2修正再reviewとも指摘0。新testはT5の正式確認範囲で、架空taskを作って点検上限をresetしない。
+- 影響: 正式受入は46 uniqueへ増える。初回外部smoke91dc71cの10browserは新keyboardを含まないので保持し、修正commitを外部で現在sourceから検証してから受入する。Rust/固定frame bundleは不変更。raw出力の末尾空白等は原本保持し、product差分のgit diff --checkは成功。
