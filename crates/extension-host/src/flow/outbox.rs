@@ -100,10 +100,23 @@ impl<M> TaggedOutbox<M> {
         delivery: Delivery,
         metadata: Option<M>,
     ) -> Result<Enqueued, InvalidLine> {
+        self.enqueue_tagged_observed(text, delivery, metadata, drop)
+    }
+    /// Immediately transfers unsent metadata on eviction, replacement or rejection.
+    /// No deferred metadata queue is allocated. Successful ACK is a separate path.
+    pub(crate) fn enqueue_tagged_observed(
+        &mut self,
+        text: String,
+        delivery: Delivery,
+        metadata: Option<M>,
+        mut discarded: impl FnMut(Option<M>),
+    ) -> Result<Enqueued, InvalidLine> {
         if text.as_bytes().contains(&b'\n') {
+            discarded(metadata);
             return Err(InvalidLine);
         }
         if self.stopped {
+            discarded(metadata);
             return Ok(Enqueued::StopRequired);
         }
         let bytes = text.len() + 1;
@@ -116,15 +129,20 @@ impl<M> TaggedOutbox<M> {
             let old_bytes = self.queue[index].bytes();
             if bytes > OUT_QUEUE_BYTES - (self.bytes - old_bytes) {
                 self.drops = self.drops.saturating_add(1);
+                discarded(metadata);
                 return Ok(Enqueued::Dropped);
             }
             self.bytes = self.bytes - old_bytes + bytes;
-            self.queue[index] = Entry {
-                text: text.into_boxed_str(),
-                delivery,
-                dropped: None,
-                _metadata: metadata,
-            };
+            let old = std::mem::replace(
+                &mut self.queue[index],
+                Entry {
+                    text: text.into_boxed_str(),
+                    delivery,
+                    dropped: None,
+                    _metadata: metadata,
+                },
+            );
+            discarded(old._metadata);
             self.report_drops();
             return Ok(Enqueued::Replaced);
         }
@@ -139,13 +157,16 @@ impl<M> TaggedOutbox<M> {
             let old = self.queue.remove(index).unwrap();
             self.bytes -= old.bytes();
             self.drops = self.drops.saturating_add(old.dropped.unwrap_or(1));
+            discarded(old._metadata);
         }
         if !self.fits(bytes) {
             if delivery != Delivery::Required {
                 self.drops = self.drops.saturating_add(1);
+                discarded(metadata);
                 return Ok(Enqueued::Dropped);
             }
             self.stopped = true;
+            discarded(metadata);
             return Ok(Enqueued::StopRequired);
         }
         self.queue.push_back(Entry {
@@ -217,5 +238,61 @@ mod metadata_tests {
         }
         assert_eq!(drops.load(Ordering::Relaxed), 2);
         assert!(q.front_metadata().is_none());
+    }
+
+    #[test]
+    fn observed_replacement_eviction_and_rejection_transfer_exact_metadata_once() {
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let mut q = TaggedOutbox::default();
+        let mut observed = Vec::new();
+        q.enqueue_tagged_observed(
+            "old".into(),
+            Delivery::Panes,
+            Some(Tag(1, dropped.clone())),
+            |tag| {
+                if let Some(tag) = tag {
+                    observed.push(tag.0);
+                }
+            },
+        )
+        .unwrap();
+        q.enqueue_tagged_observed(
+            "new".into(),
+            Delivery::Panes,
+            Some(Tag(2, dropped.clone())),
+            |tag| {
+                if let Some(tag) = tag {
+                    observed.push(tag.0);
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(observed, vec![1]);
+        for _ in 0..OUT_QUEUE_LINES {
+            q.enqueue_tagged_observed("r".into(), Delivery::Required, None, |tag| {
+                if let Some(tag) = tag {
+                    observed.push(tag.0);
+                }
+            })
+            .unwrap();
+        }
+        assert_eq!(observed, vec![1, 2]);
+        assert_eq!(
+            q.enqueue_tagged_observed(
+                "rejected".into(),
+                Delivery::Droppable,
+                Some(Tag(3, dropped.clone())),
+                |tag| {
+                    if let Some(tag) = tag {
+                        observed.push(tag.0);
+                    }
+                }
+            )
+            .unwrap(),
+            Enqueued::Dropped
+        );
+        assert_eq!(observed, vec![1, 2, 3]);
+        assert_eq!(dropped.load(Ordering::Relaxed), 3);
+        assert!(!q.stats().stop_required);
     }
 }

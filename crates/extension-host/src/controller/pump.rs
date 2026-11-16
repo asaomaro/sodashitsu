@@ -289,14 +289,39 @@ enum SendStep {
     Close(String),
     Stop,
 }
-fn stale_reply(outbox: &mut TaggedOutbox<ScopeMeta>, id: &RequestId) -> SendStep {
+// One production entry point for all queue insertions after the initial hello.
+fn enqueue_outgoing(
+    ports: &dyn Ports,
+    context: &RunContext,
+    outbox: &mut TaggedOutbox<ScopeMeta>,
+    text: String,
+    delivery: Delivery,
+    metadata: Option<ScopeMeta>,
+) -> Result<Enqueued, crate::flow::InvalidLine> {
+    outbox.enqueue_tagged_observed(text, delivery, metadata, |metadata| {
+        app_not_sent(ports, context, &metadata);
+    })
+}
+fn stale_reply(
+    ports: &dyn Ports,
+    context: &RunContext,
+    outbox: &mut TaggedOutbox<ScopeMeta>,
+    id: &RequestId,
+) -> SendStep {
     let line = match reply::failure(Some(id), "not_found", "the pane scope changed") {
         Ok(Some(line)) => line,
         _ => return SendStep::Stop,
     };
     outbox.discard_front();
     if matches!(
-        outbox.enqueue(line.into_string(), Delivery::Required),
+        enqueue_outgoing(
+            ports,
+            context,
+            outbox,
+            line.into_string(),
+            Delivery::Required,
+            None
+        ),
         Ok(Enqueued::StopRequired) | Err(_)
     ) {
         SendStep::Stop
@@ -400,7 +425,7 @@ fn send_front(
                 SendStep::Rebuild
             }
             Some(ScopeMeta::PanesReply { id, .. } | ScopeMeta::PaneReply { id, .. }) => {
-                stale_reply(outbox, &id)
+                stale_reply(ports, context, outbox, &id)
             }
             Some(ScopeMeta::Owned {
                 pane, reason: None, ..
@@ -427,17 +452,19 @@ fn send_front(
                     Err(_) => return SendStep::Stop,
                 };
                 outbox.discard_front();
-                if outbox
-                    .enqueue_tagged(
-                        text,
-                        Delivery::Droppable,
-                        Some(ScopeMeta::Owned {
-                            pane: pane.clone(),
-                            target,
-                            reason: Some("out_of_scope".into()),
-                        }),
-                    )
-                    .is_err()
+                if enqueue_outgoing(
+                    ports,
+                    context,
+                    outbox,
+                    text,
+                    Delivery::Droppable,
+                    Some(ScopeMeta::Owned {
+                        pane: pane.clone(),
+                        target,
+                        reason: Some("out_of_scope".into()),
+                    }),
+                )
+                .is_err()
                 {
                     return SendStep::Stop;
                 }
@@ -514,7 +541,10 @@ pub(super) fn attach(
                             let line =
                                 format!("{{\"type\":\"ext.panes\",\"panes\":{}}}", last_panes);
                             if matches!(
-                                outbox.enqueue_tagged(
+                                enqueue_outgoing(
+                                    shared.ports.as_ref(),
+                                    &context,
+                                    &mut outbox,
                                     line,
                                     Delivery::Panes,
                                     Some(ScopeMeta::Panes(revision))
@@ -579,7 +609,14 @@ pub(super) fn attach(
             update_panes |= dirty;
             if let Some(item) = item {
                 if matches!(
-                    outbox.enqueue_tagged(item.text, item.delivery, item.metadata),
+                    enqueue_outgoing(
+                        shared.ports.as_ref(),
+                        &context,
+                        &mut outbox,
+                        item.text,
+                        item.delivery,
+                        item.metadata
+                    ),
                     Ok(Enqueued::StopRequired) | Err(_)
                 ) {
                     shared.fail_run(&run, ExitReason::NotReading);
@@ -647,7 +684,10 @@ pub(super) fn attach(
                     }
                     if let Some(line) = p.line
                         && matches!(
-                            outbox.enqueue_tagged(
+                            enqueue_outgoing(
+                                shared.ports.as_ref(),
+                                &context,
+                                &mut outbox,
                                 line.into_string(),
                                 Delivery::Required,
                                 p.metadata
@@ -1228,6 +1268,7 @@ mod scope_send_tests {
         expected: Mutex<sodashitsu_apps::CallTarget>,
         checks: std::sync::atomic::AtomicUsize,
         drops: std::sync::atomic::AtomicUsize,
+        discarded: Mutex<Vec<(sodashitsu_apps::Id, sodashitsu_apps::CallTarget)>>,
         fabricated: bool,
     }
     impl AppPorts {
@@ -1236,6 +1277,7 @@ mod scope_send_tests {
                 expected: Mutex::new(target),
                 checks: 0.into(),
                 drops: 0.into(),
+                discarded: Mutex::new(Vec::new()),
                 fabricated: false,
             }
         }
@@ -1273,10 +1315,11 @@ mod scope_send_tests {
         fn app_call_not_sent(
             &self,
             _: &RunContext,
-            _: sodashitsu_apps::Id,
-            _: &sodashitsu_apps::CallTarget,
+            id: sodashitsu_apps::Id,
+            target: &sodashitsu_apps::CallTarget,
         ) {
             self.drops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.discarded.lock().unwrap().push((id, target.clone()));
         }
     }
     fn app_target(c: &RunContext) -> sodashitsu_apps::CallTarget {
@@ -1475,5 +1518,87 @@ mod scope_send_tests {
         let mut display = json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":"test","operationId":sodashitsu_display::Id::new().unwrap(),"action":"go","at":"now"});
         display["data"] = json!({"s":"x".repeat(64*1024)});
         assert!(OwnedEvent::from_value(display).is_err());
+    }
+
+    #[test]
+    fn app_evicted_by_required_reply_notifies_exact_unsent_identity() {
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target.clone(), json!({"private":"test"}));
+        let Some(ScopeMeta::AppCall { call_id, .. }) = q.front_metadata().cloned() else {
+            panic!("expected app metadata")
+        };
+        for _ in 0..crate::flow::OUT_QUEUE_LINES {
+            enqueue_outgoing(
+                &ports,
+                &c,
+                &mut q,
+                r#"{"type":"ext.result","ok":true}"#.into(),
+                Delivery::Required,
+                None,
+            )
+            .unwrap();
+        }
+        assert_eq!(*ports.discarded.lock().unwrap(), vec![(call_id, target)]);
+        assert!(!q.stats().stop_required);
+    }
+    #[test]
+    fn app_rejected_by_full_required_queue_notifies_without_stopping_run() {
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = TaggedOutbox::default();
+        for _ in 0..crate::flow::OUT_QUEUE_LINES {
+            enqueue_outgoing(
+                &ports,
+                &c,
+                &mut q,
+                r#"{"type":"ext.result","ok":true}"#.into(),
+                Delivery::Required,
+                None,
+            )
+            .unwrap();
+        }
+        let call = sodashitsu_apps::AppCall::new(
+            sodashitsu_apps::Id::new().unwrap(),
+            sodashitsu_apps::OperationName::parse("op").unwrap(),
+            target.clone(),
+            json!({}),
+        )
+        .unwrap();
+        let id = call.call_id();
+        let item = Item::owned(OwnedEvent::from_app_call(call).unwrap());
+        assert_eq!(
+            enqueue_outgoing(&ports, &c, &mut q, item.text, item.delivery, item.metadata).unwrap(),
+            Enqueued::Dropped
+        );
+        assert_eq!(*ports.discarded.lock().unwrap(), vec![(id, target)]);
+        assert!(!q.stats().stop_required);
+        assert!(c.authority.is_current());
+    }
+
+    #[test]
+    fn sent_app_front_is_not_reported_as_evicted_by_following_traffic() {
+        let (_registry, c) = context();
+        let target = app_target(&c);
+        let ports = AppPorts::new(target.clone());
+        let mut q = app_queue(target, json!({}));
+        assert!(matches!(
+            send_front(&ports, &c, &mut q, |_| Ok(())),
+            SendStep::Sent
+        ));
+        for _ in 0..crate::flow::OUT_QUEUE_LINES {
+            enqueue_outgoing(
+                &ports,
+                &c,
+                &mut q,
+                r#"{"type":"ext.result","ok":true}"#.into(),
+                Delivery::Required,
+                None,
+            )
+            .unwrap();
+        }
+        assert!(ports.discarded.lock().unwrap().is_empty());
     }
 }

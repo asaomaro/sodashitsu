@@ -1,0 +1,23 @@
+{
+  "mutations": [
+    {
+      "guard": "observed-pump-route",
+      "test": "controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity",
+      "exit": 101
+    },
+    {
+      "guard": "evicted-metadata",
+      "test": "controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity",
+      "exit": 101
+    },
+    {
+      "guard": "rejected-metadata",
+      "test": "controller::pump::scope_send_tests::app_rejected_by_full_required_queue_notifies_without_stopping_run",
+      "exit": 101
+    }
+  ],
+  "exact_restored_sha256": {
+    "crates/extension-host/src/controller/pump.rs": "96a0d52c28983768b782f49bc887c6ceab493fd661423417b46eceb8a2b2581d",
+    "crates/extension-host/src/flow/outbox.rs": "2b545ee7a2f4b72ab807c8a5680b0211f89a2a439abd1ff4897f401ae6235253"
+  }
+}

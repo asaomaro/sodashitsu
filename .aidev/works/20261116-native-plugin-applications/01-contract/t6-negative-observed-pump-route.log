@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/e3786a12955d5880/out/sodashitsu_extension_host-e3786a12955d5880)
+
+running 1 test
+test controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity ... FAILED
+
+failures:
+
+---- controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity stdout ----
+
+thread 'controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity' (3463269) panicked at crates/extension-host/src/controller/pump.rs:1542:9:
+assertion `left == right` failed
+  left: []
+ right: [(Id(b6cfa4b9-e34d-43cb-b2c0-e85f5838af48), CallTarget { workspace_id: Id(00000000-0000-4000-8000-000000000001), tab_id: Id(5250246b-cb4d-4459-9c02-a337f21e4eaa), pane_id: Id(00000000-0000-4000-8000-000000000002), instance_id: Id(e3c6c87f-2a8a-44e9-8b17-4a7b15aa45e2), run_id: Id(8f032346-b761-4735-92af-aa27b9c2e62e), registration_version: Id(78b95908-41cd-4a4b-bd62-a27d8bab0e1e), .. })]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::pump::scope_send_tests::app_evicted_by_required_reply_notifies_exact_unsent_identity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

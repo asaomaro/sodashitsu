@@ -11,3 +11,7 @@ plugin_contract_tasks_doccheck: CHECK: ok/FINDINGS: 0。四実装taskと確認ta
 - T3 R1: plugin_admitted_declarations_taskcheck CHECK: ok/FINDINGS: 0。実admit後のkey/digest/main/viewをreadonlyに固定。host lib46＋runtime20＋新3=69unique成功、3フィールド負対照の実process指定FAILED/exact復元。assert失敗は所有processをstop/reap後に伝播。clippy対象lib/new test -Dwarnings、workspace全targetcheck/fmt成功。追加探索0。
 
 - T4 R1: plugin_owned_call_taskcheck CHECK: ok/FINDINGS: 0。typed Display/App metadataと実run/key/Registry pane/defaultStale hook、各試行once/実sendのみ/Full固定target再検査/unsent通知を接続。host lib52/runtime20/admitted3/actual native peer1=76unique、pure24を合わせ子100unique。6guard negatives指定FAILED/exact復元、workspace全targetcheck/clippy lib+newtests -Dwarnings/fmt成功。actual weak-link/processへ64KiB超とu64maxを配送/照合/実reap。初回のtest namespace/mutable queueのcompileエラーはt4-initial-compile.logに保存し訂正。追加探索0。
+
+- cross R1 [must] AppCallもDroppableであり、outbox容量退避/新規Droppedがmetadataを黙って捨てるため未送信通知が無い。T6で全投入経路のmetadata観測とfixed ID通知へ修正する。[conv:-]
+
+- T6 R1: plugin_outbox_reclaim_taskcheck CHECK: ok/FINDINGS: 0。変更前eviction/rejectionの2named FAILED保存、metadata所有即通知/全pump投入/成功ACK区別を修正。3single-policy negatives指定FAILED/exact復元、host56+3+1+20+flow9=89unique/純粋24込み子113、clippy/fmt/全consumer check成功。追加探索はflow anchor不足1（子累計1）。

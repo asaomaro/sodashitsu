@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/e3786a12955d5880/out/sodashitsu_extension_host-e3786a12955d5880)
+
+running 1 test
+test controller::pump::scope_send_tests::app_rejected_by_full_required_queue_notifies_without_stopping_run ... FAILED
+
+failures:
+
+---- controller::pump::scope_send_tests::app_rejected_by_full_required_queue_notifies_without_stopping_run stdout ----
+
+thread 'controller::pump::scope_send_tests::app_rejected_by_full_required_queue_notifies_without_stopping_run' (3454449) panicked at crates/extension-host/src/controller/pump.rs:1575:9:
+assertion `left == right` failed
+  left: []
+ right: [(Id(5817db68-3581-43af-8318-2db22e370a67), CallTarget { workspace_id: Id(00000000-0000-4000-8000-000000000001), tab_id: Id(feab5efc-02d0-4cbc-bb88-ae41660e1403), pane_id: Id(00000000-0000-4000-8000-000000000002), instance_id: Id(d5a3ab3e-6cc9-47c6-bbd5-1c34a3022043), run_id: Id(da8b7d85-1ed4-4c56-8745-ab7313917ba0), registration_version: Id(594c2a90-bad0-4d3b-8553-690b4b341c84), .. })]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::pump::scope_send_tests::app_rejected_by_full_required_queue_notifies_without_stopping_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`
