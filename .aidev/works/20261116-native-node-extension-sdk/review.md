@@ -18,3 +18,12 @@
 
 ## 横断点検
 - cross R1: node_sdk_cross別context、CHECK: ok / FINDINGS: 0。codec→Session→stdio→型/実例→実server→恒久smoke/docsのタスク間不変条件を点検。
+
+## 主実装者の全体照合
+- 要件/価値: AC1–8 coverage strict8/8 gap0。作者がhello/UUID/stream protocolを手書きせず現在のNode拡張を実装でき、Rust SDKと実serverで同時管理できる。package/services/全機能移行を済んだことにはしない。
+- 正確性: primary Node24/26原典と実probeはrootが直読、native producer/実IO/実serverで値・有界要求/event・取消と実終端を照合。Node Promiseへ移った値とSDK保持を分ける。
+- 規約: 旧reader/初回handoff無し、実state/元repo/参照repo変更無し。各重要task点検/負対照strict復元/外部committed20smokeを記録し、push無しでtask commit。
+- 保守性: ESMと組込みAPIのみ、codec/wire/session/stdioを分割。所有境界が非自明なためwalkthroughを追加。24product filesで一つのSDKへ限定した。fresh finalの結果は次節へ追記する。
+
+## 最終独立review R1
+- node_sdk_final（fresh context）: CHECK: ok / FINDINGS: 0。要件/価値/正確性/規約/保守性でbase ba12519からe920eefと正式検証証跡を点検。must0/should0/nit0、修正差し戻し無し。

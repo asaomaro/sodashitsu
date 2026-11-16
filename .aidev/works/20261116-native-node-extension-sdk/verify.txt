@@ -1,0 +1,2 @@
+verify: 20261116-native-node-extension-sdk
+  OK

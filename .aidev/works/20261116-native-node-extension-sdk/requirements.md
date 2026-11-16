@@ -37,14 +37,14 @@ JavaScriptの拡張作者が公開SDKと小さな実例から現在hostへ接続
 full/autonomous aidev。rootが実装・一次source照合、別contextは内部文書/重要task/cross/fresh finalの点検。各task local commit、途中push/PRなし。元repo/固定参照/稼働環境/実state/資格情報は不変更、隔離fixture/state/portだけを使う。既存Node runtime/Rust SDK/hostを保ち、作者向けSDKのためだけに不要なruntime・ネイティブbridge・依存や常時pollを増やさない。encoded budgetと実heap/PSSを混同しない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: 公開JavaScript APIで現在hello/run/登録/available featuresとrequest/result/error/eventを扱い、標準JSONのUnicode/整数/float・大整数・欠落/nullを明示した表現で運べる。
-- [ ] AC2: 送受信/行/構造/保留/event等の上限と逆圧を検証し、要求の交錯・IDの取り違えやSDK保持の無制限化を起こさない。呼び出し元が取り出した値の保持範囲も文書化する。
-- [ ] AC3: 呼出側取消/期限/遅い応答/EOF/異常/明示終了で未送信と実行不明を区別し、listener/timer/IOの所有を終端まで保持する。自動再送や単なる観測終了でのhost仕事取消成功を主張しない。
-- [ ] AC4: SDK製Node実例を実hostへ現在登録し、実往復・event・失敗・停止/通常restartとRust SDKとの併存を確認できる。
-- [ ] AC5: 不正UTF8/JSON/重複key/構造・上限/不正hello・shape・IDを成功にせず、秘密・params・任意reasonを自動diagnosticsに漏らさない。旧wire/旧登録のreaderや救済を追加しない。
-- [ ] AC6: 通常のuser/project登録・実画面接続による承認/有効・失効管理・root限定がNode SDK製拡張でも機能し、SDKが管理権限を得ず、現在未提供のserviceを広告しない。
-- [ ] AC7: scoped/static/実Node process・stdio/実host、既存Rust/Node関連回帰とcommitted外部smoke、独立最終review/必要な負対照・修正再点検を通し、対応Node/OSと未検証範囲を明記する。
-- [ ] AC8: 作成・利用・登録・実行・取消/終了・エラー/上限と型の利用手順/実例を揃え、Node runtimeの方針と親T7の残package/services等を未完了のまま継続する。
+- [x] AC1: 公開JavaScript APIで現在hello/run/登録/available featuresとrequest/result/error/eventを扱い、標準JSONのUnicode/整数/float・大整数・欠落/nullを明示した表現で運べる。
+- [x] AC2: 送受信/行/構造/保留/event等の上限と逆圧を検証し、要求の交錯・IDの取り違えやSDK保持の無制限化を起こさない。呼び出し元が取り出した値の保持範囲も文書化する。
+- [x] AC3: 呼出側取消/期限/遅い応答/EOF/異常/明示終了で未送信と実行不明を区別し、listener/timer/IOの所有を終端まで保持する。自動再送や単なる観測終了でのhost仕事取消成功を主張しない。
+- [x] AC4: SDK製Node実例を実hostへ現在登録し、実往復・event・失敗・停止/通常restartとRust SDKとの併存を確認できる。
+- [x] AC5: 不正UTF8/JSON/重複key/構造・上限/不正hello・shape・IDを成功にせず、秘密・params・任意reasonを自動diagnosticsに漏らさない。旧wire/旧登録のreaderや救済を追加しない。
+- [x] AC6: 通常のuser/project登録・実画面接続による承認/有効・失効管理・root限定がNode SDK製拡張でも機能し、SDKが管理権限を得ず、現在未提供のserviceを広告しない。
+- [x] AC7: scoped/static/実Node process・stdio/実host、既存Rust/Node関連回帰とcommitted外部smoke、独立最終review/必要な負対照・修正再点検を通し、対応Node/OSと未検証範囲を明記する。
+- [x] AC8: 作成・利用・登録・実行・取消/終了・エラー/上限と型の利用手順/実例を揃え、Node runtimeの方針と親T7の残package/services等を未完了のまま継続する。
 
 ## 未確定事項 / 確認したいこと
 Node標準stream/stdioの終了と逆圧、取消通知・listener/timer、厳密JSON/大整数の表現、利用可能なNode版・依存/配置をrootが一次code/docs/実probeで調べる。Rust SDKの同じwireを使うが、Rust FutureとNode Promiseの所有を同一視しない。既承認方針内は自律判断し、新しいユーザー判断が必要な場合だけ確認する。

@@ -23,3 +23,8 @@
 - 決定: 読取はavailableと8KiBの小さい方、空ならread(0)+readable/end待ち。Abortは組込みaddAbortListenerとDisposableを所有する。受付中の例外でも既に作った同じ要求Promiseを返し、未観測のrejectionを増やさない。
 - 理由・代替案: 定量windowの充足待ち/周期pollやユーザーreasonの診断転写を使わない。Node24/26のpublic APIのみで通常のcallback/listener所有を実現する。
 - 影響: designの8KiB上限readを最小具体化、上流点検roundはresetせずT2重要点検と最終reviewへ渡す。scope/ACやstdio/ownedの分離は変更しない。
+
+## D5: SDKの153試験/外部20smokeとfresh finalを通し、packageへ継続する
+- 背景: 各task local commit後、e920eefのcommitted別worktree/別targetで全20smokeと153unique試験が通り、fresh final R1指摘0件。
+- 決定: T5を正式工程で消化し、本SDK sliceをlocal deliver。親T7は未完了のまま、current packageの要件/調査へ直ちに進む。ユーザー確認を重ねず、途中push/PRや履歴の書換えはしない。
+- 理由/影響: remote未登録、tracker noneで外部着地の比較は省略。base ba12519からの本work変更はfeature枝上にありdefault branchへ未着地。Nodeの初回引継ぎ/互換/旧manifest readerを実装する理由はない。正式OS/性能等は親へ残す。

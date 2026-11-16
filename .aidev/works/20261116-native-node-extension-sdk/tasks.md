@@ -30,7 +30,7 @@ T1–T3はprotocol/状態/所有の重要taskcheck。T4の実例/tests/docs/conf
   依存: T1, T2, T3
   AC: AC4, AC6, AC7, AC8
   点検: tests/docs/実例/configのみはcross、重要product修正ならtaskcheck。real Node/Rust SDKを現在登録しhello/features/panes/unsupported/通知/停止/通常restart、有効・無効、project実画面grant承認/新digest/失効とroot限定を検証。--node-sdk恒久追加で既存19を維持。外部driverと作者手順に全体未完了/Node版/OS制約を明記。
-- [ ] T5: 正式test/fresh final/local deliverと親進捗同期を行う（test/review/deliver工程で消化）
+- [x] T5: 正式test/fresh final/local deliverと親進捗同期を行う（test/review/deliver工程で消化）
   対象: 全T1–T4成果物、work test-result/review/walkthrough/verify記録、docs/migration/progress.mdとnative親T7
   依存: T4
   AC: AC7, AC8
