@@ -135,7 +135,7 @@ async fn finish_auth(auth: &AuthService, files: &StateFiles) -> Result<()> {
     let result = operation.wait().await;
     auth.wait_stopped().await.map_err(|_| Error::Internal)?;
     // Reply delivery and worker/resource Drop can run on different executor threads.
-    while auth.health() != Health::Stopped || files.pool.in_flight() != 0 {
+    while auth.health() != Health::Stopped || files.in_flight() != 0 {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     result.map(|_| ()).map_err(|_| Error::Persistence)

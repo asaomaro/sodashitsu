@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.03s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry ... FAILED
+
+failures:
+
+---- runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry stdout ----
+
+thread 'runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry' (3520951) panicked at crates/server/src/runtime/storage.rs:571:9:
+assertion failed: report.cleanup_incomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -2,7 +2,7 @@ use super::{Error, Result, lifecycle::Clients};
 use crate::auth::{self, AuthData, AuthStorage, StorageFuture};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_persist::{
-    Kind,
+    Kind, TargetEffect,
     atomic::PreparedWrite,
     file::{self, BoundedFile, Identity, ParentDir, ReadPolicy},
     operation::{Context, Operation, OperationPool, Outcome},
@@ -118,16 +118,60 @@ async fn settle<T>(operation: Operation<Result<T>>) -> Result<T> {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct DomainSave {
+    pub effect: TargetEffect,
+    pub cleanup_incomplete: bool,
+    pub result: Result<()>,
+}
+async fn settle_domain(operation: Operation<Result<()>>) -> DomainSave {
+    let monitor = operation.cancellation();
+    let result = match operation.wait().await {
+        Outcome::Finished(result) => result.map_err(|_| Error::Persistence).and_then(|r| r),
+        Outcome::CommitInProgress(pending) => pending
+            .wait()
+            .await
+            .map_err(|_| Error::Persistence)
+            .and_then(|r| r),
+        Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Error::Persistence),
+    };
+    let actual = monitor.settled().await;
+    DomainSave {
+        effect: actual.effect,
+        cleanup_incomplete: actual.cleanup_incomplete,
+        result,
+    }
+}
+// Fields drop in declaration order: retain the monitored slot until files/lease
+// and the owned report have been reclaimed, including after caller cancellation.
+struct DomainOwner {
+    files: StateFiles,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
 #[derive(Clone)]
 pub(super) struct StateFiles {
     lease: Arc<ServerLease>,
     pub pool: OperationPool,
     writer: Arc<tokio::sync::Mutex<()>>,
+    domain_monitors: Arc<tokio::sync::Semaphore>,
     clients: Arc<Clients>,
     #[cfg(test)]
     pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
     domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(test)]
+    domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(test)]
+    domain_commit_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(test)]
+    domain_publish_pause: Arc<
+        std::sync::Mutex<
+            Option<(
+                tokio::sync::oneshot::Sender<()>,
+                tokio::sync::oneshot::Receiver<()>,
+            )>,
+        >,
+    >,
 }
 impl StateFiles {
     /// Preferencesは既存lease/同Contextを検査し、public effectを保つ専用IOを所有する。
@@ -135,6 +179,17 @@ impl StateFiles {
         self.lease.parent(ctx)
     }
 
+    #[cfg(test)]
+    pub(super) async fn before_domain_publish(&self) {
+        let gate = self.domain_publish_pause.lock().unwrap().take();
+        if let Some((entered, release)) = gate {
+            let _ = entered.send(());
+            let _ = release.await;
+        }
+    }
+    pub(super) fn in_flight(&self) -> usize {
+        self.pool.in_flight() + (2 - self.domain_monitors.available_permits())
+    }
     pub(super) fn directory(&self) -> &Path {
         &self.lease.directory
     }
@@ -151,11 +206,18 @@ impl StateFiles {
             lease,
             pool,
             writer: Arc::new(tokio::sync::Mutex::new(())),
+            domain_monitors: Arc::new(tokio::sync::Semaphore::new(2)),
             clients,
             #[cfg(test)]
             pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             domain_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            domain_commit_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            domain_publish_pause: Arc::new(std::sync::Mutex::new(None)),
         });
         let document = files
             .work(false, |ctx, files| {
@@ -306,25 +368,84 @@ impl StateFiles {
         &self,
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
-    ) -> Result<()> {
+    ) -> Result<DomainSave> {
         let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
-        self.work(true, move |ctx, files| {
-            #[cfg(test)]
-            if let Some(gate) = files.domain_pause.lock().unwrap().take() {
-                let _ = gate.entered.send(());
-                let _ = gate.release.recv();
-                ctx.ensure_live().map_err(|_| Error::Persistence)?;
+        // No work is accepted before this exclusion/admission. After pool.start,
+        // a bounded monitor owns the Operation, not the caller's reply future.
+        let serial = self.writer.clone().lock_owned().await;
+        let permit = self
+            .domain_monitors
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start(IO_TIMEOUT, move |ctx| {
+                let _serial = serial;
+                let work = || -> Result<()> {
+                    #[cfg(test)]
+                    if let Some(gate) = files.domain_pause.lock().unwrap().take() {
+                        let _ = gate.entered.send(());
+                        let _ = gate.release.recv();
+                        ctx.ensure_live().map_err(|_| Error::Persistence)?;
+                    }
+                    let current = files
+                        .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
+                        .ok_or(Error::InvalidState)?;
+                    if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)?
+                        != *expected
+                    {
+                        return Err(Error::InvalidState);
+                    }
+                    let parent = files.lease.parent(ctx)?;
+                    let write =
+                        PreparedWrite::prepare(ctx, &parent, Path::new("session.json"), &bytes)
+                            .map_err(|_| Error::Persistence)?;
+                    #[cfg(test)]
+                    if let Some(gate) = files.domain_prepared_pause.lock().unwrap().take() {
+                        let _ = gate.entered.send(());
+                        let _ = gate.release.recv();
+                    }
+                    write
+                        .commit_with_check(
+                            ctx,
+                            None,
+                            sodashitsu_persist::atomic::CommitMode::Replace,
+                            || {
+                                #[cfg(test)]
+                                if let Some(gate) = files.domain_commit_pause.lock().unwrap().take()
+                                {
+                                    let _ = gate.entered.send(());
+                                    let _ = gate.release.recv();
+                                }
+                                Ok(())
+                            },
+                        )
+                        .map_err(|_| Error::Persistence)?;
+                    Ok(())
+                };
+                Ok(work())
+            })
+            .map_err(|_| Error::Persistence)?;
+        let owner = DomainOwner {
+            files: self.clone(),
+            _permit: permit,
+        };
+        let (send, receive) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let report = settle_domain(operation).await;
+            let failed = report.result.is_err();
+            let replaced = report.effect == TargetEffect::Replaced;
+            // Transfer a replaced report to the Hub before revoking scope.
+            // If no receiver remains, this monitor owns the failure instead.
+            let absent = send.send(report).is_err();
+            if failed && (!replaced || absent) {
+                owner.files.clients.fault();
             }
-
-            let current = files
-                .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
-                .ok_or(Error::InvalidState)?;
-            if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)? != *expected {
-                return Err(Error::InvalidState);
-            }
-            files.replace(ctx, "session.json", &bytes)
-        })
-        .await
+            drop(owner);
+        });
+        receive.await.map_err(|_| Error::Persistence)
     }
 }
 impl AuthStorage for StateFiles {
@@ -353,6 +474,317 @@ impl AuthStorage for StateFiles {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    struct DomainFixture(std::path::PathBuf);
+    impl Drop for DomainFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    async fn domain_fixture() -> (DomainFixture, Arc<StateFiles>, Arc<SessionDocument>) {
+        let path = std::env::temp_dir().join(format!(
+            "soda-domain-report-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let (files, existing) = StateFiles::open(path.clone(), Clients::new())
+            .await
+            .unwrap();
+        let initial = files.initialize_domain(existing).await.unwrap();
+        (DomainFixture(path), files, initial)
+    }
+    fn pause(
+        slot: &std::sync::Mutex<Option<PausedSave>>,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        assert!(
+            slot.lock()
+                .unwrap()
+                .replace(PausedSave {
+                    entered,
+                    release: blocked
+                })
+                .is_none()
+        );
+        (ready, release)
+    }
+    async fn drained(files: &StateFiles) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while files.in_flight() != 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope() {
+        use crate::auth::{Command, Reply};
+        use crate::runtime::{Config, Server, auth_command, panes::Operation};
+        let path = std::env::temp_dir().join(format!(
+            "soda-hub-cleanup-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let temp = DomainFixture(path.clone());
+        let mut server = Server::start(Config {
+            state_dir: path.clone(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        })
+        .await
+        .unwrap();
+        let token = server.take_initial_token().unwrap();
+        let Reply::Login {
+            session_id: Some(secret),
+        } = auth_command(&server.shared.auth, Command::Login { token })
+            .await
+            .unwrap()
+        else {
+            panic!("login")
+        };
+        let source = server.shared.panes.source();
+        let (prepared, release) = pause(&server.shared.files.domain_prepared_pause);
+        let (entered, published) = tokio::sync::oneshot::channel();
+        let (resume, gate) = tokio::sync::oneshot::channel();
+        *server.shared.files.domain_publish_pause.lock().unwrap() = Some((entered, gate));
+        let shared = server.shared.clone();
+        let request = tokio::spawn(async move {
+            shared
+                .panes
+                .call(
+                    secret,
+                    Operation::Create {
+                        cwd: "/tmp".into(),
+                        shell: "/bin/cat".into(),
+                    },
+                )
+                .await
+        });
+        prepared.await.unwrap();
+        let temporary = std::fs::read_dir(&path)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with(".soda-tmp-")
+            })
+            .unwrap();
+        std::fs::write(temporary.join("foreign"), b"private test marker").unwrap();
+        release.send(()).unwrap();
+        published.await.unwrap();
+        // Force the actual lifecycle interleaving only if storage has already
+        // broadcast Fault: Controller retirement precedes Hub publication.
+        let early_fault =
+            server.shared.clients.status() != super::super::lifecycle::Status::Running;
+        if early_fault {
+            server.shared.extensions.test_stop_controller_now();
+        }
+        resume.send(()).unwrap();
+        let result = request.await.unwrap();
+        let current = source.current().unwrap();
+        let saved =
+            SessionDocument::parse(&std::fs::read(path.join("session.json")).unwrap()).unwrap();
+        let final_fault = server.shared.clients.status() == super::super::lifecycle::Status::Fault;
+        let _ = server.shutdown().await;
+        assert!(
+            !early_fault,
+            "replacement must reach Source before Fault can retire scope"
+        );
+        assert_eq!(*current, saved);
+        assert_eq!(saved.snapshot().workspaces.len(), 1);
+        assert!(result.is_err() && final_fault);
+        drop(temp);
+    }
+    #[tokio::test]
+    async fn domain_monitor_capacity_is_bounded_and_counted_until_report_reclaimed() {
+        let (temp, files, initial) = domain_fixture().await;
+        let a = files.domain_monitors.clone().try_acquire_owned().unwrap();
+        let b = files.domain_monitors.clone().try_acquire_owned().unwrap();
+        let actual = files.in_flight();
+        let rejected = files
+            .save_domain(initial.clone(), Arc::new(SessionDocument::empty(1)))
+            .await;
+        let unchanged =
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap()
+                == *initial;
+        drop(a);
+        drop(b);
+        drained(&files).await;
+        assert_eq!(actual, 2);
+        assert!(matches!(rejected, Err(Error::Busy)));
+        assert!(unchanged);
+    }
+    #[tokio::test]
+    async fn domain_report_preserves_actual_replacement_and_expected_document_conflict() {
+        let (temp, files, initial) = domain_fixture().await;
+        let next = Arc::new(SessionDocument::empty(1));
+        let report = files
+            .save_domain(initial.clone(), next.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            report,
+            DomainSave {
+                effect: TargetEffect::Replaced,
+                cleanup_incomplete: false,
+                result: Ok(())
+            }
+        );
+        let rejected = files
+            .save_domain(initial, Arc::new(SessionDocument::empty(2)))
+            .await
+            .unwrap();
+        drained(&files).await;
+        assert_eq!(rejected.effect, TargetEffect::None);
+        assert_eq!(rejected.result, Err(Error::InvalidState));
+        assert_eq!(
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap(),
+            *next
+        );
+    }
+    #[tokio::test]
+    async fn domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry() {
+        let (temp, files, initial) = domain_fixture().await;
+        let (ready, release) = pause(&files.domain_prepared_pause);
+        let owned = files.clone();
+        let next = Arc::new(SessionDocument::empty(1));
+        let wanted = next.clone();
+        let task = tokio::spawn(async move { owned.save_domain(initial, next).await });
+        ready.await.unwrap();
+        let temporary = std::fs::read_dir(&temp.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with(".soda-tmp-")
+            })
+            .unwrap();
+        std::fs::write(temporary.join("foreign"), b"owned test marker").unwrap();
+        release.send(()).unwrap();
+        let report = task.await.unwrap().unwrap();
+        drained(&files).await;
+        assert_eq!(report.effect, TargetEffect::Replaced);
+        assert!(report.cleanup_incomplete);
+        assert_eq!(report.result, Err(Error::Persistence));
+        assert_eq!(
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap(),
+            *wanted
+        );
+        assert!(temporary.join("foreign").is_file());
+        assert_eq!(
+            files.clients.status(),
+            super::super::lifecycle::Status::Running
+        );
+        // A received Replaced report transfers fault responsibility to its
+        // consumer, so Hub can publish the new document before scope retires.
+        files.clients.fault();
+    }
+    #[tokio::test]
+    async fn accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease() {
+        let (temp, files, initial) = domain_fixture().await;
+        let (ready, release) = pause(&files.domain_prepared_pause);
+        let owned = files.clone();
+        let task = tokio::spawn(async move {
+            owned
+                .save_domain(initial, Arc::new(SessionDocument::empty(1)))
+                .await
+        });
+        ready.await.unwrap();
+        task.abort();
+        let _ = task.await;
+        let retained = files.in_flight() > 0;
+        let denied = matches!(
+            StateFiles::open(temp.0.clone(), Clients::new()).await,
+            Err(Error::StateInUse)
+        );
+        release.send(()).unwrap();
+        drained(&files).await;
+        let actual =
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap();
+        let running = files.clients.status() == super::super::lifecycle::Status::Running;
+        drop(files);
+        let (reopened, restored) = StateFiles::open(temp.0.clone(), Clients::new())
+            .await
+            .unwrap();
+        assert!(retained && denied && running);
+        assert_eq!(actual, SessionDocument::empty(1));
+        assert_eq!(restored.unwrap(), actual);
+        drop(reopened);
+    }
+    #[tokio::test]
+    async fn unreceived_replaced_cleanup_failure_is_faulted_by_the_monitor() {
+        let (temp, files, initial) = domain_fixture().await;
+        let (ready, release) = pause(&files.domain_prepared_pause);
+        let owned = files.clone();
+        let task = tokio::spawn(async move {
+            owned
+                .save_domain(initial, Arc::new(SessionDocument::empty(1)))
+                .await
+        });
+        ready.await.unwrap();
+        let temporary = std::fs::read_dir(&temp.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with(".soda-tmp-")
+            })
+            .unwrap();
+        std::fs::write(temporary.join("foreign"), b"private test marker").unwrap();
+        task.abort();
+        let _ = task.await;
+        release.send(()).unwrap();
+        drained(&files).await;
+        assert_eq!(
+            files.clients.status(),
+            super::super::lifecycle::Status::Fault
+        );
+        assert_eq!(
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap(),
+            SessionDocument::empty(1)
+        );
+        assert!(temporary.join("foreign").is_file());
+    }
+    #[tokio::test]
+    async fn domain_started_commit_finishes_after_deadline_with_actual_report() {
+        let (temp, files, initial) = domain_fixture().await;
+        let (ready, release) = pause(&files.domain_commit_pause);
+        let owned = files.clone();
+        let task = tokio::spawn(async move {
+            owned
+                .save_domain(initial, Arc::new(SessionDocument::empty(1)))
+                .await
+        });
+        ready.await.unwrap();
+        tokio::time::pause();
+        tokio::time::advance(IO_TIMEOUT + Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+        let waiting = !task.is_finished();
+        let retained = files.in_flight() > 0;
+        release.send(()).unwrap();
+        tokio::time::resume();
+        let report = task.await.unwrap().unwrap();
+        drained(&files).await;
+        assert!(waiting && retained);
+        assert_eq!(report.effect, TargetEffect::Replaced);
+        assert_eq!(report.result, Ok(()));
+        assert!(!report.cleanup_incomplete);
+        assert_eq!(
+            SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap()).unwrap(),
+            SessionDocument::empty(1)
+        );
+    }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion() {
         let path = std::env::temp_dir().join(format!(

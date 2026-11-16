@@ -9,3 +9,10 @@
 - 背景: 既存workspace_operationはdomain Editを直接HTTPからDeserializeする（research A2のcurrent HTTP consumerを確認）。新appの宣言/grant/revision確認は03が担当する。
 - 決定: ordinary Editは現在の端末/構造操作だけに保ち、app/view/projectはAppEdit→plan_appの純粋typed入力にする。AppEditにDeserialize/HTTP入口を設けず、03の別admission経路だけが渡す。公開app mutationの認可をordinary endpointで迂回できない。
 - 影響: 親のpure Edit責務を二つの型へ整理する実装詳細。新API/権限方針や凍結scopeは変更しない。追加探索0（A2内consumer確認）。
+
+## D3: 通常保存のactual settlementを有限monitorでcallerから独立所有
+- 決定: save_domainはwriter取得/pool受理後に2枠のmonitorへOperationを移し、actual TargetEffect/cleanup/resultをDomainSaveで返す。monitorがcaller channelと独立してcommit/cleanup/leaseを回収し、shutdownのin_flightにmonitor枠も含める。Auth等の既存work契約は変えない。
+- 実効果: 置換済みならcleanupエラーでもHubは現在Sourceへ反映してからエラーを返す。保存前/不明の失敗はfaultし古い権限で動かし続けない。T4で全kindのHub反映/rollbackを完成し、03がknown-IDへ実効果を記録する。
+- 検証: actual rename後にprivate temporaryへforeign entryを足してcleanup失敗、caller drop、commit中deadline、expected違い、monitor容量を実検証。testのみTokio test-utilをdev dependencyに有効化（同じ固定version、lock変更無し）。初回deriveClone配置/未有効test-utilのcompile失敗rawを保存し修正。追加探索0。
+
+- D3修正（taskcheck R1 must1）: Replaced+cleanup errorのfaultをreport送信前には行わず、HubはSource公開後にfaultする。reply receiver無しならmonitorがfaultし、受信後Hub workerを失った場合も既存State Guardがfaultする。実Hub/実Controller停止のinterleavingとactual foreign-entry cleanup失敗で変更前named FAILEDを保存（t3-before-fix-publication.log）。実extension lifecycleまでanchorを追加照合1（子累計1）。

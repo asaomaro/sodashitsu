@@ -1,0 +1,53 @@
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Checking sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0119]: conflicting implementations of trait `Clone` for type `DomainSave`
+   --> crates/server/src/runtime/storage.rs:121:17
+    |
+121 | #[derive(Clone, Clone, Copy, Debug, PartialEq, Eq)]
+    |          -----  ^^^^^ conflicting implementation for `DomainSave`
+    |          |
+    |          first implementation here
+
+error[E0308]: mismatched types
+   --> crates/server/src/runtime/storage.rs:412:20
+    |
+412 |             files: self.clone(),
+    |                    ^^^^^^^^^^^^ expected `StateFiles`, found `&StateFiles`
+    |
+note: `StateFiles` does not implement `Clone`, so `&StateFiles` was cloned instead
+   --> crates/server/src/runtime/storage.rs:412:20
+    |
+412 |             files: self.clone(),
+    |                    ^^^^
+help: consider annotating `StateFiles` with `#[derive(Clone)]`
+    |
+151 + #[derive(Clone)]
+152 | pub(super) struct StateFiles {
+    |
+
+error[E0308]: mismatched types
+   --> crates/server/src/runtime/storage.rs:412:20
+    |
+412 |             files: self.clone(),
+    |                    ^^^^^^^^^^^^ expected `StateFiles`, found `&StateFiles`
+    |
+note: `storage::StateFiles` does not implement `Clone`, so `&storage::StateFiles` was cloned instead
+   --> crates/server/src/runtime/storage.rs:412:20
+    |
+412 |             files: self.clone(),
+    |                    ^^^^
+help: consider annotating `storage::StateFiles` with `#[derive(Clone)]`
+    |
+151 + #[derive(Clone)]
+152 | pub(super) struct StateFiles {
+    |
+
+Some errors have detailed explanations: E0119, E0308.
+For more information about an error, try `rustc --explain E0119`.
+error: could not compile `sodashitsu-server` (lib) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-server` (lib test) due to 2 previous errors

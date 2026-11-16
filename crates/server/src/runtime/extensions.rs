@@ -279,6 +279,10 @@ impl Host {
         });
         receive.await.map_err(|_| Error::OutcomeUnknown)?
     }
+    #[cfg(test)]
+    pub(super) fn test_stop_controller_now(&self) {
+        self.controller.stop_now();
+    }
     pub async fn wait_stopped(&self) -> Result<()> {
         let mut join = self.join.lock().await;
         let result = join.as_mut().ok_or(Error::Closed)?.await;

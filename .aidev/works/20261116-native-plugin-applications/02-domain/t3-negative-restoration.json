@@ -1,0 +1,37 @@
+[
+  {
+    "policy": "actual-effect",
+    "test": "domain_report_preserves_actual_replacement_and_expected_document_conflict",
+    "exact_restored": true,
+    "before_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf",
+    "after_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf"
+  },
+  {
+    "policy": "cleanup-report",
+    "test": "domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry",
+    "exact_restored": true,
+    "before_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf",
+    "after_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf"
+  },
+  {
+    "policy": "expected-document",
+    "test": "domain_report_preserves_actual_replacement_and_expected_document_conflict",
+    "exact_restored": true,
+    "before_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf",
+    "after_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf"
+  },
+  {
+    "policy": "monitor-drain-count",
+    "test": "domain_monitor_capacity_is_bounded_and_counted_until_report_reclaimed",
+    "exact_restored": true,
+    "before_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf",
+    "after_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf"
+  },
+  {
+    "policy": "owned-caller-lifetime",
+    "test": "accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease",
+    "exact_restored": true,
+    "before_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf",
+    "after_sha256": "d2656412baaf8bc0c9c22e2651434cd753fb67f336229a7aa53c0d7cf22c1ddf"
+  }
+]

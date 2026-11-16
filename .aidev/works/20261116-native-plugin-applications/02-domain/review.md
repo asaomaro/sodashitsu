@@ -8,3 +8,9 @@ plugin_domain_tasks_doccheck: CHECK: ok/FINDINGS: 0。凍結scope・対象/依�
 - T1 R1: plugin_domain_values_taskcheck CHECK: ok/FINDINGS: 0。strict current project/content/views、global UUID/main instance/anchor/各予算とterminal launch拒否を確認。domain23unique pass、workspace全target check成功（既存server test unused Duration warningのみ）、scoped clippy -Dwarnings/fmt成功。7single-policy negatives実named FAILED/exact SHA復元、復元後23pass。追加探索0。
 
 - T2 R1: plugin_domain_plan_taskcheck CHECK: ok/FINDINGS: 0。pure AppEdit/plan_app、同tab anchor/close時削除と再配置/UUID保持/予算、Deserialize無しでordinary Editからのapp admission迂回を防ぐことを確認。domain31unique（新7unit+1compilefail）pass、4negative指定FAILED/exact復元、workspacecheck/clippy/fmt成功。初回clippy late-initはt2-clippy-initial.logへ保存しmatch式に修正。追加探索0。
+
+- T3 R1 [must]: 保存monitorがReplaced+cleanup failureをHub返却前にfault通知すると、実extension workerのController停止がSource公開を追い越し保存済Docが反映されない。公開前faultをReplacedでは保留してHubへ責任を移し、caller不在はmonitorがfaultする。実Hub/実cleanup回帰と変更前FAILEDで修正検証する。[conv:-]
+
+- T3 R1修正: Replacedのfault責任を実Hubへ転送し、Source公開後に通知。receiver不在はmonitor、受信後Hub喪失はState Guardが担当。実Hub+actual rename/foreign cleanup+実Controller退役interleavingの変更前named FAILEDを保存し、修正後9unique pass。追加2single-policy negativesも指定FAILED/exact SHA復元（T3累計7）。
+
+- T3 R2: plugin_domain_storage_taskcheck CHECK: ok/FINDINGS: 0。前mustのfault責任転送/公開順と実Hub回帰/receiver不在を再確認。9unique storage pass、T3累計7negative指定FAILED/exact復元、workspace alltarget/clippy lib -Dwarnings/fmt成功。追加探索1（子累計1）。

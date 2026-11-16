@@ -177,15 +177,27 @@ impl State {
     ) -> Result<()> {
         let document = Arc::new(document);
         self.source.prepare_publish(&expected)?;
-        self.files
+        let saved = self
+            .files
             .save_domain(expected.clone(), document.clone())
             .await?;
+        #[cfg(test)]
+        self.files.before_domain_publish().await;
+        if saved.effect != sodashitsu_persist::TargetEffect::Replaced {
+            self.clients.fault();
+            return Err(saved.result.err().unwrap_or(Error::Persistence));
+        }
         if let Err(error) = self.source.publish(&expected, document, &self.clients) {
             // 保存後のscope公開失敗では、古い権限のまま動作を続けない。
             self.clients.fault();
             return Err(error);
         }
-        Ok(())
+        // Replacement is already public even if temporary cleanup failed.
+        // Never leave current authority/document at the old saved value.
+        if saved.result.is_err() {
+            self.clients.fault();
+        }
+        saved.result
     }
     async fn launch(&self, pane: &Pane) -> Result<Handle> {
         let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;

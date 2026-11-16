@@ -1,0 +1,16 @@
+[
+  {
+    "policy": "early-fault",
+    "test": "hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope",
+    "exact_restored": true,
+    "before_sha256": "04060c9554de11d36699496eab33b990aaf7c592a407054f64ca06f537e7ea34",
+    "after_sha256": "04060c9554de11d36699496eab33b990aaf7c592a407054f64ca06f537e7ea34"
+  },
+  {
+    "policy": "absent-fault",
+    "test": "unreceived_replaced_cleanup_failure_is_faulted_by_the_monitor",
+    "exact_restored": true,
+    "before_sha256": "04060c9554de11d36699496eab33b990aaf7c592a407054f64ca06f537e7ea34",
+    "after_sha256": "04060c9554de11d36699496eab33b990aaf7c592a407054f64ca06f537e7ea34"
+  }
+]

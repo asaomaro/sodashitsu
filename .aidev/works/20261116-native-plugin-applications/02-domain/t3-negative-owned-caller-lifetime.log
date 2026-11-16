@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.47s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease ... FAILED
+
+failures:
+
+---- runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease stdout ----
+
+thread 'runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease' (3522260) panicked at crates/server/src/runtime/storage.rs:611:9:
+assertion `left == right` failed
+  left: SessionDocument(Snapshot { saved_ms: 1794855353674, workspaces: [], groups: [], focus: None })
+ right: SessionDocument(Snapshot { saved_ms: 1, workspaces: [], groups: [], focus: None })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

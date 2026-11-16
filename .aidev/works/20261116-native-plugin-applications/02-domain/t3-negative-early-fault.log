@@ -1,0 +1,32 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `replaced`
+   --> crates/server/src/runtime/storage.rs:439:17
+    |
+439 |             let replaced = report.effect == TargetEffect::Replaced;
+    |                 ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_replaced`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.07s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope ... FAILED
+
+failures:
+
+---- runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope stdout ----
+
+thread 'runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope' (3533478) panicked at crates/server/src/runtime/storage.rs:592:9:
+replacement must reach Source before Fault can retire scope
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 115 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

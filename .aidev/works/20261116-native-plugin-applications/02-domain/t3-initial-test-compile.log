@@ -1,0 +1,68 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0425]: cannot find function `pause` in module `tokio::time`
+   --> crates/server/src/runtime/storage.rs:607:22
+    |
+607 |         tokio::time::pause();
+    |                      ^^^^^ not found in `tokio::time`
+    |
+note: found an item that was configured out
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/time/mod.rs:96:30
+    |
+ 96 |     pub use clock::{advance, pause, resume};
+    |                              ^^^^^
+    |
+   ::: /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/macros/cfg.rs:588:19
+    |
+588 |             #[cfg(feature = "test-util")]
+    |                   --------------------- the item is gated behind the `test-util` feature
+help: consider importing this function
+    |
+453 +     use crate::runtime::storage::tests::pause;
+    |
+help: if you import `pause`, refer to it directly
+    |
+607 -         tokio::time::pause();
+607 +         pause();
+    |
+
+error[E0425]: cannot find function `advance` in module `tokio::time`
+   --> crates/server/src/runtime/storage.rs:608:22
+    |
+608 |         tokio::time::advance(IO_TIMEOUT + Duration::from_secs(1)).await;
+    |                      ^^^^^^^ not found in `tokio::time`
+    |
+note: found an item that was configured out
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/time/mod.rs:96:21
+    |
+ 96 |     pub use clock::{advance, pause, resume};
+    |                     ^^^^^^^
+    |
+   ::: /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/macros/cfg.rs:588:19
+    |
+588 |             #[cfg(feature = "test-util")]
+    |                   --------------------- the item is gated behind the `test-util` feature
+
+error[E0425]: cannot find function `resume` in module `tokio::time`
+   --> crates/server/src/runtime/storage.rs:613:22
+    |
+613 |         tokio::time::resume();
+    |                      ^^^^^^ not found in `tokio::time`
+    |
+note: found an item that was configured out
+   --> /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/time/mod.rs:96:37
+    |
+ 96 |     pub use clock::{advance, pause, resume};
+    |                                     ^^^^^^
+    |
+   ::: /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/macros/cfg.rs:588:19
+    |
+588 |             #[cfg(feature = "test-util")]
+    |                   --------------------- the item is gated behind the `test-util` feature
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `sodashitsu-server` (lib test) due to 3 previous errors

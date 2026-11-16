@@ -1,0 +1,40 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `current`
+   --> crates/server/src/runtime/storage.rs:374:25
+    |
+374 |                     let current = files
+    |                         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_current`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `expected`
+   --> crates/server/src/runtime/storage.rs:350:9
+    |
+350 |         expected: Arc<SessionDocument>,
+    |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_expected`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict ... FAILED
+
+failures:
+
+---- runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict stdout ----
+
+thread 'runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict' (3521393) panicked at crates/server/src/runtime/storage.rs:538:9:
+assertion `left == right` failed
+  left: Replaced
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

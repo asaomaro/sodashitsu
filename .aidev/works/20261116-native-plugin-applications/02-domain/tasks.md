@@ -19,7 +19,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7
   検証: app新tab/追加view/remove/move/set_project、UUID生成/保持、同tab実anchor、pane target閉鎖時削除/tab target生存paneへ再anchor、全数予算/拒否の非破壊性。planはpure値だけで認可しない。public endpointは03。
-- [ ] T3: 通常domain保存のactual replacement/cleanup報告を所有する
+- [x] T3: 通常domain保存のactual replacement/cleanup報告を所有する
   対象: research A2/F3、server/runtime/storage.rs::{settle,StateFiles::work,replace,save_domain}、persist/atomic.rs::PreparedWriteの実reportと関連storage試験
   依存: T2
   AC: AC2, AC5, AC6, AC7
