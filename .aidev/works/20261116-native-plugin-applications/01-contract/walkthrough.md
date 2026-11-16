@@ -1,0 +1,7 @@
+# レビューガイド: app contract producer
+
+pure appsは検証済みprivate値だけを公開し、target parseを認可としない。hostのRunContextは実admit時の宣言を固定する。AppCallだけ70KiBで、従来displayは64KiBを保持する。
+
+OwnedEvent→Item→TaggedOutbox→send_front→Registryの実run/key/pane→Ports最終guard→一回の実try_send、という順で所有を移す。Fullは同じimmutable値を保ち再検査し、容量退避/投入拒否はobserverから同じID/targetの未送信通知へ移す。成功ACKはこの通知を発生させない。最終hook未提供はStale。observerはRegistry/Mailbox guard外で本文を渡さない。
+
+実App Broker/current Doc/認証API/SDK/Vueは後続の責務。producerのtrusted Ports試験とactual peer配送だけからアプリ全体の成功を主張しない。詳細予算とnegative/recovery証拠はtest-resultと親design/architectureを参照。

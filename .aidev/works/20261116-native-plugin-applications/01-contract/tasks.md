@@ -32,7 +32,7 @@ pure crateのstrict bytes/shape/UTF8/重複/UUID/値・encoded予算/精度/reda
   依存: T4
   AC: AC4, AC5, AC6, AC7
   検証: 実既存Droppable退避/Required満杯拒否を現在pumpの投入経路で起こし変更前named FAILEDを保存。evicted/replaced/rejected metadataを所有付きで即観測しAppCallの固定ID/targetだけをguard外で未送信通知、成功ackでは通知しない。observerの無限蓄積/RegistryやMailbox lock内callbackを作らない。全投入経路を同じhelperへ接続し、単独negative/exact復元/taskcheck/local commit/cross R2で閉じる。
-- [ ] T5: contract producerの正式検証/独立review/次子引継ぎを完了する
+- [x] T5: contract producerの正式検証/独立review/次子引継ぎを完了する
   対象: T1〜T4、test-result/review/walkthrough、committed外部scoped smokeと親進捗
   依存: T1, T2, T3, T4, T6
   AC: AC1, AC2, AC4, AC5, AC6, AC7

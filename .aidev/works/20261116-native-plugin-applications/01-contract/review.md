@@ -15,3 +15,8 @@ plugin_contract_tasks_doccheck: CHECK: ok/FINDINGS: 0。四実装taskと確認ta
 - cross R1 [must] AppCallもDroppableであり、outbox容量退避/新規Droppedがmetadataを黙って捨てるため未送信通知が無い。T6で全投入経路のmetadata観測とfixed ID通知へ修正する。[conv:-]
 
 - T6 R1: plugin_outbox_reclaim_taskcheck CHECK: ok/FINDINGS: 0。変更前eviction/rejectionの2named FAILED保存、metadata所有即通知/全pump投入/成功ACK区別を修正。3single-policy negatives指定FAILED/exact復元、host56+3+1+20+flow9=89unique/純粋24込み子113、clippy/fmt/全consumer check成功。追加探索はflow anchor不足1（子累計1）。
+
+- cross R2: plugin_contract_cross CHECK: ok/FINDINGS: 0。T6による全outbox投入経路・metadata即時回収・ACK区別と前回mustの解消を独立再確認。
+
+## 最終独立review R1
+plugin_contract_final: CHECK: ok/FINDINGS: 0。実装と独立したfresh contextで01-contract全差分・要件/設計/予算/authority/所有/lock/実検証主張を確認。既に解消したcross指摘はreview件数へ重複しない。rootもcoverage12/gap0とproducer責務/後続未結合を照合済み。

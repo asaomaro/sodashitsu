@@ -17,7 +17,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
 新app入口を恒久smokeへ含め、全体を理由なく二度流さない。子の意図的未結合穴は親testで閉じる。親T6は確認/着地だけなのでcoding/check件数へ数えない。上位T7等をこの家族完了で完了扱いしない。
 
 ## タスク
-- [ ] T1: strict app値/typed host契約producerを子reviewまで受け入れる
+- [x] T1: strict app値/typed host契約producerを子reviewまで受け入れる
   対象: research A3/A7、new crates/apps、controller ports/pump/runtimeのadmitted宣言とtyped AppCall最終配送hook、01-contract
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
