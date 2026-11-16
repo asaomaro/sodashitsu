@@ -18,3 +18,7 @@ T2 R1: CHECK ok / FINDINGS 0。新editorのraw確認/target/source失効・送�
 
 T3 R1: CHECK ok / FINDINGS 0。重要点検へ追加したcanonical→editable共通整形と両consumer、実単一Entry最大文書/削除控え、負対照・厳密復元・再build正対照、T3文書/limit/style/追加試験を独立確認。
 cross R2: CHECK ok / FINDINGS 0。前指摘と修正結合のみ再確認。64KiB canonical→表示→raw入力の両consumer、raw user入力のexact保存を点検。R1 should1は修正済み、round上限は据置き。
+
+## 最終レビュー R1
+fresh独立context `/root/editor_final` は CHECK ok / FINDINGS 0。requirements/design/architecture/tasks/decisionsと全leaf差分462b1e5..2da0234、正式testの外部committed/独立target全18・57browser/120frontend（extensions23/topology4を含む204suite case）、raw/focus/sizeの負対照と失敗履歴を点検した。rootも要件/価値/規約と13AC coverage gap0を照合。単一canonical Entryのpretty膨張はcross R1で修正し、T3/cross R2が通過。未解決must/shouldなし。
+複数責務を跨ぐためwalkthroughを作成。既存管理を緩めず、新規current専用で、元repo/稼働server/実stateを不変更。native親T7の残package/SDK/services、他OS/正式性能を未完了として引き継ぐ。

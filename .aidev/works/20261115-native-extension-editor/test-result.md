@@ -1,4 +1,29 @@
-# 検証記録（coding中）: 登録編集Vue
+# テスト結果: 現在の拡張登録editor
+
+## 正式test R1の判定
+- 現在のfrontend全120件、外部browser全57件（新規17/既存40）、外部extensions23/topology4の合計204個の番号付きsuite caseが成功。例smokeの内部assertや途中の再実行を加算しない。
+- frontend unit対象の型/clientはT3以降不変更。最新Vue/vue-tsc/Vite+native埋込buildと正式committed全57browser/全18smoke成功。whole Rust suiteはfrontend-only変更で理由なく二重実行していない。
+- 正式test R1では失敗なし。coding中のcompiler/fixture/focus/サイズ失敗と意図的負対照は以下の生出力へ保持し、後の成功で置き換えない。
+
+## 受け入れ基準ごとの判定
+- AC1: pass — user/project/missing/diagnostic、read無mkdir/保存先切替、実64KiB current read。
+- AC2: pass — 実Rust/Node UI CRUD/順序/全fields/Unicode/views、通常restart。single最大Entryも編集可能。
+- AC3: pass — 固定した確認と取消、immutable ID/current検証、raw duplicateの実HTTP拒否/bytes非変更、単体のoverflow/escape保持。
+- AC4: pass — 手動変更の競合、source無効化・コピー可能draft・新versionへの非bind、project未承認/承認後変更で再pending、既存管理回帰。
+- AC5: pass — knownID/no replay、close/reopen/応答喪失、実時間累計30/手動単発/404、no-op bytes/inode/mode、各settled effect/cleanupのcontract。
+- AC6: pass — strict namespace/source/record/intent/上限、実connection/epoch、取消/遅いsource非適用、session失効private消去。
+- AC7: pass — keyboard/390px/PTY入力非漏洩、focus全経路と非奪取・queuedclose既存回帰。editor-narrow.pngも保存。
+- AC8: test pass — frontend120/実browser57/全18/文書成功。fresh final R1は独立contextで指摘0件。
+- AC-I1: pass — native dialog stages/明示close、未送信確認破棄/accepted保持。
+- AC-I2: pass — 全raw/root/path/version確認と取消無送信、結果不明非replay。
+- AC-I3: pass — native button Enter/Spaceとtextarea Enter改行、Tab/Shift+Tab/Escape。
+- AC-I4: pass — 入口/取消/戻る、結果了承/草稿破棄/手動照会/切断focus、遅いreply非奪取。
+- AC-I5: pass — App全management blocking、実browser frame前提assert後のPTY無入力、390px幾何/スクロール、既存40回帰。
+
+## 現在の未検証の穴（skip / 環境不足）
+- suitesの最終runはskip0。GNU Linuxの隔離server/実Rust・Node peer/Chromiumで確認。Windows/macOS/実LAN/正式PSS・CPU・latencyの受入はnative親T11へ残し、合格扱いしない。
+- package/SDK/業務services、残workspace/agent/desktop/media、残UIはnative親T7以降で未完了。このleafを全製品完了と扱わない。
+- finite journalの32件/確定後5分/restart時消失、OS sandboxではないこと等は既存backendの明示保証範囲。frontendは404を未実行の証明にしない。
 
 ## 実行したもの
 - T1: pnpm --dir web build（vue-tsc/Vite）成功、frontend全119件成功（skip0）。t1-build.txt / t1-tests.txt。
@@ -53,10 +78,139 @@ AssertionError: expected '{"operation_id":"11111111-1111-4111-8…' to contain '
 ```
 
 ## 起動確認（smoke）
-正式test工程でcommitted外部worktreeの全18入口/全browserを検証する。T1のunit/build成功だけで画面の起動やleaf全体を合格にしない。
+正式test R1: committed外部worktree `2da0234e6656f0c9756d366a41bcbfb56b75d558` の独立targetで全18入口成功。Vue build後の埋込asset bytes一致とclean worktreeを確認。元/復元configのSHA256は共に `b5e7f021b4c70087d3e737874b4979becd4f59af019ba0bfbc3c0453cb2ef6bd`。新規17+既存40browser、実Rust/Node/API/PTY、TLS/通常restartを含む。
 
-## 未検証の穴
-T2 editor/実browser/入力・focus/結果観測、T3文書・全体回帰・外部smoke/fresh finalは未完了。
+```text
+$ python3 external-smoke-driver.py 2da0234e6656f0c9756d366a41bcbfb56b75d558
+smoke: 20261115-native-extension-editor
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --auth
+native auth smoke: pass (production auth, fresh/login/cookie/save/restart/reset/logout)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --session
+native session smoke: pass (fresh UUID/workspace/panes/split/group/focus/roundtrip/invalid-reference)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --frames
+native frame smoke: pass (file/hex, raw bytes, UUID/Unicode/BOM/errors; 15 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --lines
+native line smoke: pass (CRLF/BOM/invalid/partial/overflow/recovery; 7 invocations)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --streams
+native streams smoke: pass (UTF8/CRLF/BOM/chunk/overflow/recovery/logs/sanitize/EOF)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --json
+native JSON smoke: pass (standard Value/UTF8/integer/f64/roundtrip/duplicate/node/output limits)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --rpc
+native RPC smoke: pass (owned values/integer/Unicode/reply/notification/queue/limits/reset/stop)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --state
+native extension state smoke: pass (current schema/keys/roundtrip/enable/retention/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --registration
+native registration smoke: pass (Node/native argv/main-view/views/permissions/defaults/roundtrip/strict reject)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --trust
+native trust smoke: pass (fingerprint/scope/key/approve/deny/previous/roundtrip/revoke/current schema)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --config
+config smoke: user/project/root/digest/approve/deny/revoke/disabled/reload/future preservation; versioned add/replace/remove/conflict/no-op/missing-project/empty-document passed; no extension executed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --controller
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --launch
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+launch smoke: native, Node PATH resolution and explicit_shell shell; environment, argv, NDJSON and EOF passed
+explicit custom runtime executed: True
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --terminal
+native terminal smoke: Unicode, buffers/history, checkpoint/reset, owner/replica, complete strings, typed hints, real metrics/status and erase; finite session only
+native live PTY smoke passed: Unicode/raw bytes, unique query owner, resize, backpressure/resume, idle synchronized deadline, exit/paused stop and all FD cleanup
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --extensions
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.11s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.23s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.60s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --web
+
+Running 57 tests using 1 worker
+
+(node:4139691) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/57] tests/browser.spec.ts:8:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/57] tests/browser.spec.ts:34:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[3/57] tests/browser.spec.ts:46:1 › network reconnect gets a new connection and never replays an old input batch
+[4/57] tests/browser.spec.ts:55:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[5/57] tests/browser.spec.ts:64:1 › failed start and oversized paste are visible failures without an implicit fallback
+[6/57] tests/browser.spec.ts:71:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[7/57] tests/browser.spec.ts:110:1 › repeated subscription failures stop automatic reconnect after six attempts
+[8/57] tests/browser.spec.ts:117:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[9/57] tests/browser.spec.ts:127:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[10/57] tests/browser.spec.ts:136:1 › malformed native wide-cell layout closes without rendering or ACK
+[11/57] tests/browser.spec.ts:145:1 › workspace tabs add, split, name, reorder and close real panes
+[12/57] tests/browser.spec.ts:167:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[13/57] tests/browser.spec.ts:180:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[14/57] tests/browser.spec.ts:191:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[15/57] tests/browser.spec.ts:205:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[16/57] tests/browser.spec.ts:218:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[17/57] tests/browser.spec.ts:227:1 › closing a tab rechecks a changed confirmation set before sending any close
+[18/57] tests/browser.spec.ts:238:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[19/57] tests/browser.spec.ts:252:1 › a delayed native close event cannot clear a newly reopened confirmation
+[20/57] tests/browser.spec.ts:260:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[21/57] tests/browser.spec.ts:302:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[22/57] tests/browser.spec.ts:351:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[23/57] tests/browser.spec.ts:364:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[24/57] tests/browser.spec.ts:386:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[25/57] tests/browser.spec.ts:410:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+[26/57] tests/browser.spec.ts:422:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+[27/57] tests/browser.spec.ts:434:1 › an accepted resize reports its original pane and run after switching tabs
+[28/57] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[29/57] tests/extensions-browser.spec.ts:31:1 › project decisions confirm the actual root and complete JSON, and enabling does not approve it
+[30/57] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+[31/57] tests/extensions-browser.spec.ts:59:1 › an accepted change survives close and reopen without replay or a late focus steal
+[32/57] tests/extensions-browser.spec.ts:69:1 › closing an unsubmitted confirmation discards it while retaining no change request
+[33/57] tests/extensions-browser.spec.ts:77:1 › returning from details restores the same registration button
+[34/57] tests/extensions-browser.spec.ts:82:1 › periodic observation does not repeatedly fetch full registration JSON
+[35/57] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+[36/57] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+[37/57] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[38/57] tests/extensions-browser.spec.ts:124:1 › session revocation clears private candidates and operation results from the UI
+[39/57] tests/extensions-browser.spec.ts:133:1 › dismissing a completed result retains a keyboard focus inside the modal
+[40/57] tests/extensions-browser.spec.ts:139:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+[41/57] tests/registrations-browser.spec.ts:18:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart
+[42/57] tests/registrations-browser.spec.ts:36:1 › project registration shows the resolved destination and still needs separate approval
+[43/57] tests/registrations-browser.spec.ts:48:1 › manual source changes conflict without overwrite or replay and retain the submitted input for copying
+[44/57] tests/registrations-browser.spec.ts:57:1 › duplicate keys reach native validation unchanged and a malformed source is never repaired by the UI
+[45/57] tests/registrations-browser.spec.ts:65:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[46/57] tests/registrations-browser.spec.ts:72:1 › keyboard cancellation, narrow layout and text input stay inside the editor without PTY keys
+[47/57] tests/registrations-browser.spec.ts:82:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[48/57] tests/registrations-browser.spec.ts:93:1 › a closed pending source read is aborted and cannot overwrite a later draft or steal focus
+[49/57] tests/registrations-browser.spec.ts:101:1 › automatic result reads stop cumulatively at thirty across reopening and manual reads never restart them
+[50/57] tests/registrations-browser.spec.ts:114:1 › session revocation removes private draft and retained registration outcomes before a new login
+[51/57] tests/registrations-browser.spec.ts:121:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[52/57] tests/registrations-browser.spec.ts:127:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+[53/57] tests/registrations-browser.spec.ts:134:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+[54/57] tests/registrations-browser.spec.ts:142:1 › changing the destination discards an unsubmitted confirmation and read never creates the missing project folder
+[55/57] tests/registrations-browser.spec.ts:149:1 › saving identical current content reports no change and preserves original file bytes and permissions
+[56/57] tests/registrations-browser.spec.ts:154:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+[57/57] tests/registrations-browser.spec.ts:160:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit
+  57 passed (4.3m)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && CARGO_TARGET_DIR=/tmp/soda-native-live-external-omw5fkrr/worktree/target ./scripts/smoke --topology
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+smoke: pass (exit 0, 18 本)
+18 external smokes passed; config restored exactly; worktree clean
+```
+
+## T1時点で後続へ残した検証（解消済み）
+T2 editor/実browser/入力・focus/結果観測とT3境界/文書は後続で実施。正式testで新規17+既存40browser/全18smoke成功。fresh final R1で全体を独立点検し指摘0件。
 
 ## T2 browser R1: restart fixtureのログイン前提の誤り
 実Rust/Node CRUD等の後、通常restartで有効なCookieを維持して自動ログイン済みになるのに、fixtureのlogin helperで再度token欄を待ってtimeout。製品はログイン済みで、他5件は成功。修正前の生出力:
