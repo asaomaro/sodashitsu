@@ -1,0 +1,32 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `verify_in`
+  --> crates/server/src/runtime/extensions/package.rs:10:61
+   |
+10 | use sodashitsu_extension_package::managed::{ConfigLocation, verify_in};
+   |                                                             ^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.05s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/38779c46da5df570/out/sodashitsu_server-38779c46da5df570)
+
+running 1 test
+test runtime::extensions::package::tests::actual_verifier_rejects_tamper_missing_metadata_and_wrong_state_directory ... FAILED
+
+failures:
+
+---- runtime::extensions::package::tests::actual_verifier_rejects_tamper_missing_metadata_and_wrong_state_directory stdout ----
+
+thread 'runtime::extensions::package::tests::actual_verifier_rejects_tamper_missing_metadata_and_wrong_state_directory' (1019404) panicked at crates/server/src/runtime/extensions/package.rs:186:9:
+assertion failed: matches!(select(Checked::new(other.0.clone()), entry.clone()).await,
+    Err(PrepareError::PackageUnverified))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::extensions::package::tests::actual_verifier_rejects_tamper_missing_metadata_and_wrong_state_directory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

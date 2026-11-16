@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/38779c46da5df570/out/sodashitsu_server-38779c46da5df570)
+
+running 1 test
+test runtime::extensions::package::tests::actual_verifier_selects_only_the_installed_current_user_and_project_root ... FAILED
+
+failures:
+
+---- runtime::extensions::package::tests::actual_verifier_selects_only_the_installed_current_user_and_project_root stdout ----
+
+thread 'runtime::extensions::package::tests::actual_verifier_selects_only_the_installed_current_user_and_project_root' (1019780) panicked at crates/server/src/runtime/extensions/package.rs:170:60:
+called `Result::unwrap()` on an `Err` value: PackageUnverified
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::extensions::package::tests::actual_verifier_selects_only_the_installed_current_user_and_project_root
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -31,3 +31,12 @@ release CLIと実Rust SDK observer/完全Node SDK filesを使う独立Python検�
 native: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
 javascript: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
 ```
+
+## T3 開発中の検証
+製品Host.startのOptionsへ実Checked resolverを設定した。userは実state directory、projectはControllerのDesired.rootから検証先を作り、同じowned Contextでverify_in後にRegisteredの実行選択へ進む。現在の実ScreenPorts、前後のrecheck/承認/epoch/admitは変更していない。host crateの既定managed拒否も残る。
+
+単独resolver契約3件で正常user/project（projectとstateは別path）、改変/metadata欠落/別state、矛盾scope/root、通常未管理Entryを確認。2負対照は実検証呼出の除去とproject rootをstateへ誤選択する変更で、指定test FAILEDを実rebuildで確認した。raw `t3-negative-*.txt`、package.rs exact復元SHA256 `1be83040da2fa002f56f1fe4b4b0f4140cc3a74c7204759b3e54714a79e6370a`。
+
+実CLI/Rust/完全Node SDK/real server/current WS grantの親結合試験2件を追加し、--no-runでcompileした。この子では実行しておらず合格件数に含めない。初回compileのUuid→connection文字列の型不一致をto_stringへ訂正した。実際のstatus/操作追跡は既存HTTP実装・extension_controlsをrootが照合し、偽connectionは401、古いdigestはHTTP200の受理後journalでrejectedになる現仕様に合わせた。実結合受入は親へ残す。
+
+同テストは恒久`--extensions`へ接続し、実SDK observer/CLI buildと明示binary/root envを渡す。子のsmokeはpackage経路だけに限定し、親が全21（新server結合2件と全Vue58含む）を実行する。server auth-only minimal check、all-target/all-feature clippy、fmtも通過。

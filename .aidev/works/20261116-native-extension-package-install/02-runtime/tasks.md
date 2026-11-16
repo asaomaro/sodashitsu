@@ -22,7 +22,7 @@
   依存: T1
   AC: AC3, AC4, AC6, AC7
   検証: strict id/scope/flags、実CLI enable/disable/remove/更新/破損停止/登録削除後保持、signal/期限/出力effect、既存pack/inspect/install/list、恒久smokeへの包含、重要taskcheck。
-- [ ] T3: 実serverのContext付きpackage resolverを接続し親の実結合試験を用意する
+- [x] T3: 実serverのContext付きpackage resolverを接続し親の実結合試験を用意する
   対象: 親research A5/A6、server Cargo.toml/runtime/extensions.rs、新extensions/package.rs、LaunchResolver接点、server tests/extension_commonと新extension_packages.rs、scripts/smokeの既存extensions経路
   依存: T1, T2
   AC: AC4, AC5, AC6, AC7

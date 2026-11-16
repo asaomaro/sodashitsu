@@ -9,11 +9,12 @@ publish.workspace = true
 default = ["runtime"]
 auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
 test-support = ["auth"]
-runtime = ["auth", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
+runtime = ["auth", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
 
 [dependencies]
 sodashitsu-protocol = { workspace = true, features = ["json"], optional = true }
 sodashitsu-extension-host = { workspace = true, features = ["controller"], optional = true }
+sodashitsu-extension-package = { workspace = true, features = ["io"], optional = true }
 futures-util = { version = "=0.3.34", features = ["sink"], optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
 serde_json = { workspace = true, optional = true }

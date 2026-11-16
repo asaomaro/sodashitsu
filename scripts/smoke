@@ -49,7 +49,9 @@ case "${1:-}" in
     ;;
   --extensions)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
-    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_runtime --test extension_controls --test extension_registrations
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example observer
+    "$soda_cargo" build --release --locked --quiet -p sodactl
+    SODA_TEST_EXTENSION_BIN="$soda_target/release/soda-extension-fixture" SODA_TEST_SDK_BIN="$soda_target/release/examples/observer" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" SODA_TEST_NODE_SDK_ROOT="$PWD/packages/extension-sdk" "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_runtime --test extension_controls --test extension_registrations --test extension_packages
     exit 0
     ;;
   --server)

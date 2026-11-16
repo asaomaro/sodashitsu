@@ -1,6 +1,7 @@
 //! Product ownership of the native extension controller.
 mod control;
 mod journal;
+mod package;
 mod registration;
 use super::{
     Error, Result,
@@ -192,6 +193,7 @@ impl Host {
     ) -> Result<Self> {
         let directory = files.directory().to_owned();
         let mut options = Options::new(directory.clone(), directory.clone(), directory.clone());
+        options.resolver = Arc::new(package::Checked::new(directory.clone()));
         for key in ["PATH", "LANG", "LC_ALL", "TZ"] {
             if let Some(value) = std::env::var_os(key) {
                 options.base_env.insert(key.into(), value);

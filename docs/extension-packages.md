@@ -9,7 +9,7 @@ sodactl plugin inspect /absolute/private-output/example.sodaplugin
 
 sourceと出力の親は、利用者が所有し、group/worldに書込を許可していないディレクトリを使います。出力の親は事前に作ってください。共用書込の`/tmp`直下には作成できません。相対パスも使え、明示した現在の作業フォルダを基準とします。既存の出力は、通常ファイル・link・directoryのいずれでも置換しません。上書きの`--force`や自動の別名作成はありません。
 
-作成・検査に加え、明示した範囲への導入・更新・一覧・有効化・無効化・登録削除を利用できます。導入は無効の登録として保存し、承認・コード実行は行いません。実サーバーの検証resolver接続は後続です。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
+作成・検査に加え、明示した範囲への導入・更新・一覧・有効化・無効化・登録削除を利用できます。導入は無効の登録として保存します。サーバーは管理対象の内容を各起動・再起動の前に検証します。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
 
 ## 導入と一覧
 
@@ -33,9 +33,11 @@ enable/disable/removeのIDはmanifestに書いた現在の拡張idを完全に�
 
 disableはpayloadを読まず有効flagだけをfalseへ更新するため、code/headerが壊れていても停止意図を保存できます。手動変更でbindingが合わない場合も他fieldを保ったまま無効化できます。enableとremoveは現在bindingが合う管理登録だけを扱い、無関係な通常登録を管理対象とみなしません。removeは登録だけを外し、code・制作データを自動削除しません。壊れたpayloadでもbindingに対応する登録なら外せます。
 
-projectはenable後も、現在digestに対する実画面からの承認が別途必要です。有効flagの更新は承認の代行ではありません。各コマンドはローカル設定の更新で、単独で拡張コードを実行しません。実serverの起動処理へはContext付き検証resolverを接続する必要があります。単独hostの既定resolverは未検証managedを拒否します。
+projectはenable後も、現在digestに対する実画面からの承認が別途必要です。有効flagの更新は承認の代行ではありません。CLIはローカル設定を更新し、稼働中のサーバーが読み直すと起動・停止へ反映されます。製品serverはContext付き検証resolverを使い、通常開始/reload/restartの準備を全検証へ通します。host crateを単独で使う場合の既定resolverは未検証managedを拒否します。
 
-一覧は登録と小さいheaderを読み、`unverified`（payload未検証）、`missing`（必要な保管先/metadataの欠落）、`invalid`（metadata等が不正）を区別します。正常なheaderでも全file検証済みとは表示しません。payloadが外部から改変されても一覧がunverifiedのままになることがあります。全検証は実行前に行うための別処理です。未管理の通常登録はpackage一覧に含めません。
+payloadは配布時に宣言したcode/filesの保管先です。生成物や制作データはpayloadの外へ保存してください。追加・変更したpayloadは次の有効化/起動時の検証で拒否されます。更新や登録削除でも既存の保管先とdataを自動削除しません。
+
+一覧は登録と小さいheaderを読み、`unverified`（payload未検証）、`missing`（必要な保管先/metadataの欠落）、`invalid`（metadata等が不正）を区別します。正常なheaderでも全file検証済みとは表示しません。payloadが外部から改変されても一覧がunverifiedのままになることがあります。全検証は有効化とserverの実行前に行います。未管理の通常登録はpackage一覧に含めません。
 
 install成功は`status:installed`、id/version/digest/install_id/enabled:false/updatedを返します。list成功は`status:listed`とpackagesを返します。installの受付後の結果には、登録のeffectとは別に`artifact:{install_id,state}`を含めます。stateは`not_created`（導入物は未作成）、`unknown`（配置の結果不明）、`retained`（不完全な配置が残り得る）、`complete`（配置完了）です。completeは登録成功や、その後の外部改変がないことを保証しません。
 
