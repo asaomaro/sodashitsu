@@ -1,0 +1,40 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 237ms
+   ❯ script DOM/API producer (6)
+     × reports fixed render failure on author errors, clears the DOM, and does not accept data after close 116ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > reports fixed render failure on author errors, clears the DOM, and does not accept data after close
+AssertionError: expected [ { action: 'after' } ] to deeply equal [ 'failed' ]
+
+- Expected
++ Received
+
+  [
+-   "failed",
++   {
++     "action": "after",
++   },
+  ]
+
+ ❯ tests/display-script.test.ts:81:80
+     79|     await fixture(async page => {
+     80|       await render(page, '<p>before</p><script>throw Error("private-au…
+     81|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+       |                                                                                ^
+     82|       await expect(page.evaluate(() => (window as unknown as Fixture).…
+     83|     });
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:79:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:24
+   Duration  598ms (import 50%, tests 45%, transform 4%, worker 1%)
+

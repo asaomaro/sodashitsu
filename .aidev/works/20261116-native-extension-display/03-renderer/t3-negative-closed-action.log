@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 284ms
+   ❯ script DOM/API producer (6)
+     × rejects bad action names/fields and acts only between one render and close 157ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > rejects bad action names/fields and acts only between one render and close
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/display-script.test.ts:51:129
+     49|       await page.evaluate(() => (window as unknown as Fixture).rendere…
+     50|       expect(await page.locator('#root').textContent()).toBe('');
+     51|       expect(await page.evaluate(() => (window as unknown as { soda: {…
+       |                                                                                                                                 ^
+     52|     });
+     53|   });
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:43:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:21
+   Duration  643ms (tests 50%, import 45%, transform 4%)
+

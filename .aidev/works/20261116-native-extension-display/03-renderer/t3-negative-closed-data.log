@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 284ms
+   ❯ script DOM/API producer (6)
+     × reports fixed render failure on author errors, clears the DOM, and does not accept data after close 126ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > reports fixed render failure on author errors, clears the DOM, and does not accept data after close
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ tests/display-script.test.ts:82:96
+     80|       await render(page, '<p>before</p><script>throw Error("private-au…
+     81|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+     82|       await expect(page.evaluate(() => (window as unknown as Fixture).…
+       |                                                                                                ^
+     83|     });
+     84|   });
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:79:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:25
+   Duration  647ms (tests 50%, import 45%, transform 5%)
+

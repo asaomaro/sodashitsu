@@ -25,3 +25,9 @@
 - 検証: 実Chromium DOM7件＋T1pure19件=26件、typecheck成功。8保護（tag/CSS/trusted action/重複field/node/depth/literal名/Markdown sanitizer）を一箇所ずつ変異し、毎回fixtureを現物からIIFE rebuildして指定FAILED/raw/exact SHA復元を保存した。T2独立taskcheck指摘0。実HTTP/frame sandbox/CSPはT4/T5で確認する。
 - 調査: native repoにはdocs/extensions.mdが無く、凍結sourceのdocs/display.mdから明示属性を再確認した（read only）。このアンカー再探索をunplanned_lookups 1件として数える。Playwrightのdriver自体がgetAttribute/__proto__を扱えない観測は、実pointer座標とJSON文字列でbrowser内の操作結果を取得し、製品の変換/aliasへ持ち込まない。
 - 影響: package/lock/public licenseを固定。dist/license/HTTP接続はT4で行う。native API・SDK・Vue統合を本producer試験で代弁しない。
+
+## D5: script APIとEscapeは作者より先に固定し、同realmの限界を維持する
+- 背景: script-htmlは任意inline JSを使うが、親の認証/terminal/host objectは渡さない。bridgeと作者は同realmなので自己申告を認可に用いない。
+- 決定: 一回render前にimmutable soda.action(name,data?)とtrusted Escape captureを設置し、作者inlineを文書順に起動する。外部script srcをloaderへ変えず、受信はhost/source object無しのmessage event dataだけ。close後のaction/dataと重複renderを拒否し、作者error/rejectionは固定failedのみ。JSON.parse/BigIntと数値判定を作者前に捕捉し、標準sourceの整数精度を保つ。
+- 検証: script実DOM6件＋static7＋pure19=32件とtypecheck成功。Escape順/信頼key/close後操作/数値helper/外部loader/作者error/close後dataの7負対照を各現物IIFE rebuildして指定FAILED/raw/exact SHA復元後32件再成功。T3独立taskcheck指摘0。実opaque origin/CSP/port/ping/navigationはT4/T5へ残す。
+- 影響: 作者APIの入力はfalseで拒否、成功trueはbridgeへのhandoffのみでserver/拡張実行済みを意味しない。CPU/heap hard limit・作者のnative form submitは保証しない。

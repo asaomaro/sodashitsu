@@ -7,6 +7,8 @@ export const CONTENT_BYTES = 2 * 1024 * 1024;
 const nativeParse = JSON.parse.bind(JSON) as (raw: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
 const nativeBigInt = BigInt;
 const nativeStringify = JSON.stringify.bind(JSON);
+const finite = Number.isFinite.bind(Number), safeInteger = Number.isSafeInteger.bind(Number);
+const integerLexeme = RegExp.prototype.test.bind(/^-?(?:0|[1-9][0-9]*)$/);
 const invalid = (): never => { throw new ProtocolError(); };
 
 export function mode(value: unknown): Mode { return value === 'static' || value === 'script' ? value : invalid(); }
@@ -95,8 +97,8 @@ export function exactJSON(value: unknown): unknown {
     return nativeParse(raw, (_key, value, context) => {
       if (typeof value !== 'number') return value;
       const source = context?.source;
-      if (!source || !Number.isFinite(value)) return invalid();
-      return /^-?(?:0|[1-9][0-9]*)$/.test(source) && !Number.isSafeInteger(value) ? nativeBigInt(source) : value;
+      if (!source || !finite(value)) return invalid();
+      return integerLexeme(source) && !safeInteger(value) ? nativeBigInt(source) : value;
     });
   } catch { return invalid(); }
 }

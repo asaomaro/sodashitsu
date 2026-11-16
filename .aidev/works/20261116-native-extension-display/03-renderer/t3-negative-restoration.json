@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "early-escape",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  },
+  {
+    "protection": "trusted-escape",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  },
+  {
+    "protection": "closed-action",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  },
+  {
+    "protection": "native-numeric-helper",
+    "exit": 1,
+    "restored_sha256": "92f660ab4db273ba12718c65c08377b0933d6b98d40bd66a7a2ffc90566ada38"
+  },
+  {
+    "protection": "external-loader",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  },
+  {
+    "protection": "author-error",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  },
+  {
+    "protection": "closed-data",
+    "exit": 1,
+    "restored_sha256": "1cd638a3f113f544bfb3b654eb8ff91255536b3cfd3f969922203618819ede7d"
+  }
+]

@@ -26,7 +26,7 @@ T1〜T4は公開protocol/安全/所有を変更するのでtaskcheck、T5の確�
   依存: T1
   AC: AC3, AC6, AC7, AC-I3, AC-I5
   検証: rootが実Marked18.2.0/DOMPurify3.4.18のAPI/依存/licenseを照合、HTML profileと明示allowlist/外部URL・dynamic資源・CSS外部参照拒否、textContent/無害化後のDOM、node10000/depth64超過の固定失敗。form/buttonはpreventDefaultし明示action/string fieldsだけを送る。script/inline handler/autofocus/偽host objectを許可しない。実served CSPはT4/T5で確認する。
-- [ ] T3: script rendererと限定soda API/data受信を実装する
+- [x] T3: script rendererと限定soda API/data受信を実装する
   対象: 親design script policy、new display-frame/script.ts、T1 bridge/codec、script producer tests
   依存: T1, T2
   AC: AC3, AC6, AC7, AC-I3, AC-I4, AC-I5

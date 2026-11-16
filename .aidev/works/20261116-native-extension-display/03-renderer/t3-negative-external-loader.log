@@ -1,0 +1,40 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 246ms
+   ❯ script DOM/API producer (6)
+     × never turns external script references into a loader or exposes a host API 107ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > never turns external script references into a loader or exposes a host API
+AssertionError: expected [ { action: 'unexpected' } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "action": "unexpected",
++   },
++ ]
+
+ ❯ tests/display-script.test.ts:75:80
+     73|       await render(page, '<script src="https://evil.test/code.js">soda…
+     74|       expect(await page.locator('p').textContent()).toBe('inline only'…
+     75|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+       |                                                                                ^
+     76|     });
+     77|   });
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:71:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:23
+   Duration  590ms (import 48%, tests 47%, transform 5%)
+

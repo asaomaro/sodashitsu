@@ -1,0 +1,43 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 335ms
+   ❯ script DOM/API producer (6)
+     × captures trusted Escape before author listeners and ignores synthetic key events 147ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > captures trusted Escape before author listeners and ignores synthetic key events
+AssertionError: expected [ { action: 'author_escape' }, …(2) ] to deeply equal [ { action: 'author_escape' }, …(1) ]
+
+- Expected
++ Received
+
+  [
+    {
+      "action": "author_escape",
+    },
+    "escape",
++   {
++     "action": "author_escape",
++   },
+  ]
+
+ ❯ tests/display-script.test.ts:67:80
+     65|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+     66|       await page.locator('input').focus(); await page.keyboard.press('…
+     67|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+       |                                                                                ^
+     68|     });
+     69|   });
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:62:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:19
+   Duration  698ms (tests 54%, import 41%, transform 5%)
+

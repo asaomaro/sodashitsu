@@ -1,0 +1,28 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-script.test.ts (6 tests | 1 failed | 5 skipped) 278ms
+   ❯ script DOM/API producer (6)
+     × delivers exact BigInt as a message without host/source objects even after author replaces JSON/BigInt/Number helpers 132ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts > script DOM/API producer > delivers exact BigInt as a message without host/source objects even after author replaces JSON/BigInt/Number helpers
+AssertionError: expected 'number:18446744073709552000:null' to be 'bigint:18446744073709551615:null' // Object.is equality
+
+Expected: "bigint:18446744073709551615:null"
+Received: "number:18446744073709552000:null"
+
+ ❯ tests/display-script.test.ts:58:59
+
+ ❯ fixture tests/display-script.test.ts:27:169
+ ❯ tests/display-script.test.ts:55:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:35:22
+   Duration  638ms (tests 49%, import 46%, transform 4%)
+
