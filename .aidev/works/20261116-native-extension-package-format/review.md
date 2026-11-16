@@ -1,0 +1,7 @@
+# 点検記録
+
+## 上流点検
+- requirements R1: package_format_requirements_doccheck別context、CHECK: ok / FINDINGS: 0。7AC/目的/scopeと作成・検査/後続導入の境界を内部一貫性で点検。
+- design R1: package_format_design_doccheck別context、CHECK: ok / FINDINGS: 0。形式/API/所有/エラー/AC入力の内部一貫性を確認。
+- architecture R1: package_format_architecture_doccheck別context、CHECK: ok / FINDINGS: 0。pure/IO/CLIの依存とpayload/FD/worker/取消/公開effectのownerを内部一貫性で点検。
+- tasks R1: package_format_tasks_doccheck別context、CHECK: ok / FINDINGS: 0。5taskの依存/7AC/アンカーとT5正式工程消化を内部一貫性で点検。coverage strict7/7 gap0。
