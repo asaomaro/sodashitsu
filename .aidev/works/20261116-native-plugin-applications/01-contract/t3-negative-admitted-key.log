@@ -1,0 +1,33 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.29s
+     Running tests/admitted_declarations.rs (target/debug/build/sodashitsu-extension-host/1be81502ebe4d6d6/out/admitted_declarations-1be81502ebe4d6d6)
+
+running 1 test
+test actual_admission_freezes_key_digest_and_all_declarations_until_new_run ... FAILED
+
+failures:
+
+---- actual_admission_freezes_key_digest_and_all_declarations_until_new_run stdout ----
+
+thread 'actual_admission_freezes_key_digest_and_all_declarations_until_new_run' (3363680) panicked at crates/extension-host/tests/admitted_declarations.rs:106:9:
+assertion `left == right` failed
+  left: "fixture"
+ right: "user:fixture"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual_admission_freezes_key_digest_and_all_declarations_until_new_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 4.03s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test admitted_declarations`

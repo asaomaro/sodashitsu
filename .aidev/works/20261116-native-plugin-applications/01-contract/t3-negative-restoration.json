@@ -1,0 +1,23 @@
+{
+  "mutations": [
+    {
+      "guard": "admitted-key",
+      "test": "actual_admission_freezes_key_digest_and_all_declarations_until_new_run",
+      "exit": 101,
+      "cleanup": "test reaps exact owned processes before propagating assertions"
+    },
+    {
+      "guard": "admitted-digest",
+      "test": "actual_admission_freezes_key_digest_and_all_declarations_until_new_run",
+      "exit": 101,
+      "cleanup": "test reaps exact owned processes before propagating assertions"
+    },
+    {
+      "guard": "admitted-main",
+      "test": "actual_admission_freezes_key_digest_and_all_declarations_until_new_run",
+      "exit": 101,
+      "cleanup": "test reaps exact owned processes before propagating assertions"
+    }
+  ],
+  "exact_restored_sha256": "911f8570bb9743a88d04087259d0f55893d47b3a965f1faa3763527d4211f220"
+}

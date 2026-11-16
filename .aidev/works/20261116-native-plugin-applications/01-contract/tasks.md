@@ -17,7 +17,7 @@ pure crateのstrict bytes/shape/UTF8/重複/UUID/値・encoded予算/精度/reda
   依存: T1
   AC: AC1, AC4, AC5, AC6, AC7
   検証: workspace/tab/pane/instance/run/operation登録版UUIDとbounded key/操作名/64KiB paramsの現在strict envelope、u64保持/型のimmutable性/redacted Debug、unknown/malformed/oversize拒否。target parseをAuthority/permissionと呼ばない。
-- [ ] T3: admitted runへ現在main/view宣言を固定する
+- [x] T3: admitted runへ現在main/view宣言を固定する
   対象: research A3/F6/F8、extension-host/src/controller/ports.rs::{RunContext,Features}・runtime.rs::admit箇所、registration/{mod.rs,wire.rs} getters、関連host fixture/tests
   依存: T2
   AC: AC1, AC2, AC4, AC6, AC7

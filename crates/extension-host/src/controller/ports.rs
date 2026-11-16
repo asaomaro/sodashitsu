@@ -5,8 +5,9 @@ use super::{
     reconcile::Desired,
 };
 use crate::{
-    registration::{Allow, Scope, Unresponsive},
+    registration::{Allow, MainView, Scope, Unresponsive, View},
     request::Request,
+    trust::Digest,
 };
 use serde_json::{Value, json};
 use sodashitsu_protocol::json::{self as native, Limits, MAX_NODES};
@@ -57,6 +58,39 @@ pub struct RunContext {
     pub allow: Vec<Allow>,
     pub on_unresponsive: Unresponsive,
     pub tag: String,
+    app_declarations: AppDeclarations,
+}
+/// Read-only declarations captured from the registration actually admitted.
+/// They do not grant permission; callers must still enter the live Authority.
+#[derive(Clone)]
+pub struct AppDeclarations {
+    key: String,
+    digest: Digest,
+    main_view: Option<MainView>,
+    views: Vec<View>,
+}
+impl AppDeclarations {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+    pub fn digest(&self) -> Digest {
+        self.digest
+    }
+    pub fn main_view(&self) -> Option<&MainView> {
+        self.main_view.as_ref()
+    }
+    pub fn views(&self) -> &[View] {
+        &self.views
+    }
+}
+impl fmt::Debug for AppDeclarations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppDeclarations")
+            .field("key_bytes", &self.key.len())
+            .field("has_main", &self.main_view.is_some())
+            .field("views", &self.views.len())
+            .finish_non_exhaustive()
+    }
 }
 impl RunContext {
     pub(super) fn new(d: &Desired, authority: Authority) -> Self {
@@ -69,7 +103,16 @@ impl RunContext {
             allow: d.entry.allow().to_vec(),
             on_unresponsive: d.entry.on_unresponsive(),
             tag,
+            app_declarations: AppDeclarations {
+                key: d.key.clone(),
+                digest: d.digest,
+                main_view: d.entry.main_view().cloned(),
+                views: d.entry.views().to_vec(),
+            },
         }
+    }
+    pub fn app_declarations(&self) -> &AppDeclarations {
+        &self.app_declarations
     }
 }
 pub struct Features {
