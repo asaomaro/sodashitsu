@@ -1,0 +1,82 @@
+[
+  {
+    "policy": "pre-body-auth",
+    "source": "crates/server/src/runtime/http.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::actual_http_checks_session_and_connection_before_waiting_for_an_unfinished_large_body",
+    "before_sha256": "dd74af4e30d10885a6c3b873670df8aa987de00ef31a40bcdf7bdfbcda7bcdae",
+    "after_sha256": "dd74af4e30d10885a6c3b873670df8aa987de00ef31a40bcdf7bdfbcda7bcdae",
+    "exact_restored": true
+  },
+  {
+    "policy": "maximum-call-body",
+    "source": "crates/server/src/runtime/http/apps.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery",
+    "before_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "after_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "exact_restored": true
+  },
+  {
+    "policy": "maximum-config-body",
+    "source": "crates/server/src/runtime/http/apps.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery",
+    "before_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "after_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "exact_restored": true
+  },
+  {
+    "policy": "native-duplicate-detection",
+    "source": "crates/apps/src/api.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch",
+    "before_sha256": "70f974b9318501fe8ef5f28b88df1df05829709e0c8422065e14abcff5aaa0af",
+    "after_sha256": "70f974b9318501fe8ef5f28b88df1df05829709e0c8422065e14abcff5aaa0af",
+    "exact_restored": true
+  },
+  {
+    "policy": "strict-call-envelope",
+    "source": "crates/apps/src/api.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch",
+    "before_sha256": "70f974b9318501fe8ef5f28b88df1df05829709e0c8422065e14abcff5aaa0af",
+    "after_sha256": "70f974b9318501fe8ef5f28b88df1df05829709e0c8422065e14abcff5aaa0af",
+    "exact_restored": true
+  },
+  {
+    "policy": "no-caller-owner-injection",
+    "source": "crates/apps/src/selectors.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch",
+    "before_sha256": "8f69c64fe5e601a1a4e4612298524ce8edcc64db7f53ab7df1e899149888b034",
+    "after_sha256": "8f69c64fe5e601a1a4e4612298524ce8edcc64db7f53ab7df1e899149888b034",
+    "exact_restored": true
+  },
+  {
+    "policy": "rate-http-status",
+    "source": "crates/server/src/runtime/apps/journal.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call",
+    "before_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "after_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "exact_restored": true
+  },
+  {
+    "policy": "same-session-result-http",
+    "source": "crates/server/src/runtime/apps/journal.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains",
+    "before_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "after_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "exact_restored": true
+  },
+  {
+    "policy": "same-domain-result-http",
+    "source": "crates/server/src/runtime/apps/journal.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains",
+    "before_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "after_sha256": "a5118b6074ea7eccc489f7b84b3920537d9f228c68b3ac5b5ae5f1de2bfc6f74",
+    "exact_restored": true
+  },
+  {
+    "policy": "json-content-type",
+    "source": "crates/server/src/runtime/http/apps.rs",
+    "test": "runtime::apps::semantic::tests::http_tests::host_origin_query_content_type_and_method_guards_leave_no_app_mutation",
+    "before_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "after_sha256": "2cac8e4fb8d4c4bc7e66378754e0d32b29f4051539395b3d142302c68ae8fbc4",
+    "exact_restored": true
+  }
+]

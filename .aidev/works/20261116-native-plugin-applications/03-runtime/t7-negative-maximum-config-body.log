@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.29s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery stdout ----
+
+thread 'runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery' (4057465) panicked at crates/server/src/runtime/apps/semantic/tests/http_tests.rs:79:5:
+assertion `left == right` failed
+  left: 413
+ right: 202
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 174 filtered out; finished in 2.13s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

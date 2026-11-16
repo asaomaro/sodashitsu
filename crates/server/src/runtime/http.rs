@@ -87,8 +87,12 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         && let Err(error) = displays::grant(request.headers(), &shared)
     {
         operation_error(error)
+    } else if let Err(error) = apps::preflight(&request, &shared) {
+        operation_error(error)
     } else {
-        let limit = if displays::large_action(&request) {
+        let limit = if let Some(bytes) = apps::body_limit(&request) {
+            bytes
+        } else if displays::large_action(&request) {
             displays::ACTION_BYTES
         } else if registrations::large_edit(&request) {
             registrations::EDIT_BYTES
@@ -642,7 +646,12 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/apps/catalog", post(apps::catalog))
         .route("/api/v1/apps/change", post(apps::change))
         .route("/api/v1/apps/operation", post(apps::operation))
-        .route("/api/v1/plugin-operations/{action}", post(apps::plugin))
+        .route("/api/v1/plugin-operations/list", post(apps::plugin_list))
+        .route("/api/v1/plugin-operations/call", post(apps::plugin_call))
+        .route(
+            "/api/v1/plugin-operations/operation",
+            post(apps::plugin_operation),
+        )
         .route("/api/v1/extensions", get(extensions))
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(

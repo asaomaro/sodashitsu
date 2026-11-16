@@ -17,3 +17,6 @@ plugin_runtime_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope/対象/依存/
 - T5 R1: plugin_runtime_delivery_taskcheck CHECK: ok/FINDINGS: 0。actual register/key/version、固定AppCallのfinal send/結果・single journalと未送信/送信済旧版・opaque/u64を独立点検。163unique server union＋pure36、12valid selected negatives/exact復元。補助foreign局所negativeのgreenは数えずD8/raw記録。T6/lifecycleとT7/full HTTP、04/05/親は未完了。
 
 - T6 R1: plugin_runtime_lifecycle_taskcheck CHECK: ok/FINDINGS: 0。weak Source/status ownerのstamp/失効/join、actual display.setのinstance参照と既存Model/frame/body回収、bounded index/ordinaryface維持を独立点検。169unique server lib、新6/8negative指定FAILED/exact復元、clippy/check/fmt pass。
+- [must][conv:-] T7 R1 plugin_runtime_http_taskcheck: 動的Path decodeとraw URI policy不一致によりencoded operation名でpreflight/上限がずれる（http/apps.rs::policy/plugin、http.rs::router/admit）。対応: semantic固定三ルート＋internal enum、app namespaceの非正規POST早期404。encoded actionの未完了TCP/認証済short/70KiB本文を実回帰確認。R1修正前相当の二file変異で指定FAILED/bytes SHA exact復元→再positive、176unique serverpassとclippy/check/fmt。修正差分をR2へ。
+
+- T7 R2: plugin_runtime_http_taskcheck CHECK: ok/FINDINGS: 0。固定ルートと同一policyによる事前認証/本文上限、encoded path早期拒否、実TCPと認証済短文・70KiB回帰を再点検。176unique server＋pure36 pass、11負対照/指定FAILED/exact復元。全体cross/正式test/fresh finalは後続。

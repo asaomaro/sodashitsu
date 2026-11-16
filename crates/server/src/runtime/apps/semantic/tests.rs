@@ -16,6 +16,7 @@ struct Fixture {
     server: ServerHandle,
     path: PathBuf,
     secret: Secret,
+    token: Secret,
     lease: Option<ClientLease>,
     workspace: Id,
     pane: Id,
@@ -48,9 +49,14 @@ impl Fixture {
         let token = server.take_initial_token().unwrap();
         let Reply::Login {
             session_id: Some(secret),
-        } = auth_command(&server.shared.auth, Command::Login { token })
-            .await
-            .unwrap()
+        } = auth_command(
+            &server.shared.auth,
+            Command::Login {
+                token: token.clone(),
+            },
+        )
+        .await
+        .unwrap()
         else {
             panic!("login")
         };
@@ -152,6 +158,7 @@ impl Fixture {
             server,
             path,
             secret,
+            token,
             lease: Some(lease),
             workspace,
             pane,
@@ -1060,3 +1067,5 @@ async fn lifecycle_shutdown_joins_owners_and_releases_broker_and_display_without
     .is_ok();
     assert!(released);
 }
+
+mod http_tests;

@@ -1,0 +1,28 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call -- --exact
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.29s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call stdout ----
+
+thread 'runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call' (4061360) panicked at crates/server/src/runtime/apps/semantic/tests/http_tests.rs:430:5:
+assertion `left == right` failed
+  left: 413
+ right: 429
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 174 filtered out; finished in 2.11s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,34 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `domain`
+   --> crates/server/src/runtime/apps/journal.rs:364:53
+    |
+364 |     pub fn get(&self, caller: &CallerGrant, id: Id, domain: Domain) -> Result<Value> {
+    |                                                     ^^^^^^ help: if this is intentional, prefix it with an underscore: `_domain`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains stdout ----
+
+thread 'runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains' (4062184) panicked at crates/server/src/runtime/apps/semantic/tests/http_tests.rs:260:5:
+assertion `left == right` failed
+  left: 200
+ right: 404
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 174 filtered out; finished in 2.29s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

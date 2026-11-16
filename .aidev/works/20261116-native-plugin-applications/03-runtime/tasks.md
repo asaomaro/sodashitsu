@@ -39,7 +39,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7
   検証: Hub/Source→App Broker→typed ScreenPorts→Controller→弱いlink bind→listenerの順、self strong cycle無し。featuresは実2method/1eventを提供時だけ広告し既存7+app.call=8event上限内。display stopped/owned_panes/close_owned/is_screen/send_owned_actionを保持。target閉鎖/reanchor/宣言やscope失効/接続失効/server stopでqueued/sentと実段階/結果を回収し、owned期限/IO/処理をjoin。app binding由来faceの回収も既存display ownerへ正規に伝える。
-- [ ] T7: strict認証HTTP/catalog/構成/semantic APIとknown結果を完成する
+- [x] T7: strict認証HTTP/catalog/構成/semantic APIとknown結果を完成する
   対象: research A5/A6/A10、new runtime/http/apps.rs、http.rs::router/bounded body/Host-Origin/query guard、new apps public methods、server/tests/new app runtime/API fixtures
   依存: T6
   AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I2

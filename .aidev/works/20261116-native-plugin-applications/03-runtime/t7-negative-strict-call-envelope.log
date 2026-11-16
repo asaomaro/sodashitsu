@@ -1,0 +1,37 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch -- --exact
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+warning: unnecessary trailing semicolon
+   --> crates/apps/src/api.rs:310:1
+    |
+310 | ;
+    | ^ help: remove this semicolon
+    |
+    = note: `#[warn(redundant_semicolons)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+warning: `sodashitsu-apps` (lib) generated 1 warning
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.01s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch stdout ----
+
+thread 'runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch' (4059462) panicked at crates/server/src/runtime/apps/semantic/tests/http_tests.rs:144:9:
+assertion `left == right` failed
+  left: 202
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 174 filtered out; finished in 2.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

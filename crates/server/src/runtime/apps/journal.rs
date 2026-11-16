@@ -336,7 +336,7 @@ impl Journal {
                     .get(&owner)
                     .is_some_and(|q| q.len() >= limits::CALL_RATE)
                 {
-                    return Err(Error::ObservationLimit);
+                    return Err(Error::Busy);
                 }
                 s.rates.entry(owner).or_default().push_back(now);
             }

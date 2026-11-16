@@ -158,7 +158,7 @@ async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known
     tokio::time::resume();
     journal.shutdown().await.unwrap();
     f.finish().await;
-    assert!(matches!(limited, Err(Error::ObservationLimit)));
+    assert!(matches!(limited, Err(Error::Busy)));
     assert!(matches!(known, Reservation::Known(_)));
 }
 #[tokio::test]
