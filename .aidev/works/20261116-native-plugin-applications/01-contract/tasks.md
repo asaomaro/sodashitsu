@@ -7,7 +7,7 @@
 pure crateのstrict bytes/shape/UTF8/重複/UUID/値・encoded予算/精度/redacted Debugを検査し、hostのadmitted宣言とqueue→最終guard/Full/once enqueue/失効をtrusted試験Ports/実processで確認する。単独provider fixtureをactual app/grant/GUI完成と呼ばない。既存display owner path/hello予算/PTYやunresponsiveのregressionは関連host suiteで確認。負対照は1保護/指定FAILED/実build/exact復元、他edit/build/reviewと並行しない。child scoped external起動確認と最後の独立reviewを行うが、親の全22+新smoke/実全結合を二重実行しない。
 
 ## タスク
-- [ ] T1: current登録/作者返答のstrict pure値と予算を作る
+- [x] T1: current登録/作者返答のstrict pure値と予算を作る
   対象: parent research A3/A7、Cargo.toml/Cargo.lock/new crates/apps/{Cargo.toml,src/{lib.rs,limits.rs,types.rs,commands.rs},tests/values.rs}、protocol/src/json.rsとdisplay/src/types.rsを規範参照
   依存: なし
   AC: AC4, AC5, AC6, AC7

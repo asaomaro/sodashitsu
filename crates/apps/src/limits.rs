@@ -1,0 +1,12 @@
+pub const OPERATIONS: usize = 32;
+pub const NAME_BYTES: usize = 64;
+pub const DESCRIPTION_SCALARS: usize = 500;
+pub const DESCRIPTION_BYTES: usize = 2000;
+pub const SCHEMA_BYTES: usize = 16 * 1024;
+pub const SCHEMAS_BYTES: usize = 64 * 1024;
+pub const REGISTER_BYTES: usize = 128 * 1024;
+pub const REGISTER_DEPTH: usize = 8;
+pub const REGISTER_NODES: usize = 4096;
+pub const RESULT_BYTES: usize = 256 * 1024;
+pub const RESULT_DEPTH: usize = 16;
+pub const RESULT_NODES: usize = 16384;

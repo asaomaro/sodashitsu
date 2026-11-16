@@ -1,0 +1,46 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-apps/479a4b96dc3f9472/out/sodashitsu_apps-479a4b96dc3f9472)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/values.rs (target/debug/build/sodashitsu-apps/e7747b2aafc03c87/out/values-e7747b2aafc03c87)
+
+running 12 tests
+test author_result_has_strict_exclusive_fields_and_current_identity ... ok
+test author_result_preserves_integer_extremes_and_null ... ok
+test current_register_is_strict_and_empty_operations_are_valid ... ok
+test bytes_reject_invalid_utf8_duplicate_keys_and_whitespace_overflow ... ok
+test debug_never_exposes_author_schema_description_error_or_result ... ok
+test descriptions_count_scalars_and_bytes_and_reject_control_or_bidi ... ok
+test identities_are_canonical_nonnil_and_never_reused ... ok
+test operation_names_and_registration_count_are_bounded_and_unique ... ok
+test registration_depth_and_nodes_are_real_structural_limits ... ok
+test each_schema_has_an_encoded_byte_limit ... ok
+test aggregate_schema_and_whole_registration_budgets_are_separate ... ok
+test author_result_limits_include_the_envelope_and_real_structure ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests sodashitsu_apps
+
+running 2 tests
+test crates/apps/src/commands.rs - commands::Register (line 31) - compile fail ... ok
+test crates/apps/src/types.rs - types::Id (line 9) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

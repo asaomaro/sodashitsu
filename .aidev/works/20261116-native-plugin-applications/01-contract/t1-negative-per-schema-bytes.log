@@ -1,0 +1,31 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running tests/values.rs (target/debug/build/sodashitsu-apps/e7747b2aafc03c87/out/values-e7747b2aafc03c87)
+
+running 1 test
+test each_schema_has_an_encoded_byte_limit ... FAILED
+
+failures:
+
+---- each_schema_has_an_encoded_byte_limit stdout ----
+
+thread 'each_schema_has_an_encoded_byte_limit' (3304022) panicked at crates/apps/tests/values.rs:163:87:
+called `Result::unwrap_err()` on an `Ok` value: Register { operations: 1, encoded_bytes: 16465 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    each_schema_has_an_encoded_byte_limit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test values`

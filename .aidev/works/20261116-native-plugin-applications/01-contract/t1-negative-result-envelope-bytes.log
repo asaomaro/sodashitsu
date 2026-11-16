@@ -1,0 +1,31 @@
+warning: unused workspace dependency `sodashitsu-apps`
+  --> Cargo.toml:22:1
+   |
+22 | sodashitsu-apps = { path = "crates/apps" }
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-apps`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running tests/values.rs (target/debug/build/sodashitsu-apps/e7747b2aafc03c87/out/values-e7747b2aafc03c87)
+
+running 1 test
+test author_result_limits_include_the_envelope_and_real_structure ... FAILED
+
+failures:
+
+---- author_result_limits_include_the_envelope_and_real_structure stdout ----
+
+thread 'author_result_limits_include_the_envelope_and_real_structure' (3304427) panicked at crates/apps/tests/values.rs:287:10:
+called `Result::unwrap_err()` on an `Ok` value: AuthorResult { call_id: Id(11111111-1111-4111-8111-111111111111), ok: true, encoded_bytes: 262145 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    author_result_limits_include_the_envelope_and_real_structure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test values`

@@ -1,0 +1,44 @@
+{
+  "mutations": [
+    {
+      "guard": "nonnil-identity",
+      "test": "identities_are_canonical_nonnil_and_never_reused",
+      "exit": 101,
+      "source_occurrences": 1
+    },
+    {
+      "guard": "operation-count",
+      "test": "operation_names_and_registration_count_are_bounded_and_unique",
+      "exit": 101,
+      "source_occurrences": 1
+    },
+    {
+      "guard": "per-schema-bytes",
+      "test": "each_schema_has_an_encoded_byte_limit",
+      "exit": 101,
+      "source_occurrences": 1
+    },
+    {
+      "guard": "aggregate-schema-bytes",
+      "test": "aggregate_schema_and_whole_registration_budgets_are_separate",
+      "exit": 101,
+      "source_occurrences": 1
+    },
+    {
+      "guard": "result-envelope-bytes",
+      "test": "author_result_limits_include_the_envelope_and_real_structure",
+      "exit": 101,
+      "source_occurrences": 2
+    },
+    {
+      "guard": "debug-redaction",
+      "test": "debug_never_exposes_author_schema_description_error_or_result",
+      "exit": 101,
+      "source_occurrences": 1
+    }
+  ],
+  "exact_restored_sha256": {
+    "crates/apps/src/types.rs": "22a9de3bf4e6aa12af326402a0e6f358a0fb6fd069bf6786900f1979f5eaa686",
+    "crates/apps/src/commands.rs": "3d104c9911adb7b84b89b9f1da6a93e2250a85643b427650f69a92dd9b9b3b77"
+  }
+}
