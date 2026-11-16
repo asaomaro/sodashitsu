@@ -1,0 +1,1 @@
+node-sdk: current NDJSON, explicit close with open stdin, actual process exit and permanent stdio claim passed

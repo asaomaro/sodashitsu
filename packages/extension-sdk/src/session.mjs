@@ -39,11 +39,17 @@ function connectOptions(input, output, options) {
 }
 export function connect(input, output, options = {}) {
   try {
-    const timeout = connectOptions(input, output, options);
-    return new Session(input, output, timeout).opened;
+    return openSession(input, output, options);
   } catch (error) {
     return Promise.reject(error instanceof SdkError ? error : new SdkError('InvalidInput'));
   }
+}
+
+// Internal factory: the stdio module supplies the process-lifetime IO strategy.
+// It is deliberately absent from the package exports.
+export function openSession(input, output, options, lifecycle) {
+  const timeout = connectOptions(input, output, options);
+  return new Session(input, output, timeout, lifecycle).opened;
 }
 
 class Session {
@@ -75,8 +81,12 @@ class Session {
   #observationTimer;
   #listenerFailure = false;
   #finalizing = false;
+  #lifecycle;
+  #releaseReady = false;
+  #releaseTurn;
 
-  constructor(input, output, timeout) {
+  constructor(input, output, timeout, lifecycle) {
+    this.#lifecycle = lifecycle;
     this.#input = input;
     this.#output = output;
     this.#streams = [...new Set([input, output])];
@@ -96,6 +106,7 @@ class Session {
     this.#listen(output, 'drain', () => {
       if (this.#active) { this.#active.drained = true; this.#finishWrite(this.#active); }
     });
+    lifecycle?.start();
     if (input.destroyed || output.destroyed || output.writableEnded) this.#stop('Transport');
     else if (input.readableEnded) this.#stop('Eof');
     if (this.#phase === 'hello') {
@@ -158,6 +169,7 @@ class Session {
       if (this.#phase !== 'hello') fail('Protocol');
       this.#hello = message.value;
       this.#phase = 'ready';
+      this.#lifecycle?.ready();
       clearTimeout(this.#helloTimer); this.#helloTimer = undefined;
       this.#startup.resolve(this);
       return;
@@ -331,22 +343,39 @@ class Session {
     this.#pending.clear();
     for (const job of this.#queue) this.#release(job);
     this.#queue = [];
-    for (const stream of this.#streams) {
-      try { if (!stream.destroyed) stream.destroy(); }
-      catch { /* Still owned: actual close remains a prerequisite. */ }
+    if (this.#lifecycle) {
+      try { this.#lifecycle.stop(this.#safe(() => this.#checkCleanup())); }
+      catch { this.#listenerFailure = true; }
+    } else {
+      for (const stream of this.#streams) {
+        try { if (!stream.destroyed) stream.destroy(); }
+        catch { /* Still owned: actual close remains a prerequisite. */ }
+      }
     }
     this.#checkCleanup();
   }
   #checkCleanup() {
     if (this.#phase !== 'closing' || this.#reading || this.#listenerFailure || this.#finalizing) return;
     if (this.#active) { this.#finishWrite(this.#active); return; }
-    if (!this.#streams.every(stream => stream.closed)) return;
+    if (this.#lifecycle) {
+      if (!this.#lifecycle.readReleased()) return;
+      if (!this.#releaseReady) {
+        // Write callbacks can precede their error event. Retain error ownership
+        // through the next turn before removing listeners from process stdio.
+        this.#releaseTurn ??= setImmediate(this.#safe(() => {
+          this.#releaseTurn = undefined; this.#releaseReady = true; this.#checkCleanup();
+        }));
+        return;
+      }
+    } else if (!this.#streams.every(stream => stream.closed)) return;
     this.#finalizing = true;
     this.#removeListeners(() => true);
     if (this.#listenerFailure) { this.#finalizing = false; return; }
     this.#phase = 'closed'; this.#input = this.#output = undefined; this.#streams = [];
     this.#terminal = true;
-    this.#closed.resolve(Object.freeze({ mode: 'streams-closed', reason: this.#reason, unresolved: this.#unresolved }));
+    const mode = this.#lifecycle ? 'stdio-released' : 'streams-closed';
+    this.#lifecycle?.released(); this.#lifecycle = undefined;
+    this.#closed.resolve(Object.freeze({ mode, reason: this.#reason, unresolved: this.#unresolved }));
     this.#flushEvent();
   }
 }

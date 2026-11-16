@@ -20,7 +20,7 @@ T1–T3はprotocol/状態/所有の重要taskcheck。T4の実例/tests/docs/conf
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7
   点検: 重要taskcheck。8Pending/8MiB送信、1active writer/callback+drain、Queued Abort/期限とWriting Unknown、tombstone/late/unknown/duplicate、read/deadline独立、1timer/immediate、event置換/overflow/排出、generic actualclose/異常/5秒観測後もIOowner保持。既知count/nullと固定reason、Promiseへの値移譲を検証。
-- [ ] T3: stdio占有/解除と公開型・実Node例を仕上げる
+- [x] T3: stdio占有/解除と公開型・実Node例を仕上げる
   対象: research A4/A6、architecture stdio/session strategy、packages/extension-sdk/src/stdio.mjs（新規）/index.mjs/index.d.ts、examples/observer.mjs（新規）、tests/stdio.test.mjs/types.test.mts（新規）、scripts/smoke_node_sdk.py（新規）
   依存: T2
   AC: AC1, AC2, AC3, AC5, AC7, AC8

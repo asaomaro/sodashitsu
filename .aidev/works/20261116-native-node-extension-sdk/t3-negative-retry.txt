@@ -1,0 +1,40 @@
+✖ actual process stdio retry (75.90616ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 123.606552
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/stdio.test.mjs:49:3
+✖ actual process stdio retry (75.90616ms)
+  AssertionError [ERR_ASSERTION]: {"event":"retry-ready"}
+  file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18
+  export function fail(kind='Protocol'){throw new SdkError(kind);}
+                                              ^
+  
+  SdkError: extension SDK: AlreadyClaimed
+      at fail (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18:45)
+      at stdio (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/stdio.mjs:23:33)
+      at file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/fixtures/stdio.mjs:24:19
+  
+  Node.js v24.22.2
+  
+  
+  1 !== 0
+  
+      at run (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/stdio.test.mjs:36:45)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

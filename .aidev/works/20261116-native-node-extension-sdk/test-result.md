@@ -88,3 +88,144 @@ test at packages/extension-sdk/tests/session.test.mjs:59:1
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
 ```
+
+## T3 stdio / 作者型 / 実例
+- Node24.22.2/26.13.1各39試験passed、計78実行/39unique、skip0/failed0（t3-node24-test.txt / t3-node26-test.txt）。内訳T1 codec12/T2generic20/T3実process7。open stdin自発終了、同時/複数import占有、validation失敗前/hello期限後の再試行、EOF、遅い2MiB stdoutと5秒Incomplete後のcallback/drain完了、実EPIPE、worker/非pipe Unsupported、listener復元とfd0/1が開いたままであることを確認。
+- pure ESM observerを隔離HOME/minimalenv/cwdで実Node両版から起動し、実3要求/現在NDJSON/unsupported管理要求/明示close後の自然終了/永久claimを確認（t3-node24-pipe.txt / t3-node26-pipe.txt）。strict作者型検査t3-types.txt通過。
+- stdio単一変異unref除去/成功claimの誤解放/失敗claim未解放を構文検査後fresh Node24 processへ実importし、各negative failed。元bytes/SHA256 `cecf17836120ecee46ebe61a5bb58d95fde9455f681c82b81cda690587b3f012`へ厳密復元しpositive passed。
+
+### T3 raw negative: unref
+```text
+✖ actual process stdio close (12017.898164ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12060.250845
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/stdio.test.mjs:49:3
+✖ actual process stdio close (12017.898164ms)
+  AssertionError [ERR_ASSERTION]: {"event":"released","mode":"close"}
+  
+  
+  'SIGKILL' !== null
+  
+      at run (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/stdio.test.mjs:36:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'SIGKILL',
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+### T3 raw negative: permanent
+```text
+✖ actual process stdio close (5053.970427ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5101.962373
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/stdio.test.mjs:49:3
+✖ actual process stdio close (5053.970427ms)
+  AssertionError [ERR_ASSERTION]: node:internal/modules/run_main:107
+      triggerUncaughtException(
+      ^
+  
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  SdkError: extension SDK: TimedOutBeforeSend
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/fixtures/stdio.mjs:52:3 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: SdkError: extension SDK: TimedOutBeforeSend
+        at #stop (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:336:26)
+        at file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:113:64
+        at Timeout.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:122:13)
+        at listOnTimeout (node:internal/timers:685:17)
+        at process.processTimers (node:internal/timers:618:7),
+    expected: [Function (anonymous)],
+    operator: 'rejects',
+    diff: 'simple'
+  }
+  
+  Node.js v24.22.2
+  
+  
+  1 !== 0
+  
+      at run (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/stdio.test.mjs:36:45)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+### T3 raw negative: retry
+```text
+✖ actual process stdio retry (75.90616ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 123.606552
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/stdio.test.mjs:49:3
+✖ actual process stdio retry (75.90616ms)
+  AssertionError [ERR_ASSERTION]: {"event":"retry-ready"}
+  file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18
+  export function fail(kind='Protocol'){throw new SdkError(kind);}
+                                              ^
+  
+  SdkError: extension SDK: AlreadyClaimed
+      at fail (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18:45)
+      at stdio (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/stdio.mjs:23:33)
+      at file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/fixtures/stdio.mjs:24:19
+  
+  Node.js v24.22.2
+  
+  
+  1 !== 0
+  
+      at run (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/stdio.test.mjs:36:45)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```

@@ -14,3 +14,4 @@
 ## タスク点検ログ
 - T1 R1: node_sdk_codec_taskcheck別context、CHECK: ok / FINDINGS: 0。現在codec/framer/厳密標準JSON・値/制限/非実行hook・native producer往復を正確性/規約で点検。
 - T2 R1: node_sdk_session_taskcheck別context、CHECK: ok / FINDINGS: 0。generic Sessionの要求/取消/期限・byte/slot/event上限とactual cleanup所有を正確性/規約で点検。
+- T3 R1: node_sdk_stdio_taskcheck別context、CHECK: ok / FINDINGS: 0。stdio claimとgenericの分離、IO終端/期限後のowner保持、実例/型と実pipe試験を正確性/規約で点検。

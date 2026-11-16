@@ -9,7 +9,7 @@ export class SdkError extends Error {
 export interface ConnectOptions { readonly helloTimeoutMs?:number }
 export interface CallOptions { readonly timeoutMs?:number; readonly signal?:AbortSignal }
 export type TerminationReason = 'Eof'|'ExplicitClose'|'Protocol'|'ObservationLimit'|'Truncated'|'Transport'|'Internal'|'TimedOutBeforeSend';
-export interface CloseReport { readonly mode:'streams-closed'; readonly reason:TerminationReason; readonly unresolved:number|null }
+export interface CloseReport { readonly mode:'streams-closed'|'stdio-released'; readonly reason:TerminationReason; readonly unresolved:number|null }
 export interface Hello {
   readonly type:'ext.hello'; readonly v:1; readonly runId:string;
   readonly extension:{readonly id:string;readonly scope:'user'}|{readonly id:string;readonly scope:'project';readonly root:string};
@@ -26,3 +26,4 @@ export interface Session {
   close():Promise<CloseReport>;
 }
 export function connect(input:import('node:stream').Readable,output:import('node:stream').Writable,options?:ConnectOptions):Promise<Session>;
+export function stdio(options?:ConnectOptions):Promise<Session>;

@@ -1,0 +1,14 @@
+✔ actual process stdio close (51.686816ms)
+✔ actual process stdio retry (68.334611ms)
+✔ actual process stdio eof (37.652765ms)
+✔ actual process stdio slow (5083.287051ms)
+✔ actual process stdio worker (65.052129ms)
+✔ actual process stdio unsupported (39.167765ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5492.460513

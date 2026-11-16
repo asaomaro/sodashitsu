@@ -1,0 +1,47 @@
+✔ standard values preserve Unicode, keys, i64/u64 and finite float bits (3.025461ms)
+✔ duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics (1.751384ms)
+✔ outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps (1.138271ms)
+✔ depth and node budgets stop before parsing invalid large tails (174.271995ms)
+✔ directional exact byte budgets stay separate (439.754919ms)
+✔ current hello is strict immutable metadata with user and project scope (8.038316ms)
+✔ requests use fresh SDK UUIDs and replies preserve absent and explicit null (23.32347ms)
+✔ current event shapes reject malformed data instead of treating it as a reply (1.125801ms)
+✔ framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF (4.335329ms)
+✔ framing accepts its exact line limit and releases storage on overrun (78.295981ms)
+✔ actual native parser and reply producer preserve Node values and SDK correlation IDs (23.170017ms)
+✔ native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply (738.210226ms)
+✔ a small hello arrives without filling 8192 bytes or ending the stream (10.851634ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (7.21961ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (2.167597ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (2.613957ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (5.086118ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (106.111738ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (296.894297ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (331.496168ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (6.503684ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (3.174801ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (187.860236ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (2.304766ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.719575ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (10.451546ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5017.086083ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (2.320587ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (2.408612ms)
+✔ invalid transport mode or options reject before taking ownership (0.597415ms)
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (3.921369ms)
+✔ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (4.007381ms)
+✔ actual process stdio close (78.341029ms)
+✔ actual process stdio retry (125.54318ms)
+✔ actual process stdio eof (96.237103ms)
+✔ actual process stdio slow (5220.344639ms)
+✔ actual process stdio broken (108.307273ms)
+✔ actual process stdio worker (88.003099ms)
+✔ actual process stdio unsupported (40.789189ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6110.495489
