@@ -25,3 +25,8 @@
 - 背景: T4 actual commit内の期限試験が修正前に0/期待124でFAILED。Tokio signal原典もreceiver dropがOS handler復元ではないと説明する。
 - 決定: PendingWriteのactual終端を待ち、deadline分類は124、explicit SIGINT/TERMは130/143のままactual effect/cleanupを出力する。setupを受付前へ固定し、plugin一命令processだけでsignal登録する。現在GNU Linux以外は未対応を明示し、既存認証/debug経路はprivate module分岐を通さない。
 - 理由/影響: local file公開を結果不明/中断から成功へ丸めず、accepted IOを失わない。実SDK payloadと独立Python hash照合、恒久--package-formatを21本目へ追加。全体のinstall/台帳/サービスは未完了、途中push無し。coding追加探索はTokio signalで累計3。
+
+## D6: 外部21smoke/fresh finalを通し導入管理へ継続する
+- 背景: d6a1e35のcommitted別worktree/別targetで206unique/全21smokeが通過し、config exact SHA169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71cを復元、fresh final R1指摘0件。
+- 決定: T5を正式工程で消化し本sliceをlocal deliver、親T7は未完了として直ちに導入/台帳/有効化/削除と起動前検証の要件へ進む。途中push/PR/履歴書換え無し。
+- 理由/影響: remote未登録・tracker noneで外部着地先比較は省略、base85b59cdからfeature枝上の本変更はmainへ未着地。新users向け単一形式だけを扱い、旧reader/初回移行は追加しない。OS実機/正式資源比較は親へ残す。

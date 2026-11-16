@@ -30,7 +30,7 @@ T1–T4は公開契約/形式/IO/取消所有の重要taskcheck。各taskの追�
   依存: T1, T2, T3
   AC: AC1, AC2, AC4, AC5, AC6, AC7
   点検: 重要taskcheck（signal/operation/公開API）。実CLI/minimalenv/privateHOMEの作成→検査・JSON/exit・衝突/壊れた入力、cancel/signal/期限後もpending/settlementとeffectを保持、signal setup失敗前非受付を検証。Rust release SDK/Node例をdataとして扱い、登録/コード実行無し。既存20smoke維持して--package-formatを21本目へ追加。
-- [ ] T5: 正式test/fresh final/local deliverと親同期を行う（test/review/deliver工程で消化）
+- [x] T5: 正式test/fresh final/local deliverと親同期を行う（test/review/deliver工程で消化）
   対象: T1–T4全成果物、work test-result/review/walkthrough/verifyと外部driver、docs/migration/progress.md・親T7
   依存: T4
   AC: AC6, AC7

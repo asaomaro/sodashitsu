@@ -14,3 +14,8 @@
 
 ## 横断点検
 - cross R1: package_format_cross別context、CHECK: ok / FINDINGS: 0。manifest/bind→container→Store→CLI/metadata/恒久smoke/docsのタスク間不変条件を点検。
+
+## 主実装者の全体照合 / 最終独立review R1
+- 要件/価値: AC1–7 coverage strict7/7 gap0。作者がRust/Nodeの明示fileから可搬配布物を作り、非実行で検査できる。install/登録/権限獲得の完成とはしない。
+- 正確性/規約/保守性: pure/optional IO/CLIの責務と一意のowner、現在Entry検証再利用、finite byte/FD・actual settlementとeffectをprimary source/実IOでroot照合。旧reader/初回handoff無し、実state/元repo/参照repo不変更、task local commit/途中push無し。非自明な所有のためwalkthroughを作成。
+- package_format_final（fresh context）: CHECK: ok / FINDINGS: 0。base85b59cd→productd6a1e35と正式206試験/外部21smokeの証跡を5観点で独立点検。must0/should0/nit0、修正差し戻し無し。

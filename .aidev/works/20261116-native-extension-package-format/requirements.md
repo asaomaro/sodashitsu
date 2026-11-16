@@ -35,13 +35,13 @@ native親T7のRust SDK/Node SDKが完了した（Node SDK着地85b59cd）。現�
 full/autonomous aidev。root実装/一次照合、別contextは内部文書/重要task/cross/fresh final点検。taskごとlocal commit、途中push/PR無し。元repo・固定参照・稼働環境・実state/資格情報不変更、隔離fixture/port/stateのみ。Nodeは通常JS拡張に維持し、作成/検査本体はRustとする。入力byte/ファイル件数/階層/個別と総量/IO予約を有限に保ち、encoded budgetとheap/PSSを同一視しない。大きければ要件・tasks時点でsliceを分ける。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: 現在manifest/配布物を単一の厳密な形式として読み書きでき、metadata/要求権限/実行方式とnative対象環境を実行せず検査できる。
-- [ ] AC2: Rust/nativeとNodeの実例をともに可搬配布物へ作成・検査でき、現在Entry/権限/表示定義へ損失なく結線できる検証済み契約がある。SDK/登録/実行基盤の通常動作を壊さない。
-- [ ] AC3: 未知版、不正UTF8/JSON/重複/形・パス脱出/絶対パス/symlink/特殊ファイル、欠落/余剰/重複/破損と有限上限超過を成功にしない。
-- [ ] AC4: CLIから明示source/出力で配布物を作成し、検査結果をJSONで読める。任意hook/コード/依存解決を実行せず、秘密や無関係ファイルを暗黙収集しない。
-- [ ] AC5: IO失敗/競合/中断/期限で既存出力やsourceを破壊せず、受付/不明/完了・後処理を区別する。実IO/ファイル状態と負対照で所有・安全性を確認する。
-- [ ] AC6: scoped/static/実ファイル/実CLIと関連回帰・committed外部smoke、重要task/cross/最終独立reviewを通す。OS/未検証範囲を明記し、旧readerや初回移行処理を追加しない。
-- [ ] AC7: 作者の作成・検査手順/上限/形式/検証値の意味と制限を揃え、導入/有効化/業務services等を未完了のまま親へ同期して次workへ継続する。
+- [x] AC1: 現在manifest/配布物を単一の厳密な形式として読み書きでき、metadata/要求権限/実行方式とnative対象環境を実行せず検査できる。
+- [x] AC2: Rust/nativeとNodeの実例をともに可搬配布物へ作成・検査でき、現在Entry/権限/表示定義へ損失なく結線できる検証済み契約がある。SDK/登録/実行基盤の通常動作を壊さない。
+- [x] AC3: 未知版、不正UTF8/JSON/重複/形・パス脱出/絶対パス/symlink/特殊ファイル、欠落/余剰/重複/破損と有限上限超過を成功にしない。
+- [x] AC4: CLIから明示source/出力で配布物を作成し、検査結果をJSONで読める。任意hook/コード/依存解決を実行せず、秘密や無関係ファイルを暗黙収集しない。
+- [x] AC5: IO失敗/競合/中断/期限で既存出力やsourceを破壊せず、受付/不明/完了・後処理を区別する。実IO/ファイル状態と負対照で所有・安全性を確認する。
+- [x] AC6: scoped/static/実ファイル/実CLIと関連回帰・committed外部smoke、重要task/cross/最終独立reviewを通す。OS/未検証範囲を明記し、旧readerや初回移行処理を追加しない。
+- [x] AC7: 作者の作成・検査手順/上限/形式/検証値の意味と制限を揃え、導入/有効化/業務services等を未完了のまま親へ同期して次workへ継続する。
 
 ## 未確定事項 / 確認したいこと
 現在registration/persistence/CLIの適切な接点、manifest/bundleの有限形式・対象環境、source根に固定したIOと出力競合の保証をrootが調査・設計する。既承認方針内で自律判断し、範囲は作成/検査へ限定する。installを含めると保存/台帳/承認が別責務となるため次workへ分け、親T7を完了扱いしない。
