@@ -1,0 +1,10 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::provider_guard_contract_foreign_actual_run_cannot_complete_another_run_pending_call -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::provider_guard_contract_foreign_actual_run_cannot_complete_another_run_pending_call ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 162 filtered out; finished in 2.06s
+

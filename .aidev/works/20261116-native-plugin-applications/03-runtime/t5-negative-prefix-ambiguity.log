@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact ... FAILED
+
+failures:
+
+---- runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact stdout ----
+
+thread 'runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact' (3940757) panicked at crates/server/src/runtime/apps/targets.rs:187:9:
+assertion failed: matches!(ambiguous, Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 161 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

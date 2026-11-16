@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result stdout ----
+
+thread 'runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result' (3935508) panicked at crates/server/src/runtime/apps/semantic/tests.rs:399:5:
+assertion `left == right` failed
+  left: String("running")
+ right: "queued"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 161 filtered out; finished in 2.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

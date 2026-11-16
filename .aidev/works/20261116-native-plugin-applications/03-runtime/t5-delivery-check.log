@@ -1,0 +1,61 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variant `Call` is never constructed
+  --> crates/server/src/runtime/apps/journal.rs:22:5
+   |
+20 | pub(super) enum Intent {
+   |                 ------ variant in this enum
+21 |     Config(ConfigRequest),
+22 |     Call(CallRequest),
+   |     ^^^^
+   |
+   = note: `Intent` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `call_id` is never used
+   --> crates/server/src/runtime/apps/journal.rs:109:12
+    |
+108 | impl Record {
+    | ----------- method in this implementation
+109 |     pub fn call_id(&self) -> Option<Id> {
+    |            ^^^^^^^
+
+warning: methods `selected`, `list_operations`, `semantic_call`, and `call_operation` are never used
+   --> crates/server/src/runtime/apps/semantic.rs:11:8
+    |
+ 10 | impl Broker {
+    | ----------- methods in this implementation
+ 11 |     fn selected<T>(
+    |        ^^^^^^^^
+...
+ 54 |     pub(in crate::runtime) fn list_operations(
+    |                               ^^^^^^^^^^^^^^^
+...
+ 73 |     pub(in crate::runtime) fn semantic_call(
+    |                               ^^^^^^^^^^^^^
+...
+137 |     pub(in crate::runtime) fn call_operation(&self, caller: &CallerGrant, id: Id) -> Result<Value> {
+    |                               ^^^^^^^^^^^^^^
+
+warning: method `target` is never used
+  --> crates/server/src/runtime/apps/targets.rs:36:12
+   |
+15 | impl Binding<'_> {
+   | ---------------- method in this implementation
+...
+36 |     pub fn target(&self, run: Id, version: Id) -> Result<CallTarget> {
+   |            ^^^^^^
+
+warning: function `unique` is never used
+  --> crates/server/src/runtime/apps/targets.rs:98:4
+   |
+98 | fn unique(prefix: &IdPrefix, ids: impl Iterator<Item = uuid::Uuid>) -> Result<uuid::Uuid> {
+   |    ^^^^^^
+
+warning: function `resolve` is never used
+   --> crates/server/src/runtime/apps/targets.rs:106:15
+    |
+106 | pub(super) fn resolve<'a>(
+    |               ^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 6 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.52s

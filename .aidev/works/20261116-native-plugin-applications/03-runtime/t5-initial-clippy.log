@@ -1,0 +1,41 @@
+    Checking sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error: this `if` statement can be collapsed
+  --> crates/server/src/runtime/apps/operations.rs:68:13
+   |
+68 | / ...   if let Some(old)=state.operations.get(&run) {
+69 | | ...       if old.definitions==definitions{return Ok(json!({"key":context.app_declarations().key(),"version":old.version,"changed":...
+70 | | ...   }
+   | |_______^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+   = note: `-D clippy::collapsible-if` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+   |
+68 ~             if let Some(old)=state.operations.get(&run)
+69 ~                 && old.definitions==definitions{return Ok(json!({"key":context.app_declarations().key(),"version":old.version,"changed":false}));}
+   |
+
+error: this `if` statement can be collapsed
+  --> crates/server/src/runtime/extensions/control.rs:79:13
+   |
+79 | /             if let Some(apps) = &self.apps {
+80 | |                 if let Some(value) = apps.handle_app(c, r)? {
+81 | |                     return Ok(Some(value));
+82 | |                 }
+83 | |             }
+   | |_____________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+help: collapse nested if block
+   |
+79 ~             if let Some(apps) = &self.apps
+80 ~                 && let Some(value) = apps.handle_app(c, r)? {
+81 |                     return Ok(Some(value));
+82 ~                 }
+   |
+
+error: could not compile `sodashitsu-server` (lib) due to 2 previous errors

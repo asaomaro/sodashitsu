@@ -2,8 +2,12 @@
 //! instance table; admission of a declaration never starts an extension.
 mod catalog;
 pub(in crate::runtime) mod control;
+mod delivery;
 mod grants;
 mod journal;
+mod operations;
+mod semantic;
+mod targets;
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -23,6 +27,7 @@ struct State {
     epoch: Id,
     generation: u64,
     contexts: BTreeMap<Id, Arc<RunContext>>,
+    operations: BTreeMap<Id, operations::Registration>,
 }
 impl State {
     fn advance(&mut self) -> Result<()> {
@@ -42,6 +47,7 @@ pub(in crate::runtime) struct Broker {
     state: Mutex<State>,
     journal: Arc<journal::Journal>,
     hub: std::sync::OnceLock<crate::runtime::panes::AppHandle>,
+    link: std::sync::OnceLock<sodashitsu_extension_host::controller::ControllerLink>,
     #[cfg(test)]
     catalog_pause: Mutex<Option<CatalogPause>>,
     #[cfg(test)]
@@ -61,6 +67,7 @@ impl Broker {
         Ok(Arc::new(Self {
             journal: journal::Journal::start(),
             hub: std::sync::OnceLock::new(),
+            link: std::sync::OnceLock::new(),
             source,
             clients,
             auth,
@@ -72,6 +79,7 @@ impl Broker {
                 epoch: Id::new().map_err(|_| Error::Internal)?,
                 generation: 1,
                 contexts: BTreeMap::new(),
+                operations: BTreeMap::new(),
             }),
         }))
     }
@@ -104,6 +112,11 @@ impl Broker {
             state.advance()?;
             for id in stale {
                 state.contexts.remove(&id);
+                state.operations.remove(&id);
+                self.journal.invalidate(
+                    |r| r.target.as_ref().is_some_and(|t| t.run_id() == id),
+                    "run_stopped",
+                )?;
             }
         }
         Ok(())
@@ -136,6 +149,11 @@ impl Broker {
                 state.advance()?;
                 for id in old {
                     state.contexts.remove(&id);
+                    state.operations.remove(&id);
+                    self.journal.invalidate(
+                        |r| r.target.as_ref().is_some_and(|t| t.run_id() == id),
+                        "run_replaced",
+                    )?;
                 }
                 state.contexts.insert(run, Arc::new(context.clone()));
                 Ok(())
@@ -151,6 +169,11 @@ impl Broker {
                 state.advance()?;
                 state.contexts.remove(&run);
             }
+            state.operations.remove(&run);
+            self.journal.invalidate(
+                |r| r.target.as_ref().is_some_and(|t| t.run_id() == run),
+                "run_stopped",
+            )?;
             Ok(())
         })();
         if result.is_err() {

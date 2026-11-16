@@ -642,6 +642,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/apps/catalog", post(apps::catalog))
         .route("/api/v1/apps/change", post(apps::change))
         .route("/api/v1/apps/operation", post(apps::operation))
+        .route("/api/v1/plugin-operations/{action}", post(apps::plugin))
         .route("/api/v1/extensions", get(extensions))
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(

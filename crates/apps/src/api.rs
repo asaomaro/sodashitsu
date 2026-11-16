@@ -278,6 +278,7 @@ fn placement(map: &mut Map<String, Value>) -> Result<ViewPlacement> {
 #[derive(Clone, PartialEq, Serialize)]
 pub struct CallRequest {
     call_id: Id,
+    extension_key: ExtensionKey,
     target: Selector,
     operation: OperationName,
     params: Value,
@@ -306,8 +307,12 @@ impl CallRequest {
             ),
         )?;
         let mut map = object(value)?;
-        keys(&map, &["call_id", "target", "operation", "params"])?;
+        keys(
+            &map,
+            &["call_id", "extension_key", "target", "operation", "params"],
+        )?;
         let call_id = take_id(&mut map, "call_id")?;
+        let extension_key = ExtensionKey::parse(&text(map.remove("extension_key"))?)?;
         let target = Selector::from_value(map.remove("target").ok_or(Error::Invalid)?)?;
         let operation = OperationName::parse(&text(map.remove("operation"))?)?;
         let params = map
@@ -324,10 +329,14 @@ impl CallRequest {
         )?;
         Ok(Self {
             call_id,
+            extension_key,
             target,
             operation,
             params,
         })
+    }
+    pub fn extension_key(&self) -> &ExtensionKey {
+        &self.extension_key
     }
     pub fn call_id(&self) -> Id {
         self.call_id

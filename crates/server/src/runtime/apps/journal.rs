@@ -19,11 +19,7 @@ pub(super) enum Domain {
 #[derive(Clone, PartialEq)]
 pub(super) enum Intent {
     Config(ConfigRequest),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "T5 constructs accepted semantic calls")
-    )]
-    Call(CallRequest),
+    Call(Arc<CallRequest>),
 }
 impl Intent {
     fn id(&self) -> Id {
@@ -110,11 +106,18 @@ pub(super) struct Record {
     executing_config: bool,
 }
 impl Record {
+    pub fn call_id(&self) -> Option<Id> {
+        if let Intent::Call(request) = &self.intent {
+            Some(request.call_id())
+        } else {
+            None
+        }
+    }
     fn value(&self, id: Id) -> Value {
         let c = self.completion.as_ref();
         json!({"operation_id":id,"domain":match self.intent.domain(){Domain::Config=>"config",Domain::Call=>"call"},"status":self.status.name(),"effect":self.effect.name(),"delivery":if self.effect==Effect::Enqueued{"enqueued"}else if self.status==Status::Queued{"queued"}else if self.effect==Effect::None{"not_sent"}else{"unknown"},"cleanup_incomplete":c.is_some_and(|c|c.cleanup_incomplete),"error":c.and_then(|c|c.error),"result_json":c.and_then(|c|c.result_json.as_ref()),"author_error":c.and_then(|c|c.author_error.as_ref())})
     }
-    fn finish(&mut self, c: Completion, now: Instant) {
+    pub(super) fn finish(&mut self, c: Completion, now: Instant) {
         self.status = c.status;
         self.effect = c.effect;
         self.completion = Some(c);
@@ -239,6 +242,36 @@ impl Journal {
     }
     // The producer/transport consumers are connected by T4/T5. No HTTP mutation
     // is advertised until the actual provider exists.
+    pub fn invalidate(
+        &self,
+        predicate: impl Fn(&Record) -> bool,
+        reason: &'static str,
+    ) -> Result<()> {
+        let mut s = self.state.lock().map_err(|_| Error::Internal)?;
+        let now = Instant::now();
+        s.maintain(now);
+        for r in s.records.values_mut() {
+            if predicate(r) {
+                r.expire(now, reason);
+            }
+        }
+        drop(s);
+        self.wake.notify_one();
+        Ok(())
+    }
+    pub(super) fn with_call<T>(
+        &self,
+        id: Id,
+        f: impl FnOnce(&mut Record, &CallRequest) -> Result<T>,
+    ) -> Result<T> {
+        self.with_record(id, |r| {
+            let Intent::Call(request) = &r.intent else {
+                return Err(Error::Conflict);
+            };
+            let request = request.clone();
+            f(r, &request)
+        })
+    }
     pub fn known(&self, caller: &CallerGrant, intent: &Intent) -> Result<Option<Value>> {
         caller.check()?;
         let mut s = self.state.lock().map_err(|_| Error::Internal)?;

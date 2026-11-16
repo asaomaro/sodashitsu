@@ -202,6 +202,7 @@ impl Host {
         apps: Arc<crate::runtime::apps::Broker>,
     ) -> Result<Self> {
         displays.bind(controller.link())?;
+        apps.bind_controller(controller.link())?;
         source.bind_scope(controller.link())?;
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));

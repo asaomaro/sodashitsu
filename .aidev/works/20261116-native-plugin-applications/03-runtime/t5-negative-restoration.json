@@ -1,0 +1,98 @@
+[
+  {
+    "policy": "caller-final-grant",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_checks_real_session_revocation_on_each_unsent_attempt",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "single-send-stage",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "accepted-only-enqueue",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "actual-enqueue-effect",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "registered-version",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_rejects_wrong_registration_version_and_unpublished_operation",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "published-operation",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_rejects_wrong_registration_version_and_unpublished_operation",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "author-result-after-send",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "sent-old-version-result",
+    "source": "delivery.rs",
+    "test": "runtime::apps::semantic::tests::actual_register_replacement_keeps_sent_old_version_and_author_failure_keeps_enqueued_effect",
+    "exact_restored": true,
+    "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+    "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08"
+  },
+  {
+    "policy": "unchanged-register-version",
+    "source": "operations.rs",
+    "test": "runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen",
+    "exact_restored": true,
+    "before_sha256": "486fd4fb9d3ef8d0d2f69e3715a49b61f4eb5e795a69b4d8692b4315c92e1c98",
+    "after_sha256": "486fd4fb9d3ef8d0d2f69e3715a49b61f4eb5e795a69b4d8692b4315c92e1c98"
+  },
+  {
+    "policy": "replacement-unsent-only",
+    "source": "operations.rs",
+    "test": "runtime::apps::semantic::tests::actual_register_replacement_rejects_unsent_contract_call_but_keeps_actual_sent_call_pending",
+    "exact_restored": true,
+    "before_sha256": "486fd4fb9d3ef8d0d2f69e3715a49b61f4eb5e795a69b4d8692b4315c92e1c98",
+    "after_sha256": "486fd4fb9d3ef8d0d2f69e3715a49b61f4eb5e795a69b4d8692b4315c92e1c98"
+  },
+  {
+    "policy": "fixed-view-anchor",
+    "source": "targets.rs",
+    "test": "runtime::apps::semantic::tests::tab_view_reanchor_keeps_instance_but_never_retargets_an_accepted_contract_call",
+    "exact_restored": true,
+    "before_sha256": "310f3b261ade45c9e702e93be08fb84570c45f5f6a7e529907560c90849ca3d4",
+    "after_sha256": "310f3b261ade45c9e702e93be08fb84570c45f5f6a7e529907560c90849ca3d4"
+  },
+  {
+    "policy": "prefix-ambiguity",
+    "source": "targets.rs",
+    "test": "runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact",
+    "exact_restored": true,
+    "before_sha256": "310f3b261ade45c9e702e93be08fb84570c45f5f6a7e529907560c90849ca3d4",
+    "after_sha256": "310f3b261ade45c9e702e93be08fb84570c45f5f6a7e529907560c90849ca3d4"
+  }
+]

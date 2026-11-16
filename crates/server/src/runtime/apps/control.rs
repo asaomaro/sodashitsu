@@ -45,6 +45,12 @@ fn plan_error(e: EditError) -> Error {
     }
 }
 impl Broker {
+    pub(in crate::runtime) fn bind_controller(
+        &self,
+        link: sodashitsu_extension_host::controller::ControllerLink,
+    ) -> Result<()> {
+        self.link.set(link).map_err(|_| Error::Conflict)
+    }
     pub(in crate::runtime) fn bind(&self, hub: AppHandle) -> Result<()> {
         self.hub.set(hub).map_err(|_| Error::Conflict)
     }

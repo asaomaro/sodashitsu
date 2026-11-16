@@ -29,7 +29,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T3
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I2
   検証: Weak<App Broker>のadmission tokenと実same-session ConnectionGrant/期待revision/current run+digest/対象をworker選択確定点で照合。pure AppEdit→実保存→Sourceへ結線し、cancel/停止中のaccepted IOを失わずPublicationのactual effect/cleanup/不明をjournalへ返す。add/moveは現在宣言、remove/close/set_projectは実run無しでも現在対象/grantで可能。保存後run停止のinactiveを許し実保存を偽らない。
-- [ ] T5: 実author登録/返答とtyped AppCall最終配送guardを接続する
+- [x] T5: 実author登録/返答とtyped AppCall最終配送guardを接続する
   対象: research A3/A4/A6、new apps/{ports,delivery}.rs、apps/model/operations、host/controller/ports.rs::{send_owned_app_call,app_call_not_sent}/pump最終hook、OwnedEvent::from_app_call、strict Register/AuthorResult
   依存: T4
   AC: AC2, AC4, AC5, AC6, AC7

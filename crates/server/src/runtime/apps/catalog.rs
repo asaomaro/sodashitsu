@@ -33,7 +33,11 @@ pub(super) fn main_reason(context: &RunContext, project: bool) -> Option<&'stati
         None
     }
 }
-fn view_reason(context: &RunContext, view: &ViewBinding, project: bool) -> Option<&'static str> {
+pub(super) fn view_reason(
+    context: &RunContext,
+    view: &ViewBinding,
+    project: bool,
+) -> Option<&'static str> {
     let Some(declared) = context
         .app_declarations()
         .views()

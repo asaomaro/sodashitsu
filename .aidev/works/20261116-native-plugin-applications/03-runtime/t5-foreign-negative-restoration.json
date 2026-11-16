@@ -1,0 +1,7 @@
+{
+  "policy": "foreign-author-identity",
+  "test": "runtime::apps::semantic::tests::provider_guard_contract_foreign_actual_run_cannot_complete_another_run_pending_call",
+  "before_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+  "after_sha256": "40b2d67348a81b1e4188a1190f34e6ebf3a488cb3aea8b1c95c346cc0e372f08",
+  "exact_restored": true
+}

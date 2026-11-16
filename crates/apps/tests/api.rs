@@ -13,7 +13,7 @@ fn selector() -> Value {
     json!({"kind":"pane","id":"1234","instance_id":null})
 }
 fn call() -> Value {
-    json!({"call_id":id(),"target":selector(),"operation":"private.operation","params":{"secret":"private-params","n":u64::MAX}})
+    json!({"call_id":id(),"extension_key":"opaque:private-key","target":selector(),"operation":"private.operation","params":{"secret":"private-params","n":u64::MAX}})
 }
 #[test]
 fn strict_config_variants_roundtrip_without_generating_replacement_target_ids() {
@@ -128,11 +128,11 @@ fn canonical_prefix_references_are_bounded_without_implicit_coercion() {
     let mut uppercase = full.clone();
     uppercase.replace_range(..1, "A");
     assert!(IdPrefix::parse(&uppercase).is_err());
-    for kind in ["workspace", "tab", "pane"] {
+    for kind in ["workspace", "tab", "pane", "instance"] {
         let value = json!({"kind":kind,"id":"abcd","instance_id":"abcd-"});
         assert!(Selector::from_value(value).is_err());
     }
-    for kind in ["workspace", "tab", "pane"] {
+    for kind in ["workspace", "tab", "pane", "instance"] {
         let value = json!({"kind":kind,"id":"abcd","instance_id":"1234"});
         assert!(Selector::from_value(value).is_ok());
     }
@@ -148,7 +148,7 @@ fn call_intent_preserves_exact_parameters_and_target_but_requires_all_fields() {
     assert_eq!(parsed.operation().as_str(), "private.operation");
     assert_eq!(parsed.target().kind(), SelectorKind::Pane);
     assert_eq!(serde_json::to_value(&parsed).unwrap(), base);
-    for key in ["call_id", "target", "operation", "params"] {
+    for key in ["call_id", "extension_key", "target", "operation", "params"] {
         let mut bad = base.clone();
         bad.as_object_mut().unwrap().remove(key);
         assert!(CallRequest::from_value(bad).is_err());
@@ -183,7 +183,7 @@ fn call_params_use_their_own_budget_and_allow_maximum_payload_envelope_margin() 
 #[test]
 fn duplicate_raw_fields_and_unknown_aliases_are_not_accepted_as_new_requests() {
     let raw = format!(
-        "{{\"call_id\":\"{}\",\"target\":{},\"operation\":\"x\",\"params\":{{}},\"params\":{{}}}}",
+        "{{\"call_id\":\"{}\",\"extension_key\":\"opaque:private-key\",\"target\":{},\"operation\":\"x\",\"params\":{{}},\"params\":{{}}}}",
         id(),
         selector()
     );
@@ -235,4 +235,24 @@ fn debug_does_not_disclose_config_keys_paths_or_call_params() {
     ] {
         assert!(!output.contains(secret));
     }
+}
+#[test]
+fn semantic_key_is_a_required_immutable_reference_and_instance_is_a_current_selector_kind() {
+    let value = call();
+    let first = CallRequest::from_value(value.clone()).unwrap();
+    let mut changed = value.clone();
+    changed["extension_key"] = json!("other:key");
+    let other = CallRequest::from_value(changed).unwrap();
+    assert_ne!(first, other);
+    for key in ["", "bad\nkey"] {
+        let mut bad = value.clone();
+        bad["extension_key"] = json!(key);
+        assert!(CallRequest::from_value(bad).is_err());
+    }
+    let mut bad = value;
+    bad["extension_key"] = json!("x".repeat(limits::KEY_BYTES + 1));
+    assert!(CallRequest::from_value(bad).is_err());
+    let selector =
+        Selector::from_value(json!({"kind":"instance","id":"abcd","instance_id":null})).unwrap();
+    assert_eq!(selector.kind(), SelectorKind::Instance);
 }

@@ -7,7 +7,7 @@ fn config(id: Id) -> Intent {
     Intent::Config(ConfigRequest::from_value(json!({"operation_id":id,"expected_revision":1,"change":{"kind":"set_project","workspace_id":Id::new().unwrap(),"project_dir":null}})).unwrap())
 }
 fn call(id: Id) -> Intent {
-    Intent::Call(CallRequest::from_value(json!({"call_id":id,"target":{"kind":"pane","id":"aaaa","instance_id":null},"operation":"run","params":{}})).unwrap())
+    Intent::Call(Arc::new(CallRequest::from_value(json!({"call_id":id,"extension_key":"user:journal-test","target":{"kind":"pane","id":"aaaa","instance_id":null},"operation":"run","params":{}})).unwrap()))
 }
 fn target(run: Id) -> CallTarget {
     CallTarget::from_value(json!({"workspace_id":Id::new().unwrap(),"tab_id":Id::new().unwrap(),"pane_id":Id::new().unwrap(),"instance_id":Id::new().unwrap(),"run_id":run,"registration_version":Id::new().unwrap(),"extension_key":"user:journal-test"})).unwrap()

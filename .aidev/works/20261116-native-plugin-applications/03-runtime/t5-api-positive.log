@@ -1,0 +1,67 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-apps/479a4b96dc3f9472/out/sodashitsu_apps-479a4b96dc3f9472)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/api.rs (target/debug/build/sodashitsu-apps/f435ddec87c1c88b/out/api-f435ddec87c1c88b)
+
+running 10 tests
+test canonical_prefix_references_are_bounded_without_implicit_coercion ... ok
+test call_intent_preserves_exact_parameters_and_target_but_requires_all_fields ... ok
+test config_fields_selection_and_revision_are_required_current_values ... ok
+test config_project_path_and_view_names_are_native_bounded_and_do_not_execute ... ok
+test debug_does_not_disclose_config_keys_paths_or_call_params ... ok
+test duplicate_raw_fields_and_unknown_aliases_are_not_accepted_as_new_requests ... ok
+test semantic_key_is_a_required_immutable_reference_and_instance_is_a_current_selector_kind ... ok
+test strict_config_variants_roundtrip_without_generating_replacement_target_ids ... ok
+test public_schema_and_result_json_preserve_uint64_through_outer_json_strings ... ok
+test call_params_use_their_own_budget_and_allow_maximum_payload_envelope_margin ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/calls.rs (target/debug/build/sodashitsu-apps/fa83a459366720a7/out/calls-fa83a459366720a7)
+
+running 8 tests
+test event_debug_does_not_expose_key_operation_or_parameters ... ok
+test current_event_roundtrips_standard_integer_extremes ... ok
+test current_event_rejects_old_aliases_unknown_shape_duplicates_and_nonobject_params ... ok
+test opaque_keys_are_bounded_values_not_permissions_or_normalized_paths ... ok
+test target_roundtrip_preserves_each_fixed_identity_and_registration_version ... ok
+test parameter_depth_and_node_limits_count_actual_structure ... ok
+test legal_maximum_escaped_key_and_parameters_fit_the_declared_envelope ... ok
+test exact_params_budget_is_separate_from_envelope_overhead ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/values.rs (target/debug/build/sodashitsu-apps/e7747b2aafc03c87/out/values-e7747b2aafc03c87)
+
+running 12 tests
+test author_result_has_strict_exclusive_fields_and_current_identity ... ok
+test author_result_preserves_integer_extremes_and_null ... ok
+test current_register_is_strict_and_empty_operations_are_valid ... ok
+test debug_never_exposes_author_schema_description_error_or_result ... ok
+test descriptions_count_scalars_and_bytes_and_reject_control_or_bidi ... ok
+test bytes_reject_invalid_utf8_duplicate_keys_and_whitespace_overflow ... ok
+test identities_are_canonical_nonnil_and_never_reused ... ok
+test operation_names_and_registration_count_are_bounded_and_unique ... ok
+test registration_depth_and_nodes_are_real_structural_limits ... ok
+test each_schema_has_an_encoded_byte_limit ... ok
+test aggregate_schema_and_whole_registration_budgets_are_separate ... ok
+test author_result_limits_include_the_envelope_and_real_structure ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests sodashitsu_apps
+
+running 6 tests
+test crates/apps/src/event.rs - event::AppCall (line 8) - compile fail ... ok
+test crates/apps/src/api.rs - api::ConfigRequest (line 121) - compile fail ... ok
+test crates/apps/src/commands.rs - commands::Register (line 31) - compile fail ... ok
+test crates/apps/src/target.rs - target::CallTarget (line 33) - compile fail ... ok
+test crates/apps/src/api.rs - api::CallRequest (line 275) - compile fail ... ok
+test crates/apps/src/types.rs - types::Id (line 9) - compile fail ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

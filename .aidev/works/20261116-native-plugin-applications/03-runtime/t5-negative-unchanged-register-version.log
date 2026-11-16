@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.91s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen stdout ----
+
+thread 'runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen' (3939295) panicked at crates/server/src/runtime/apps/semantic/tests.rs:272:5:
+assertion `left == right` failed
+  left: String("4efc2a91-417d-4462-a6bc-07cc371706f2")
+ right: String("b635b303-9189-458f-a310-f3e740e96f8b")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 161 filtered out; finished in 2.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,35 @@
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `IdPrefix`
+ --> crates/server/src/runtime/apps/semantic/tests.rs:8:50
+  |
+8 | use sodashitsu_apps::{CallTarget, ConfigRequest, IdPrefix};
+  |                                                  ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `workspace` is never read
+  --> crates/server/src/runtime/apps/semantic/tests.rs:20:5
+   |
+15 | struct Fixture {
+   |        ------- field in this struct
+...
+20 |     workspace: Id,
+   |     ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 4 tests
+test runtime::apps::semantic::tests::provider_guard_contract_rejects_closed_binding_before_any_transport_attempt ... ok
+test runtime::apps::semantic::tests::actual_register_replacement_keeps_sent_old_version_and_author_failure_keeps_enqueued_effect ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result ... ok
+test runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 153 filtered out; finished in 2.12s
+

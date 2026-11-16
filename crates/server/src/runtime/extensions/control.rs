@@ -61,14 +61,28 @@ impl Ports for ScreenPorts {
             apps.admitted(c)
                 .map_err(|_| BusinessError::new("unavailable", "app context is unavailable"))?;
         }
-        self.displays.features(&self.base, c)
+        let mut features = self.displays.features(&self.base, c)?;
+        if self.apps.is_some() {
+            features
+                .methods
+                .extend(["app.register".into(), "app.result".into()]);
+            features.events.push("app.call".into());
+        }
+        Ok(features)
     }
     fn handle<'a>(
         &'a self,
         c: &'a RunContext,
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
-        Box::pin(async move { self.displays.handle(c, r) })
+        Box::pin(async move {
+            if let Some(apps) = &self.apps
+                && let Some(value) = apps.handle_app(c, r)?
+            {
+                return Ok(Some(value));
+            }
+            self.displays.handle(c, r)
+        })
     }
     fn stopped(&self, c: &RunContext) {
         self.displays.stopped(c);
@@ -89,6 +103,28 @@ impl Ports for ScreenPorts {
         send: &mut dyn FnMut() -> sodashitsu_extension_host::controller::ports::ActionDelivery,
     ) -> sodashitsu_extension_host::controller::ports::ActionDelivery {
         self.displays.send_owned_action(c, target, send)
+    }
+    fn send_owned_app_call(
+        &self,
+        c: &RunContext,
+        id: sodashitsu_apps::Id,
+        target: &sodashitsu_apps::CallTarget,
+        send: &mut dyn FnMut() -> sodashitsu_extension_host::controller::ports::ActionDelivery,
+    ) -> sodashitsu_extension_host::controller::ports::ActionDelivery {
+        self.apps.as_ref().map_or(
+            sodashitsu_extension_host::controller::ports::ActionDelivery::Stale,
+            |apps| apps.send_app_call(c, id, target, send),
+        )
+    }
+    fn app_call_not_sent(
+        &self,
+        c: &RunContext,
+        id: sodashitsu_apps::Id,
+        target: &sodashitsu_apps::CallTarget,
+    ) {
+        if let Some(apps) = &self.apps {
+            apps.app_not_sent(c, id, target);
+        }
     }
     fn is_screen(&self, client: &str) -> bool {
         self.clients.is_live_connection(client)

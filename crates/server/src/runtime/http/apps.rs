@@ -120,3 +120,92 @@ pub(super) async fn operation(
         Err(e) => operation_error(e),
     }
 }
+pub(super) async fn plugin(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Path(method): Path<String>,
+    body: Bytes,
+) -> Response {
+    let result = (|| {
+        if !authenticated(&headers, &shared) {
+            return Err(super::super::Error::Unauthorized);
+        }
+        let caller = shared
+            .apps
+            .caller(session(&headers, &shared).ok_or(super::super::Error::Unauthorized)?)?;
+        if single(&headers, "content-type").and_then(|v| v.split(';').next())
+            != Some("application/json")
+        {
+            return Err(super::super::Error::InvalidInput);
+        }
+        if method == "call" {
+            let request = sodashitsu_apps::CallRequest::parse(&body).map_err(|e| {
+                if e == sodashitsu_apps::Error::Limit {
+                    super::super::Error::ObservationLimit
+                } else {
+                    super::super::Error::InvalidInput
+                }
+            })?;
+            return shared.apps.semantic_call(caller, request);
+        }
+        let value = sodashitsu_protocol::json::parse(
+            &body,
+            sodashitsu_protocol::json::Limits {
+                input_bytes: 6144,
+                output_bytes: 6144,
+                max_depth: 3,
+                max_nodes: 32,
+            },
+        )
+        .map_err(|_| super::super::Error::InvalidInput)?;
+        let object = value.as_object().ok_or(super::super::Error::InvalidInput)?;
+        match method.as_str() {
+            "list" => {
+                if object.len() != 2 {
+                    return Err(super::super::Error::InvalidInput);
+                }
+                let key = sodashitsu_apps::ExtensionKey::parse(
+                    object
+                        .get("extension_key")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or(super::super::Error::InvalidInput)?,
+                )
+                .map_err(|_| super::super::Error::InvalidInput)?;
+                let target = sodashitsu_apps::Selector::from_value(
+                    object
+                        .get("target")
+                        .cloned()
+                        .ok_or(super::super::Error::InvalidInput)?,
+                )
+                .map_err(|_| super::super::Error::InvalidInput)?;
+                shared.apps.list_operations(&caller, &key, &target)
+            }
+            "operation" => {
+                if object.len() != 1 {
+                    return Err(super::super::Error::InvalidInput);
+                }
+                let id = sodashitsu_apps::Id::parse(
+                    object
+                        .get("operation_id")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or(super::super::Error::InvalidInput)?,
+                )
+                .map_err(|_| super::super::Error::InvalidInput)?;
+                shared.apps.call_operation(&caller, id)
+            }
+            _ => Err(super::super::Error::NotFound),
+        }
+    })();
+    match result {
+        Ok(value) => (
+            if method == "call" {
+                StatusCode::ACCEPTED
+            } else {
+                StatusCode::OK
+            },
+            Json(value),
+        )
+            .into_response(),
+        Err(e) => operation_error(e),
+    }
+}

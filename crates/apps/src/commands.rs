@@ -4,7 +4,7 @@ use serde_json::Value;
 use sodashitsu_protocol::json as native;
 use std::{collections::BTreeSet, fmt};
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Definition {
     name: OperationName,
     description: String,
@@ -31,7 +31,7 @@ impl fmt::Debug for Definition {
 /// ```compile_fail
 /// let _: sodashitsu_apps::Register = serde_json::from_str("{}").unwrap();
 /// ```
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Register {
     operations: Vec<Definition>,
     #[serde(skip)]

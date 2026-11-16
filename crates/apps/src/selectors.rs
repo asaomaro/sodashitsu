@@ -38,6 +38,7 @@ pub enum SelectorKind {
     Workspace,
     Tab,
     Pane,
+    Instance,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Selector {
@@ -54,6 +55,7 @@ impl Selector {
             "workspace" => SelectorKind::Workspace,
             "tab" => SelectorKind::Tab,
             "pane" => SelectorKind::Pane,
+            "instance" => SelectorKind::Instance,
             _ => return Err(Error::Invalid),
         };
         let id = IdPrefix::parse(&text(map.remove("id"))?)?;

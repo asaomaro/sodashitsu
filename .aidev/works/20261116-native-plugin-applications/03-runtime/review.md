@@ -13,3 +13,5 @@ plugin_runtime_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope/対象/依存/
 - [must][conv:-] T4 R1 plugin_runtime_config_taskcheck: 通常topologyのapp削除/移動、view削除/reanchor、workspace削除が構成admissionを迂回する（panes/topology.rs::State.edit、hub.rs::Operation::Remove、http.rs::workspace_operation）。対応: pure plan後/IO前のprotected集合比較とworkspace guardをactual Hubへ追加。guarded closeはview付きterminal anchorも許可。実session-only HTTP regressionと二つの保護の修正前相当negative指定FAILED/exact復元、実grantへ旧3fixture更新後153unique union pass。修正差分をR2へ。
 
 - T4 R2: plugin_runtime_config_taskcheck CHECK: ok/FINDINGS: 0。通常Hub入口のapp/view保護と正規guarded close・実HTTP regression・actual grantへ更新したfixtureの修正差分を再点検。153unique union pass、12single-policy negatives/exact復元、clippylib/check/fmt pass。
+
+- T5 R1: plugin_runtime_delivery_taskcheck CHECK: ok/FINDINGS: 0。actual register/key/version、固定AppCallのfinal send/結果・single journalと未送信/送信済旧版・opaque/u64を独立点検。163unique server union＋pure36、12valid selected negatives/exact復元。補助foreign局所negativeのgreenは数えずD8/raw記録。T6/lifecycleとT7/full HTTP、04/05/親は未完了。
