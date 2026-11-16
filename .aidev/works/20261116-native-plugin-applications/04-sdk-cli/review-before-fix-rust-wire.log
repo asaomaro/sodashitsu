@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/app_events.rs (target/debug/build/sodashitsu-extension-sdk/e6e07e9a987c8e56/out/app_events-e6e07e9a987c8e56)
+
+running 1 test
+test app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded ... FAILED
+
+failures:
+
+---- app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded stdout ----
+
+thread 'app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded' (111368) panicked at crates/extension-sdk/tests/app_events.rs:143:5:
+assertion failed: matches!(decode(&bytes),Err(e) if e.kind()==ErrorKind::ObservationLimit)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test app_events`

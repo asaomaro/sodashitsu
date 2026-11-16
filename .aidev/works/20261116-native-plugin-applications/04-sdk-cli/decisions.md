@@ -41,3 +41,9 @@
 - 決定: Node app decoderは既にnative grammar/duplicate検査済みの実受信byte列からroot/params/targetのvalue範囲だけを有限走査し、現在hostが送ったbyteを数える。形/UUID/key/content/depth/node検査を維持する。検査済みpayloadはfreezeしWeakSetで印を持ち、accessorで別再encodeせずimmutable DTOを返す。raw本文を別台帳へ保持しない。外部手作りeventは従来のexact codecでsafe copy/検査する。
 - 理由 / 代替案: Rust浮動小数点やescapeをNodeで擬似再現する変換器、旧wireへの互換経路を作らない。実hostのcanonical出力をそのまま検査し、全体70KiB/params64KiB/target5120/depth/nodeの保護を維持する。Rust SDKでも改行11000と1e-6を3000＋本文46000の実encodeを受理する同じ回帰を確認し、Nodeはこのnative wireとexact70KiB/1byte超過を検証する。
 - 影響: SDK35/Node48/CLI52＋stdio2＋TLS1=138unique。cross修正前相当二file→指定FAILED/exact復元、新しいparams/whole wire byte保護も各単独negativeでFAILED/exact復元、cross追加3（累計20valid）。全Node24/26＋実stdio、Rust AppCall5/既存合計35とclippy/fmtを再確認。cross R2は書き直したbyte規則全体も新規実装として再点検する。追加探索0。
+
+## D8: 正式review R1のRust AppCall raw上限漏れを修正する
+- 背景: fresh final R1 must1。SDK共通parseの約8MiB枠からfrom_valueへ渡すと、70KiB超の空白を含む受信行でも小さい値へ縮んで個別上限を通っていた。
+- 決定: app.call branchで元のline長を共有CALL_BYTESへ直接検査する。既存native JSON/個別shape/params/depth/nodeと他eventの約8MiB枠を維持し、別のparserや互換readerを増やさない。
+- 理由 / 代替案: 入力lineと再encode値の予算を混同しない。exact70KiBはpass、1byte超過はObservationLimitを実SDK decoderで確認。修正前コードの実buildで指定FAILED、そのguardだけの再負対照もFAILED/bytes SHA exact復元。
+- 影響: 正式review→codingへsent_back/承認取消を正順で記録。Rust SDK全36＋実stdio、clippy/fmtを再確認。固有139、selected negative21。Node48/CLI52/他stdio/TLSは変更無しで前回結果を再利用し、committed外部はRust decoder/実作者例だけ再smokeする。修正差分のみ正式review R2へ。追加探索0、累計2。

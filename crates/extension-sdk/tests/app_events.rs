@@ -134,3 +134,11 @@ fn current_host_wire_uses_short_escapes_and_exponents_within_the_same_app_budget
         assert!(e.app_call().unwrap().is_some());
     }
 }
+#[test]
+fn app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded() {
+    let mut bytes = serde_json::to_vec(&event()).unwrap();
+    bytes.resize(sodashitsu_apps::limits::CALL_BYTES, b' ');
+    assert!(decode(&bytes).is_ok());
+    bytes.push(b' ');
+    assert!(matches!(decode(&bytes),Err(e) if e.kind()==ErrorKind::ObservationLimit));
+}

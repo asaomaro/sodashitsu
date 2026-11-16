@@ -18,3 +18,11 @@ plugin_sdk_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の5task/対象/
 - [must][conv:-] cross R1 plugin_sdk_cli_cross: Node AppCall検査の再encodeは改行を6byte、Rust current hostは2byteとして数えるため、ホストが受理したparamsをNode側で予算超過と誤拒否する（app.mjs:11/24、json.mjs:91、apps/types.rs:133）。actual host wireのbyte範囲を入力に同じ予算を検査し、readonly accessorで再encodeによる別サイズ判定をしない修正と実回帰を行う。
 
 - cross R2: plugin_sdk_cli_cross CHECK: ok/FINDINGS: 0。実host byte span/freeze/WeakSetとtyped accessor、Rust/Nodeの改行/指数表記・exact全体上限・新規raw params上限を新しい規則として再点検。SDK35/Node48/CLI52＋stdio2＋TLS1=138unique、cross3追加で20valid negatives/指定FAILED/exact復元。
+
+## 正式review R1: root一次照合
+- requirements/designと子04の凍結scopeを照合。AC1の作者consumer、AC4/5/6の現在DTO/実stdio/CLI契約を満たし、親AC3/Vueや実SDK-authority/API/CLI/servedVueの全結合を子のfake transport成功で代替していない。
+- 正確性/規約一次照合: Rustはpure AppCall共有、Nodeは実host byte範囲と同じ値/予算。native current schema/UUID/typed key、実register key/version/current instanceと共通表示更新を確認。Node accessor/freeze/WeakSetは値の印で認可ではない。CLIは現在cookie/TLS/strict endpoint結果と固定known ID・no WS偽装/no mutation retryを確認。known読取unknownと現在state候補hintの非保証を手順へ記載。
+- 価値適合: Node通常JS実行とRust処理方針を維持。不要な変換reader/Entry shadow/初回移行code無し。作者本文/u64を固定診断やNumberへ暗黙変換しない。原repo/実state不変更、恒久22設定exact復元・外部tracked cleanを確認。
+- evidence: 固有138・20selected negative、初期compile/env/green・再実行を区別。別Node版やrelease再実行を件数へ水増ししない。現在手順/作者例/CLI文法は実コードへ照合、otherOS/正式資源/残providerを未完了として保持。未解決root指摘0。fresh finalは後続追記。
+
+- [must][conv:-] 正式review R1 plugin_sdk_cli_final_review: Rust SDK app.call decoderは約8MiBの共通parse後にfrom_valueするため、元の受信行70KiB超過が空白除去で見えなくなる（codec.rs:425/460、apps/event.rs:47）。Node/共有AppCall::parseと同じ個別raw上限を適用する。R1はmust1/should0/nit0、codingへ差し戻し。

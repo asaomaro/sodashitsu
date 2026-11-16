@@ -455,6 +455,9 @@ pub fn decode(line: &[u8]) -> Result<Message> {
         }
         "display.action" | "display.closed" => display_event(&kind, &map)?,
         "app.call" => {
+            if line.len() > sodashitsu_apps::limits::CALL_BYTES {
+                return Err(Error::new(ErrorKind::ObservationLimit));
+            }
             let mut value = map.clone();
             value.insert("type".into(), Value::String(kind.clone()));
             crate::AppCall::from_value(Value::Object(value)).map_err(|error| {

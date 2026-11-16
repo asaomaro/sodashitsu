@@ -1,0 +1,6 @@
+{
+  "path": "crates/extension-sdk/src/codec.rs",
+  "exact_bytes_restored": true,
+  "before_sha256": "ba4c7005f127c0bcb41cf19eafb50eebb97198a9cfcd628501e2336efe969fab",
+  "after_sha256": "ba4c7005f127c0bcb41cf19eafb50eebb97198a9cfcd628501e2336efe969fab"
+}
