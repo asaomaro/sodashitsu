@@ -1,0 +1,12 @@
+    Checking hyper v1.12.0
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking tower-http v0.6.11
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking hyper-util v0.1.21
+    Checking sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Checking hyper-rustls v0.27.10
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking reqwest v0.13.5
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.16s

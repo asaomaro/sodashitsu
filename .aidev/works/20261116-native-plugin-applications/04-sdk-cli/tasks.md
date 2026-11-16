@@ -17,7 +17,7 @@ Rustはpure appsのAppCallからcurrent target/UUID/params予算を一元consume
   依存: T1
   AC: AC1, AC4, AC5, AC6, AC7
   検証: strict current fields/full UUID/型/byte/depth/node、u64 bigintと返答/表示共通処理、DTO取得と型。実Node24/26契約、stdioプロセス終了/no credential/stdout NDJSONを確認。schemaをevalしない。
-- [ ] T3: semantic CLIのstrict入力とlocal/network dispatchを実装する
+- [x] T3: semantic CLIのstrict入力とlocal/network dispatchを実装する
   対象: research A8、crates/sodactl/src/{main.rs,plugin.rs,client.rs,new operations.rs}、Cargo.toml、new operations/parse.rs・tests、crates/apps/src/{api,selectors}.rs
   依存: T2
   AC: AC4, AC5, AC6, AC7

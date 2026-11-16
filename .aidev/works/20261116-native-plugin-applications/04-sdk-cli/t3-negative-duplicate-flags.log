@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodactl --bin sodactl operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent -- --exact
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running unittests src/main.rs (target/debug/build/sodactl/1cf906426685627f/out/sodactl-1cf906426685627f)
+
+running 1 test
+test operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent ... FAILED
+
+failures:
+
+---- operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent stdout ----
+
+thread 'operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent' (20910) panicked at crates/sodactl/src/operations/parse/tests.rs:32:5:
+invalid arguments accepted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`

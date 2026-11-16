@@ -1,0 +1,29 @@
+[
+  {
+    "policy": "duplicate-flags",
+    "path": "crates/sodactl/src/operations/parse.rs",
+    "before_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d"
+  },
+  {
+    "policy": "single-primary-target",
+    "path": "crates/sodactl/src/operations/parse.rs",
+    "before_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d"
+  },
+  {
+    "policy": "raw-params-byte-budget",
+    "path": "crates/sodactl/src/operations/parse.rs",
+    "before_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "5a7d48ddc3f8c56f99affbf8b06973e948cd7803468d39db87541ae5d651721d"
+  }
+]

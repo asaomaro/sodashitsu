@@ -10,7 +10,7 @@ use std::{
 };
 
 const RESPONSE_BYTES: usize = 4 * 1024 * 1024 + 8192;
-fn network() -> Failure {
+pub(super) fn network() -> Failure {
     Failure {
         name: "NetworkError",
         message: "server request failed or response was invalid".into(),
@@ -24,7 +24,7 @@ fn unauthorized() -> Failure {
         code: 3,
     }
 }
-fn secret(name: &str) -> Result<String, Failure> {
+pub(super) fn secret(name: &str) -> Result<String, Failure> {
     let value = std::env::var(name).map_err(|_| Failure::input(format!("{name} is required")))?;
     if !valid_secret(&value) {
         return Err(Failure::input(format!(
@@ -52,6 +52,21 @@ fn endpoint(args: &[OsString]) -> Result<(String, Url, Option<PathBuf>), Failure
     let raw = args[2]
         .to_str()
         .ok_or_else(|| Failure::input("invalid server URL"))?;
+    let ca = if args.len() == 5 {
+        if args[3] != "--ca-file" {
+            return Err(Failure::input(super::USAGE));
+        }
+        Some(std::path::Path::new(&args[4]))
+    } else {
+        None
+    };
+    let (parsed, ca) = server(raw, ca)?;
+    Ok((command.into(), parsed, ca))
+}
+pub(super) fn server(
+    raw: &str,
+    ca: Option<&std::path::Path>,
+) -> Result<(Url, Option<PathBuf>), Failure> {
     if raw.len() > 2048 || raw.chars().any(char::is_control) {
         return Err(Failure::input("invalid server URL"));
     }
@@ -73,21 +88,24 @@ fn endpoint(args: &[OsString]) -> Result<(String, Url, Option<PathBuf>), Failure
             "expected HTTPS or loopback HTTP without credentials, query, fragment or path",
         ));
     }
-    let ca = if args.len() == 5 {
-        if args[3] != "--ca-file" || parsed.scheme() != "https" {
-            return Err(Failure::input(super::USAGE));
+    let ca = match ca {
+        Some(path) if parsed.scheme() == "https" && path.is_absolute() => Some(path.to_owned()),
+        Some(_) => {
+            return Err(Failure::input(
+                "CA file requires HTTPS and an absolute path",
+            ));
         }
-        let path = PathBuf::from(&args[4]);
-        if !path.is_absolute() {
-            return Err(Failure::input("CA file must be absolute"));
-        }
-        Some(path)
-    } else {
-        None
+        None => None,
     };
-    Ok((command.into(), parsed, ca))
+    Ok((parsed, ca))
 }
-async fn body(mut response: Response) -> Result<Vec<u8>, Failure> {
+async fn body(response: Response) -> Result<Vec<u8>, Failure> {
+    bounded_body(response, RESPONSE_BYTES).await
+}
+pub(super) async fn bounded_body(
+    mut response: Response,
+    maximum: usize,
+) -> Result<Vec<u8>, Failure> {
     if response.status() == StatusCode::UNAUTHORIZED {
         return Err(unauthorized());
     }
@@ -96,13 +114,13 @@ async fn body(mut response: Response) -> Result<Vec<u8>, Failure> {
     }
     if response
         .content_length()
-        .is_some_and(|n| n > RESPONSE_BYTES as u64)
+        .is_some_and(|n| n > maximum as u64)
     {
         return Err(network());
     }
     let mut result = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| network())? {
-        if chunk.len() > RESPONSE_BYTES - result.len() {
+        if chunk.len() > maximum - result.len() {
             return Err(network());
         }
         result.extend_from_slice(&chunk);
@@ -154,7 +172,7 @@ async fn certificates(path: PathBuf) -> Result<Vec<reqwest::Certificate>, Failur
     }
     Ok(certs)
 }
-async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String, Failure> {
+pub(super) async fn http(ca: Option<PathBuf>) -> Result<Client, Failure> {
     rustls::crypto::ring::default_provider()
         .install_default()
         .map_err(|_| network())?;
@@ -168,6 +186,10 @@ async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String
         builder = builder.tls_certs_only(certificates(path).await?);
     }
     let http = builder.build().map_err(|_| network())?;
+    Ok(http)
+}
+async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String, Failure> {
+    let http = http(ca).await?;
     let route = if command == "login" {
         "api/v1/login"
     } else if command == "logout" {

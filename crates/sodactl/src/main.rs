@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 mod client;
+mod operations;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod plugin;
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
@@ -25,12 +26,20 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\nURL: verified HTTPS, or loopback HTTP\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin operations KEY (--pane|--tab|--workspace|--instance) PREFIX --url URL [--ca-file ABS]\n       sodactl plugin call KEY OP (--pane|--tab|--workspace|--instance) PREFIX --params JSON [--operation-id UUID] --url URL [--ca-file ABS]\n       sodactl plugin operation UUID --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
     message: String,
     code: u8,
+}
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Failure")
+            .field("name", &self.name)
+            .field("code", &self.code)
+            .finish_non_exhaustive()
+    }
 }
 impl Failure {
     fn input(message: impl Into<String>) -> Self {
@@ -151,6 +160,9 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if operations::matches(&args) {
+        return operations::run(&args);
+    }
     if args.first().is_some_and(|arg| arg == "plugin") {
         return plugin::run(&args);
     }

@@ -1,0 +1,97 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:64:10
+   |
+64 |         .unwrap();
+   |          ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:73:24
+   |
+73 |         parse(&values).unwrap().request.value()["target"],
+   |                        ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:79:28
+   |
+79 |     let p = parse(&call()).unwrap();
+   |                            ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:83:31
+   |
+83 |     assert_ne!(parse(&call()).unwrap().request.id(), Some(id));
+   |                               ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:86:28
+   |
+86 |     let p = parse(&values).unwrap();
+   |                            ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+error[E0277]: `Failure` doesn't implement `Debug`
+  --> crates/sodactl/src/operations/parse/tests.rs:97:6
+   |
+97 |     .unwrap();
+   |      ^^^^^^ the trait `Debug` is not implemented for `Failure`
+   |
+note: required by a bound in `Result::<T, E>::unwrap`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1226:4
+help: consider annotating `Failure` with `#[derive(Debug)]`
+  --> crates/sodactl/src/main.rs:31:1
+   |
+31 + #[derive(Debug)]
+32 | struct Failure {
+   |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `sodactl` (bin "sodactl" test) due to 6 previous errors

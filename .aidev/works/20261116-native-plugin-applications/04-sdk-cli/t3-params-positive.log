@@ -1,0 +1,19 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/main.rs (target/debug/build/sodactl/1cf906426685627f/out/sodactl-1cf906426685627f)
+
+running 11 tests
+test operations::parse::tests::call_generates_uuid_once_or_retains_supplied_known_id_and_exact_u64 ... ok
+test operations::parse::tests::current_targets_and_instance_filter_remain_distinct_values ... ok
+test operations::parse::tests::network_classification_is_explicit_and_preserves_local_package_dispatch ... ok
+test operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent ... ok
+test operations::parse::tests::malformed_identity_key_name_and_url_are_non_echoing_input_errors ... ok
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... ok
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... ok
+test plugin::tests::deadline_before_commit_waits_for_cleanup_and_is_not_success ... ok
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... ok
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... ok
+test operations::parse::tests::params_native_json_bounds_and_duplicate_policy_are_checked_before_network ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

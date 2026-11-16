@@ -1,0 +1,26 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error: using `chunks_exact` with a constant chunk size
+  --> crates/sodactl/src/operations/parse.rs:27:39
+   |
+27 |     let mut rest = values[position..].chunks_exact(2);
+   |                                       ^^^^^^^^^^^^^^^
+   |
+help: consider using `as_chunks::<2>()` instead
+  --> crates/sodactl/src/operations/parse.rs:27:39
+   |
+27 |     let mut rest = values[position..].chunks_exact(2);
+   |                                       ^^^^^^^^^^^^^^^
+   = note: you can access the chunks using `rest.0.iter()`, and the remainder using `rest.1`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#chunks_exact_to_as_chunks
+   = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+
+error: could not compile `sodactl` (bin "sodactl") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodactl` (bin "sodactl" test) due to 1 previous error
