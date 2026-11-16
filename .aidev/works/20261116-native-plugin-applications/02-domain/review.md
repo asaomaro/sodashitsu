@@ -20,3 +20,8 @@ plugin_domain_tasks_doccheck: CHECK: ok/FINDINGS: 0。凍結scope・対象/依�
 - T5 R1: plugin_domain_source_taskcheck CHECK: ok/FINDINGS: 0。Doc/revision同lock/actual Arc/expected revision/fence、保存前枯渇拒否、Registry先行→Doc→guard外通知、project/view実anchor metadataとdisplay current projectを確認。最新panes21/display6/storage9の36unique pass、T4 owner4と合わせserver40/domain31は子累計71。6negative指定FAILED/exact復元、workspacealltarget/clippy/fmt成功。追加探索0（子累計1）。
 
 - T6 R1: plugin_domain_vue_taskcheck CHECK: ok/FINDINGS: 0。strict current DTO/terminal購読・入力境界/real display anchor保持/app非Terminal mountと資源回収を確認。Vue267/browser7uniqueとnegative後new2再pass、native31+server124（123+修正fixture1）を合わせ子429unique。5negative指定FAILED/exact source+dist復元/positive release再build、型/全consumer/fmt成功。初回No tests foundは検出数に含めない。追加探索0（子累計1）。03/05未結合を明示。
+
+- cross R1: plugin_domain_cross CHECK: ok/FINDINGS: 0。T1〜T6のactual保存/同期publication/terminal-only所有/Doc-revision lock/project-metadata/UUID-anchor-予算/Vue対象分離/FrameHost ownerの横断整合を確認。03/04/05は凍結した後続。
+
+## 最終独立review R1
+plugin_domain_final: CHECK: ok/FINDINGS: 0。実装と独立したfresh contextで全子差分と正式記録を点検。429固有test/33負対照/external smokeと03〜05・親へ残す穴を照合。解消済T3 mustは重複計上しない。rootもcoverage12/gap0とcurrent保存/権限・未結合責務を照合済み。

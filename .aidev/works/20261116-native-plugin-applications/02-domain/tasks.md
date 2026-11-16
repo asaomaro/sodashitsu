@@ -39,7 +39,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: T5
   AC: AC2, AC3, AC6, AC7, AC-I5
   検証: strict current content/project/views parserとterminal visible filtering、app未提供を明示しTerminalPaneをmountしない、display anchorはreal pane維持、既存操作/狭幅/PTY所有/current fixturesの追従。新selectorやapp APIは03/05。型check/build/関連DOM/browserでbaselineを確認。
-- [ ] T7: 正式単独検証と独立review後に03へ引き継ぐ
+- [x] T7: 正式単独検証と独立review後に03へ引き継ぐ
   対象: T1〜T6/test-result/review/walkthrough/committed外部scoped smokeと親進捗
   依存: T1, T2, T3, T4, T5, T6
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I5

@@ -1,0 +1,51 @@
+smoke: 20261116-native-plugin-applications/02-domain
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::panes::hub::app_tests
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out; finished in 0.22s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web exec playwright test browser.spec.ts display-ui.spec.ts --grep 'restored app content|app content unmounts'
+
+Running 2 tests using 1 worker
+
+(node:3629936) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[2/2] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+  2 passed (2.9s)
+smoke: pass (exit 0, 3 本)

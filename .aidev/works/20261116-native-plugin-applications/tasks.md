@@ -22,7 +22,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
   検証: 値/予算/redacted Debug/UUID/同型、per-attempt guardとFull retry/no duplicate、未提供provider拒否。real App Broker/現domainとの結合は親。
-- [ ] T2: current domain/Hub/Sourceのapp状態producerを子reviewまで受け入れる
+- [x] T2: current domain/Hub/Sourceのapp状態producerを子reviewまで受け入れる
   対象: research A1/A2/A9、domain/normal storage/Hub/Source revisionと既存wire consumer・fixture、02-domain
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I5
