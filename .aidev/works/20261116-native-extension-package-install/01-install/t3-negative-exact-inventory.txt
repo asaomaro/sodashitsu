@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running tests/managed.rs (target/debug/build/sodashitsu-extension-package/bc39ef69bcf87e5c/out/managed-bc39ef69bcf87e5c)
+
+running 1 test
+test payload_tamper_is_unverified_in_list_and_rejected_by_full_verification ... FAILED
+
+failures:
+
+---- payload_tamper_is_unverified_in_list_and_rejected_by_full_verification stdout ----
+
+thread 'payload_tamper_is_unverified_in_list_and_rejected_by_full_verification' (821700) panicked at crates/extension-package/tests/managed.rs:300:5:
+assertion failed: verify(location.clone()).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    payload_tamper_is_unverified_in_list_and_rejected_by_full_verification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test managed`

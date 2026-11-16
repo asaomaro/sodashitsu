@@ -69,6 +69,7 @@ impl fmt::Debug for SourceVersion {
 pub struct ConfigSnapshot {
     document: Document,
     exists: bool,
+    scope_directory_exists: bool,
     version: SourceVersion,
 }
 impl ConfigSnapshot {
@@ -77,6 +78,11 @@ impl ConfigSnapshot {
     }
     pub fn exists(&self) -> bool {
         self.exists
+    }
+    /// Whether the registration's containing directory existed in this stable
+    /// read (the user root, or the project's .soda). File absence is separate.
+    pub fn scope_directory_exists(&self) -> bool {
+        self.scope_directory_exists
     }
     pub fn version(&self) -> &SourceVersion {
         &self.version
@@ -276,6 +282,7 @@ fn read(ctx: &Context, location: &ConfigLocation, dirs: &Opened<'_>) -> StoreRes
         snapshot: ConfigSnapshot {
             document,
             exists: meta.is_some(),
+            scope_directory_exists: !project || child.is_some(),
             version,
         },
         root,

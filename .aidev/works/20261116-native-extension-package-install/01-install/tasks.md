@@ -20,7 +20,7 @@ unitでstrict metadata/header/binding/通常登録/未提供検証拒否、priva
   依存: T1
   AC: AC1, AC4, AC6, AC7
   検証: 実FD/no-follow/create-only/owner/mode/上限/取消/後処理/CAS/commit gate、既存store scoped tests、重要taskcheck。
-- [ ] T3: current artifactの配置・検証coreとinstall/list Storeを実装する
+- [x] T3: current artifactの配置・検証coreとinstall/list Storeを実装する
   対象: architecture package/managed（新規）、extension-package Cargo.toml/lib.rs、tests managed（新規）
   依存: T1, T2
   AC: AC1, AC2, AC4, AC5, AC6, AC7

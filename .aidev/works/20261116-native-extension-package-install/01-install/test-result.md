@@ -54,3 +54,24 @@ T1 R1の指摘修正ではwith_enabledをResult化しfinishを通す。実際に
 |同Context final predicate|final_predicate_failure_preserves_registration_and_completed_artifacts|d6400cab861a664dd59403b1ebe6aa27df0f723131768d1f603b9611b70bfd57|
 
 復元後のT2 scopedは41 unique通過（artifact unit4/integration5、既存atomic9/files9、config_in_context4/config_edit8/store edit unit2）。0件filter出力は含めない。all-target/all-feature clippy、fmt、persist no-default checkも通過。独立taskcheck R1は指摘0。親の実server/現在grantや正式OS・性能の検証は含まない。
+
+## T3 開発中の検証
+新規managed integration8件でRust/Node×user/project、disabled/inert、更新の新UUIDと旧code保持、manual登録保護、空/missing/invalid一覧、payload改変/extra/link/mode/missing、元header digest、target不一致/source link/別rootコピー/alias拒否を確認。listの正常headerは常にunverifiedで、payload改変を検査済みに見せない。
+
+private gate unit7件でcaller drop、登録前deadline、commit中deadline/実lease/公開effect、同時登録編集、commit内artifact置換・同size payload変更、独立Store間同version競合を確認。completed artifactは取消・競合でも残り、monitorはpublic登録effectと独立して配置状態を保持する。
+
+開発中にmanifest fixtureの必須description不足で5件がShapeになりfixtureを訂正した。commit内改変testの初版はfileを長くしてTooLargeになったため、hashだけの再検証を確認できるよう同size内容へ訂正した（製品側変更なし）。初回の非同期状態not_created assertもworkerとの競合を避けUUID検査へ変更した。
+
+5負対照は他build/点検停止中に一箇所ずつ変更し、実再buildで指定testのFAILEDを確認した。生出力`t3-negative-*.txt`。全てbytes exact復元。
+
+|保護|対象test|復元SHA256|
+|---|---|---|
+|元headerを含む全digest|original_header_digest_is_verified_even_when_valid_payload_hashes_match|97fe34a46571144b3fd2d51946fe5f3d6edbcce9113547af6e1a4f149a726683|
+|scope/rootへのbinding|metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution|同上|
+|厳密inventory|payload_tamper_is_unverified_in_list_and_rejected_by_full_verification|同上|
+|準備前source CAS|concurrent_registration_edit_is_preserved_with_completed_artifact_report|de6416dbab9f9935eef417ea974e75218575e937e3e2192f97749f801013d93d|
+|commit内内容再検証|payload_change_inside_commit_is_rechecked_before_registration_publication|同上|
+
+T3の最初の全package検証47 unique（既存32+新規15）/clippy/fmt/min featureは通過。その後taskcheck R1で既存.sodaの置換を自己初期化として採用するshould1件を検知した。private after_sourceで既存.sodaを移動する再現testを追加し、修正前に指定testがFAILEDとなった（`t3-before-fix-project-directory.txt`）。安定Snapshotのscope_directory_existsで既存とmissingを区別する修正後、当該testと通常Rust/Node×user/project初期作成、host同Context4件/clippy/fmtが通過。
+
+修正guardだけを外した再負対照でも同testのFAILEDを確認し、exact bytes/SHA256 `70b3c8b4b7a9fea95dbd8af19538e4ff5028b3acf81ca3385edbb8571b2f58c3`復元・再build後に通過した（`t3-negative-project-directory.txt`）。新規回帰1件を加えpackage対象は48 unique。修正後の再実行は影響範囲へ限定した。

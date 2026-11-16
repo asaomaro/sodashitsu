@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 default = []
-io = ["dep:sodashitsu-persist"]
+io = ["dep:sodashitsu-persist", "sodashitsu-extension-host/store", "dep:getrandom", "dep:uuid"]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
@@ -16,6 +16,8 @@ sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-extension-host = { workspace = true, features = ["registration"] }
 sha2 = { version = "=0.11.1", default-features = false }
 sodashitsu-persist = { workspace = true, optional = true, features = ["io"] }
+getrandom = { version = "=0.4.3", optional = true }
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time", "test-util"] }

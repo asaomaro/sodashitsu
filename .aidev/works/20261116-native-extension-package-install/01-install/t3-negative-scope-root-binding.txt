@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.82s
+     Running tests/managed.rs (target/debug/build/sodashitsu-extension-package/bc39ef69bcf87e5c/out/managed-bc39ef69bcf87e5c)
+
+running 1 test
+test metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution ... FAILED
+
+failures:
+
+---- metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution stdout ----
+
+thread 'metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution' (821384) panicked at crates/extension-package/tests/managed.rs:364:5:
+assertion failed: matches!(finish(result).await, Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test managed`

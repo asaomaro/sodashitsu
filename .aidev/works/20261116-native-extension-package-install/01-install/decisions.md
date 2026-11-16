@@ -5,3 +5,9 @@
 
 ## D2: T2の追加一次照合
 directory列挙でnix 0.31.3のdir.rs APIをroot直読、独立openatのstreamを使用する。初回compileでdir feature未指定を検知し、同版lib.rsのfeatureゲートを直読してpersistのnix featureへdirを追加した（unplanned lookup 1）。準備fileの上限8MiB/列挙上限1024、通常登録の一回commitは維持する。Outcome::Cancelledはsettlementそのものではなくmonitorなので、開発中のtest型誤りをsettled().awaitへ訂正した。store-only lib testの既存test-only helper警告は、製品変更で抑制せず通常all-features clippyで確認する。
+
+## D3: T3の配置状態は登録effectとは独立して追えるhandleにする
+Accepted.operationの取消/期限でtyped結果が得られなくても、ArtifactMonitorがworkerの実完了までUUIDと配置状態を保持する。状態はnot_created/unknown/retained/completeとし、UUID directory公開syscallの結果が不明な間をunknownと区別する。completeは配置済という意味で、以後の外部改変や登録成功を保証しない。CLIはsettlement後にこのmonitorをJSONへ反映する。これは親designの配置と登録の分離・不明の明示を具体化したもので、別台帳は追加しない。
+
+## D4: T3独立点検に基づく自己初期化条件の修正
+初回のConfigSnapshotに安定読取で観測したscope directoryの有無を保持/公開し、親designの「自身による初期化だけを採用」を判定する。fileのexistsだけでは既存.soda/登録file欠落を区別できなかった。read sourceは追加IOせず既に取得したchild metadataから値を作る。既存.sodaの置換を新規初期化とみなさず、artifact作成前にConflictとする。元のConfigEditStore CAS/版/JSONや子境界は変えない。初回missingの通常作成は従来通り。

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/28d7d8ee7ebd76e9/out/sodashitsu_extension_package-28d7d8ee7ebd76e9)
+
+running 1 test
+test managed::store::tests::concurrent_registration_edit_is_preserved_with_completed_artifact_report ... FAILED
+
+failures:
+
+---- managed::store::tests::concurrent_registration_edit_is_preserved_with_completed_artifact_report stdout ----
+
+thread 'managed::store::tests::concurrent_registration_edit_is_preserved_with_completed_artifact_report' (821972) panicked at crates/extension-package/src/managed/store_tests.rs:196:18:
+unexpected Finished(Ok)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    managed::store::tests::concurrent_registration_edit_is_preserved_with_completed_artifact_report
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --lib`
