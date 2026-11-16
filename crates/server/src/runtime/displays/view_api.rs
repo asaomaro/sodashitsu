@@ -1,7 +1,9 @@
 use super::{Broker, BusinessError, Error, Result, view, workspace};
 use crate::runtime::lifecycle::{ConnectionGrant, MAX_CLIENTS};
 use serde_json::Value;
-use sodashitsu_display::{ActionRate, Id, Target};
+#[cfg(test)]
+use sodashitsu_display::Target;
+use sodashitsu_display::{ActionRate, Id};
 use std::{
     collections::BTreeSet,
     sync::{Arc, Weak},
@@ -90,6 +92,7 @@ impl Broker {
                 epoch,
                 grant,
                 actions: ActionRate::new(),
+                body_readers: Arc::new(tokio::sync::Semaphore::new(2)),
                 subscription: None,
             },
         );
@@ -225,41 +228,9 @@ impl Broker {
         };
         Ok(subscription.acknowledge(ack.message_id))
     }
-    pub(in crate::runtime) fn check_prepared(
-        &self,
-        grant: &ConnectionGrant,
-        target: Target,
-        action: bool,
-    ) -> Result<()> {
-        grant.check()?;
-        let mut state = self.state.lock().map_err(|_| Error::Internal)?;
-        let now = self.now().map_err(business_error)?;
-        let metadata = state
-            .model
-            .observe(target, now)
-            .map_err(|_| Error::NotFound)?
-            .metadata()
-            .clone();
-        let slot = state
-            .views
-            .slots
-            .get_mut(&grant.id())
-            .ok_or(Error::NotFound)?;
-        slot.grant.check()?;
-        let subscription = slot.subscription.as_ref().ok_or(Error::NotFound)?;
-        if !subscription.current_ready(target)
-            || !subscription.capabilities.accepts(&metadata)
-            || !subscription.panes.contains(&target.pane())
-            || (action && !subscription.capabilities.actions)
-        {
-            return Err(Error::Unauthorized);
-        }
-        if action {
-            slot.actions
-                .admit(now)
-                .map_err(|_| Error::ObservationLimit)?;
-        }
-        Ok(())
+    #[cfg(test)]
+    fn check_prepared(&self, grant: &ConnectionGrant, target: Target, action: bool) -> Result<()> {
+        self.with_view_target(grant, target, true, action, |_, _, _, _, _| Ok(()))
     }
 }
 
@@ -497,7 +468,7 @@ mod tests {
         screen.ready(second).unwrap();
         assert_eq!(
             broker.check_prepared(&grant, screen.target, true),
-            Err(Error::ObservationLimit)
+            Err(Error::Busy)
         );
         let epoch = screen.view.as_ref().unwrap().epoch;
         assert_eq!(

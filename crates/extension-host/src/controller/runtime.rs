@@ -578,6 +578,22 @@ impl Controller {
 pub struct ControllerLink {
     shared: Weak<Shared>,
 }
+/// 実mailboxへの受付結果。現在guardを抜けてからnotifyする。
+pub struct OwnedPost {
+    accepted: bool,
+    notify: Option<Arc<Notify>>,
+}
+impl OwnedPost {
+    pub fn accepted(&self) -> bool {
+        self.accepted
+    }
+    pub fn notify(self) -> bool {
+        if let Some(notify) = self.notify {
+            notify.notify_one();
+        }
+        self.accepted
+    }
+}
 impl ControllerLink {
     pub fn publish_snapshot(&self, snapshot: SessionSnapshot) -> Result<(), Error> {
         let shared = self.shared.upgrade().ok_or(Error::Stale)?;
@@ -587,9 +603,33 @@ impl ControllerLink {
         shared.publish_snapshot(snapshot)
     }
     pub fn owned_event(&self, run_id: &RunId, event: OwnedEvent) -> bool {
-        self.shared.upgrade().is_some_and(|shared| {
-            shared.users.load(Ordering::Acquire) > 0 && shared.owned_event(run_id, event)
-        })
+        self.owned_event_deferred(run_id, event).notify()
+    }
+    /// trusted adapterだけが現在Authority/target guard内で使い、通知はguard外で行う。
+    pub fn owned_event_deferred(&self, run_id: &RunId, event: OwnedEvent) -> OwnedPost {
+        let Some(shared) = self
+            .shared
+            .upgrade()
+            .filter(|shared| shared.users.load(Ordering::Acquire) > 0)
+        else {
+            return OwnedPost {
+                accepted: false,
+                notify: None,
+            };
+        };
+        let (accepted, notify) = shared.mailbox.post_deferred(
+            run_id,
+            Item {
+                text: event.text,
+                delivery: Delivery::Droppable,
+                metadata: Some(ScopeMeta::Owned {
+                    pane: event.pane,
+                    target: event.target,
+                    reason: event.reason,
+                }),
+            },
+        );
+        OwnedPost { accepted, notify }
     }
 }
 impl Shared {

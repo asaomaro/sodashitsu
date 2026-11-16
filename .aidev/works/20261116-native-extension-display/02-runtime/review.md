@@ -14,3 +14,5 @@ display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FIN
 - [must][conv:-] settings.rs:448/466/476 T4 R2: 期限後BeforeRead panicはTimedOutでboundary resultが失われ、actual保管NoneをFaultへしない。対応: 実5秒超後panicのbefore-fix指定FAILEDを採取し、IO自身のunwind guardで異常を保管、結果欠落もFaultへする。T4 taskcheckは2ラウンド上限消化済み、追加taskcheckは作らずcross/正式reviewで判断する。
 
 - T4 R1/R2 / display_preferences_taskcheck: 各CHECK: findings / FINDINGS: 1、合計must2。各CLI reportを修正前に記録。上記2指摘を直接修正しbefore-fix FAILED/最終10負対照/112 unique/static/minimalを保存。上限消化済みなので以後の独立判断はcross/正式reviewへ引継ぎ、T4 taskcheck通過とは扱わない。
+
+- T5 R1 / display_http_taskcheck: CHECK: ok / FINDINGS: 0、CLI report済み。090448dからの現在HTTP/body/journal/actual終端Instant/deferred mailbox seamを独立点検。174 unique/static/minimalと11負対照を保存。T4上限後fixの独立な最終判断はcross/fresh reviewの予定を維持。

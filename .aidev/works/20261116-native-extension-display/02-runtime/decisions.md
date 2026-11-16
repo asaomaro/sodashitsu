@@ -76,3 +76,20 @@
 - 影響: Settings直接試験14。before-fix生出力2件、最終保護10箇所の負対照と全scoped positiveを現在コードへ再buildする。T4指摘2件の独立な最終判断は予定のcross/正式reviewで確認する。
 
 D14件数注記: 「10箇所」は10負対照ケースの意。独立保護は9箇所で、同じFault判定を即時panic/期限後panicの2経路で検証する。
+
+## D15: HTTP本文は登録renderer、actionだけpreparedを要求し、mailbox通知をguard外へ分ける
+- 背景: frame.readyは本文取得/channel準備後なので、本文にもreadyを要求すると初回取得が成立しない。collapse中の明示dismissやrender失敗reportもprepared前に必要。既存ControllerLink.owned_eventはmailboxへ入れると同時にnotifyするため、現在guard内の実action受付とguard外通知を両立する限定接点が要る。
+- 決定: T5の本文/dismiss/reportは実同session grant・current登録capability/pane/owner/version/policyを要求し、actionだけprepared frame/action capabilityとphysical rateを追加する。host mailboxに実queue受付と明示wakeを分ける限定producerを追加し、current guard内で一度受付、guard外で通知する。T5対象へcontroller/{runtime.rs,pump.rs}のこのseamを含める。Script bytesの戻し読みに旧grantや固定screenは使わない。
+- 理由 / 代替案: prepared後だけ本文を読む循環や、guard後に無条件enqueueする競合を作らない。既存HTTP connection ownerの実20秒deadlineが遅いresponse readerを切断するため、bodyへ別の偽Drop timerは追加しない。content保持は全体4/接続2のpermitをactual body消費/Dropまで持つ。
+- 影響: T5 tasksのprepared限定表現をactionだけへ明確化する（親designの取得→ready順と同じ）。Settings Ticketに実終端Instantを追加し、journal終端5分を観測時刻で延長しない。HTTP/journalへの現在producer接続であり、旧互換やscopeの拡大ではない。追加探索はmailboxの実定義pump.rsへの1回、本子累計8。
+
+## D16: T5は実HTTPと現在grantのconsumer契約を確認し、実WS購読はT6へ残す
+- 背景: Body取得はready前、actionはready後という現在順序と、実Dropまでの読取枠、同sessionの既知ID、終端時刻をconsumerで確認する必要がある。既存20秒TCP/response ownerが実HTTPの期限を持つ。
+- 決定: private stateの実Server/NativeAuthority/認証loginとClients.registerの実leaseを使い、本文4/接続2/16KiB chunk、raw UTF8/固定header、版/Source/policy/lease/subscription失効、HTTP strict DTO、action16KiB例外のbody収集前grant、既知ID/完全intent/別session拒否、queue未受付effect none、journal32/pending非evict/実終端5分を検証する。物理action rate拒否は現在runtime BusyとしてHTTP429へ返す。全路線の許可を一つの現在target helperへまとめ、T3の単独checkも同helperを使う。
+- 理由 / 代替案: 通常stateへ作者本文/dataを載せず、結果からも完全intent/dataをechoしない。Settings Ticketはworkerが完了Instantを所有し、読取による保存期間延長を防ぐ。通知は実mailboxへguard内で受付後、guard外で一度行う。
+- 影響: 12実service/HTTP試験＋journal4＋host deferred-notify1を追加。HTTP試験のlogical client leaseは実Clients/認証の接点であり、WSプロトコルやserved Vue/frameの受入を代弁しない。T6/03/04/親へ実結合を残す。負対照11保護は全て実rebuild/指定FAILED/exact bytes-SHA復元を保存。driverの曖昧なindent一致だけを修正して最後の2ケースを追実行し、途中の9ケースは同じsource SHAで保持した。
+
+## D17: T5 fixtureの依存APIと認証値の型を実物へ合わせる
+- 背景: reqwestのrustls-no-providerはfixtureで明示providerが必要で、Secretは64文字の任意文字列でなく32byteのcanonical値だった。製品のTLS設定や認証判定を緩める理由にはならない。
+- 決定: rootが現物/既存build設定を照合し、fixtureだけring providerを明示し、journalのverifier単独試験にはSecret::from_bytesを使う。HTTPは実loginと同session grantを引き続き使う。
+- 影響: 追加探索2回。coding unplanned_lookups現在累計10（T1=2/T2=3/T3=2/T5=3）。fixtureの初回失敗や0件filterは通過数に含めず、最終scoped runだけをuniqueで数える。

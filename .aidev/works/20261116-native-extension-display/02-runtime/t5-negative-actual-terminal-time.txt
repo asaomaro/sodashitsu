@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.36s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time ... FAILED
+
+failures:
+
+---- runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time stdout ----
+
+thread 'runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time' (1858288) panicked at crates/server/src/runtime/displays/journal.rs:425:9:
+assertion `left == right` failed
+  left: Some(Instant { tv_sec: 213299, tv_nsec: 238800614 })
+ right: Some(Instant { tv_sec: 213299, tv_nsec: 226093548 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

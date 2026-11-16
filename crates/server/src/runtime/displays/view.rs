@@ -336,6 +336,7 @@ pub(super) struct Slot {
     pub grant: ConnectionGrant,
     // subscriptionの置換/解除でaction rateを作り直さない。
     pub actions: ActionRate,
+    pub body_readers: Arc<tokio::sync::Semaphore>,
     pub subscription: Option<Subscription>,
 }
 #[derive(Default)]

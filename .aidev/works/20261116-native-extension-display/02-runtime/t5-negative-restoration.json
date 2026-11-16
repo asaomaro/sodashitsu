@@ -1,0 +1,79 @@
+[
+  {
+    "protection": "prepared-action",
+    "source": "crates/server/src/runtime/displays/screen.rs",
+    "test": "runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution",
+    "exit": 101,
+    "restored_sha256": "33e69cc5b086823cd452c884ef2c38b16a881f1e4e7a6126d1ac29f4adc0b3fb"
+  },
+  {
+    "protection": "global-body-budget",
+    "source": "crates/server/src/runtime/displays/mod.rs",
+    "test": "runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation",
+    "exit": 101,
+    "restored_sha256": "083d49178d17f13b78e2a1db4f226c5a6c0150c930dc8c67a370ab734dc9475a"
+  },
+  {
+    "protection": "connection-body-budget",
+    "source": "crates/server/src/runtime/displays/view_api.rs",
+    "test": "runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation",
+    "exit": 101,
+    "restored_sha256": "6384fcc95ba50a048fb14edea7edf39368a8f0d0f6298877c56d6620a567bfaa"
+  },
+  {
+    "protection": "chunk-source",
+    "source": "crates/server/src/runtime/displays/body.rs",
+    "test": "runtime::displays::api_tests::body_chunks_reject_lease_drop_source_change_and_unsubscribe_before_more_author_bytes",
+    "exit": 101,
+    "restored_sha256": "db2967349875d5d0df9b4ad8aa8ceaf85005fbaba347910bb74ee63d3284e7ac"
+  },
+  {
+    "protection": "pre-body-grant",
+    "source": "crates/server/src/runtime/http.rs",
+    "test": "runtime::displays::api_tests::action_large_body_grant_is_rejected_before_an_unprovided_body_can_be_collected",
+    "exit": 101,
+    "restored_sha256": "c24f4ff87a66a615c7238ab374e610b7ef26624262f698f6f5a5bd810daf2a59"
+  },
+  {
+    "protection": "known-id",
+    "source": "crates/server/src/runtime/displays/journal.rs",
+    "test": "runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it",
+    "exit": 101,
+    "restored_sha256": "8c838e43c28a7b4a68cc234439ae5cb9d4d3f108b0ddaeda6ce06bdeff167063"
+  },
+  {
+    "protection": "same-session-result",
+    "source": "crates/server/src/runtime/displays/journal.rs",
+    "test": "runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation",
+    "exit": 101,
+    "restored_sha256": "8c838e43c28a7b4a68cc234439ae5cb9d4d3f108b0ddaeda6ce06bdeff167063"
+  },
+  {
+    "protection": "pending-no-evict",
+    "source": "crates/server/src/runtime/displays/journal.rs",
+    "test": "runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted",
+    "exit": 101,
+    "restored_sha256": "8c838e43c28a7b4a68cc234439ae5cb9d4d3f108b0ddaeda6ce06bdeff167063"
+  },
+  {
+    "protection": "terminal-retention",
+    "source": "crates/server/src/runtime/displays/journal.rs",
+    "test": "runtime::displays::journal::tests::terminal_expiry_is_five_minutes_and_result_reads_do_not_extend_it",
+    "exit": 101,
+    "restored_sha256": "8c838e43c28a7b4a68cc234439ae5cb9d4d3f108b0ddaeda6ce06bdeff167063"
+  },
+  {
+    "protection": "actual-terminal-time",
+    "source": "crates/server/src/runtime/displays/journal.rs",
+    "test": "runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time",
+    "exit": 101,
+    "restored_sha256": "8c838e43c28a7b4a68cc234439ae5cb9d4d3f108b0ddaeda6ce06bdeff167063"
+  },
+  {
+    "protection": "deferred-notify",
+    "source": "crates/extension-host/src/controller/pump.rs",
+    "test": "controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard",
+    "exit": 101,
+    "restored_sha256": "73f4ce7f687967932178a615f1570ddd44dd82f14488a5ed9a06bae490b27e53"
+  }
+]

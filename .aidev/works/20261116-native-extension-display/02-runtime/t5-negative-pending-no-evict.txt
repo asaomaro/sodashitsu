@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.16s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted ... FAILED
+
+failures:
+
+---- runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted stdout ----
+
+thread 'runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted' (1850865) panicked at crates/server/src/runtime/displays/journal.rs:306:9:
+assertion failed: matches!(journal.reserve(&secret, Id::new().unwrap(), Domain::Display,
+    json!({})), Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

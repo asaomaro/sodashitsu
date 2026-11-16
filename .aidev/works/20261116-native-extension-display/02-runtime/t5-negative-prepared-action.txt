@@ -1,0 +1,33 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `prepared`
+  --> crates/server/src/runtime/displays/screen.rs:12:9
+   |
+12 |         prepared: bool,
+   |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_prepared`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.88s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution stdout ----
+
+thread 'runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution' (1844688) panicked at crates/server/src/runtime/displays/api_tests.rs:357:5:
+assertion `left == right` failed
+  left: 202
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 2.10s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

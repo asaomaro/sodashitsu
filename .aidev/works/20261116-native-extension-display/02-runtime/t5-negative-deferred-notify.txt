@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/b6e2fa9be45c6c67/out/sodashitsu_extension_host-b6e2fa9be45c6c67)
+
+running 1 test
+test controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard ... FAILED
+
+failures:
+
+---- controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard stdout ----
+
+thread 'controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard' (1858680) panicked at crates/extension-host/src/controller/pump.rs:1165:9:
+assertion failed: tokio::time::timeout(Duration::from_millis(1), wake.notified()).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

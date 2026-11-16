@@ -34,11 +34,11 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: T3
   AC: AC2, AC5, AC6, AC7
   検証: strict schema_version1/versionUUID/script_html_enabled、missing false+一つのmemory version/read非書込、invalid/unsafe/unknown起動拒否/非修復。実lease/shared pool2/単独writer/queue8、同Context stable read/現在diskとtargetのCAS/no-op bytes-mode保持/commit直前grant。caller取消後もworkerが実effect/cleanupを保持し、commit後同Broker lockでpolicyとscript面/queue/操作を失効。未完了IOがleaseを保持し正常終了を偽らない。
-- [ ] T5: 実画面grantのHTTP/bodyと操作journalを追加する
-  対象: 親research A5、新runtime/http/displays.rs・displays/{body.rs,journal.rs}、http.rs::admit/router、lifecycle.rs現在grant、Broker/Preferences、HTTP/body/journal単独tests
+- [x] T5: 実画面grantのHTTP/bodyと操作journalを追加する
+  対象: 親research A5、新runtime/http/displays.rs・displays/{body.rs,journal.rs}、http.rs::admit/router、lifecycle.rs現在grant、Broker/Preferences、controller/{runtime.rs,pump.rs}のdeferred mailbox notify限定seam、HTTP/body/journal単独tests
   依存: T4
   AC: AC1, AC2, AC3, AC5, AC6, AC7
-  検証: 現在POST routesとstrict snake DTO/unknown拒否、cookie+実ConnectionGrant/同session、既定8KiB/registration128KiBを保ちaction16KiBだけ事前grant例外。raw UTF8本文2MiB/no-store/nosniff/target-byte header、全体4/接続2のbody ownerをactual Dropまで保持しchunkごと現在grant/source/owner/version/policy検査。journal32/終端5分/pending非evict、known ID+session+完全intent、重複再実行なし/実effect/cleanup/観測のみ再読。current prepared frameだけaction/dismiss/reportを受け付け、通知/IOをguard外へ分ける。
+  検証: 現在POST routesとstrict snake DTO/unknown拒否、cookie+実ConnectionGrant/同session、既定8KiB/registration128KiBを保ちaction16KiBだけ事前grant例外。raw UTF8本文2MiB/no-store/nosniff/target-byte header、全体4/接続2のbody ownerをactual Dropまで保持しchunkごと現在grant/source/owner/version/policy検査。journal32/終端5分/pending非evict、known ID+session+完全intent、重複再実行なし/実effect/cleanup/観測のみ再読。actionはcurrent prepared frame、本文/dismiss/reportはcurrent登録rendererとtargetを検査して受け付け、通知/IOをguard外へ分ける。
 - [ ] T6: WSとserverの実生存期間へ購読/配送/回収を結線する
   対象: 親research A4/A5、ws.rs::runとcurrent parser/connection owner、runtime/mod.rs/transport.rs/Host終了接点、T3〜T5の実Broker、WS/終了単独tests
   依存: T5

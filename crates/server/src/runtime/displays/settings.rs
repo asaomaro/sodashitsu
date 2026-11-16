@@ -166,29 +166,38 @@ pub(in crate::runtime) enum Progress {
     Finished(Report),
 }
 #[derive(Clone)]
-pub(in crate::runtime) struct Ticket(watch::Receiver<Progress>);
+pub(in crate::runtime) struct Ticket {
+    progress: watch::Receiver<Progress>,
+    completed: Arc<Mutex<Option<std::time::Instant>>>,
+}
 impl Ticket {
+    pub fn completed_at(&self) -> Option<std::time::Instant> {
+        *self.completed.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn current(&self) -> Progress {
-        let current = *self.0.borrow();
-        if self.0.has_changed().is_err() && !matches!(current, Progress::Finished(_)) {
+        let current = *self.progress.borrow();
+        if self.progress.has_changed().is_err() && !matches!(current, Progress::Finished(_)) {
             Progress::Uncertain
         } else {
             current
         }
     }
+    #[cfg(test)]
     pub async fn wait(&mut self) -> Progress {
         loop {
             let current = self.current();
             if matches!(current, Progress::Finished(_) | Progress::Uncertain) {
                 return current;
             }
-            if self.0.changed().await.is_err() {
+            if self.progress.changed().await.is_err() {
                 return self.current();
             }
         }
     }
 }
 struct Job {
+    completed: Arc<Mutex<Option<std::time::Instant>>>,
     change: Change,
     grant: ConnectionGrant,
     progress: watch::Sender<Progress>,
@@ -287,6 +296,8 @@ impl Preferences {
                     worker_hooks.clone(),
                 )
                 .await;
+                *job.completed.lock().unwrap_or_else(|p| p.into_inner()) =
+                    Some(std::time::Instant::now());
                 job.progress.send_replace(Progress::Finished(result));
             }
             guard.0.take();
@@ -301,8 +312,10 @@ impl Preferences {
     pub fn submit(&self, grant: ConnectionGrant, change: Change) -> Result<Ticket> {
         grant.check()?;
         let (progress, receive) = watch::channel(Progress::Queued);
+        let completed = Arc::new(Mutex::new(None));
         self.send
             .try_send(Job {
+                completed: completed.clone(),
                 change,
                 grant,
                 progress,
@@ -311,7 +324,10 @@ impl Preferences {
                 mpsc::error::TrySendError::Full(_) => Error::Busy,
                 mpsc::error::TrySendError::Closed(_) => Error::Closed,
             })?;
-        Ok(Ticket(receive))
+        Ok(Ticket {
+            progress: receive,
+            completed,
+        })
     }
     pub async fn wait_stopped(&self) -> Result<()> {
         let mut join = self.join.lock().await;
@@ -581,4 +597,4 @@ impl Broker {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-mod tests;
+pub(in crate::runtime::displays) mod tests;

@@ -1,8 +1,10 @@
+mod body;
+mod journal;
+mod mutations;
 mod ports;
-#[expect(
-    dead_code,
-    reason = "T4 Preferences producer; T5 HTTP consumes read/change tickets"
-)]
+mod screen;
+pub(in crate::runtime) use journal::Domain as OperationDomain;
+
 pub(in crate::runtime) mod settings;
 // 接続/HTTP/WSのconsumerは同じ子のT5/T6で結ぶ。実装済みproducerだけを保持する。
 #[expect(
@@ -95,6 +97,8 @@ pub(super) struct Broker {
     state: Mutex<State>,
     link: OnceLock<ControllerLink>,
     preferences: OnceLock<settings::Preferences>,
+    body_readers: Arc<tokio::sync::Semaphore>,
+    operations: journal::Journal,
     changed: watch::Sender<()>,
     wake: Arc<Notify>,
     join: tokio::sync::Mutex<Option<JoinHandle<()>>>,
@@ -173,6 +177,8 @@ impl Broker {
             }),
             link: OnceLock::new(),
             preferences: OnceLock::new(),
+            body_readers: Arc::new(tokio::sync::Semaphore::new(4)),
+            operations: journal::Journal::default(),
             changed: watch::channel(()).0,
             wake: Arc::new(Notify::new()),
             join: tokio::sync::Mutex::new(None),
@@ -524,3 +530,6 @@ impl Drop for Broker {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+mod api_tests;

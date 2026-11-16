@@ -203,3 +203,76 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out;
 test runtime::displays::settings::tests::actual_grant_and_source_are_rechecked_after_prepare_before_commit ... FAILED
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.23s
 ```
+
+## T5: 実画面HTTP/body/現在操作journal
+- `t5-positive.txt`: **174 unique PASS**（server lib95/control7/registration10/runtime6/panes6/topology4 =128、host controller lib46）。actual Rust/Node fixture build、auth-only minimal、server all-target/all-feature clippy -D warnings、host controller/test-support all-target clippy -D warnings、owned fmt check PASS。
+- 新規はserver16（HTTP/service12＋journal4）/host1。HTTP実Server/認証login/current Clients lease/NativeAuthority、2MB以内raw UTF8・固定header・ready前本文、actionだけprepared/rate、global4/connection2/16KiB chunk/actual Drop、Source/版/lease/subscription/policy失効、同session known ID/完全intent/no replay、readのみの結果再取得、32record/pending非evict/実終端5分、guard内実mailbox受付→外notifyを確認。
+- actionだけ16KiBをbody収集前grantで許可し、native action data8KiBを別検査。未送信bodyのraw TCPでも不正grantが直ちに401となることを確認。通常8KiBと登録edit128KiBは既存退行で保持。固定frame/served Vue/実WS購読は未受入、T6/03/04/親へ引継ぎ。
+- 初回fixtureのprovider未指定/不正なSecret型/0件filterは受入数に含めない。current private fixtureを正しく直し、正式runで実件数を確認した。
+- 11保護を各一箇所だけ外し、指定test実rebuild/FAILEDを確認。毎回exact bytes/SHA復元後に正式positiveをrebuild。負対照中の他edit/build/reviewなし。driverのindent substring重複はmutation前assertで停止し、unique anchorに限定して最後の2件を続行した。前9件は同一source SHAで保持。
+
+### 負対照 prepared-action
+```text
+test runtime::displays::api_tests::http_action_requires_prepared_target_and_enqueues_once_without_claiming_child_execution ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 2.10s
+```
+
+### 負対照 global-body-budget
+```text
+test runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 2.03s
+```
+
+### 負対照 connection-body-budget
+```text
+test runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 2.02s
+```
+
+### 負対照 chunk-source
+```text
+test runtime::displays::api_tests::body_chunks_reject_lease_drop_source_change_and_unsubscribe_before_more_author_bytes ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 4.05s
+```
+
+### 負対照 pre-body-grant
+```text
+test runtime::displays::api_tests::action_large_body_grant_is_rejected_before_an_unprovided_body_can_be_collected ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 1.01s
+```
+
+### 負対照 known-id
+```text
+test runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+```
+
+### 負対照 same-session-result
+```text
+test runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.07s
+```
+
+### 負対照 pending-no-evict
+```text
+test runtime::displays::journal::tests::pending_and_interrupted_intents_are_not_evicted_when_capacity_is_exhausted ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+```
+
+### 負対照 terminal-retention
+```text
+test runtime::displays::journal::tests::terminal_expiry_is_five_minutes_and_result_reads_do_not_extend_it ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+```
+
+### 負対照 actual-terminal-time
+```text
+test runtime::displays::journal::completion_tests::settings_retention_uses_actual_completion_and_observations_never_move_the_terminal_time ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.03s
+```
+
+### 負対照 deferred-notify
+```text
+test controller::pump::scope_send_tests::deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+```

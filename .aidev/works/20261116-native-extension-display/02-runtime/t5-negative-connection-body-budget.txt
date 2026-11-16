@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation stdout ----
+
+thread 'runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation' (1845543) panicked at crates/server/src/runtime/displays/api_tests.rs:271:5:
+assertion failed: connection_full
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::body_limits_include_active_streams_and_reclaim_only_on_actual_body_drop_after_version_invalidation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

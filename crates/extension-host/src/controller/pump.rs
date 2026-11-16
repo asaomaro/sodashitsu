@@ -84,23 +84,30 @@ impl Mailbox {
         }
     }
     pub fn post(&self, id: &RunId, item: Item) -> bool {
+        let (accepted, notify) = self.post_deferred(id, item);
+        if let Some(notify) = notify {
+            notify.notify_one();
+        }
+        accepted
+    }
+    pub fn post_deferred(&self, id: &RunId, item: Item) -> (bool, Option<Arc<Notify>>) {
         let size = item.text.len().saturating_add(1);
         let mut s = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let bytes = s.bytes;
         let Some(q) = s.runs.get_mut(id) else {
-            return false;
+            return (false, None);
         };
         if q.items.len() >= 32 || size > OUT_QUEUE_BYTES.saturating_sub(bytes) {
             if item.delivery == Delivery::Droppable {
                 q.drops = q.drops.saturating_add(1);
-                q.notify.notify_one();
+                return (false, Some(q.notify.clone()));
             }
-            return false;
+            return (false, None);
         }
         q.items.push_back(item);
-        q.notify.notify_one();
+        let notify = q.notify.clone();
         s.bytes += size;
-        true
+        (true, Some(notify))
     }
     pub fn panes(&self, id: &RunId) {
         if let Some(q) = self
@@ -1138,5 +1145,32 @@ mod scope_send_tests {
         let (_, revision) = panes(&c).unwrap();
         r.publish(snapshot("/one", "new-label")).unwrap();
         assert!(c.authority.with_revision(revision, || ()).is_ok());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn deferred_owned_mailbox_admission_never_notifies_inside_the_current_guard() {
+        let mailbox = Mailbox::default();
+        let id = RunId::new().unwrap();
+        let wake = Arc::new(Notify::new());
+        mailbox.register(id.clone(), wake.clone());
+        let (accepted, notification) = mailbox.post_deferred(
+            &id,
+            Item {
+                text: "private unit event".into(),
+                delivery: Delivery::Droppable,
+                metadata: None,
+            },
+        );
+        assert!(accepted);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1), wake.notified())
+                .await
+                .is_err()
+        );
+        notification.unwrap().notify_one();
+        tokio::time::timeout(Duration::from_millis(1), wake.notified())
+            .await
+            .unwrap();
+        let (item, _, _) = mailbox.take(&id);
+        assert!(item.is_some());
     }
 }

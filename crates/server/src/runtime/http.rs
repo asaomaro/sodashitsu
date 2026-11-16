@@ -1,3 +1,4 @@
+mod displays;
 mod registrations;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -81,8 +82,14 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         && let Err(error) = registrations::edit_grant(request.headers(), &shared)
     {
         operation_error(error)
+    } else if displays::large_action(&request)
+        && let Err(error) = displays::grant(request.headers(), &shared)
+    {
+        operation_error(error)
     } else {
-        let limit = if registrations::large_edit(&request) {
+        let limit = if displays::large_action(&request) {
+            displays::ACTION_BYTES
+        } else if registrations::large_edit(&request) {
             registrations::EDIT_BYTES
         } else {
             8192
@@ -633,6 +640,11 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route(
             "/api/v1/extension-registrations/{action}",
             post(registrations::handle),
+        )
+        .route("/api/v1/displays/{action}", post(displays::display))
+        .route(
+            "/api/v1/display-settings/{action}",
+            post(displays::preferences),
         )
         .route("/api/v1/ws", get(websocket))
         .route("/api/v1/workspaces", post(create_workspace))

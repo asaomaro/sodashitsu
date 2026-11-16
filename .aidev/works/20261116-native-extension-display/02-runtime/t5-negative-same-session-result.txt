@@ -1,0 +1,43 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `secret`
+   --> crates/server/src/runtime/displays/journal.rs:211:23
+    |
+211 |     pub fn get(&self, secret: &Secret, id: Id, domain: Domain) -> Result<Value> {
+    |                       ^^^^^^ help: if this is intentional, prefix it with an underscore: `_secret`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `owner` is never read
+  --> crates/server/src/runtime/displays/journal.rs:57:5
+   |
+56 | struct Record {
+   |        ------ field in this struct
+57 |     owner: Verifier,
+   |     ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation stdout ----
+
+thread 'runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation' (1850376) panicked at crates/server/src/runtime/displays/api_tests.rs:658:5:
+assertion `left == right` failed
+  left: 200
+ right: 404
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::operation_results_are_bound_to_the_actual_authenticated_session_after_token_rotation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

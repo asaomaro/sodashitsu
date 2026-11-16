@@ -5,13 +5,13 @@ use crate::{
 };
 use serde_json::json;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
-struct Fixture {
-    path: PathBuf,
-    server: ServerHandle,
-    client: Option<ClientLease>,
-    secret: Secret,
+pub(in crate::runtime::displays) struct Fixture {
+    pub(in crate::runtime::displays) path: PathBuf,
+    pub(in crate::runtime::displays) server: ServerHandle,
+    pub(in crate::runtime::displays) client: Option<ClientLease>,
+    pub(in crate::runtime::displays) secret: Secret,
 }
-fn directory() -> PathBuf {
+pub(in crate::runtime::displays) fn directory() -> PathBuf {
     let path = std::env::temp_dir().join(format!(
         "soda-prefs-{}",
         sodashitsu_domain::new_id().unwrap()
@@ -28,7 +28,7 @@ fn config(path: &Path) -> Config {
     }
 }
 impl Fixture {
-    async fn new(seed: Option<(&[u8], u32)>) -> Self {
+    pub(in crate::runtime::displays) async fn new(seed: Option<(&[u8], u32)>) -> Self {
         let path = directory();
         if let Some((bytes, mode)) = seed {
             std::fs::write(path.join(FILE), bytes).unwrap();
@@ -37,7 +37,7 @@ impl Fixture {
         }
         Self::open(path).await
     }
-    async fn open(path: PathBuf) -> Self {
+    pub(in crate::runtime::displays) async fn open(path: PathBuf) -> Self {
         let mut server = Server::start(config(&path)).await.unwrap();
         let token = server.take_initial_token().unwrap();
         let secret = match auth_command(&server.shared.auth, Command::Login { token })
@@ -61,17 +61,17 @@ impl Fixture {
             secret,
         }
     }
-    fn broker(&self) -> &Arc<Broker> {
+    pub(in crate::runtime::displays) fn broker(&self) -> &Arc<Broker> {
         &self.server.shared.displays
     }
-    fn grant(&self) -> ConnectionGrant {
+    pub(in crate::runtime::displays) fn grant(&self) -> ConnectionGrant {
         self.client
             .as_ref()
             .unwrap()
             .grant(&self.server.shared.auth)
             .unwrap()
     }
-    fn document(&self) -> Document {
+    pub(in crate::runtime::displays) fn document(&self) -> Document {
         self.broker().read_preferences(&self.grant()).unwrap()
     }
     fn submit(&self, value: bool) -> Ticket {
@@ -114,7 +114,7 @@ impl Fixture {
         assert!(self.server.shutdown().await.unwrap().complete);
         self.path.clone()
     }
-    async fn finish(self) {
+    pub(in crate::runtime::displays) async fn finish(self) {
         let path = self.stop().await;
         std::fs::remove_dir_all(path).unwrap();
     }

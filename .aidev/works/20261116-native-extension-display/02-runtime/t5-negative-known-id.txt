@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it ... FAILED
+
+failures:
+
+---- runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it stdout ----
+
+thread 'runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it' (1849732) panicked at crates/server/src/runtime/displays/journal.rs:271:9:
+assertion failed: matches!(journal.reserve(&secret, id, Domain::Display,
+    json!({"action":"once"})), Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::journal::tests::known_id_is_never_rebound_or_replayed_and_other_session_or_domain_cannot_read_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
