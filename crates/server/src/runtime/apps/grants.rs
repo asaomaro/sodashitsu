@@ -31,6 +31,9 @@ impl CallerGrant {
             Ok(())
         }
     }
+    pub(super) fn owner(&self) -> crate::auth::Verifier {
+        crate::auth::verifier(&self.secret)
+    }
     pub(super) fn check_connection(&self, grant: &ConnectionGrant) -> Result<()> {
         self.check()?;
         grant.check_session(&self.secret)

@@ -40,22 +40,22 @@ impl Ports for TestPorts {
         self.apps.stopped(c);
     }
 }
-struct Fixture {
+pub(super) struct Fixture {
     path: PathBuf,
     files: Arc<StateFiles>,
     source: Source,
-    apps: Arc<Broker>,
+    pub(super) apps: Arc<Broker>,
     controller: Controller,
-    auth: AuthService,
+    pub(super) auth: AuthService,
     clients: Arc<Clients>,
-    secret: Secret,
-    token: Secret,
+    pub(super) secret: Secret,
+    pub(super) token: Secret,
     lease: ClientLease,
     workspace: Id,
     pane: uuid::Uuid,
 }
 impl Fixture {
-    async fn new(requires_project: bool) -> Self {
+    pub(super) async fn new(requires_project: bool) -> Self {
         let path = std::env::temp_dir().join(format!(
             "soda-app-catalog-{}",
             sodashitsu_domain::new_id().unwrap()
@@ -196,8 +196,9 @@ impl Fixture {
         self.publish(change.document).await;
         pane
     }
-    async fn finish(self) {
+    pub(super) async fn finish(self) {
         let report = self.controller.stop().await;
+        self.apps.shutdown().await.unwrap();
         self.clients.stop();
         drop(self.lease);
         auth_command(&self.auth, Command::Shutdown).await.unwrap();

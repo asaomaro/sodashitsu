@@ -1,0 +1,32 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `q`
+   --> crates/server/src/runtime/apps/journal.rs:299:35
+    |
+299 |                     .is_some_and(|q| false)
+    |                                   ^ help: if this is intentional, prefix it with an underscore: `_q`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.26s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls ... FAILED
+
+failures:
+
+---- runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls stdout ----
+
+thread 'runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls' (3802097) panicked at crates/server/src/runtime/apps/journal/tests.rs:28:34:
+new acceptance required
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 141 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

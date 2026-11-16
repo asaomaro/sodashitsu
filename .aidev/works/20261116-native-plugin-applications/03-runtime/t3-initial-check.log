@@ -1,0 +1,68 @@
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variants `Config` and `Call` are never constructed
+  --> crates/server/src/runtime/apps/journal.rs:21:5
+   |
+20 | pub(super) enum Intent {
+   |                 ------ variants in this enum
+21 |     Config(ConfigRequest),
+   |     ^^^^^^
+22 |     Call(CallRequest),
+   |     ^^^^
+   |
+   = note: `Intent` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variant `Applied` is never constructed
+  --> crates/server/src/runtime/apps/journal.rs:42:5
+   |
+39 | pub(super) enum Effect {
+   |                 ------ variant in this enum
+...
+42 |     Applied,
+   |     ^^^^^^^
+   |
+   = note: `Effect` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: variant `Succeeded` is never constructed
+  --> crates/server/src/runtime/apps/journal.rs:59:5
+   |
+56 | pub(super) enum Status {
+   |                 ------ variant in this enum
+...
+59 |     Succeeded,
+   |     ^^^^^^^^^
+   |
+   = note: `Status` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `0` is never read
+   --> crates/server/src/runtime/apps/journal.rs:190:9
+    |
+190 |     New(Id),
+    |     --- ^^
+    |     |
+    |     field in this variant
+    |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+190 -     New(Id),
+190 +     New(()),
+    |
+
+warning: field `0` is never read
+   --> crates/server/src/runtime/apps/journal.rs:191:11
+    |
+191 |     Known(Value),
+    |     ----- ^^^^^
+    |     |
+    |     field in this variant
+    |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+191 -     Known(Value),
+191 +     Known(()),
+    |
+
+warning: `sodashitsu-server` (lib) generated 5 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.78s

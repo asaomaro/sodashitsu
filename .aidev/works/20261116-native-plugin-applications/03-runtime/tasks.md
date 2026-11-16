@@ -19,7 +19,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC6, AC7
   検証: actual current runのprivate宣言/key/digestだけを最大32保持、domain実main/view instanceとscope/project/requires_project/targets/7配置照合、catalog512KiB超はbusy/切詰め無し。Registry→Doc→Modelの順、current revision/current grantを同sessionへ固定。semantic CallerGrantは実AuthService/Secret/Clientsからのみ作る。inactive理由と通常restartの同UUID/現在宣言への収束、未承認候補を起動しない。
-- [ ] T3: accepted intent/result journalと有限deadline ownerを実装する
+- [x] T3: accepted intent/result journalと有限deadline ownerを実装する
   対象: research A6、new apps/{journal,operations,worker}.rs、display/journal.rsとsettings owned ticketを規範参照
   依存: T2
   AC: AC2, AC4, AC5, AC6, AC7

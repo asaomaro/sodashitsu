@@ -1,0 +1,72 @@
+[
+  {
+    "policy": "immutable-intent",
+    "test": "runtime::apps::journal::tests::known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "same-session-result",
+    "test": "runtime::apps::journal::tests::known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "same-domain-result",
+    "test": "runtime::apps::journal::tests::known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "all-record-budget",
+    "test": "runtime::apps::journal::tests::all_record_capacity_includes_config_calls_and_unsettled_config_without_early_eviction",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "run-pending-budget",
+    "test": "runtime::apps::journal::tests::run_pending_limit_is_checked_before_acceptance_and_terminal_releases_only_its_run_slot",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "session-rate-budget",
+    "test": "runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "deadline-owner",
+    "test": "runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "actual-delivery-stage",
+    "test": "runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "unsettled-config-retention",
+    "test": "runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  },
+  {
+    "policy": "terminal-five-minutes",
+    "test": "runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention",
+    "exact_restored": true,
+    "before_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a",
+    "after_sha256": "3c88201a1b8188ac8dc936e974aed280ed481e7d5050423b82d7c313ffdd809a"
+  }
+]

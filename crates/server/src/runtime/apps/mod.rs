@@ -2,6 +2,7 @@
 //! instance table; admission of a declaration never starts an extension.
 mod catalog;
 mod grants;
+mod journal;
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -38,6 +39,7 @@ pub(in crate::runtime) struct Broker {
     clients: Arc<Clients>,
     auth: AuthService,
     state: Mutex<State>,
+    journal: Arc<journal::Journal>,
     #[cfg(test)]
     catalog_pause: Mutex<Option<CatalogPause>>,
 }
@@ -48,6 +50,7 @@ impl Broker {
         auth: AuthService,
     ) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
+            journal: journal::Journal::start(),
             source,
             clients,
             auth,
@@ -59,6 +62,9 @@ impl Broker {
                 contexts: BTreeMap::new(),
             }),
         }))
+    }
+    pub(in crate::runtime) async fn shutdown(&self) -> Result<()> {
+        self.journal.shutdown().await
     }
     pub(in crate::runtime) fn caller(&self, secret: Secret) -> Result<CallerGrant> {
         CallerGrant::new(self.auth.clone(), self.clients.clone(), secret)

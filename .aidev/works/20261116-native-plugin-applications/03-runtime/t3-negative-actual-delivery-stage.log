@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.38s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery ... FAILED
+
+failures:
+
+---- runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery stdout ----
+
+thread 'runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery' (3802910) panicked at crates/server/src/runtime/apps/journal/tests.rs:206:5:
+assertion `left == right` failed
+  left: String("unknown")
+ right: "enqueued"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 141 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
