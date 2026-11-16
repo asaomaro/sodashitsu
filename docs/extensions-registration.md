@@ -23,7 +23,11 @@ executionは`kind:native`のprogram/args、または`kind:javascript`のscript/a
 
 通常defaultはdescription:null、enabled:true、allow:[]、main_view:null、views:[]、on_unresponsive:pass、cwd:null、args:[]。cwdはuser scopeだけで指定でき、projectで指定すると拒否します。allowはscript-html/agent-start/desktop-agentで重複不可、canonical出力では名称順。on_unresponsiveはpass/block。説明は最大200 Unicode文字/800bytes、制御文字を拒否し、空文字は保持します。
 
-nullを受理するのはOption項目のdescription/main_view/cwd、javascript.node、主画面のmobile_display/terminal_display、追加viewのterminalだけです。欠落/nullはNoneとなり、canonical出力はnullです。それ以外のdefault項目は欠落だけでdefaultを適用し、明示nullを拒否します。
+管理対象の配布物にはoptionalな`package`があります。形状は`{storage_version:1,install_id:UUID,digest:64桁lowercase SHA256,registration_digest:64桁lowercase SHA256}`です。install_idはnil以外のcanonical lowercase UUIDです。通常の未管理登録はpackageを省略し、Noneのcanonical出力も省略します。これは現在仕様の通常機能で、旧形式のreaderではありません。未知field/版・不正値を拒否します。packageのnullも入力ではNoneになりますが、画面へ渡すcanonical形状は省略です。
+
+registration_digestはpackageを除きenabled=falseに正規化した現在Entry JSONのhashで、実行先/args/権限/表示/cwd等との対応を確認します。scope/rootと実行承認は別に検査します。有効flagだけの変更でもcanonical byte上限を再検証し、上限超過のEntryを返しません。hashは署名や承認ではありません。単独hostの既定resolverはmanaged起動を拒否し、実検証を提供するtrusted adapterが必要です。Vueの現在編集はこの参照を省略せず往復します。[配布物の導入と一覧](extension-packages.md)も参照してください。
+
+package以外でnullを受理するのはOption項目のdescription/main_view/cwd、javascript.node、主画面のmobile_display/terminal_display、追加viewのterminalです。これらの欠落/nullはNoneとなり、canonical出力はnullです。それ以外のdefault項目は欠落だけでdefaultを適用し、明示nullを拒否します。
 
 main_viewは主画面用のtitle/display必須、mobile_display/terminal_display optional、requires_project:false。display識別子はASCII大小英数字・`_`・`-`の1〜32文字です。追加viewsは最大16件でid/title/placements必須。titleは1〜80 Unicode文字/320bytesで制御文字なし。view idはentryと同文法で一意です。
 

@@ -1,4 +1,4 @@
-# 拡張の配布物を作る・検査する
+# 拡張の配布物を作る・導入する
 
 Rust/nativeとNode.jsの拡張を、現在形式の`.sodaplugin`へまとめられます。作成・検査はRust製のローカルCLIで行い、拡張コード・build/install hook・依存の自動インストールは実行しません。現在の受入対象はGNU Linuxです。
 
@@ -9,7 +9,30 @@ sodactl plugin inspect /absolute/private-output/example.sodaplugin
 
 sourceと出力の親は、利用者が所有し、group/worldに書込を許可していないディレクトリを使います。出力の親は事前に作ってください。共用書込の`/tmp`直下には作成できません。相対パスも使え、明示した現在の作業フォルダを基準とします。既存の出力は、通常ファイル・link・directoryのいずれでも置換しません。上書きの`--force`や自動の別名作成はありません。
 
-この入口は配布物の**作成と検査**です。install/update・導入台帳・登録への反映・enable/disable/removeは後続です。作成・検査・Entryへの変換だけで、登録・承認・コード実行は行いません。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
+作成・検査に加え、明示した範囲への導入・更新と一覧を利用できます。導入は無効の登録として保存し、承認・コード実行は行いません。有効化・無効化・削除の管理コマンドと実サーバーの検証接続は後続です。手動で実行先を登録する方法は[現在の登録形式](extensions-registration.md)、作者の通信処理は[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)を参照してください。
+
+## 導入と一覧
+
+```sh
+sodactl plugin install ./example.sodaplugin --state-dir /absolute/state
+sodactl plugin list --state-dir /absolute/state
+sodactl plugin install ./example.sodaplugin --project-dir /absolute/project
+sodactl plugin list --project-dir /absolute/project
+```
+
+範囲は`--state-dir`と`--project-dir`のどちらか一つを必ず指定します。指定する根は既存の、利用者が所有するcanonical directoryを使います。根のlinkや別の実パスを指すaliasは拒否します。一覧は根や`.soda`、登録を作成しません。プロジェクトの実起動rootは現在のhostのproject解決条件に従い、cwdからの検出ではGit rootが必要です。
+
+導入は全fileのhash・宣言・実行bit・native対象環境を確認し、userは`STATE/packages/UUID/`、projectは`ROOT/.soda/packages/UUID/`へ配置します。各導入物には元headerと`payload/`があり、directoryは0700、fileは0600または宣言に応じて0700です。登録は現在のextensions.jsonだけで管理し、別台帳は作りません。最後の登録更新だけを確定点にします。作成時だけ必要な旧版移行/初回引継ぎ処理は含みません。
+
+同じidの管理対象を再導入すると、新しいUUIDを作り、再び無効にします。古いcodeや利用者の制作データは削除しません。手動登録や管理参照に対応しない手動編集を上書きせず、同時編集は競合になります。管理参照・hashは作者署名や実行承認ではありません。project承認を自動付与しません。
+
+一覧は登録と小さいheaderを読み、`unverified`（payload未検証）、`missing`（必要な保管先/metadataの欠落）、`invalid`（metadata等が不正）を区別します。正常なheaderでも全file検証済みとは表示しません。payloadが外部から改変されても一覧がunverifiedのままになることがあります。全検証は実行前に行うための別処理です。未管理の通常登録はpackage一覧に含めません。
+
+install成功は`status:installed`、id/version/digest/install_id/enabled:false/updatedを返します。list成功は`status:listed`とpackagesを返します。installの受付後の結果には、登録のeffectとは別に`artifact:{install_id,state}`を含めます。stateは`not_created`（導入物は未作成）、`unknown`（配置の結果不明）、`retained`（不完全な配置が残り得る）、`complete`（配置完了）です。completeは登録成功や、その後の外部改変がないことを保証しません。
+
+中断・期限・競合でも準備済みcodeを自動削除しません。effectとartifactを確認し、登録をlist/現在の登録編集から読み直して判断してください。成功したか不明なinstallを自動再送しません。未登録の保管先が残る場合がありますが、自動再利用/実行はしません。directory初期化が先に行われ、後続失敗後に空の`.soda`やpackagesが残ることもあります。登録結果が不明なcodeを安易に消さないでください。SIGKILLや停電時の完全な後処理は保証しません。
+
+厳密なinventoryと各fileのowner/mode/内容、元headerを含むdigest、scopeと登録の実行先を検証します。一時点の検査であり、同一OSユーザーによる検査後の改変を封じるOS sandboxではありません。依存や動的に読むfileを自動制限・取得しません。Nodeの依存は作者が宣言fileへ含めるか、実行環境側で用意してください。
 
 ## sourceのmanifest
 

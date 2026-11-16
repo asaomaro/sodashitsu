@@ -1,0 +1,24 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.96s
+     Running tests/plugin_managed.rs (target/debug/build/sodactl/28b72079e87ca5bb/out/plugin_managed-28b72079e87ca5bb)
+
+running 1 test
+test scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize ... FAILED
+
+failures:
+
+---- scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize stdout ----
+
+thread 'scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize' (847518) panicked at crates/sodactl/tests/plugin_managed.rs:105:5:
+assertion `left == right` failed: 
+  left: Some(0)
+ right: Some(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_managed`

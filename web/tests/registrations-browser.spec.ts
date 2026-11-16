@@ -15,6 +15,19 @@ async function succeeded(page:Page){await expect(result(page)).toContainText('su
 async function acknowledge(page:Page){await editor(page).getByRole('button',{name:'現在の登録を読み直す',exact:true}).click();await expect(editor(page).getByRole('button',{name:'Rustの登録を追加',exact:true})).toBeEnabled();}
 async function close(page:Page){await editor(page).getByRole('button',{name:'拡張の登録を閉じる',exact:true}).click();await expect(editor(page)).not.toBeVisible();}
 
+test('current managed metadata survives actual screen read confirmation and save',async({page,soda})=>{
+ const reference={storage_version:1,install_id:'12345678-1234-4234-8234-123456789abc',digest:'a'.repeat(64),registration_digest:'b'.repeat(64)};
+ await configure(soda,[{...native('managed',false),package:reference}]);await login(page,soda);await open(page);
+ await editor(page).getByRole('button',{name:'編集 managed',exact:true}).click();
+ const input=editor(page).getByLabel('登録内容（JSON・全項目）');const raw=JSON.parse(await input.inputValue());expect(raw.package).toEqual(reference);
+ raw.description='current metadata preserved';await input.fill(JSON.stringify(raw,null,2));
+ let submitted:unknown=null;page.on('request',request=>{if(request.url().endsWith('/extension-registrations/edit'))submitted=request.postDataJSON();});
+ await confirm(page);await succeeded(page);expect(JSON.stringify(submitted)).toContain(reference.install_id);
+ await acknowledge(page);await editor(page).getByRole('button',{name:'編集 managed',exact:true}).click();
+ const reread=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(reread.package).toEqual(reference);expect(reread.description).toBe('current metadata preserved');
+ expect((await saved(soda)).extensions[0].package).toEqual(reference);
+});
+
 test('actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart',async({page,soda})=>{
  test.setTimeout(60000);
  await login(page,soda);await open(page);await expect(editor(page)).toContainText('ready（未作成）');

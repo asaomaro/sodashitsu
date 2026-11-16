@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import platform
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -79,10 +80,39 @@ with tempfile.TemporaryDirectory(prefix="soda-package-format-") as directory:
         assert cursor == len(encoded)
         conflict = invoke(["pack", str(source), "--out", str(output)], 2)
         assert conflict["effect"] == "none" and output.read_bytes() == encoded
+        # Exercise the new local commands with actual SDK contents. These are
+        # private scopes; list must not initialize and install must not execute.
+        for flag, suffix in (("--state-dir", "user"), ("--project-dir", "project")):
+            scope_root = root / (kind + "-" + suffix)
+            scope_root.mkdir(mode=0o700)
+            assert invoke(["list", flag, str(scope_root)])["packages"] == []
+            assert list(scope_root.iterdir()) == []
+            installed = invoke(["install", str(output), flag, str(scope_root)])
+            assert installed["status"] == "installed" and installed["effect"] == "replaced"
+            assert installed["enabled"] is False and installed["updated"] is False
+            assert installed["artifact"] == {"install_id": installed["install_id"], "state": "complete"}
+            base = scope_root if suffix == "user" else scope_root / ".soda"
+            registration = json.loads((base / "extensions.json").read_bytes())
+            entry = registration["extensions"][0]
+            assert entry["enabled"] is False
+            assert entry["package"]["digest"] == hashlib.sha256(encoded).hexdigest()
+            folder = base / "packages" / installed["install_id"]
+            assert (folder / "package.header").read_bytes() == encoded[:12 + size]
+            for name in files:
+                target = folder / "payload" / name
+                assert target.read_bytes() == (source / name).read_bytes()
+                assert stat.S_IMODE(target.stat().st_mode) == (0o700 if kind == "native" else 0o600)
+            assert not (folder / "payload/UNLISTED").exists()
+            listed = invoke(["list", flag, str(scope_root)])
+            assert listed["effect"] == "none" and len(listed["packages"]) == 1
+            assert listed["packages"][0]["status"] == "unverified"
+            updated = invoke(["install", str(output), flag, str(scope_root)])
+            assert updated["updated"] is True and updated["enabled"] is False
+            assert updated["install_id"] != installed["install_id"] and folder.is_dir()
         altered = bytearray(encoded)
         altered[-1] ^= 1
         output.write_bytes(altered)
         assert invoke(["inspect", str(output)], 2)["error"]["kind"] == "Integrity"
         assert not (root / "extensions.json").exists()
         assert not (root / "EXECUTED").exists()
-        print(kind + ": actual SDK files, portable current container, independent hashes, no overwrite/execute/register passed")
+        print(kind + ": actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed")

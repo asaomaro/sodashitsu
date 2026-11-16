@@ -11,3 +11,6 @@ Accepted.operationの取消/期限でtyped結果が得られなくても、Artif
 
 ## D4: T3独立点検に基づく自己初期化条件の修正
 初回のConfigSnapshotに安定読取で観測したscope directoryの有無を保持/公開し、親designの「自身による初期化だけを採用」を判定する。fileのexistsだけでは既存.soda/登録file欠落を区別できなかった。read sourceは追加IOせず既に取得したchild metadataから値を作る。既存.sodaの置換を新規初期化とみなさず、artifact作成前にConflictとする。元のConfigEditStore CAS/版/JSONや子境界は変えない。初回missingの通常作成は従来通り。
+
+## D5: 新CLIの恒久smokeは既存package-format経路を拡張する
+既存の21番目のsmokeがpackage/CLI全scoped testsと実SDK配布物のPython検査を担当する。既に新install/list testも包含するため二重のsmoke項目は足さず、同Python driverに実Rust/完全Node SDKのuser/project導入・無効登録・一覧・更新/旧code保持・配置bytes/bit独立照合を追加する。これはtest-only差分でcross/finalに含める。子のtestではcommitted外部worktreeの同経路だけを一時configからaidev smokeで起動し、configをexact復元する。親で全21を統合実行する。

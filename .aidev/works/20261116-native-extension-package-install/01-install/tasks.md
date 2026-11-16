@@ -25,7 +25,7 @@ unitでstrict metadata/header/binding/通常登録/未提供検証拒否、priva
   依存: T1, T2
   AC: AC1, AC2, AC4, AC5, AC6, AC7
   検証: Rust/Node container/target、disabled/scope/新UUID/更新/競合、欠落/改変/extra inventory、実IO取消とartifact report、一覧無副作用、重要taskcheck。
-- [ ] T4: install/list CLIとcurrent Vue package DTOを接続する
+- [x] T4: install/list CLIとcurrent Vue package DTOを接続する
   対象: research A7/A8、sodactl/plugin.rsと必要管理module/main help、web/src/extensions.ts/tests/配布asset、CLI実fixture
   依存: T3
   AC: AC1, AC2, AC4, AC6, AC7

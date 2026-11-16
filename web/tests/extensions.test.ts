@@ -3,6 +3,14 @@ import { candidate, catalog, change, extensionLog, isTerminal, operationRecord }
 import { ProtocolError } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 describe('current extension responses',()=>{
+  it('preserves current managed references and rejects malformed package metadata',()=>{
+    const reference={storage_version:1,install_id:'12345678-1234-4234-8234-123456789abc',digest:'a'.repeat(64),registration_digest:'b'.repeat(64)};
+    const plain=extensionCandidate(),managed={...plain,entry:{...plain.entry,package:reference}};
+    expect(candidate(managed)).toEqual(managed);expect(candidate(plain)).toEqual(plain);
+    for(const bad of [null,{}, {...reference,storage_version:2},{...reference,install_id:'../escape'},{...reference,install_id:'00000000-0000-0000-0000-000000000000'},{...reference,digest:'A'.repeat(64)},{...reference,registration_digest:'x'}, {...reference,legacy:true}]){
+      expect(()=>candidate({...managed,entry:{...managed.entry,package:bad}})).toThrow(ProtocolError);
+    }
+  });
   it('preserves every registration field and distinct configured/approval/user-disabled states',()=>{
     const c=extensionCandidate();expect(candidate(c)).toEqual(c);
     const row={...extensionRow(),configured_enabled:false,disabled_by_user:true,decision:'pending'};

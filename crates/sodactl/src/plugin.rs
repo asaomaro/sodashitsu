@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use sodashitsu_extension_package::{
     Error as FormatError,
     io::{Store, Work},
+    managed::{self, ConfigLocation},
 };
 use sodashitsu_persist::{
     Error, Kind, TargetEffect,
@@ -18,8 +19,20 @@ use std::{
 };
 
 enum Command {
-    Pack { source: PathBuf, output: PathBuf },
-    Inspect { input: PathBuf },
+    Pack {
+        source: PathBuf,
+        output: PathBuf,
+    },
+    Inspect {
+        input: PathBuf,
+    },
+    Install {
+        input: PathBuf,
+        location: ConfigLocation,
+    },
+    List {
+        location: ConfigLocation,
+    },
 }
 struct Options {
     command: Command,
@@ -85,6 +98,32 @@ impl Reply {
     fn format(error: FormatError, state: Settlement) -> Self {
         Self::error("PackageError", &format!("{error:?}"), 2, state)
     }
+    fn management(error: managed::Error, state: Settlement) -> Self {
+        use sodashitsu_extension_host::store::StoreError;
+        match error {
+            managed::Error::Format(error) => Self::format(error, state),
+            managed::Error::Persistence(error) => Self::persistence(error, state),
+            managed::Error::Registration(error) => {
+                let code = match error {
+                    StoreError::Persistence(error) => return Self::persistence(error, state),
+                    StoreError::ConfigurationChanged
+                    | StoreError::EntryExists
+                    | StoreError::EntryMissing
+                    | StoreError::InvalidInput
+                    | StoreError::TooLarge
+                    | StoreError::ConfigurationInvalid
+                    | StoreError::ConfigurationUnsafe => 2,
+                    _ => 1,
+                };
+                Self::error("RegistrationError", &format!("{error:?}"), code, state)
+            }
+            error => Self::error("PackageManagementError", &format!("{error:?}"), 2, state),
+        }
+    }
+    fn artifact(mut self, artifact: managed::ArtifactReport) -> Self {
+        self.value["artifact"] = serde_json::to_value(artifact).expect("artifact serialization");
+        self
+    }
     fn success(mut value: Value, state: Settlement) -> Self {
         if state.cleanup_incomplete {
             return Self::error("PersistenceError", "CleanupIncomplete", 1, state);
@@ -110,7 +149,7 @@ impl Reply {
         if result.is_ok() {
             return ExitCode::from(self.code);
         }
-        let failed = Self::error(
+        let mut failed = Self::error(
             "OutputError",
             "write",
             1,
@@ -120,6 +159,9 @@ impl Reply {
                 ..none()
             },
         );
+        if let Some(artifact) = self.value.get("artifact") {
+            failed.value["artifact"] = artifact.clone();
+        }
         let _ = write_value(io::stderr().lock(), &failed.value);
         ExitCode::from(1)
     }
@@ -146,6 +188,11 @@ fn absolute(value: &OsString) -> Result<PathBuf, Reply> {
     Ok(path)
 }
 fn parse(args: &[OsString]) -> Result<Options, Reply> {
+    if args.first().is_some_and(|a| a == "plugin")
+        && args.get(1).is_some_and(|a| a == "install" || a == "list")
+    {
+        return parse_management(args);
+    }
     if args.len() < 3 || args.len() > 7 || args[0] != "plugin" {
         return Err(Reply::input());
     }
@@ -189,10 +236,66 @@ fn parse(args: &[OsString]) -> Result<Options, Reply> {
         timeout: timeout.unwrap_or(Duration::from_secs(10)),
     })
 }
+fn parse_management(args: &[OsString]) -> Result<Options, Reply> {
+    if args.len() > 7 {
+        return Err(Reply::input());
+    }
+    let install = args[1] == "install";
+    let input = if install {
+        Some(absolute(args.get(2).ok_or_else(Reply::input)?)?)
+    } else {
+        None
+    };
+    let mut index = if install { 3 } else { 2 };
+    let mut location = None;
+    let mut timeout = None;
+    while index < args.len() {
+        let value = args.get(index + 1).ok_or_else(Reply::input)?;
+        if args[index] == "--state-dir" && location.is_none() {
+            location = Some(ConfigLocation::User {
+                directory: absolute(value)?,
+            });
+        } else if args[index] == "--project-dir" && location.is_none() {
+            location = Some(ConfigLocation::Project {
+                root: absolute(value)?,
+            });
+        } else if args[index] == "--timeout-ms" && timeout.is_none() {
+            let value = value.to_str().ok_or_else(Reply::input)?;
+            if value.is_empty() || value.len() > 6 || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Reply::input());
+            }
+            let value = value.parse::<u64>().map_err(|_| Reply::input())?;
+            if !(1..=120000).contains(&value) {
+                return Err(Reply::input());
+            }
+            timeout = Some(Duration::from_millis(value));
+        } else {
+            return Err(Reply::input());
+        }
+        index += 2;
+    }
+    let location = location.ok_or_else(Reply::input)?;
+    let command = match input {
+        Some(input) => Command::Install { input, location },
+        None => Command::List { location },
+    };
+    Ok(Options {
+        command,
+        timeout: timeout.unwrap_or(Duration::from_secs(10)),
+    })
+}
 async fn observe<T>(
     operation: Work<T>,
     signal: impl Future<Output = Result<u8, ()>>,
     render: impl FnOnce(T) -> Value,
+) -> Reply {
+    observe_with(operation, signal, render, Reply::format).await
+}
+async fn observe_with<T, E>(
+    operation: sodashitsu_persist::operation::Operation<Result<T, E>>,
+    signal: impl Future<Output = Result<u8, ()>>,
+    render: impl FnOnce(T) -> Value,
+    domain_error: impl FnOnce(E, Settlement) -> Reply,
 ) -> Reply {
     let monitor = operation.cancellation();
     let mut wait = Box::pin(operation.wait());
@@ -230,7 +333,7 @@ async fn observe<T>(
     }
     match result {
         Ok(Ok(value)) => Reply::success(render(value), settled),
-        Ok(Err(error)) => Reply::format(error, settled),
+        Ok(Err(error)) => domain_error(error, settled),
         Err(error) => Reply::persistence(error, settled),
     }
 }
@@ -271,7 +374,7 @@ async fn execute(options: Options) -> Reply {
         Ok(pool) => pool,
         Err(error) => return Reply::persistence(error, none()),
     };
-    let store = Store::with_timeout(pool, options.timeout);
+    let store = Store::with_timeout(pool.clone(), options.timeout);
     match options.command {
         Command::Pack { source, output } => {
             start(
@@ -296,6 +399,53 @@ async fn execute(options: Options) -> Reply {
                     value["status"] = json!("verified");
                     value
                 },
+            )
+            .await
+        }
+        Command::Install { input, location } => {
+            let signal = match signals() {
+                Ok(signal) => signal,
+                Err(reply) => return reply,
+            };
+            let store = managed::Store::with_timeout(pool, options.timeout);
+            let accepted = match store.install(location, input) {
+                Ok(accepted) => accepted,
+                Err(error) => return Reply::persistence(error, none()),
+            };
+            let reply = observe_with(
+                accepted.operation,
+                signal,
+                |report| {
+                    let mut value =
+                        serde_json::to_value(report).expect("installation serialization");
+                    value["status"] = json!("installed");
+                    value
+                },
+                Reply::management,
+            )
+            .await;
+            reply.artifact(accepted.artifact.snapshot())
+        }
+        Command::List { location } => {
+            let signal = match signals() {
+                Ok(signal) => signal,
+                Err(reply) => return reply,
+            };
+            let store = managed::Store::with_timeout(pool, options.timeout);
+            let operation = match store.list(location) {
+                Ok(operation) => operation,
+                Err(error) => return Reply::persistence(error, none()),
+            };
+            observe_with(
+                operation,
+                signal,
+                |report| {
+                    let mut value =
+                        serde_json::to_value(report).expect("package list serialization");
+                    value["status"] = json!("listed");
+                    value
+                },
+                Reply::management,
             )
             .await
         }

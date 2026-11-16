@@ -75,3 +75,25 @@ private gate unit7件でcaller drop、登録前deadline、commit中deadline/実l
 T3の最初の全package検証47 unique（既存32+新規15）/clippy/fmt/min featureは通過。その後taskcheck R1で既存.sodaの置換を自己初期化として採用するshould1件を検知した。private after_sourceで既存.sodaを移動する再現testを追加し、修正前に指定testがFAILEDとなった（`t3-before-fix-project-directory.txt`）。安定Snapshotのscope_directory_existsで既存とmissingを区別する修正後、当該testと通常Rust/Node×user/project初期作成、host同Context4件/clippy/fmtが通過。
 
 修正guardだけを外した再負対照でも同testのFAILEDを確認し、exact bytes/SHA256 `70b3c8b4b7a9fea95dbd8af19538e4ff5028b3acf81ca3385edbb8571b2f58c3`復元・再build後に通過した（`t3-negative-project-directory.txt`）。新規回帰1件を加えpackage対象は48 unique。修正後の再実行は影響範囲へ限定した。
+
+## T4 開発中の検証
+CLIへinstall/listを接続し、signal setup→受付→既存observerの実settlement待ちを共有。管理errorは固定kind、installのartifact monitorは期限/取消/IO/出力失敗にもJSONへ残す。VueはSome/current未管理をstrict unionとして読み、実画面の確認・保存・再読取で参照を保持する。
+
+Sodactl29 unique（driver5/debug4/lines3/pack-inspect6/管理CLI6/server client5）通過。新管理CLIはRust/Node×user/project、明示scope/read無副作用、manual/current不正保護、更新と旧code保持、header missing/list未検証、stdout切断、実SIGINT/SIGTERM/1ms deadlineをprivate HOME/cwd/stateだけで確認した。frontend純粋16件/typecheck/build通過。実Rust release serverで現在app.js bytesをharnessが照合し、新browser test「current managed metadata survives actual screen read confirmation and save」が通過。合計46 unique。他のbrowser全体・実パッケージ起動は親/兄弟へ残す。
+
+開発中は未使用importを削除した。build対象のpackage/example名誤記によるコマンド失敗後、Cargo.tomlと実fixture名を照合し正しいserver/fixtureをbuildした。viteの既存500kB chunk警告は残り、正式PSS/CPU測定の代わりにはしない。
+
+3負対照を単独で実行し、Rustは実cargo rebuildで指定testのFAILED、Vueは新Vitest processのsource importでFAILを確認した（`t4-negative-*.txt`）。finallyでbytes exact復元し、再build後のscoped tests/clippy/fmt/typecheckを通した。既に作成したserved assetは源sourceのexact復元と一致し、負対照中にE2E/asset buildは行っていない。
+
+|保護|対象test|復元SHA256|
+|---|---|---|
+|stdout失敗時の配置情報保持|lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr|58caa2fbede4601389356f742c754ff1c68ec8252754bf59b551bb44d56e8326|
+|明示scope必須|scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize|同上|
+|Vue managed値検証|preserves current managed references and rejects malformed package metadata|31be1e0722a672e21b3909fe99d0674cc4c9b8e1bbcd18a4ae9f36e037801a82|
+
+恒久Python driverをtest-onlyで拡張し、releaseの実Rust SDK observerと完全なNode SDK file集合をpack/inspect/install/list/updateした。配置bytes/bit/元header/digest、無効登録、両scope、旧code保持を独立Pythonで照合した。既存21番目のsmoke経路が包含するため、新しい二重smoke項目は足さない（D5）。生出力:
+
+```text
+native: actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed
+javascript: actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed
+```

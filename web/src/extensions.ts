@@ -55,8 +55,10 @@ export function catalog(v:unknown):Catalog {
   return {ready:bool(o.ready),problem:nullable(o.problem,v=>text(v,4096)),extensions,problems};
 }
 export function registrationEntry(v:unknown):Record<string,unknown> {
-  const e=object(v,['id','execution','description','enabled','allow','main_view','views','on_unresponsive','cwd']);
+  const hasPackage=!!v&&typeof v==='object'&&Object.hasOwn(v,'package');
+  const e=object(v,['id','execution','description','enabled','allow','main_view','views','on_unresponsive','cwd',...(hasPackage?['package']:[])]);
   text(JSON.stringify(e),65536);
+  if(hasPackage){const p=object(e.package,['storage_version','install_id','digest','registration_digest']);integer(p.storage_version,1,1);uuid(p.install_id);digest(p.digest);digest(p.registration_digest);}
   if(!/^[a-z0-9][a-z0-9_-]*$/.test(text(e.id,64)))fail();
   bool(e.enabled);nullable(e.description,v=>label(v,0,200));nullable(e.cwd,v=>text(v,4096));
   distinct(list(e.allow,3,v=>choice(v,['script-html','agent-start','desktop-agent'])),false);choice(e.on_unresponsive,['pass','block']);

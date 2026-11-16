@@ -1,0 +1,24 @@
+$ vitest run tests/extensions.test.ts
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/extensions.test.ts (9 tests | 1 failed) 24ms
+   ❯ current extension responses (9)
+     × preserves current managed references and rejects malformed package metadata 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/extensions.test.ts > current extension responses > preserves current managed references and rejects malformed package metadata
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/extensions.test.ts:11:80
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  14:23:50
+   Duration  196ms (transform 66%, tests 20%, import 12%, worker 2%)
+
+[ELIFECYCLE] Test failed. See above for more details.
