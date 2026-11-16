@@ -1,0 +1,39 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 12ms
+   ❯ current display resource ownership (14)
+     × reports only the current failed renderer once, and restores it only after an explicit new version 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > reports only the current failed renderer once, and restores it only after an explicit new version
+AssertionError: expected { ready: [Function ready], …(3) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "action": [Function action],
+  "close": [Function close],
+  "failed": [Function failed],
+  "ready": [Function ready],
+}
+
+ ❯ tests/display-client.test.ts:129:156
+    127|     lease.failed('navigated'); lease.failed('unresponsive'); await tic…
+    128|     expect(f.mutations).toHaveLength(1); expect(f.mutations[0]?.intent…
+    129|     f.manager.collapse(metadata, true); f.manager.collapse(metadata, f…
+       |                                                                                                                                                            ^
+    130|     f.manager.reset(); await f.view(); f.snapshot([metadata]); expect(…
+    131|     const next = displayMetadata({ ...metadata, version: crypto.random…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:06:40
+   Duration  238ms (transform 77%, import 14%, tests 7%, worker 2%)
+

@@ -1,0 +1,87 @@
+[
+  {
+    "protection": "reply-receipt",
+    "exit": 1,
+    "restored_sha256": "9b6f829a45e761c54f47f8862e135edfd677967a75be4e8518dff63d78adfd7a"
+  },
+  {
+    "protection": "ready-reply-order",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "server-ready-before-render",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "pipeline-capacity",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "actual-pipeline-owner",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "same-target-serialization",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "attachment-lifetime",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "failed-version-suppression",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "read-failure-local",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "disclosure-preserved",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "dispose-after-drain",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "dispose-real-join",
+    "exit": 1,
+    "restored_sha256": "1e5dabe77a5d259030d62452e1c1ed8655cbd0d04f9ddbc41304afb097fb30fa"
+  },
+  {
+    "protection": "automatic-read-limit",
+    "exit": 1,
+    "restored_sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f"
+  },
+  {
+    "protection": "read-only-observation",
+    "exit": 1,
+    "restored_sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f"
+  },
+  {
+    "protection": "observation-generation",
+    "exit": 1,
+    "restored_sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f"
+  },
+  {
+    "protection": "pending-intent-retention",
+    "exit": 1,
+    "restored_sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f"
+  },
+  {
+    "protection": "sync-read-ownership",
+    "exit": 1,
+    "restored_sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f"
+  }
+]

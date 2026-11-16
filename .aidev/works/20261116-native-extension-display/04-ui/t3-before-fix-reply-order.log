@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-transport.test.ts (24 tests | 1 failed | 23 skipped) 39ms
+   ❯ display WS transport alongside the existing ordered consumer (9)
+     × binds subscriptions and readiness in reply order even when subsequent packets are already queued 38ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-transport.test.ts > display WS transport alongside the existing ordered consumer > binds subscriptions and readiness in reply order even when subsequent packets are already queued
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/display-transport.test.ts:64:82
+     62|     };
+     63|     try {
+     64|       manager.view([P], caps); await tick(); await tick(); expect(mana…
+       |                                                                                  ^
+     65|       const seen: string[] = [];
+     66|       const renderer: DisplayRenderer = { render: () => { seen.push('r…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 23 skipped (24)
+   Start at  22:59:13
+   Duration  338ms (transform 74%, tests 15%, import 10%, worker 1%)
+

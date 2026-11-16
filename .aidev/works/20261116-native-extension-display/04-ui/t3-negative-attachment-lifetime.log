@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 11ms
+   ❯ current display resource ownership (14)
+     × rejects old version callbacks/data after update and never renders a late old body 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > rejects old version callbacks/data after update and never renders a late old body
+AssertionError: expected [] to deeply equal [ { format: 'script-html', …(1) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "content": "current",
+-     "format": "script-html",
+-   },
+- ]
++ []
+
+ ❯ tests/display-client.test.ts:90:134
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:06:40
+   Duration  219ms (transform 76%, import 14%, tests 8%, worker 2%)
+

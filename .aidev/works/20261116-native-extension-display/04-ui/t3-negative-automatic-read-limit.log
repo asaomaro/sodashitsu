@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (11 tests | 1 failed | 10 skipped) 12ms
+   ❯ known operation ownership independent of a dialog (11)
+     × uses at most thirty automatic result reads cumulatively, then permits explicit reads without mutation 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > uses at most thirty automatic result reads cumulatively, then permits explicit reads without mutation
+AssertionError: expected [ …(31) ] to have a length of 30 but got 31
+
+- Expected
++ Received
+
+- 30
++ 31
+
+ ❯ tests/display-operations.test.ts:38:21
+     36|     f.store.setConnected(false); await vi.advanceTimersByTimeAsync(100…
+     37|     f.store.setConnected(true); await vi.advanceTimersByTimeAsync(5000…
+     38|     expect(f.reads).toHaveLength(30); expect(f.store.get(id)?.polls).t…
+       |                     ^
+     39|     await f.store.read(id); expect(f.reads).toHaveLength(31); expect(f…
+     40|     await vi.advanceTimersByTimeAsync(100000); expect(f.reads).toHaveL…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  23:06:43
+   Duration  228ms (transform 78%, import 12%, tests 8%, worker 2%)
+

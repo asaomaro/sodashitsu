@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (11 tests | 1 failed | 10 skipped) 10ms
+   ❯ known operation ownership independent of a dialog (11)
+     × coalesces manual observation and survives a synchronous transport read error without a stuck reading flag 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > coalesces manual observation and survives a synchronous transport read error without a stuck reading flag
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/display-operations.test.ts:92:38
+     90|     pending.resolve(queued(id)); await Promise.all([a, b]);
+     91|     f.setRead(() => { throw new OperationError('unavailable'); }); awa…
+     92|     expect(f.store.get(id)?.reading).toBe(false); expect(f.store.get(i…
+       |                                      ^
+     93|     f.setRead(async id => saved(id)); await f.store.read(id); expect(f…
+     94|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  23:06:45
+   Duration  241ms (transform 78%, import 14%, tests 7%, worker 2%)
+

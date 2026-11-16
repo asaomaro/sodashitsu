@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (11 tests | 1 failed | 10 skipped) 11ms
+   ❯ known operation ownership independent of a dialog (11)
+     × bounds ownership at 32 and evicts only a settled record, never pending or interrupted unknown IDs 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > bounds ownership at 32 and evicts only a settled record, never pending or interrupted unknown IDs
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/display-operations.test.ts:81:65
+     79|     const f = fixture(), ids = Array.from({ length: 32 }, () => crypto…
+     80|     for (const id of ids) f.store.submit(id, intent()); await tick();
+     81|     expect(() => f.store.submit(crypto.randomUUID(), intent())).toThro…
+       |                                                                 ^
+     82|     f.setRead(async id => saved(id)); await f.store.read(ids[0]!);
+     83|     const next = crypto.randomUUID(); f.store.submit(next, intent()); …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  23:06:45
+   Duration  200ms (transform 74%, import 15%, tests 9%, worker 2%)
+

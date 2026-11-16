@@ -1,0 +1,31 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 11ms
+   ❯ current display resource ownership (14)
+     × treats body failures as local observations and permits explicit read retry without a server report 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > treats body failures as local observations and permits explicit read retry without a server report
+AssertionError: expected 'render_failed' to be 'busy' // Object.is equality
+
+Expected: "busy"
+Received: "render_failed"
+
+ ❯ tests/display-client.test.ts:118:39
+    116|     const f = fixture(), metadata = meta(); f.setBody(async () => { th…
+    117|     await f.view(); f.snapshot([metadata]); const old = renderer(); f.…
+    118|     expect(f.manager.views[0]?.error).toBe('busy'); expect(old.closed(…
+       |                                       ^
+    119|     f.setBody(async () => 'retried'); f.manager.retry(metadata); const…
+    120|     expect(current.renders).toEqual([{ format: 'html', content: 'retri…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:06:41
+   Duration  216ms (transform 76%, import 14%, tests 8%, worker 2%)
+

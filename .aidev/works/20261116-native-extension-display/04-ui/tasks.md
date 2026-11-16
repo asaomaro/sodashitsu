@@ -27,8 +27,8 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7, AC-I2
   検証: actual connection/epoch付きsubscribe/frame/即ACKとdisplay event接点、ordered receiveでHTTP/ready replyを待たない。raw body UTF8/2MiB/id-version-byte headers/実reader cancel/epoch拒否、同session実connection headerだけ、knownIDの一度mutation/結果readを公開し再送しない。既存PTY/input/controls/登録body上限を保つ。
-- [ ] T3: subscription/本文/現在frameと操作観測の有界ownerを実装する
-  対象: research A7/03 Host契約、new web/src/display-client.ts・display-operations.tsと単独tests、T2 transport
+- [x] T3: subscription/本文/現在frameと操作観測の有界ownerを実装する
+  対象: research A7/03 Host契約、new web/src/display-client.ts・display-operations.tsと単独tests、T2 transport/Client Pending.apply同期reply接点（D5）
   依存: T1, T2
   AC: AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I4
   検証: visible最大64/current subscription、有限面集合からのfetch全体2/取消実回収、stale response破棄、body+blank ready→backend ready ACK→一render、data actual handoff後ACK、版/phase/pane/close/collapseの回収。操作ID/intent固定/上限32/不明保持/read-only有限観測/手動read/close後所有と再送無し。実consumerが揃うまでscript能力を広告しない。

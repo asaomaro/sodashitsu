@@ -1,0 +1,37 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 12ms
+   ❯ current display resource ownership (14)
+     × serializes old ready, closed and replacement ready for the same version before allowing the new render 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > serializes old ready, closed and replacement ready for the same version before allowing the new render
+AssertionError: expected [ 'ready', 'closed', 'ready' ] to deeply equal [ 'ready' ]
+
+- Expected
++ Received
+
+  [
+    "ready",
++   "closed",
++   "ready",
+  ]
+
+ ❯ tests/display-client.test.ts:81:40
+     79|     await f.view(); f.snapshot([metadata]); const old = renderer(); f.…
+     80|     f.manager.collapse(metadata, true); f.manager.collapse(metadata, f…
+     81|     expect(f.frames.map(v => v.state)).toEqual(['ready']); expect(curr…
+       |                                        ^
+     82|     oldReady.resolve(true); await tick(); expect(f.frames.map(v => v.s…
+     83|     expect(old.renders).toEqual([]); expect(current.renders).toHaveLen…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:06:39
+   Duration  258ms (transform 80%, import 12%, tests 7%, worker 2%)
+

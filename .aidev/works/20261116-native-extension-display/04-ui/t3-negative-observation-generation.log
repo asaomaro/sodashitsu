@@ -1,0 +1,31 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (11 tests | 1 failed | 10 skipped) 10ms
+   ❯ known operation ownership independent of a dialog (11)
+     × cancels stale observations and ignores their late result, while resuming only reads on the new connection 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > cancels stale observations and ignores their late result, while resuming only reads on the new connection
+AssertionError: expected 'succeeded' to be 'queued' // Object.is equality
+
+Expected: "queued"
+Received: "succeeded"
+
+ ❯ tests/display-operations.test.ts:47:85
+     45|     f.store.submit(id, intent()); await tick(); await vi.advanceTimers…
+     46|     f.store.setConnected(false); f.store.setConnected(true); await tic…
+     47|     stale.resolve(saved(id)); await tick(); expect(f.store.get(id)?.re…
+       |                                                                                     ^
+     48|     f.setRead(async id => saved(id)); await vi.advanceTimersByTimeAsyn…
+     49|     expect(f.store.get(id)?.record?.status).toBe('succeeded'); expect(…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  23:06:44
+   Duration  211ms (transform 77%, import 14%, tests 8%, worker 2%)
+

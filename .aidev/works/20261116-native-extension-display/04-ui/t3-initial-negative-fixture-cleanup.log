@@ -1,0 +1,154 @@
+=== t3-negative-server-ready-before-render.log (initial fixture cleanup) ===
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 10021ms
+   ❯ current display resource ownership (14)
+     × waits for body, a blank channel and server readiness ACK before one render, then hands exact data to the current port 10020ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > waits for body, a blank channel and server readiness ACK before one render, then hands exact data to the current port
+AssertionError: expected [ { format: 'script-html', …(1) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "content": "<p>body</p>",
++     "format": "script-html",
++   },
++ ]
+
+ ❯ tests/display-client.test.ts:56:78
+     54|     expect(f.bodies).toHaveLength(1); expect(f.frames).toEqual([]); ex…
+     55|     response.resolve('<p>body</p>'); await tick(); expect(f.frames).to…
+     56|     expect(f.frames.map(v => v.state)).toEqual(['ready']); expect(r.re…
+       |                                                                              ^
+     57|     registered.resolve(true); await tick(); expect(r.renders).toEqual(…
+     58|     expect(f.data(metadata, '{"max":18446744073709551615}')).toBe(true…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > waits for body, a blank channel and server readiness ACK before one render, then hands exact data to the current port
+Error: Hook timed out in 10000ms.
+If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+ ❯ tests/display-client.test.ts:20:1
+     18| }
+     19| const managers: DisplayClient[] = [];
+     20| afterEach(async () => { for (const manager of managers.splice(0)) awai…
+       | ^
+     21| function fixture(notify?: () => void) {
+     22|   const subscriptions: { panes: string[]; caps: DisplayCapabilities; i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:03:35
+   Duration  10.29s (tests 98%, transform 1%)
+
+
+=== t3-negative-pipeline-capacity.log (initial fixture cleanup) ===
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 10023ms
+   ❯ current display resource ownership (14)
+     × keeps two pipelines across cancelled reads and admits the next face only after the actual old read settles 10021ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > keeps two pipelines across cancelled reads and admits the next face only after the actual old read settles
+AssertionError: expected [ { target: { …(3) }, …(1) }, …(2) ] to have a length of 2 but got 3
+
+- Expected
++ Received
+
+- 2
++ 3
+
+ ❯ tests/display-client.test.ts:66:22
+     64|     await f.view(); f.snapshot(entries); const renderers = entries.map…
+     65|     entries.forEach((m, i) => f.manager.attach(m, renderers[i]!.value)…
+     66|     expect(f.bodies).toHaveLength(2); f.manager.collapse(entries[0]!, …
+       |                      ^
+     67|     expect(f.bodies).toHaveLength(2); expect(renderers[0]!.closed()).t…
+     68|     first.resolve('old'); second.resolve('old'); await tick(); expect(…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > keeps two pipelines across cancelled reads and admits the next face only after the actual old read settles
+Error: Hook timed out in 10000ms.
+If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+ ❯ tests/display-client.test.ts:20:1
+     18| }
+     19| const managers: DisplayClient[] = [];
+     20| afterEach(async () => { for (const manager of managers.splice(0)) awai…
+       | ^
+     21| function fixture(notify?: () => void) {
+     22|   const subscriptions: { panes: string[]; caps: DisplayCapabilities; i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:03:46
+   Duration  10.36s (tests 98%, transform 2%)
+
+
+=== t3-negative-same-target-serialization.log (initial fixture cleanup) ===
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (14 tests | 1 failed | 13 skipped) 10023ms
+   ❯ current display resource ownership (14)
+     × serializes old ready, closed and replacement ready for the same version before allowing the new render 10022ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > serializes old ready, closed and replacement ready for the same version before allowing the new render
+AssertionError: expected [ 'ready', 'closed', 'ready' ] to deeply equal [ 'ready' ]
+
+- Expected
++ Received
+
+  [
+    "ready",
++   "closed",
++   "ready",
+  ]
+
+ ❯ tests/display-client.test.ts:76:40
+     74|     await f.view(); f.snapshot([metadata]); const old = renderer(); f.…
+     75|     f.manager.collapse(metadata, true); f.manager.collapse(metadata, f…
+     76|     expect(f.frames.map(v => v.state)).toEqual(['ready']); expect(curr…
+       |                                        ^
+     77|     oldReady.resolve(true); await tick(); expect(f.frames.map(v => v.s…
+     78|     expect(old.renders).toEqual([]); expect(current.renders).toHaveLen…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > serializes old ready, closed and replacement ready for the same version before allowing the new render
+Error: Hook timed out in 10000ms.
+If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+ ❯ tests/display-client.test.ts:20:1
+     18| }
+     19| const managers: DisplayClient[] = [];
+     20| afterEach(async () => { for (const manager of managers.splice(0)) awai…
+       | ^
+     21| function fixture(notify?: () => void) {
+     22|   const subscriptions: { panes: string[]; caps: DisplayCapabilities; i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  23:03:58
+   Duration  10.34s (tests 98%, transform 2%)
+

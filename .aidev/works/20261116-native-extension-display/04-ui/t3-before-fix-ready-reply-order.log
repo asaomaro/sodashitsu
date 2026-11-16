@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-transport.test.ts (24 tests | 1 failed | 23 skipped) 64ms
+   ❯ display WS transport alongside the existing ordered consumer (9)
+     × binds subscriptions and readiness in reply order even when subsequent packets are already queued 63ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-transport.test.ts > display WS transport alongside the existing ordered consumer > binds subscriptions and readiness in reply order even when subsequent packets are already queued
+AssertionError: expected [ 'render' ] to deeply equal [ 'render', …(1) ]
+
+- Expected
++ Received
+
+  [
+    "render",
+-   "{\"n\":18446744073709551615}",
+  ]
+
+ ❯ tests/display-transport.test.ts:68:20
+     66|       const renderer: DisplayRenderer = { render: () => { seen.push('r…
+     67|       manager.attach(target, renderer)!.ready(); await tick(); await t…
+     68|       expect(seen).toEqual(['render', '{"n":18446744073709551615}']); …
+       |                    ^
+     69|     } finally { const closing = manager.dispose(); f.c.dispose(); awai…
+     70|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 23 skipped (24)
+   Start at  23:00:49
+   Duration  420ms (transform 69%, tests 20%, import 10%, worker 1%)
+

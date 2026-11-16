@@ -3,6 +3,7 @@ import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { ProtocolError } from '../src/protocol';
 import { C, P, R, domain } from './fixtures';
 import type { DisplayPacket } from '../src/displays';
+import { DisplayClient, type DisplayRenderer } from '../src/display-client';
 
 // Standalone transport contracts, not a substitute for real server grants in parent E2E.
 const S = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', I = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -42,6 +43,31 @@ function headers(size: number): Record<string, string> {
 function content(body: string): Response { return new Response(body, { headers: headers(new TextEncoder().encode(body).length) }); }
 const queued = () => ({ operation_id: I, status: 'queued', effect: 'none', cleanup_incomplete: false, error: null, result: null });
 describe('display WS transport alongside the existing ordered consumer', () => {
+  it('binds subscriptions and readiness in reply order even when subsequent packets are already queued', async () => {
+    const f = fixture(); await f.ready(); const manager = new DisplayClient(f.c);
+    f.hooks.displays = packet => manager.receive(packet); f.hooks.displayReset = () => manager.reset();
+    f.setHttp(() => content('body'));
+    const m = { ...target, name: 'status', owner: { run_id: R, extension_id: 'fixture', scope: 'user' }, kind: 'panel', format: 'script-html', title: null, size: 320, collapsed: false, expires_at_ms: null };
+    const s = f.sockets[0]!; s.handler = request => {
+      if (request.id === 0) return;
+      queueMicrotask(() => {
+        if (request.method === 'display_subscribe') {
+          s.frame({ id: request.id, result: { subscription: S } });
+          if ((request.params?.pane_ids as string[]).length) s.frame({ ...metadata, displays: [m] });
+        } else if (request.method === 'display_frame') {
+          s.frame({ id: request.id, result: { registered: true } });
+          if (request.params?.state === 'ready') s.frame({ event: 'display_message', subscription: S, message_id: R, ...target, data_json: '{"n":18446744073709551615}' });
+        }
+      });
+    };
+    try {
+      manager.view([P], caps); await tick(); await tick(); expect(manager.views).toHaveLength(1);
+      const seen: string[] = [];
+      const renderer: DisplayRenderer = { render: () => { seen.push('render'); return true; }, data: raw => { seen.push(raw); return true; }, close: () => {} };
+      manager.attach(target, renderer)!.ready(); await tick(); await tick();
+      expect(seen).toEqual(['render', '{"n":18446744073709551615}']); expect(f.c.phase).toBe('ready');
+    } finally { const closing = manager.dispose(); f.c.dispose(); await closing.catch(() => {}); }
+  });
   it('parses a display event only once while retaining the original packet family budgets', async () => {
     const f = fixture(); await f.ready(); const parse = vi.spyOn(JSON, 'parse');
     try {

@@ -40,6 +40,7 @@ interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  apply?: (result: unknown) => void;
 }
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
@@ -213,7 +214,11 @@ export class Client {
       const pending = this.pending.get(value.id);
       if (!pending) throw new ProtocolError();
       this.pending.delete(value.id); clearTimeout(pending.timer);
-      if ('error' in value) pending.reject(new OperationError(value.error.code)); else pending.resolve(value.result);
+      if ('error' in value) pending.reject(new OperationError(value.error.code));
+      else {
+        try { pending.apply?.(value.result); pending.resolve(value.result); }
+        catch (error) { pending.reject(error instanceof Error ? error : new ProtocolError()); throw error; }
+      }
       return;
     }
     if (value.event === 'welcome') {
@@ -272,7 +277,7 @@ export class Client {
     if (!this.socket || this.socket.readyState !== 1 || !this.connection) throw new OperationError('unavailable');
     try { this.socket.send(JSON.stringify(value)); } catch { throw new OperationError('outcome_unknown'); }
   }
-  private request(method: string, params?: unknown): Promise<unknown> {
+  private request(method: string, params?: unknown, apply?: (result: unknown) => void): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
     const id = ++this.id;
@@ -282,19 +287,19 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, 5000);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, apply });
       try { this.send({ id, method, ...(params === undefined ? {} : { params }) }); }
       catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
-  private control(method: string, params?: unknown): Promise<unknown> {
+  private control(method: string, params?: unknown, apply?: (result: unknown) => void): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const result = this.controls.then(async () => {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
-      const value = await this.request(method, params);
+      const value = await this.request(method, params, apply);
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
       if (field && object(value, [field])[field] !== true) throw new ProtocolError();
       return value;
@@ -426,17 +431,25 @@ export class Client {
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
   get displayGeneration(): number { return this.epoch; }
-  async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities): Promise<UUID> {
+  async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities, bound?: (subscription: UUID) => void): Promise<UUID> {
     this.requireReady(); const epoch = this.epoch;
-    const value = await this.control('display_subscribe', { pane_ids: displayPanes(panes), capabilities: displayCapabilities(capabilities) });
+    let subscription: UUID | null = null;
+    await this.control('display_subscribe', { pane_ids: displayPanes(panes), capabilities: displayCapabilities(capabilities) }, value => {
+      if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+      subscription = displaySubscribe(value); bound?.(subscription);
+    });
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
-    try { return displaySubscribe(value); } catch (error) { this.protocol(error); throw error; }
+    if (subscription === null) throw new ProtocolError(); return subscription;
   }
-  async displayFrame(subscription: UUID, target: DisplayTarget, state: 'ready' | 'closed'): Promise<boolean> {
+  async displayFrame(subscription: UUID, target: DisplayTarget, state: 'ready' | 'closed', applied?: (registered: boolean) => void): Promise<boolean> {
     this.requireReady(); const epoch = this.epoch;
-    const value = await this.control('display_frame', displayFrame(subscription, target, state));
+    let registered: boolean | undefined;
+    await this.control('display_frame', displayFrame(subscription, target, state), value => {
+      if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+      registered = displayFrameReply(value); applied?.(registered);
+    });
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
-    try { return displayFrameReply(value); } catch (error) { this.protocol(error); throw error; }
+    if (registered === undefined) throw new ProtocolError(); return registered;
   }
   /** Exactly two actual read/cancel owners, shared across all panes and connection generations. */
   async displayContent(input: DisplayTarget, cancelled?: Promise<void>): Promise<string> {
