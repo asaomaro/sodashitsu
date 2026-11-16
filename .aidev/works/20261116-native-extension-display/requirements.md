@@ -36,21 +36,21 @@ RustまたはNodeの拡張が許されたpaneへ内容を表示し、利用者�
 rootが実装と一次source/外部仕様照合を担当。full/autonomous aidev、重要taskのtaskcheck、crossとfresh final/修正再reviewを通し、各task local commitする。元repo/固定参照/稼働server・PTY/実state・資格情報は不変更、試験は明示private fixture/state/HOME/portのみ。旧挙動のbyte一致を受入条件にせず、標準UTF8/JSONと現在機能を検証する。encoded budgetとheap/PSSを混同しない。既存の実ScreenPorts/権限/失効/leaseとpane・フォーカス・逆圧の所有を維持する。数十fileを超えるなら調査後に高結合の割れ目でsubtask化し、結合を親で受入する。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: 実Rust/Node拡張からpanel/bandの作成・更新・一覧・閉鎖と宣言したformat/title/size/TTLが動き、機能広告と結果が一致する。
-- [ ] AC2: user/project/current runのpane範囲とownerを維持し、別root/別owner/旧run/無効入力/過負荷で他の面を上書き・操作・読取できない。
-- [ ] AC3: script-htmlの二条件と既定無効・設定の通常保存/復元・現在解除が機能し、非script形式/隔離frame/メッセージ・URL制限が実browserで検証される。
-- [ ] AC4: 実served Vueで内容/owner/基本配置とたたみ・閉鎖・操作/受信データを確認でき、再接続で現在面へ収束し、既存pane/入力/IME/focusを壊さない。
-- [ ] AC5: TTL/pane閉鎖/run停止・失効/範囲変更/設定解除と遅いhandler・取消・受理済み操作/cleanupの実所有を確認し、回収後の再作成・越権配信・自動再送がない。
-- [ ] AC6: 数/byte/深さ/頻度/出来事/観測/待機に明示的な上限と過負荷結果があり、遅い/切れたrendererや拡張を実際に扱って無制限な保持を防ぐ。本文・題・操作データを診断ログへ流さない。
-- [ ] AC7: static/scoped純粋・実server/SDK・実browserと必要な負対照、committed外部smoke、重要taskcheck/cross/fresh finalと修正再reviewを通し、未検証OS/正式性能を明記する。
-- [ ] AC8: 作者・利用者の現形式/許可/操作/停止・不明時/制限の手順とnative親進捗を更新し、残T7/T8/T9/T10/T13へ止まらず継続する。
+- [x] AC1: 実Rust/Node拡張からpanel/bandの作成・更新・一覧・閉鎖と宣言したformat/title/size/TTLが動き、機能広告と結果が一致する。
+- [x] AC2: user/project/current runのpane範囲とownerを維持し、別root/別owner/旧run/無効入力/過負荷で他の面を上書き・操作・読取できない。
+- [x] AC3: script-htmlの二条件と既定無効・設定の通常保存/復元・現在解除が機能し、非script形式/隔離frame/メッセージ・URL制限が実browserで検証される。
+- [x] AC4: 実served Vueで内容/owner/基本配置とたたみ・閉鎖・操作/受信データを確認でき、再接続で現在面へ収束し、既存pane/入力/IME/focusを壊さない。
+- [x] AC5: TTL/pane閉鎖/run停止・失効/範囲変更/設定解除と遅いhandler・取消・受理済み操作/cleanupの実所有を確認し、回収後の再作成・越権配信・自動再送がない。
+- [x] AC6: 数/byte/深さ/頻度/出来事/観測/待機に明示的な上限と過負荷結果があり、遅い/切れたrendererや拡張を実際に扱って無制限な保持を防ぐ。本文・題・操作データを診断ログへ流さない。
+- [x] AC7: static/scoped純粋・実server/SDK・実browserと必要な負対照、committed外部smoke、重要taskcheck/cross/fresh finalと修正再reviewを通し、未検証OS/正式性能を明記する。
+- [x] AC8: 作者・利用者の現形式/許可/操作/停止・不明時/制限の手順とnative親進捗を更新し、残T7/T8/T9/T10/T13へ止まらず継続する。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: 面は実際のsetで表示し、利用者は名前付きのたたむ/開く/閉じるボタンを使える。閉じた面は明示的な新setなしに復活させない。設定は現在画面から開閉できる。
-- [ ] AC-I2 確定/取り消し: 設定の変更は明示確定し、取り消しでは現在値を変えない。受理済み操作は閉じても勝手に再送しない。確認前にscope/接続が変われば再確認を求める。
-- [ ] AC-I3 キーボード: Tab/Shift+Tab/Enter/Spaceと必要なEscapeで設定・たたみ・閉鎖・宣言した面の操作を完結できる。利用不能な操作も理由を読める。
-- [ ] AC-I4 フォーカス: 新しい面や更新で端末から自動的にフォーカスを奪わず、設定を開けば内部へ移し、閉じれば生存する元の操作へ戻す。面の回収で消えた要素へ遅いcallbackが戻さない。
-- [ ] AC-I5 既存操作: 面/設定内のキー・wheel・pasteをPTYへ漏らさず、他pane/IME/terminal selectionの所有を壊さない。狭い画面でも内容と閉じる操作に到達できる。
+- [x] AC-I1 開く/閉じる: 面は実際のsetで表示し、利用者は名前付きのたたむ/開く/閉じるボタンを使える。閉じた面は明示的な新setなしに復活させない。設定は現在画面から開閉できる。
+- [x] AC-I2 確定/取り消し: 設定の変更は明示確定し、取り消しでは現在値を変えない。受理済み操作は閉じても勝手に再送しない。確認前にscope/接続が変われば再確認を求める。
+- [x] AC-I3 キーボード: Tab/Shift+Tab/Enter/Spaceと必要なEscapeで設定・たたみ・閉鎖・宣言した面の操作を完結できる。利用不能な操作も理由を読める。
+- [x] AC-I4 フォーカス: 新しい面や更新で端末から自動的にフォーカスを奪わず、設定を開けば内部へ移し、閉じれば生存する元の操作へ戻す。面の回収で消えた要素へ遅いcallbackが戻さない。
+- [x] AC-I5 既存操作: 面/設定内のキー・wheel・pasteをPTYへ漏らさず、他pane/IME/terminal selectionの所有を壊さない。狭い画面でも内容と閉じる操作に到達できる。
 
 ## 未確定事項 / 確認したいこと
 rootがresearchでAuthorityの同期guard/停止・scope回収、serverの実接続/本文配信/受理所有、現在設定storeの置き場所、HTML/Markdown/frame隔離と操作・focusの規範、有限予算と低結合の分割を確認する。実装方式・上限値・DTOはdesignで決める。既承認の全機能移行と通常操作の範囲内は自律判断し、形式・機能の未提供を互換処理や固定true adapterで隠さない。

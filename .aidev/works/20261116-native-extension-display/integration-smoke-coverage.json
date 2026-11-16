@@ -1,0 +1,37 @@
+{
+  "permanent_entrypoints": 22,
+  "first_successful_unchanged_entries": [
+    "./scripts/smoke --auth",
+    "./scripts/smoke --session",
+    "./scripts/smoke --frames",
+    "./scripts/smoke --lines",
+    "./scripts/smoke --streams",
+    "./scripts/smoke --json",
+    "./scripts/smoke --rpc",
+    "./scripts/smoke --state",
+    "./scripts/smoke --registration",
+    "./scripts/smoke --trust",
+    "./scripts/smoke --config",
+    "./scripts/smoke --controller",
+    "./scripts/smoke --launch",
+    "./scripts/smoke --terminal",
+    "./scripts/smoke --server",
+    "./scripts/smoke --extensions"
+  ],
+  "remaining_successful_entries": [
+    "./scripts/smoke --web",
+    "./scripts/smoke --topology",
+    "./scripts/smoke --sdk",
+    "./scripts/smoke --node-sdk",
+    "./scripts/smoke --package-format",
+    "./scripts/smoke --display"
+  ],
+  "first_source_head": "3b91e0df144871dd7a8ff50aad4c783e5c6f881a",
+  "final_product_head": "a65dff33286bac04876a41f3cea92d74a2a505f2",
+  "unchanged_rust_cargo_smoke_source_diff": "",
+  "browser_unique_passed": 100,
+  "browser_failed": 0,
+  "browser_skipped": 0,
+  "config_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "all_entries_covered": true
+}

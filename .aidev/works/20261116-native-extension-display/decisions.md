@@ -32,3 +32,8 @@
 - 背景: architectureの3子候補をfileへ落とすと、最後のrenderer/Vueがasset/依存/port/CSPとpane/client/dialogを含み大きい。server段階で存在しないframeへのincludeやplaceholder成功を作る必要もない。
 - 決定: 01-core→02-runtime→03-renderer→04-uiとし、scopeは親tasksで凍結する。02は実serviceとtransport、03で実固定assetを初めて追加、04で実UIが消費する。
 - 理由/影響: 相互契約が揃って初めて使える高結合featureなので一つの家族とし、単独workの完了を偽らない。親T5はtest/review/deliverで消化しcodingを作らない。全結合は親へ集約し、子は単独契約だけ受入する。各task local commit、途中push無しの既承認方針を維持する。
+
+## D7: 全結合を受け入れlocal deliverして次サービスへ継続する
+- 背景: 4子review済み、親の実Rust/Node/served Vueを含む全100browser成功。初回16入口成功後に2既存browser退行を検出し、正式差し戻し→04T10 a65dff3で修正、最終6入口成功を合わせ恒久22のcoverageを閉じた。親cross/fresh final R1も指摘0件。
+- 決定: 表示familyだけを受入し、現在workへlocal commitする。main未着地の家族実装をbase c6efa7aから測定する事前実装workであり、事後記録モードではない。次はplugin app/instanceとsemantic operationの要件/調査へ継続する。
+- 理由/影響: tracker none・backlog/charter出自無し、remote未設定。ユーザー既承認のtaskごとlocal commit/途中push・PR無し/最後に履歴維持push/確認不要なら停止しない指示を適用する。人間のPR reviewは未実施。T7全体/他OS/正式資源等を完了扱いしない。

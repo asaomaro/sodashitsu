@@ -42,7 +42,7 @@ capable subscriptionとprepared frameを区別し、id/version/subscriptionを�
   依存: T3
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: client/pane/frame/設定dialog・known ID/no replay・focus/keyboardの単独契約、実結合試験/smokeを親が実行できる状態へ用意する。
-- [ ] T5: 親の実結合/全AC/独立review/local deliverと次サービス継続を完了する
+- [x] T5: 親の実結合/全AC/独立review/local deliverと次サービス継続を完了する
   対象: requirements全13AC、各子test-result未結合、scripts/smoke、親test-result/review/docs/進捗
   依存: T1, T2, T3, T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

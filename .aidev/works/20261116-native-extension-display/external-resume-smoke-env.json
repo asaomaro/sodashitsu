@@ -1,0 +1,21 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "a65dff33286bac04876a41f3cea92d74a2a505f2",
+  "config_original_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "commands": [
+    "./scripts/smoke --web",
+    "./scripts/smoke --topology",
+    "./scripts/smoke --sdk",
+    "./scripts/smoke --node-sdk",
+    "./scripts/smoke --package-format",
+    "./scripts/smoke --display"
+  ],
+  "entrypoints": 6,
+  "scope": "resume last six permanent native smoke; first sixteen unchanged Rust entries reuse external-full-smoke.log success; browser rerun for shared Client fix",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "external_clean_after": true
+}
