@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running tests/manifest.rs (target/debug/build/sodashitsu-extension-package/e2ff7c828575cf87/out/manifest-e2ff7c828575cf87)
+
+running 1 test
+test portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions ... FAILED
+
+failures:
+
+---- portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions stdout ----
+
+thread 'portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions' (531809) panicked at crates/extension-package/tests/manifest.rs:160:9:
+/escape.mjs
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test manifest`

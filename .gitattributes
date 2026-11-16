@@ -174,3 +174,6 @@ web/public/THIRD_PARTY_LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof
 .aidev/works/20261116-native-node-extension-sdk/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
 
 .aidev/works/20261116-native-node-extension-sdk/test-result.md whitespace=-blank-at-eof,-blank-at-eol
+
+.aidev/works/20261116-native-extension-package-format/*.txt -text whitespace=-blank-at-eof,-blank-at-eol
+.aidev/works/20261116-native-extension-package-format/test-result.md whitespace=-blank-at-eof,-blank-at-eol

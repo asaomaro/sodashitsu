@@ -10,7 +10,7 @@ global JSON最大8MiBを増やさない。header128KiB/manifest64KiB/container32
 T1–T4は公開契約/形式/IO/取消所有の重要taskcheck。各taskの追加docs/testsだけの点検はcrossへ集約し、全体crossとfresh finalを省かない。修正は単一保護のactual build負対照→生出力→元bytes/SHA厳密復元→rebuild正対照/再点検、負対照中に他edit/build/reviewerを重ねない。private Temp/明示fixtureだけで純粋契約・実IO/CLI・現在Rust/Node payloadを試験する。恒久21本目を追加し、committed外部worktree/別targetの全21smokeを正式testへ。source不変の全体test/UI unitを理由なく二重実行しない。
 
 ## チェックリスト
-- [ ] T1: package crateと現在manifest/Entry bindを実装する
+- [x] T1: package crateと現在manifest/Entry bindを実装する
   対象: research A1/A2、architecture pure境界、新crates/extension-package/Cargo.toml・src/lib.rs/error.rs/manifest.rs・tests/manifest.rs、workspace Cargo.toml/Cargo.lock
   依存: なし
   AC: AC1, AC2, AC3, AC6

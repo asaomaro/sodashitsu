@@ -1,0 +1,27 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/61630442929f7f15/out/sodashitsu_extension_package-61630442929f7f15)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/manifest.rs (target/debug/build/sodashitsu-extension-package/e2ff7c828575cf87/out/manifest-e2ff7c828575cf87)
+
+running 7 tests
+test casefold_duplicates_and_casefold_file_ancestors_are_rejected ... ok
+test current_manifest_defaults_roundtrip_and_redacted_debug ... ok
+test binding_is_always_disabled_and_preserves_current_fields_and_scope ... ok
+test portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions ... ok
+test native_target_requires_executable_entry_and_exact_matching_binding ... ok
+test metadata_versions_file_count_and_current_registration_limits_are_enforced ... ok
+test unknown_versions_fields_invalid_unicode_json_and_duplicate_keys_are_rejected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sodashitsu_extension_package
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,27 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+error: this `if` statement can be collapsed
+   --> crates/extension-package/src/manifest.rs:299:9
+    |
+299 | /         if let Some(target) = self.target() {
+300 | |             if target.os.as_str() != os || target.arch.as_str() != arch {
+301 | |                 return Err(Error::UnsupportedTarget);
+302 | |             }
+303 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+299 ~         if let Some(target) = self.target()
+300 ~             && (target.os.as_str() != os || target.arch.as_str() != arch) {
+301 |                 return Err(Error::UnsupportedTarget);
+302 ~             }
+    |
+
+error: could not compile `sodashitsu-extension-package` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-extension-package` (lib) due to 1 previous error

@@ -1,0 +1,22 @@
+warning: unused workspace dependency `sodashitsu-extension-package`
+  --> Cargo.toml:18:1
+   |
+18 | sodashitsu-extension-package = { path = "crates/extension-package" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-extension-package`
+warning: workspace (manifest) generated 1 warning
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+warning: unused dependency `sha2`
+  --> crates/extension-package/Cargo.toml:13:1
+   |
+13 | sha2 = { version = "=0.11.1", default-features = false }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `sha2`
+warning: `sodashitsu-extension-package` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.71s

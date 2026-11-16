@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running tests/manifest.rs (target/debug/build/sodashitsu-extension-package/e2ff7c828575cf87/out/manifest-e2ff7c828575cf87)
+
+running 1 test
+test casefold_duplicates_and_casefold_file_ancestors_are_rejected ... FAILED
+
+failures:
+
+---- casefold_duplicates_and_casefold_file_ancestors_are_rejected stdout ----
+
+thread 'casefold_duplicates_and_casefold_file_ancestors_are_rejected' (528957) panicked at crates/extension-package/tests/manifest.rs:189:33:
+called `Result::unwrap_err()` on an `Ok` value: Manifest { kind: "javascript", files: 2, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    casefold_duplicates_and_casefold_file_ancestors_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test manifest`

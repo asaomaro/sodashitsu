@@ -5,3 +5,6 @@
 - design R1: package_format_design_doccheck別context、CHECK: ok / FINDINGS: 0。形式/API/所有/エラー/AC入力の内部一貫性を確認。
 - architecture R1: package_format_architecture_doccheck別context、CHECK: ok / FINDINGS: 0。pure/IO/CLIの依存とpayload/FD/worker/取消/公開effectのownerを内部一貫性で点検。
 - tasks R1: package_format_tasks_doccheck別context、CHECK: ok / FINDINGS: 0。5taskの依存/7AC/アンカーとT5正式工程消化を内部一貫性で点検。coverage strict7/7 gap0。
+
+## タスク点検ログ
+- T1 R1: package_manifest_taskcheck別context、CHECK: ok / FINDINGS: 0。current manifest/厳密値・portable path・target/disabled Entry bindの正確性/規約を点検。
