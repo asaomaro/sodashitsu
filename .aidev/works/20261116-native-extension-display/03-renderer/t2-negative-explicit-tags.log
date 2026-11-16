@@ -1,0 +1,31 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 357ms
+   ❯ static DOM producer (7)
+     × removes active tags, foreign namespaces, external URLs/resources/handlers/autofocus and unsafe CSS 161ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > removes active tags, foreign namespaces, external URLs/resources/handlers/autofocus and unsafe CSS
+AssertionError: expected 3 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 3
+
+ ❯ tests/display-static.test.ts:66:127
+
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:59:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:28
+   Duration  729ms (tests 55%, import 40%, transform 5%)
+

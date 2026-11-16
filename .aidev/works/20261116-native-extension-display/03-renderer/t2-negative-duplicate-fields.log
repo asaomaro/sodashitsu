@@ -1,0 +1,43 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 400ms
+   ❯ static DOM producer (7)
+     × rejects duplicate/over-budget fields and invalid actions without coercion or last-value wins 244ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > rejects duplicate/over-budget fields and invalid actions without coercion or last-value wins
+AssertionError: expected [ { action: 'save', …(1) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "action": "save",
++     "data": {
++       "x": "two",
++     },
++   },
++ ]
+
+ ❯ tests/display-static.test.ts:102:150
+    100|       await page.getByRole('button', { name: 'duplicate', exact: true …
+    101|       await page.locator('input[name=big]').fill('界'.repeat(2800)); aw…
+    102|       await page.getByRole('button', { name: 'bad', exact: true }).cli…
+       |                                                                                                                                                      ^
+    103|     });
+    104|   });
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:98:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:31
+   Duration  758ms (tests 59%, import 37%, transform 4%)
+

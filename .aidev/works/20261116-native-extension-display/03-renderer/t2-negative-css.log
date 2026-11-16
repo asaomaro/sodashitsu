@@ -1,0 +1,43 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 293ms
+   ❯ static DOM producer (7)
+     × removes active tags, foreign namespaces, external URLs/resources/handlers/autofocus and unsafe CSS 143ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > removes active tags, foreign namespaces, external URLs/resources/handlers/autofocus and unsafe CSS
+AssertionError: expected { color: 'red', padding: '4px', …(3) } to deeply equal { color: 'red', padding: '4px', …(3) }
+
+- Expected
++ Received
+
+  {
+-   "background": "",
++   "background": "url(\"https://evil.test/img\")",
+    "color": "red",
+    "onclick": null,
+    "padding": "4px",
+-   "position": "",
++   "position": "fixed",
+  }
+
+ ❯ tests/display-static.test.ts:69:21
+     67|       const state = await page.locator('#safe').evaluate(element => ({…
+     68|         background: (element as HTMLElement).style.backgroundImage, po…
+     69|       expect(state).toEqual({ color: 'red', padding: '4px', background…
+       |                     ^
+     70|       expect(await page.locator('[autofocus],[formaction],[action],[sr…
+     71|       expect(await page.locator('#remote').getAttribute('src')).toBeNu…
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:59:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:29
+   Duration  639ms (tests 52%, import 43%, transform 5%)
+

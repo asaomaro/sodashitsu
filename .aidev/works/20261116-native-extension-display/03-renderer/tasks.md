@@ -21,7 +21,7 @@ T1〜T4は公開protocol/安全/所有を変更するのでtaskcheck、T5の確�
   依存: なし
   AC: AC3, AC6, AC7, AC-I3, AC-I4, AC-I5
   検証: strict version/mode/nonce/message shape、render content2MiB/action8KiB/data_json64KiB/depth8/nodes4096、unsafe integerの正確なBigInt/非対応拒否、source-window/期待origin/一度のport/initとclose、本文/管理資格情報を公開window bootstrapへ載せない。author API/DOM rendererの実結線はT2/T3/T4へ残し、成功stubは作らない。
-- [ ] T2: text/Markdown/HTMLのstatic rendererとtrusted actionを実装する
+- [x] T2: text/Markdown/HTMLのstatic rendererとtrusted actionを実装する
   対象: 親research A6、design static policy、new display-frame/{static.ts,sanitize.ts}、web/{package.json,pnpm-lock.yaml,public/THIRD_PARTY_LICENSES.txt}、static pure/DOM tests
   依存: T1
   AC: AC3, AC6, AC7, AC-I3, AC-I5

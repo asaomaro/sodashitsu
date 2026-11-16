@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 449ms
+   ❯ static DOM producer (7)
+     × renders text literally and Markdown through the sanitizer with current headings/tables/code 228ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > renders text literally and Markdown through the sanitizer with current headings/tables/code
+AssertionError: expected 'https://evil.test/x' to be null
+
+- Expected:
+null
+
++ Received:
+"https://evil.test/x"
+
+ ❯ tests/display-static.test.ts:55:141
+     53|       await render(page, '# 見出し\n\n| a | b |\n| --- | --- |\n| 1 | 2 |…
+     54|       expect(await page.locator('h1').textContent()).toBe('見出し'); expe…
+     55|       expect(await page.locator('pre code').textContent()).toContain('…
+       |                                                                                                                                             ^
+     56|     });
+     57|   });
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:52:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:36
+   Duration  844ms (tests 58%, import 38%, transform 4%)
+

@@ -17,3 +17,11 @@
 - 決定: T1はroot depth1/max8とduplicate key/UTF8/node/byteを先に検査し、標準source付きreviverだけでunsafe integerをBigIntへ復元する。bootstrap公開channelは固定mode/nonce/protocolだけ、親window/source/origin/一portを照合し一度で除去する。作者本文はbound portの一回renderだけ。
 - 検証: pure19件とtypecheck成功。source/origin/nonce/一回render/整数精度/source非対応/depthの7保護を個別変異し、再transformした指定testが実FAILEDとなるrawを保存、exact bytes/SHA復元後19件再成功。最初のsource非対応負対照で数値なしpayloadの検査不足が判明したためそのassertを追加して再確認した。T1独立taskcheckは指摘0。実page/DOM/CSPはT4/T5で検証する。
 - 影響: T2〜T4は現在codec/child bridgeを直接使う。旧wire/Number丸めfallbackを持たない。
+
+## D4: staticはprofile後のDOMを狭め、文字列fieldを損失なく扱う
+- 背景: 指定版Marked18.2.0（MIT/Markdown notice）とDOMPurify3.4.18（Apache-2.0選択、unmodified）をregistry/実package/source/licenseでroot照合した。公式Markedは無害化器でない（https://marked.js.org/）。DOMPurify実source1323〜1390付近ではUSE_PROFILESがALLOWED_TAGS/ATTRを上書きするため混用しない（https://github.com/cure53/DOMPurify/blob/3.4.18/dist/purify.es.mjs）。
+- 決定: HTML profile→DocumentFragment→明示HTMLtag/attribute/URL/CSS正許可→node10000/depth64の順で検査し、検査後はDOMのまま挿入する。Markdownも同じ経路。外部resource/作者JS/handler/autofocus/styleタグを除き、画像はraster dataのみ、styleは限定grammarとする。
+- フォーム: data-soda-actionを現在の明示属性とし、buttonのvalueはdata.value、formは文字列fieldとsubmitterを送る。data-soda-valueなど別alias/最後の値勝ちは設けない。重複/File/不正/over-budgetは操作無し。literal name/submit/getAttribute等を失わないよう、PurifyのbeforeSanitizeElementsでnativeprototype callでcontrol名だけ一時除去し、無害化/検査後に生存する通常controlへliteral属性だけ戻す。信頼handlerのform.getAttributeもnative call。DOM文字列の再parseや作者code追加はしない。
+- 検証: 実Chromium DOM7件＋T1pure19件=26件、typecheck成功。8保護（tag/CSS/trusted action/重複field/node/depth/literal名/Markdown sanitizer）を一箇所ずつ変異し、毎回fixtureを現物からIIFE rebuildして指定FAILED/raw/exact SHA復元を保存した。T2独立taskcheck指摘0。実HTTP/frame sandbox/CSPはT4/T5で確認する。
+- 調査: native repoにはdocs/extensions.mdが無く、凍結sourceのdocs/display.mdから明示属性を再確認した（read only）。このアンカー再探索をunplanned_lookups 1件として数える。Playwrightのdriver自体がgetAttribute/__proto__を扱えない観測は、実pointer座標とJSON文字列でbrowser内の操作結果を取得し、製品の変換/aliasへ持ち込まない。
+- 影響: package/lock/public licenseを固定。dist/license/HTTP接続はT4で行う。native API・SDK・Vue統合を本producer試験で代弁しない。

@@ -1,0 +1,42 @@
+[
+  {
+    "protection": "explicit-tags",
+    "exit": 1,
+    "restored_sha256": "9a5f9daddc6fe345f53c7753da2134df293eec4c6b031bb3e9b1ea6b78f6a2b0"
+  },
+  {
+    "protection": "css",
+    "exit": 1,
+    "restored_sha256": "9a5f9daddc6fe345f53c7753da2134df293eec4c6b031bb3e9b1ea6b78f6a2b0"
+  },
+  {
+    "protection": "trusted-action",
+    "exit": 1,
+    "restored_sha256": "57566fa368e66f5a410a16a8e28a415b6372ed312b74ac1733a2563f09f45da4"
+  },
+  {
+    "protection": "duplicate-fields",
+    "exit": 1,
+    "restored_sha256": "57566fa368e66f5a410a16a8e28a415b6372ed312b74ac1733a2563f09f45da4"
+  },
+  {
+    "protection": "node-limit",
+    "exit": 1,
+    "restored_sha256": "9a5f9daddc6fe345f53c7753da2134df293eec4c6b031bb3e9b1ea6b78f6a2b0"
+  },
+  {
+    "protection": "depth-limit",
+    "exit": 1,
+    "restored_sha256": "9a5f9daddc6fe345f53c7753da2134df293eec4c6b031bb3e9b1ea6b78f6a2b0"
+  },
+  {
+    "protection": "literal-field-keys",
+    "exit": 1,
+    "restored_sha256": "9a5f9daddc6fe345f53c7753da2134df293eec4c6b031bb3e9b1ea6b78f6a2b0"
+  },
+  {
+    "protection": "markdown-sanitizer",
+    "exit": 1,
+    "restored_sha256": "57566fa368e66f5a410a16a8e28a415b6372ed312b74ac1733a2563f09f45da4"
+  }
+]

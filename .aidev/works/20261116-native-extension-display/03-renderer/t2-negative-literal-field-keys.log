@@ -1,0 +1,47 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 393ms
+   ❯ static DOM producer (7)
+     × emits only trusted explicit button/form actions, includes submitter strings and prevents navigation 233ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > emits only trusted explicit button/form actions, includes submitter strings and prevents navigation
+AssertionError: expected [ { action: 'go', …(1) }, …(1) ] to deeply equal [ { action: 'go', …(1) }, …(1) ]
+
+- Expected
++ Received
+
+@@ -5,11 +5,8 @@
+        "value": "prod",
+      },
+    },
+    {
+      "action": "save",
+-     "data": {
+-       "name": "after",
+-       "submit": "yes",
+-     },
++     "data": {},
+    },
+  ]
+
+ ❯ tests/display-static.test.ts:92:80
+     90|       await page.getByRole('button', { name: 'run', exact: true }).cli…
+     91|       await page.getByRole('textbox', { name: 'Name' }).fill('after');…
+     92|       expect(await page.evaluate(() => (window as unknown as Fixture).…
+       |                                                                                ^
+     93|       await page.getByRole('link').click(); expect(page.url()).toBe('a…
+     94|       await page.evaluate(() => (window as unknown as Fixture).rendere…
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:86:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:35
+   Duration  745ms (tests 58%, import 37%, transform 4%)
+

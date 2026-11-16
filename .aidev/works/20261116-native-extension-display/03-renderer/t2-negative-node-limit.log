@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 465ms
+   ❯ static DOM producer (7)
+     × bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse 292ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ tests/display-static.test.ts:121:64
+    119|     });
+    120|     await fixture(async page => {
+    121|       await expect(render(page, '<span></span>'.repeat(10001))).reject…
+       |                                                                ^
+    122|     });
+    123|     await fixture(async page => {
+ ❯ fixture tests/display-static.test.ts:35:11
+ ❯ tests/display-static.test.ts:120:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:32
+   Duration  825ms (tests 62%, import 34%, transform 4%)
+

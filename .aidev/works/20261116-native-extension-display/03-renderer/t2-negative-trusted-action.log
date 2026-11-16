@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-static.test.ts (7 tests | 1 failed | 6 skipped) 307ms
+   ❯ static DOM producer (7)
+     × emits only trusted explicit button/form actions, includes submitter strings and prevents navigation 151ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-static.test.ts > static DOM producer > emits only trusted explicit button/form actions, includes submitter strings and prevents navigation
+AssertionError: expected [ { action: 'go', …(1) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "action": "go",
++     "data": {
++       "value": "prod",
++     },
++   },
++ ]
+
+ ❯ tests/display-static.test.ts:89:80
+
+ ❯ fixture tests/display-static.test.ts:35:5
+ ❯ tests/display-static.test.ts:86:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:31:30
+   Duration  656ms (tests 52%, import 41%, transform 6%)
+
