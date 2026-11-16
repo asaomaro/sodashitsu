@@ -1,0 +1,41 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-client.test.ts -t cancels a changed workspace
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/app-client.test.ts > owned visible current app catalog > has no hidden idle timer and starts at most one actual read per two seconds including refreshes
+ × tests/app-client.test.ts > owned visible current app catalog > cancels a changed workspace but owns the old read until settlement before issuing another 12ms
+   → expected [ { …(3) }, { …(3) } ] to have a length of 1 but got 2
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects late old-epoch results and resumes only current reads after reconnect without resetting the rate
+ ↓ tests/app-client.test.ts > owned visible current app catalog > invalidates confirmation data on source changes and ignores an in-flight result from the former source
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects wrong workspace and regressing revision, exposes fixed errors and recovers on a current read
+ ↓ tests/app-client.test.ts > owned visible current app catalog > owns an immutable internal catalog rather than retaining transport or caller-mutated values
+ ↓ tests/app-client.test.ts > owned visible current app catalog > reset and hidden disposal cancel real pending work, join it and produce no late callbacks
+ ↓ tests/app-client.test.ts > owned visible current app catalog > accepts a new server epoch while preserving the actual connection generation fence
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-client.test.ts > owned visible current app catalog > cancels a changed workspace but owns the old read until settlement before issuing another
+AssertionError: expected [ { …(3) }, { …(3) } ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/app-client.test.ts:33:59
+     31|   const f=fixture(),old=deferred(catalog());let cancelled=false;f.setR…
+     32|   f.store.view(W,true);await tick();f.store.view(Q,true);await tick();…
+     33|   await vi.advanceTimersByTimeAsync(2000);expect(f.reads).toHaveLength…
+       |                                                           ^
+     34|   f.setRead(async workspace=>catalog(workspace));old.resolve(catalog()…
+     35|   expect(f.reads.map(v=>v.workspace)).toEqual([W,Q]);expect(f.store.ca…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  08:37:25
+   Duration  317ms (transform 81%, import 11%, tests 7%, worker 1%)
+

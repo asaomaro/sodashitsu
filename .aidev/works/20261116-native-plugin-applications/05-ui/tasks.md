@@ -12,7 +12,7 @@
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2
   検証: exact current catalog/選択参照/instances/main/views/構成7variant/結果domainとknownUUID、limitsとu64のraw JSON文字列保持、unknown/duplicate/nil拒否。実same-session Connection-ID・client epoch・read-only POST区別・取消/本文budget/一mutationをconsumeし偽grant無し。public schema/paramsをevalしない。
-- [ ] T2: visible catalogを所有するAppClientを実装する
+- [x] T2: visible catalogを所有するAppClientを実装する
   対象: new web/src/app-client.ts・tests/app-client.test.ts、DisplayClientのview/reset/disposeとClient現在API
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I2, AC-I4

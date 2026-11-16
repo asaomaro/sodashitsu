@@ -1,0 +1,148 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-client.test.ts -t invalidates confirmation data on source changes
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/app-client.test.ts > owned visible current app catalog > has no hidden idle timer and starts at most one actual read per two seconds including refreshes
+ ↓ tests/app-client.test.ts > owned visible current app catalog > cancels a changed workspace but owns the old read until settlement before issuing another
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects late old-epoch results and resumes only current reads after reconnect without resetting the rate
+ × tests/app-client.test.ts > owned visible current app catalog > invalidates confirmation data on source changes and ignores an in-flight result from the former source 16ms
+   → expected { …(5) } to be null
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects wrong workspace and regressing revision, exposes fixed errors and recovers on a current read
+ ↓ tests/app-client.test.ts > owned visible current app catalog > owns an immutable internal catalog rather than retaining transport or caller-mutated values
+ ↓ tests/app-client.test.ts > owned visible current app catalog > reset and hidden disposal cancel real pending work, join it and produce no late callbacks
+ ↓ tests/app-client.test.ts > owned visible current app catalog > accepts a new server epoch while preserving the actual connection generation fence
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-client.test.ts > owned visible current app catalog > invalidates confirmation data on source changes and ignores an in-flight result from the former source
+AssertionError: expected { …(5) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "candidates": [
+    {
+      "extension_id": "app-example",
+      "main": {
+        "available": true,
+        "declaration": {
+          "display": "sdk-app",
+          "mobile_display": "sdk-mobile",
+          "requires_project": false,
+          "terminal_display": null,
+          "title": "アプリ例",
+        },
+        "reason": null,
+      },
+      "scope": "user",
+      "selection": {
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "extension_key": "user:app-example",
+        "run_id": "22222222-2222-4222-8222-222222222222",
+      },
+      "views": [
+        {
+          "available": true,
+          "declaration": {
+            "assistant": false,
+            "id": "details",
+            "placements": [
+              "left",
+              "right",
+              "top",
+              "bottom",
+              "float",
+              "band-top",
+              "band-bottom",
+            ],
+            "requires_project": false,
+            "targets": [
+              "tab",
+              "pane",
+            ],
+            "terminal": null,
+            "title": "詳細",
+          },
+          "reason": null,
+        },
+      ],
+    },
+  ],
+  "epoch": "55555555-5555-4555-8555-555555555555",
+  "instances": [
+    {
+      "active": true,
+      "display_name": "sdk-app",
+      "extension_key": "user:app-example",
+      "instance_id": "66666666-6666-4666-8666-666666666666",
+      "kind": "main",
+      "main": {
+        "display": "sdk-app",
+        "mobile_display": "sdk-mobile",
+        "requires_project": false,
+        "terminal_display": null,
+        "title": "アプリ例",
+      },
+      "pane_id": "11111111-1111-4111-8111-111111111111",
+      "reason": null,
+      "run_id": "22222222-2222-4222-8222-222222222222",
+      "tab_id": "44444444-4444-4444-8444-444444444444",
+      "view": null,
+      "workspace_id": "33333333-3333-4333-8333-333333333333",
+    },
+    {
+      "active": true,
+      "display_name": "77777777777747778777777777777777",
+      "extension_key": "user:app-example",
+      "instance_id": "77777777-7777-4777-8777-777777777777",
+      "kind": "view",
+      "main": null,
+      "pane_id": "11111111-1111-4111-8111-111111111111",
+      "reason": null,
+      "run_id": "22222222-2222-4222-8222-222222222222",
+      "tab_id": "44444444-4444-4444-8444-444444444444",
+      "view": {
+        "assistant": false,
+        "id": "details",
+        "placements": [
+          "left",
+          "right",
+          "top",
+          "bottom",
+          "float",
+          "band-top",
+          "band-bottom",
+        ],
+        "requires_project": false,
+        "targets": [
+          "tab",
+          "pane",
+        ],
+        "terminal": null,
+        "title": "詳細",
+      },
+      "workspace_id": "33333333-3333-4333-8333-333333333333",
+    },
+  ],
+  "source_revision": 2,
+  "workspace_id": "33333333-3333-4333-8333-333333333333",
+}
+
+ ❯ tests/app-client.test.ts:48:66
+     46|   const old=deferred(catalog(W,2));f.setRead(()=>old.promise);await vi…
+     47|   const before=f.store.revision;f.store.refresh();expect(f.store.revis…
+     48|   old.resolve(catalog(W,2));await tick();expect(f.store.catalog).toBeN…
+       |                                                                  ^
+     49|   f.setRead(async()=>catalog(W,3));await vi.advanceTimersByTimeAsync(2…
+     50|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  08:37:24
+   Duration  387ms (transform 81%, import 12%, tests 6%, worker 1%)
+

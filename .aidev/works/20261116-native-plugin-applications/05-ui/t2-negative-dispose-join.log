@@ -1,0 +1,36 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-client.test.ts -t reset and hidden disposal
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/app-client.test.ts > owned visible current app catalog > has no hidden idle timer and starts at most one actual read per two seconds including refreshes
+ ↓ tests/app-client.test.ts > owned visible current app catalog > cancels a changed workspace but owns the old read until settlement before issuing another
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects late old-epoch results and resumes only current reads after reconnect without resetting the rate
+ ↓ tests/app-client.test.ts > owned visible current app catalog > invalidates confirmation data on source changes and ignores an in-flight result from the former source
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects wrong workspace and regressing revision, exposes fixed errors and recovers on a current read
+ ↓ tests/app-client.test.ts > owned visible current app catalog > owns an immutable internal catalog rather than retaining transport or caller-mutated values
+ × tests/app-client.test.ts > owned visible current app catalog > reset and hidden disposal cancel real pending work, join it and produce no late callbacks 13ms
+   → expected true to be false // Object.is equality
+ ↓ tests/app-client.test.ts > owned visible current app catalog > accepts a new server epoch while preserving the actual connection generation fence
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-client.test.ts > owned visible current app catalog > reset and hidden disposal cancel real pending work, join it and produce no late callbacks
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/app-client.test.ts:68:253
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  08:37:26
+   Duration  246ms (transform 77%, import 13%, tests 8%, worker 2%)
+

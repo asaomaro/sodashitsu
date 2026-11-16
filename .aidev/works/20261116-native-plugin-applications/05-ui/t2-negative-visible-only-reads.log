@@ -1,0 +1,41 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-client.test.ts -t has no hidden idle timer
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ × tests/app-client.test.ts > owned visible current app catalog > has no hidden idle timer and starts at most one actual read per two seconds including refreshes 75ms
+   → expected [ { …(3) }, { …(3) }, { …(3) }, …(49) ] to have a length of 2 but got 52
+ ↓ tests/app-client.test.ts > owned visible current app catalog > cancels a changed workspace but owns the old read until settlement before issuing another
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects late old-epoch results and resumes only current reads after reconnect without resetting the rate
+ ↓ tests/app-client.test.ts > owned visible current app catalog > invalidates confirmation data on source changes and ignores an in-flight result from the former source
+ ↓ tests/app-client.test.ts > owned visible current app catalog > rejects wrong workspace and regressing revision, exposes fixed errors and recovers on a current read
+ ↓ tests/app-client.test.ts > owned visible current app catalog > owns an immutable internal catalog rather than retaining transport or caller-mutated values
+ ↓ tests/app-client.test.ts > owned visible current app catalog > reset and hidden disposal cancel real pending work, join it and produce no late callbacks
+ ↓ tests/app-client.test.ts > owned visible current app catalog > accepts a new server epoch while preserving the actual connection generation fence
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-client.test.ts > owned visible current app catalog > has no hidden idle timer and starts at most one actual read per two seconds including refreshes
+AssertionError: expected [ { …(3) }, { …(3) }, { …(3) }, …(49) ] to have a length of 2 but got 52
+
+- Expected
++ Received
+
+- 2
++ 52
+
+ ❯ tests/app-client.test.ts:28:83
+     26|   await vi.advanceTimersByTimeAsync(1999);expect(f.reads).toHaveLength…
+     27|   await vi.advanceTimersByTimeAsync(1);expect(f.reads.map(v=>v.at)).to…
+     28|   f.store.view(W,false);await vi.advanceTimersByTimeAsync(100000);expe…
+       |                                                                                   ^
+     29|  });
+     30|  it('cancels a changed workspace but owns the old read until settlemen…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  08:37:27
+   Duration  430ms (transform 61%, tests 23%, import 15%, worker 1%)
+

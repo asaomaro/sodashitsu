@@ -15,3 +15,9 @@
 - 背景: 新pure values/host event、domain種別と全既存consumerの機械的追従、実broker/API、実SDK/CLI、Vue app選択/配置を一つの小leafへ収めると数十fileを超える。どれかだけでは新規利用者がappを利用できず、共同検証が必要。
 - 決定: 01-contract→02-domain→03-runtime→04-sdk-cli→05-uiの単層subtaskを作る。01はcurrent domainのapp binding型をまだ使わない値/typed event契約、02がdomain/Hub/Sourceと既存consumerの機械的追従、03が現在権限/実call/保存API、04が作者/CLI、05が実Vue消費と親結合入口。rootが実装し独立contextは点検だけ。
 - 影響: 子scopeは親tasksで凍結、再分割しない。各子は単独契約/必要baselineを受入し、外部全smoke/実Rust-Node/API/CLI/served Vue全結合は親T6のtest/review/deliverで消化する。親codingは作らず、子やlocal deliverで停止しない。自由D&D/TUI/残provider/他OS/正式資源は上位未完了。
+
+## D4: 親全結合では受付後のHTTP失敗から効果noneを推定しないことを確認する
+- 背景: 05のaccepted owner一次照合中、runtimeは構成/control.rs:84・semantic.rs:135で実queue受付後に同じCallerGrantを再検査してJournal.getすることを確認した。受付後の認証失効ならHTTP401も返り得る。04 CLI network.rs:187付近の明示4xx→none分類は受付前拒否の契約試験であり、この横断raceを受入済みにしていない。
+- 決定: 05 UI ownerは一度transportへ渡したmutationの失敗をHTTP codeだけで未実行としない。親T6でCLI/UIと実runtimeの受付後失敗/ID保持/no replayを結合確認し、CLIの同じ分類も必要に応じ04 codingへ正式差し戻して修正・再reviewする。
+- 理由 / 代替案: HTTP要求の拒否と、参照する操作の実効果を混同しない。未確定の許可や成功を固定値で作らず、実recordがnone/rejectedと返る場合だけその実効果を示す。
+- 影響: 未解決の親結合項目としてT6へ明記し、現時点で親AC5/全家族を完了にしない。05T3はこの既存actual producerの契約へ保守的に接続する。

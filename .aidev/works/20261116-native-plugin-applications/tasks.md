@@ -47,3 +47,5 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: test/review/deliverで消化、親codingを作らない。actual producer-consumer全結合と全AC/全回帰/必要負対照/親cross/fresh final/修正再review/strict verify・local commit後も残artifact/task/desktop/上位移行へ自律継続する。
+
+親T6結合補足（D4）: control.rs/semantic.rsはqueue受付後にCallerGrant付きJournal.getを再検査する。受付後の失効とHTTP失敗を入力に、CLI/UIがstatus codeだけでeffect:noneを推定しないこと、既知ID/実effect/不明/no replayを実runtimeと照合する。04の分類に修正が必要なら該当子codingへ正式に差し戻し、親受入まで未解決にしない。
