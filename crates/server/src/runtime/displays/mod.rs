@@ -44,6 +44,7 @@ struct State {
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
     views: view::Views,
+    app_faces: BTreeMap<Id, sodashitsu_apps::Id>,
     preferences: Option<settings::Loaded>,
 }
 impl State {
@@ -68,6 +69,7 @@ impl State {
                 self.views.remove_target(target);
                 if self.targets.get(&target.id()) == Some(&target) {
                     self.targets.remove(&target.id());
+                    self.app_faces.remove(&target.id());
                 }
                 self.contexts
                     .get(&closed.metadata().owner().id())
@@ -160,6 +162,7 @@ impl Broker {
                 contexts: BTreeMap::new(),
                 targets: BTreeMap::new(),
                 views: view::Views::default(),
+                app_faces: BTreeMap::new(),
                 preferences: None,
             }),
             link: OnceLock::new(),
@@ -179,6 +182,10 @@ impl Broker {
         *broker.join.try_lock().map_err(|_| Error::Internal)? = Some(join);
         Ok(broker)
     }
+    #[cfg(test)]
+    pub(in crate::runtime) fn app_face_references(&self) -> usize {
+        self.state.lock().unwrap().app_faces.len()
+    }
     pub fn bind(&self, link: ControllerLink) -> Result<()> {
         self.link.set(link).map_err(|_| Error::Conflict)
     }
@@ -197,7 +204,7 @@ impl Broker {
         context: &RunContext,
         pane: Id,
         allow: Option<Allow>,
-        operation: impl FnOnce(&mut State, Id, Now) -> Business<T>,
+        operation: impl FnOnce(&mut State, Id, Now, &sodashitsu_domain::SessionDocument) -> Business<T>,
     ) -> Business<T> {
         let expected = self.source.current().map_err(runtime_error)?;
         let binding = workspace(&expected, pane)?;
@@ -211,7 +218,7 @@ impl Broker {
                     let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
                     let id = Self::register(&mut state, context)?;
                     let now = self.now()?;
-                    operation(&mut state, id, now)
+                    operation(&mut state, id, now, &expected)
                 })
             })
             .map_err(scope_error)?
@@ -275,11 +282,14 @@ impl Broker {
             Command::Send(input) => return self.send(context, input.clone()).map(Some),
         };
         let allow=matches!(&command,Command::Set(input) if input.format()==sodashitsu_display::Format::ScriptHtml).then_some(Allow::ScriptHtml);
-        let (result,closed,changed)=self.in_pane(context,pane,allow,|state,owner,now| {
+        let (result,closed,changed)=self.in_pane(context,pane,allow,|state,owner,now,document| {
             let expired=state.model.expire(now).map_err(core_error)?;let mut changed=!expired.is_empty();let mut closed=state.removed(expired);
             let result=match command {
                 Command::Set(input)=>state.model.set(owner,input,now).map(|metadata|{
                     state.targets.insert(metadata.target().id(),metadata.target());state.views.replaced(metadata.target());changed=true;
+                    if let Some(instance)=super::apps::face_binding(document,context,metadata.target().pane().as_uuid(),metadata.name().as_str()) {
+                        state.app_faces.insert(metadata.target().id(),instance.instance);
+                    }
                     json!({"display":metadata,"renderers":state.views.counts(&BTreeSet::from([pane])),"epoch":state.model.epoch()})
                 }).map_err(core_error),
                 Command::List(pane)=>state.model.list(owner,pane,now).map(|list|json!({"displays":list})).map_err(core_error),
@@ -449,6 +459,34 @@ impl Broker {
                 .close_missing_panes(&panes, now)
                 .map_err(core_error)?;
             events.extend(state.removed(removed));
+            // Face-to-instance references are recorded synchronously at actual
+            // display.set, so a coalesced Source watch cannot miss a short-lived
+            // app binding. They never copy bodies or declarations.
+            let stale = state
+                .metadata(now)?
+                .into_iter()
+                .filter_map(|meta| {
+                    let instance = state.app_faces.get(&meta.target().id())?;
+                    let current = state.contexts.get(&meta.owner().id()).and_then(|context| {
+                        super::apps::face_binding(
+                            &expected,
+                            context,
+                            meta.target().pane().as_uuid(),
+                            meta.name().as_str(),
+                        )
+                    });
+                    (!current
+                        .is_some_and(|binding| binding.instance == *instance && binding.available))
+                    .then_some(meta.target())
+                })
+                .collect::<Vec<_>>();
+            for target in stale {
+                let closed = state
+                    .model
+                    .dismiss(target, ClosedReason::OutOfScope, now)
+                    .map_err(core_error)?;
+                events.extend(state.removed(vec![closed]));
+            }
             Ok((events, state.contexts.values().cloned().collect::<Vec<_>>()))
         });
         let (events, contexts) = match observed {

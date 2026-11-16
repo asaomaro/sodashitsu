@@ -8,6 +8,7 @@ mod journal;
 mod operations;
 mod semantic;
 mod targets;
+mod worker;
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -46,6 +47,7 @@ pub(in crate::runtime) struct Broker {
     auth: AuthService,
     state: Mutex<State>,
     journal: Arc<journal::Journal>,
+    worker: std::sync::OnceLock<worker::Owner>,
     hub: std::sync::OnceLock<crate::runtime::panes::AppHandle>,
     link: std::sync::OnceLock<sodashitsu_extension_host::controller::ControllerLink>,
     #[cfg(test)]
@@ -64,8 +66,9 @@ impl Broker {
         clients: Arc<Clients>,
         auth: AuthService,
     ) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self {
+        let broker = Arc::new(Self {
             journal: journal::Journal::start(),
+            worker: std::sync::OnceLock::new(),
             hub: std::sync::OnceLock::new(),
             link: std::sync::OnceLock::new(),
             source,
@@ -81,10 +84,25 @@ impl Broker {
                 contexts: BTreeMap::new(),
                 operations: BTreeMap::new(),
             }),
-        }))
+        });
+        broker
+            .worker
+            .set(worker::Owner::start(&broker))
+            .map_err(|_| Error::Internal)?;
+        Ok(broker)
+    }
+    fn changed(&self) {
+        if let Some(worker) = self.worker.get() {
+            worker.changed();
+        }
     }
     pub(in crate::runtime) async fn shutdown(&self) -> Result<()> {
-        self.journal.shutdown().await
+        let worker = match self.worker.get() {
+            Some(worker) => worker.shutdown().await,
+            None => Ok(()),
+        };
+        let journal = self.journal.shutdown().await;
+        worker.and(journal)
     }
     pub(in crate::runtime) fn caller(&self, secret: Secret) -> Result<CallerGrant> {
         CallerGrant::new(self.auth.clone(), self.clients.clone(), secret)
@@ -127,7 +145,7 @@ impl Broker {
         if context.app_declarations().key() != context.authority.key() {
             return Err(Error::Unauthorized);
         }
-        context
+        let result = context
             .authority
             .with_run(|| {
                 if self.clients.status() != Status::Running {
@@ -158,7 +176,9 @@ impl Broker {
                 state.contexts.insert(run, Arc::new(context.clone()));
                 Ok(())
             })
-            .map_err(|_| Error::Unauthorized)?
+            .map_err(|_| Error::Unauthorized)?;
+        self.changed();
+        result
     }
     pub(in crate::runtime) fn stopped(&self, context: &RunContext) {
         let result = (|| -> Result<()> {
@@ -179,8 +199,11 @@ impl Broker {
         if result.is_err() {
             self.clients.fault();
         }
+        self.changed();
     }
 }
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+pub(in crate::runtime) use targets::face_binding;

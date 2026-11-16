@@ -201,3 +201,60 @@ mod tests {
         ));
     }
 }
+/// Current association and availability values, never a delivery capability.
+pub(in crate::runtime) struct FaceBinding {
+    pub instance: Id,
+    pub available: bool,
+}
+/// This performs no Registry lookup; callers hold their own current Source guard.
+pub(in crate::runtime) fn face_binding(
+    document: &SessionDocument,
+    context: &RunContext,
+    pane: uuid::Uuid,
+    name: &str,
+) -> Option<FaceBinding> {
+    for workspace in &document.snapshot().workspaces {
+        for tab in &workspace.tabs {
+            let Some(pane) = tab.panes.iter().find(|p| p.id == pane) else {
+                continue;
+            };
+            if let sodashitsu_domain::PaneContent::App { binding } = &pane.content
+                && binding.extension_key == context.app_declarations().key()
+                && let Some(main) = context.app_declarations().main_view()
+                && (name == main.display || main.mobile_display.as_deref() == Some(name))
+            {
+                let bound = Binding {
+                    workspace,
+                    tab,
+                    pane,
+                    main: Some(binding),
+                    view: None,
+                };
+                return Some(FaceBinding {
+                    instance: bound.instance(),
+                    available: bound.permitted(context).is_ok(),
+                });
+            }
+            for view in &tab.views {
+                if view.pane_id == pane.id
+                    && view.extension_key == context.app_declarations().key()
+                    && view.display_name() == name
+                {
+                    let bound = Binding {
+                        workspace,
+                        tab,
+                        pane,
+                        main: None,
+                        view: Some(view),
+                    };
+                    return Some(FaceBinding {
+                        instance: bound.instance(),
+                        available: bound.permitted(context).is_ok(),
+                    });
+                }
+            }
+            return None;
+        }
+    }
+    None
+}

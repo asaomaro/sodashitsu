@@ -31,7 +31,8 @@ fn accepted(result: Result<Reservation>, id: Id) {
 #[tokio::test]
 async fn known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let id = Id::new().unwrap();
     let intent = config(id);
@@ -60,6 +61,7 @@ async fn known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_sess
     let foreign_reserve = j.reserve(other, config(id), None);
     j.finish(id, completed(Effect::Applied)).unwrap();
     let result = j.get(&caller, id, Domain::Config).unwrap();
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert_eq!(known["status"], "queued");
     assert!(matches!(different, Err(Error::Conflict)));
@@ -73,7 +75,8 @@ async fn known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_sess
 #[tokio::test]
 async fn all_record_capacity_includes_config_calls_and_unsettled_config_without_early_eviction() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let first = Id::new().unwrap();
     accepted(j.reserve(caller.clone(), config(first), None), first);
@@ -87,6 +90,7 @@ async fn all_record_capacity_includes_config_calls_and_unsettled_config_without_
     j.finish(first, completed(Effect::Applied)).unwrap();
     let full_terminal = j.reserve(caller.clone(), config(overflow), None);
     let before = j.get(&caller, first, Domain::Config).unwrap();
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert!(matches!(full, Err(Error::Busy)));
     assert!(matches!(full_terminal, Err(Error::Busy)));
@@ -95,7 +99,8 @@ async fn all_record_capacity_includes_config_calls_and_unsettled_config_without_
 #[tokio::test]
 async fn run_pending_limit_is_checked_before_acceptance_and_terminal_releases_only_its_run_slot() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let run = Id::new().unwrap();
     let mut ids = Vec::new();
@@ -112,6 +117,7 @@ async fn run_pending_limit_is_checked_before_acceptance_and_terminal_releases_on
         j.reserve(caller.clone(), call(next), Some(target(run))),
         next,
     );
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert!(matches!(rejected, Err(Error::Busy)));
     assert!(matches!(absent, Err(Error::NotFound)));
@@ -119,7 +125,8 @@ async fn run_pending_limit_is_checked_before_acceptance_and_terminal_releases_on
 #[tokio::test]
 async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let run = Id::new().unwrap();
     let mut first = None;
@@ -149,6 +156,7 @@ async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known
         denied,
     );
     tokio::time::resume();
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert!(matches!(limited, Err(Error::ObservationLimit)));
     assert!(matches!(known, Reservation::Known(_)));
@@ -156,7 +164,8 @@ async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known
 #[tokio::test]
 async fn owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let queued = Id::new().unwrap();
     let sent = Id::new().unwrap();
@@ -199,6 +208,7 @@ async fn owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_act
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let observed = j.get(&caller, sent, Domain::Call).unwrap();
     let stable = j.state.lock().unwrap().records[&sent].terminal_at == at;
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert_eq!(q["status"], "rejected");
     assert_eq!(q["effect"], "none");
@@ -211,7 +221,8 @@ async fn owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_act
 #[tokio::test]
 async fn config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let id = Id::new().unwrap();
     accepted(j.reserve(caller.clone(), config(id), None), id);
@@ -228,6 +239,7 @@ async fn config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and
     tokio::time::advance(Duration::from_secs(1)).await;
     let expired = j.get(&caller, id, Domain::Config);
     tokio::time::resume();
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert_eq!(uncertain["status"], "uncertain");
     assert_eq!(uncertain["effect"], "unknown");
@@ -240,7 +252,8 @@ async fn config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and
 #[tokio::test]
 async fn shutdown_joins_deadline_owner_rejects_queued_and_preserves_unsettled_io_as_incomplete() {
     let f = Fixture::new(false).await;
-    let j = &f.apps.journal;
+    let journal = Journal::start();
+    let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
     let queued = Id::new().unwrap();
     let running = Id::new().unwrap();
@@ -254,6 +267,7 @@ async fn shutdown_joins_deadline_owner_rejects_queued_and_preserves_unsettled_io
     let joined = j.join.lock().await.is_none();
     j.finish(running, completed(Effect::Applied)).unwrap();
     let settled = j.shutdown().await;
+    journal.shutdown().await.unwrap();
     f.finish().await;
     assert_eq!(stopped, Err(Error::ShutdownIncomplete));
     assert_eq!(q["effect"], "none");

@@ -1,0 +1,37 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: field `available` is never read
+   --> crates/server/src/runtime/apps/targets.rs:207:9
+    |
+205 | pub(in crate::runtime) struct FaceBinding {
+    |                               ----------- field in this struct
+206 |     pub instance: Id,
+207 |     pub available: bool,
+    |         ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain stdout ----
+
+thread 'runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain' (4001862) panicked at crates/server/src/runtime/apps/semantic/tests.rs:1044:5:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 168 filtered out; finished in 6.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

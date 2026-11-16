@@ -297,7 +297,7 @@ impl Host {
         let mut join = self.join.lock().await;
         let result = join.as_mut().ok_or(Error::Closed)?.await;
         join.take();
-        let result = result.map_err(|_| Error::ShutdownIncomplete)?;
+        let result = result.unwrap_or(Err(Error::ShutdownIncomplete));
         let apps = self.apps.shutdown().await;
         result.and(apps)
     }

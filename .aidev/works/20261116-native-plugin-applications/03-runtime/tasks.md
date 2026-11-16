@@ -34,7 +34,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T4
   AC: AC2, AC4, AC5, AC6, AC7
   検証: app.registerはactual key/version/changedを返す。Registry→Source→Modelで固定target/instance/anchor/run/操作登録版/呼出期限/CallerGrantを各Full試行毎に照合し一回だけ実send、成功enqueue印を作者早期resultより前に確定。unsent/容量破棄は同ID終端、sentを未実行へ戻さない。登録置換はunsent失効/sent旧版継続、別run/古いtarget/二回目result拒否、u64とopaque結果保持。
-- [ ] T6: ScreenPorts routerと実startup/target失効/停止回収を完成する
+- [x] T6: ScreenPorts routerと実startup/target失効/停止回収を完成する
   対象: research A2/A3/A4、runtime/{mod,transport}.rs、extensions{.rs,/control.rs}::ScreenPorts/Host、new apps worker/owner、Source watch/ControllerLinkの弱参照
   依存: T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7

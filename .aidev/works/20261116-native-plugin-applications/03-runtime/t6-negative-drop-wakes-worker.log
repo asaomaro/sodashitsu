@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.53s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive ... FAILED
+
+failures:
+
+---- runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive stdout ----
+
+thread 'runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive' (4004145) panicked at crates/server/src/runtime/apps/worker/tests.rs:83:5:
+assertion failed: exited
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 168 filtered out; finished in 0.13s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

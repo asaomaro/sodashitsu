@@ -31,7 +31,7 @@ impl Broker {
         input: sodashitsu_display::Send,
     ) -> Business<Value> {
         let pane = input.pane();
-        let queued=self.in_pane(context,pane,Some(sodashitsu_extension_host::registration::Allow::ScriptHtml), |state,owner,now| {
+        let queued=self.in_pane(context,pane,Some(sodashitsu_extension_host::registration::Allow::ScriptHtml), |state,owner,now,_document| {
             let prepared=state.model.prepare_send(owner,input,now).map_err(core_error)?;
             let target=prepared.metadata().target();
             let data_json=prepared.data().to_json().map_err(core_error)?;

@@ -24,6 +24,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_project(false).await
+    }
+    async fn with_project(requires_project: bool) -> Self {
         let path = std::env::temp_dir().join(format!("soda-app-semantic-{}", Id::new().unwrap()));
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -31,7 +34,7 @@ impl Fixture {
             .unwrap();
         let peer = path.join("peer.py");
         std::fs::write(&peer, include_str!("peer.py")).unwrap();
-        let entry = json!({"schema_version":1,"extensions":[{"id":"peer","execution":{"kind":"native","program":"/usr/bin/python3","args":["-u",peer,path]},"main_view":{"title":"Protocol peer","display":"main"},"views":[{"id":"details","title":"Details","targets":["tab"],"placements":["right"]}]}]});
+        let entry = json!({"schema_version":1,"extensions":[{"id":"peer","execution":{"kind":"native","program":"/usr/bin/python3","args":["-u",peer,path]},"main_view":{"title":"Protocol peer","display":"main","requires_project":requires_project},"views":[{"id":"details","title":"Details","targets":["tab"],"placements":["right"]}]}]});
         let config = path.join("extensions.json");
         std::fs::write(&config, serde_json::to_vec(&entry).unwrap()).unwrap();
         std::fs::set_permissions(config, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -88,6 +91,31 @@ impl Fixture {
             .connection(&server.shared.auth, secret.clone(), lease.id())
             .unwrap();
         let caller = server.shared.apps.caller(secret.clone()).unwrap();
+        if requires_project {
+            let id = Id::new().unwrap();
+            let request=ConfigRequest::from_value(json!({"operation_id":id,"expected_revision":server.shared.panes.source().current_with_revision().unwrap().1,"change":{"kind":"set_project","workspace_id":workspace,"project_dir":path}})).unwrap();
+            server
+                .shared
+                .apps
+                .change(caller.clone(), grant.clone(), request)
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(4), async {
+                loop {
+                    if server
+                        .shared
+                        .apps
+                        .config_operation(&caller, &grant, id)
+                        .unwrap()["status"]
+                        == "succeeded"
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
         let catalog = server
             .shared
             .apps
@@ -225,6 +253,29 @@ impl Fixture {
             .change(self.caller(), grant, request)
             .unwrap();
         self.wait(id).await
+    }
+    fn display(&self, name: &str) -> Value {
+        let request=sodashitsu_extension_host::request::parse_request(&json!({"id":"face","method":"display.set","params":{"paneId":self.pane,"name":name,"kind":"panel","format":"text","content":"private app body"}}).to_string()).unwrap();
+        self.server
+            .shared
+            .displays
+            .handle(&self.context(), &request)
+            .unwrap()
+            .unwrap()["display"]
+            .clone()
+    }
+    fn displays(&self) -> Value {
+        let request = sodashitsu_extension_host::request::parse_request(
+            &json!({"id":"list","method":"display.list","params":{"paneId":self.pane}}).to_string(),
+        )
+        .unwrap();
+        self.server
+            .shared
+            .displays
+            .handle(&self.context(), &request)
+            .unwrap()
+            .unwrap()["displays"]
+            .clone()
     }
     async fn finish(mut self) {
         drop(self.lease.take());
@@ -812,4 +863,200 @@ async fn provider_guard_contract_foreign_actual_run_cannot_complete_another_run_
         serde_json::from_str::<Value>(finished["result_json"].as_str().unwrap()).unwrap()["owner"],
         "actual"
     );
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_source_owner_settles_actual_sent_call_on_target_close_without_waiting_for_deadline()
+ {
+    let f = Fixture::new().await;
+    let context = f.context();
+    let call = f.request("hold", json!({}));
+    let id = call.call_id();
+    f.server
+        .shared
+        .apps
+        .semantic_call(f.caller(), call)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while f.server.shared.apps.journal.test_value(id)["status"] != "running" {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let closed = f
+        .config(json!({"kind":"close_pane","pane_id":f.pane}))
+        .await;
+    let result = f.wait(id).await;
+    let late = f.server.shared.apps.author_result(
+        &context,
+        sodashitsu_apps::AuthorResult::from_value(json!({"call_id":id,"ok":true,"result":null}))
+            .unwrap(),
+    );
+    f.finish().await;
+    assert_eq!(closed["status"], "succeeded");
+    assert_eq!(result["status"], "uncertain");
+    assert_eq!(result["effect"], "enqueued");
+    assert_eq!(result["error"], "target_changed");
+    assert!(late.is_err());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_source_owner_settles_queued_contract_call_when_binding_is_removed() {
+    let f = Fixture::new().await;
+    let target = f.target();
+    let request = f.request("hold", json!({}));
+    let id = request.call_id();
+    accepted_contract(
+        f.server.shared.apps.journal.reserve(
+            f.caller(),
+            Intent::Call(Arc::new(request)),
+            Some(target),
+        ),
+        id,
+    );
+    let closed = f
+        .config(json!({"kind":"close_pane","pane_id":f.pane}))
+        .await;
+    let result = f.wait(id).await;
+    f.finish().await;
+    assert_eq!(closed["status"], "succeeded");
+    assert_eq!(result["status"], "rejected");
+    assert_eq!(result["effect"], "none");
+    assert_eq!(result["error"], "target_changed");
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face()
+ {
+    let f = Fixture::new().await;
+    let document = f.server.shared.panes.current().unwrap();
+    let tab = document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.panes.iter().any(|p| p.id == f.pane.as_uuid()))
+        .unwrap()
+        .id;
+    let grant = f
+        .server
+        .shared
+        .clients
+        .connection(
+            &f.server.shared.auth,
+            f.secret.clone(),
+            f.lease.as_ref().unwrap().id(),
+        )
+        .unwrap();
+    let catalog = f
+        .server
+        .shared
+        .apps
+        .catalog(&f.caller(), &grant, f.workspace)
+        .unwrap();
+    let added=f.config(json!({"kind":"add_view","tab_id":tab,"pane_id":f.pane,"view_id":"details","target":"tab","placement":"right","selection":catalog["candidates"][0]["selection"]})).await;
+    let result: Value = serde_json::from_str(added["result_json"].as_str().unwrap()).unwrap();
+    let instance = Id::parse(result["outcome"]["instance_id"].as_str().unwrap()).unwrap();
+    let name = instance.as_uuid().simple().to_string();
+    let meta = f.display(&name);
+    f.display("ordinary");
+    let references_before = f.server.shared.displays.app_face_references();
+    let view = f.server.shared.displays.attach_view(grant.clone()).unwrap();
+    let sub=view.subscribe(&json!({"pane_ids":[f.pane],"capabilities":{"panel":true,"band":false,"actions":false,"script_html":false,"collapse":false}})).unwrap();
+    let ready=view.frame(&json!({"subscription":sub,"pane_id":f.pane,"id":meta["id"],"version":meta["version"],"state":"ready"})).unwrap();
+    let target = sodashitsu_display::Target::new(
+        sodashitsu_display::Id::parse(&f.pane.to_string()).unwrap(),
+        sodashitsu_display::Id::parse(meta["id"].as_str().unwrap()).unwrap(),
+        sodashitsu_display::Id::parse(meta["version"].as_str().unwrap()).unwrap(),
+    );
+    let body = f.server.shared.displays.content(grant, target).unwrap();
+    let removed = f
+        .config(json!({"kind":"remove_view","instance_id":instance}))
+        .await;
+    let listed = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let list = f.displays();
+            if !list.as_array().unwrap().iter().any(|v| v["name"] == name) {
+                break list;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| f.displays());
+    let still_ready=view.frame(&json!({"subscription":sub,"pane_id":f.pane,"id":meta["id"],"version":meta["version"],"state":"closed"})).unwrap();
+    let stale_body = axum::body::to_bytes(body.into_body(), 1024).await;
+    let references_after = f.server.shared.displays.app_face_references();
+    drop(view);
+    f.finish().await;
+    assert!(ready);
+    assert_eq!(references_before, 1);
+    assert_eq!(references_after, 0);
+    assert_eq!(removed["status"], "succeeded");
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["name"], "ordinary");
+    assert!(!still_ready);
+    assert!(stale_body.is_err());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain()
+ {
+    let f = Fixture::with_project(true).await;
+    let before = f.context().authority.run_id().as_str().to_owned();
+    f.display("main");
+    f.display("ordinary");
+    let request = f.request("hold", json!({}));
+    let id = request.call_id();
+    f.server
+        .shared
+        .apps
+        .semantic_call(f.caller(), request)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while f.server.shared.apps.journal.test_value(id)["status"] != "running" {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let changed = f
+        .config(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":null}))
+        .await;
+    let result = f.wait(id).await;
+    let faces = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let faces = f.displays();
+            if !faces
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["name"] == "main")
+            {
+                break faces;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| f.displays());
+    let after = f.context().authority.run_id().as_str().to_owned();
+    f.finish().await;
+    assert_eq!(changed["status"], "succeeded");
+    assert_eq!(result["status"], "uncertain");
+    assert_eq!(result["effect"], "enqueued");
+    assert_eq!(result["error"], "target_changed");
+    assert_eq!(faces.as_array().unwrap().len(), 1);
+    assert_eq!(faces[0]["name"], "ordinary");
+    assert_eq!(before, after);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_shutdown_joins_owners_and_releases_broker_and_display_without_a_strong_cycle() {
+    let f = Fixture::new().await;
+    let broker = Arc::downgrade(&f.server.shared.apps);
+    let display = Arc::downgrade(&f.server.shared.displays);
+    f.finish().await;
+    let released = tokio::time::timeout(Duration::from_secs(2), async {
+        while broker.upgrade().is_some() || display.upgrade().is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    assert!(released);
 }

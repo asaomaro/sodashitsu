@@ -1,0 +1,42 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unnecessary trailing semicolon
+   --> crates/server/src/runtime/displays/mod.rs:291:25
+    |
+291 |                         ;
+    |                         ^ help: remove this semicolon
+    |
+    = note: `#[warn(redundant_semicolons)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `instance`
+   --> crates/server/src/runtime/displays/mod.rs:290:33
+    |
+290 | ...   if let Some(instance)=super::apps::face_binding(document,context,metadata.target().pane().as_uuid(),metadata.name().as_str()) {
+    |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_instance`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.34s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face ... FAILED
+
+failures:
+
+---- runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face stdout ----
+
+thread 'runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face' (4001215) panicked at crates/server/src/runtime/apps/semantic/tests.rs:989:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 168 filtered out; finished in 6.11s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

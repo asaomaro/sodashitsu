@@ -1,0 +1,9 @@
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0593]: closure is expected to take 4 arguments, but it takes 3 arguments
+  --> crates/server/src/runtime/displays/delivery.rs:34:25
+   |
+34 |         let queued=self.in_pane(context,pane,Some(sodashitsu_extension_host::registration::Allow::ScriptHtml), |state,owner,now| {
+   |                         ^^^^^^^ expected closure that takes 4 arguments                                        ----------------- takes 3 arguments
+
+For more information about this error, try `rustc --explain E0593`.
+error: could not compile `sodashitsu-server` (lib) due to 1 previous error

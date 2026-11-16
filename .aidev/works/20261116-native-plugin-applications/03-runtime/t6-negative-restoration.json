@@ -1,0 +1,66 @@
+[
+  {
+    "policy": "source-call-invalidation",
+    "source": "apps/worker.rs",
+    "test": "runtime::apps::semantic::tests::lifecycle_source_owner_settles_actual_sent_call_on_target_close_without_waiting_for_deadline",
+    "before_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "after_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "exact_restored": true
+  },
+  {
+    "policy": "face-association-at-set",
+    "source": "displays/mod.rs",
+    "test": "runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face",
+    "before_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "after_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "exact_restored": true
+  },
+  {
+    "policy": "face-current-availability",
+    "source": "displays/mod.rs",
+    "test": "runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain",
+    "before_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "after_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "exact_restored": true
+  },
+  {
+    "policy": "bounded-face-references",
+    "source": "displays/mod.rs",
+    "test": "runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face",
+    "before_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "after_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "exact_restored": true
+  },
+  {
+    "policy": "retire-physical-frame",
+    "source": "displays/mod.rs",
+    "test": "runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face",
+    "before_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "after_sha256": "14a3b50694dd4d1394fb8463a30d20622698a8fbf7f8e26cdeea232656c2fece",
+    "exact_restored": true
+  },
+  {
+    "policy": "weak-worker-await",
+    "source": "apps/worker.rs",
+    "test": "runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive",
+    "before_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "after_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "exact_restored": true
+  },
+  {
+    "policy": "drop-wakes-worker",
+    "source": "apps/worker.rs",
+    "test": "runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive",
+    "before_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "after_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "exact_restored": true
+  },
+  {
+    "policy": "no-idle-poll",
+    "source": "apps/worker.rs",
+    "test": "runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive",
+    "before_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "after_sha256": "3465667d861599208b7acec4ec4c18a15444474f725a5c0c1f76393542024144",
+    "exact_restored": true
+  }
+]

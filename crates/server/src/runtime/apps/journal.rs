@@ -242,6 +242,15 @@ impl Journal {
     }
     // The producer/transport consumers are connected by T4/T5. No HTTP mutation
     // is advertised until the actual provider exists.
+    pub fn pending_targets(&self) -> Result<Vec<(Id, CallTarget)>> {
+        let mut s = self.state.lock().map_err(|_| Error::Internal)?;
+        s.maintain(Instant::now());
+        Ok(s.records
+            .iter()
+            .filter(|(_, r)| r.terminal_at.is_none())
+            .filter_map(|(id, r)| r.target.clone().map(|t| (*id, t)))
+            .collect())
+    }
     pub fn invalidate(
         &self,
         predicate: impl Fn(&Record) -> bool,

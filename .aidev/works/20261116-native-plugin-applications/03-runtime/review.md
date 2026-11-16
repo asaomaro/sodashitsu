@@ -15,3 +15,5 @@ plugin_runtime_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope/対象/依存/
 - T4 R2: plugin_runtime_config_taskcheck CHECK: ok/FINDINGS: 0。通常Hub入口のapp/view保護と正規guarded close・実HTTP regression・actual grantへ更新したfixtureの修正差分を再点検。153unique union pass、12single-policy negatives/exact復元、clippylib/check/fmt pass。
 
 - T5 R1: plugin_runtime_delivery_taskcheck CHECK: ok/FINDINGS: 0。actual register/key/version、固定AppCallのfinal send/結果・single journalと未送信/送信済旧版・opaque/u64を独立点検。163unique server union＋pure36、12valid selected negatives/exact復元。補助foreign局所negativeのgreenは数えずD8/raw記録。T6/lifecycleとT7/full HTTP、04/05/親は未完了。
+
+- T6 R1: plugin_runtime_lifecycle_taskcheck CHECK: ok/FINDINGS: 0。weak Source/status ownerのstamp/失効/join、actual display.setのinstance参照と既存Model/frame/body回収、bounded index/ordinaryface維持を独立点検。169unique server lib、新6/8negative指定FAILED/exact復元、clippy/check/fmt pass。
