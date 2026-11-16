@@ -1,0 +1,17 @@
+# 決定記録
+
+## D1: 表示family完了後もT7のapp/semantic operationへ自律継続する
+- 背景: caa32efでnative-extension-displayをlocal deliverし、上位T7のartifact/app/task/desktop routing等は未完了。利用者はユーザー確認不要なら全taskをaidev/autonomousで完了まで継続し、taskごとlocal commit、最後に履歴維持pushする指示を繰り返している。
+- 決定: current登録のapp/viewの実紐付けと公開操作を次のworkとし、requirements→researchから進める。旧互換/初回引継ぎを作らず、通常保存と現在のRust/Node契約だけを扱う。charter/backlog出自なし、tracker none。
+- 理由/影響: artifactとtask/desktop操作も対象のapp/view所有が必要になるため、現在domain・Hub・scopeの真実を先に整える。researchで規模/境界を確定し、必要なら親tasksで単層分割する。残T7以降/他OS/正式性能は未完了のまま継続する。途中push/PRで停止しない。
+
+## D2: current domainの内容種別/実project/永続bindingと、実runの公開宣言を分ける
+- 決定: paneはterminal/appの明示内容、workspaceに明示project、tabにUUID追加viewを持つ。永続bindingはextension keyと宣言参照/配置/対象だけで、Entryのコピー/実run/操作登録を権威として保存しない。Source/Hubを唯一のdomain更新元に保つ。
+- 理由/代替: appを空shell/補助PTYや任意displayの有無で表す案は所有と常駐資源を誤る。別apps台帳とdomainの二重commitも採らない。app.runと操作登録は現在のadmitted runだけに束縛し通常restart後は現在宣言へ収束する。
+- 決定: hostのtyped OwnedEventへapp.callを追加し、最終transportで現在instance/操作定義/権限とonce送信を検査する。queue受付を作者完了と呼ばない。HTTP/CLIはcurrent sessionでsemantic操作を使い、UIのapp構成変更は実ConnectionGrantを要求する。CLIをscreenとして偽装しない。
+- 影響: shared domain→Hub/host→API/SDK/CLI→Vueの高結合変更。architectureを挟み単層分割をtasksで確定する。旧current prototype shapeを救済せず現形式だけを扱う。基本7配置はbindingの明示配置として扱い、自由D&D/resizeやTUIの全完成は上位T13/T9へ残す。
+
+## D3: 五つの高結合子へ境界を凍結し、親は結合を受け入れる
+- 背景: 新pure values/host event、domain種別と全既存consumerの機械的追従、実broker/API、実SDK/CLI、Vue app選択/配置を一つの小leafへ収めると数十fileを超える。どれかだけでは新規利用者がappを利用できず、共同検証が必要。
+- 決定: 01-contract→02-domain→03-runtime→04-sdk-cli→05-uiの単層subtaskを作る。01はcurrent domainのapp binding型をまだ使わない値/typed event契約、02がdomain/Hub/Sourceと既存consumerの機械的追従、03が現在権限/実call/保存API、04が作者/CLI、05が実Vue消費と親結合入口。rootが実装し独立contextは点検だけ。
+- 影響: 子scopeは親tasksで凍結、再分割しない。各子は単独契約/必要baselineを受入し、外部全smoke/実Rust-Node/API/CLI/served Vue全結合は親T6のtest/review/deliverで消化する。親codingは作らず、子やlocal deliverで停止しない。自由D&D/TUI/残provider/他OS/正式資源は上位未完了。

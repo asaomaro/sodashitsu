@@ -1,0 +1,11 @@
+schema: 11
+slug: 03-runtime
+parent: 20261116-native-plugin-applications
+current: tasks
+approved: []
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [02-domain]
+harnessRev: 197e65302d9d
