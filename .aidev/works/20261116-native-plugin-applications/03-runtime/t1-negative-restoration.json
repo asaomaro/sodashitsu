@@ -1,0 +1,50 @@
+[
+  {
+    "policy": "revision-lower-bound",
+    "source": "api.rs",
+    "test": "config_fields_selection_and_revision_are_required_current_values",
+    "before_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "after_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "exact_restored": true
+  },
+  {
+    "policy": "selection-digest-length",
+    "source": "api.rs",
+    "test": "config_fields_selection_and_revision_are_required_current_values",
+    "before_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "after_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "exact_restored": true
+  },
+  {
+    "policy": "prefix-minimum",
+    "source": "selectors.rs",
+    "test": "canonical_prefix_references_are_bounded_without_implicit_coercion",
+    "before_sha256": "7d8c00527aecf42a4301fb7312e10b5d89261650d7ba6cdcd3aca275f035fc25",
+    "after_sha256": "7d8c00527aecf42a4301fb7312e10b5d89261650d7ba6cdcd3aca275f035fc25",
+    "exact_restored": true
+  },
+  {
+    "policy": "params-byte-budget",
+    "source": "api.rs",
+    "test": "call_params_use_their_own_budget_and_allow_maximum_payload_envelope_margin",
+    "before_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "after_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "exact_restored": true
+  },
+  {
+    "policy": "config-debug-redaction",
+    "source": "api.rs",
+    "test": "debug_does_not_disclose_config_keys_paths_or_call_params",
+    "before_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "after_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "exact_restored": true
+  },
+  {
+    "policy": "public-schema-budget",
+    "source": "api.rs",
+    "test": "public_schema_and_result_json_preserve_uint64_through_outer_json_strings",
+    "before_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "after_sha256": "424d83468b4bf9148a6fd1c4d90fc22abd1af5e4814b1dbda7eaeec0d4cd92d7",
+    "exact_restored": true
+  }
+]

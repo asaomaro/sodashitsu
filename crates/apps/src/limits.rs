@@ -19,3 +19,15 @@ pub const PARAMS_NODES: usize = 4096;
 pub const CALL_BYTES: usize = PARAMS_BYTES + KEY_BYTES * 2 + 2048;
 pub const CALL_DEPTH: usize = PARAMS_DEPTH + 1;
 pub const CALL_NODES: usize = PARAMS_NODES + 32;
+
+pub const SOURCE_REVISION_MAX: u64 = (1_u64 << 53) - 1;
+pub const CONFIG_BYTES: usize = 16 * 1024;
+pub const CATALOG_BYTES: usize = 512 * 1024;
+pub const API_CALL_BYTES: usize = 70 * 1024;
+pub const API_CALL_DEPTH: usize = PARAMS_DEPTH + 1;
+pub const API_CALL_NODES: usize = PARAMS_NODES + 32;
+pub const JOURNAL_RECORDS: usize = 32;
+pub const RUN_PENDING: usize = 8;
+pub const CALL_TIMEOUT_SECS: u64 = 30;
+pub const RETENTION_SECS: u64 = 300;
+pub const CALL_RATE: usize = 20;

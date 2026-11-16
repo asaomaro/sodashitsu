@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-apps --test api canonical_prefix_references_are_bounded_without_implicit_coercion -- --exact
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running tests/api.rs (target/debug/build/sodashitsu-apps/f435ddec87c1c88b/out/api-f435ddec87c1c88b)
+
+running 1 test
+test canonical_prefix_references_are_bounded_without_implicit_coercion ... FAILED
+
+failures:
+
+---- canonical_prefix_references_are_bounded_without_implicit_coercion stdout ----
+
+thread 'canonical_prefix_references_are_bounded_without_implicit_coercion' (3671482) panicked at crates/apps/tests/api.rs:126:9:
+assertion failed: IdPrefix::parse(v).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    canonical_prefix_references_are_bounded_without_implicit_coercion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test api`

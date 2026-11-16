@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-apps --test api public_schema_and_result_json_preserve_uint64_through_outer_json_strings -- --exact
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running tests/api.rs (target/debug/build/sodashitsu-apps/f435ddec87c1c88b/out/api-f435ddec87c1c88b)
+
+running 1 test
+test public_schema_and_result_json_preserve_uint64_through_outer_json_strings ... FAILED
+
+failures:
+
+---- public_schema_and_result_json_preserve_uint64_through_outer_json_strings stdout ----
+
+thread 'public_schema_and_result_json_preserve_uint64_through_outer_json_strings' (3672177) panicked at crates/apps/tests/api.rs:214:5:
+assertion failed: JsonText::schema(&json!({"v":"x".repeat(limits::SCHEMA_BYTES)})).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    public_schema_and_result_json_preserve_uint64_through_outer_json_strings
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test api`

@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-apps --test api config_fields_selection_and_revision_are_required_current_values -- --exact
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running tests/api.rs (target/debug/build/sodashitsu-apps/f435ddec87c1c88b/out/api-f435ddec87c1c88b)
+
+running 1 test
+test config_fields_selection_and_revision_are_required_current_values ... FAILED
+
+failures:
+
+---- config_fields_selection_and_revision_are_required_current_values stdout ----
+
+thread 'config_fields_selection_and_revision_are_required_current_values' (3671276) panicked at crates/apps/tests/api.rs:81:9:
+assertion failed: ConfigRequest::from_value(bad).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    config_fields_selection_and_revision_are_required_current_values
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-apps --test api`

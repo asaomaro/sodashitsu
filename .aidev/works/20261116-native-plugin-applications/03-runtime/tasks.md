@@ -9,7 +9,7 @@ API/router/bootstrapの最小限のconsumer追従はproducer task内でも行い
 pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hub保存/provider最終try_send/作者resultを確認する。queue受付/actual stdin enqueue/作者完了を分け、Full再試行/容量破棄/停止/期限/登録置換/同ID別intent/早い返答/取消を実ownerで検査。負対照は一保護/指定FAILED/実build/exact SHA復元、他edit/build/review無し。現在private state/HOME/portだけを使い、既存display・通常PTY・認証を維持する。子はscoped committed外部smoke、親がactualSDK/API/CLI/servedVueの全結合と恒久全smokeを受入する。
 
 ## タスク
-- [ ] T1: current app API値/対象指定/結果DTOをpure contractへ定義する
+- [x] T1: current app API値/対象指定/結果DTOをpure contractへ定義する
   対象: research A3/A5/A6、crates/apps/src/{lib,types,limits,target,event,commands}.rsとnew api.rs/selectors.rs・tests、02 current domain型
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I2
