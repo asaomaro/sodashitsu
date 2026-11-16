@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.78s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack ... FAILED
+
+failures:
+
+---- runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack stdout ----
+
+thread 'runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack' (1674800) panicked at crates/server/src/runtime/displays/view.rs:481:43:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

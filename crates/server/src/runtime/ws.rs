@@ -340,6 +340,13 @@ fn category(error: Error) -> &'static str {
     }
 }
 pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: ClientLease) {
+    let _display_view = match lease
+        .grant(&shared.auth)
+        .and_then(|grant| shared.displays.attach_view(grant))
+    {
+        Ok(view) => view,
+        Err(_) => return,
+    };
     let mut rate = Window::new();
     let mut input_rate = Window::new();
     let mut subscriptions: Vec<Subscription> = Vec::new();

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.71s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes ... FAILED
+
+failures:
+
+---- runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes stdout ----
+
+thread 'runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes' (1674432) panicked at crates/server/src/runtime/displays/view.rs:444:9:
+assertion failed: !slot.enqueue(queued(target, 1))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

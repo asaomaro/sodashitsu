@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed ... FAILED
+
+failures:
+
+---- runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed stdout ----
+
+thread 'runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed' (1675154) panicked at crates/server/src/runtime/displays/view_api.rs:670:9:
+assertion failed: !view.deliver(old, |_| { calls += 1; Ok(()) }).unwrap()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,312 @@
+use super::view_api::ViewLease;
+use super::{Broker, Business, Error, Id, Result, Target, core_error, view, workspace};
+use serde_json::{Value, json};
+use sodashitsu_domain::SessionDocument;
+use sodashitsu_extension_host::controller::{
+    model::{Authority, Workspace},
+    ports::RunContext,
+};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Weak},
+};
+
+// 本文/author dataや旧documentの強参照をtokenへ渡さない。
+pub(super) struct MetadataFence {
+    document: Weak<SessionDocument>,
+    targets: BTreeMap<Id, Target>,
+    visible: Vec<Target>,
+    bindings: Vec<(RunContext, String, Workspace)>,
+    policy: bool,
+}
+#[derive(Clone, Copy)]
+pub(in crate::runtime) struct Outbound {
+    subscription: Id,
+    message: Id,
+}
+impl Broker {
+    pub(super) fn send(
+        &self,
+        context: &RunContext,
+        input: sodashitsu_display::Send,
+    ) -> Business<Value> {
+        let pane = input.pane();
+        let queued=self.in_pane(context,pane,Some(sodashitsu_extension_host::registration::Allow::ScriptHtml), |state,owner,now| {
+            let prepared=state.model.prepare_send(owner,input,now).map_err(core_error)?;
+            let target=prepared.metadata().target();
+            let data_json=prepared.data().to_json().map_err(core_error)?;
+            // すべてのmessage ID/encodingを先に用意し、途中の生成失敗で部分受付しない。
+            let mut messages=Vec::new();
+            for (connection,slot) in &state.views.slots {
+                if slot.grant.check().is_err() { continue; }
+                let Some(subscription)=&slot.subscription else {continue;};
+                if !subscription.current_ready(target) || !subscription.panes.contains(&pane)
+                    || !subscription.capabilities.accepts(prepared.metadata()) { continue; }
+                let message_id=Id::new().map_err(core_error)?;
+                let encoded:Arc<str>=json!({"event":"display_message","subscription":subscription.id,"message_id":message_id,
+                    "pane_id":target.pane(),"id":target.id(),"version":target.version(),"data_json":data_json}).to_string().into();
+                messages.push((*connection,view::Queued{target,message_id,encoded}));
+            }
+            let mut queued=0;
+            for (connection,message) in messages {
+                if state.views.slots.get_mut(&connection).and_then(|slot|slot.subscription.as_mut()).is_some_and(|subscription|subscription.enqueue(message)) {queued+=1;}
+            }
+            Ok(queued)
+        })?;
+        if queued > 0 {
+            self.changed.send_replace(());
+        }
+        Ok(json!({"queued":queued}))
+    }
+}
+impl ViewLease {
+    pub(in crate::runtime) fn changed(&self) -> Result<tokio::sync::watch::Receiver<()>> {
+        Ok(self.broker()?.changed.subscribe())
+    }
+    pub(in crate::runtime) fn deadline(&self) -> Result<Option<u64>> {
+        let broker = self.broker()?;
+        let state = broker.state.lock().map_err(|_| Error::Internal)?;
+        let slot = state
+            .views
+            .slots
+            .get(&self.connection)
+            .filter(|slot| slot.epoch == self.epoch)
+            .ok_or(Error::Closed)?;
+        slot.grant.check()?;
+        Ok(slot
+            .subscription
+            .as_ref()
+            .and_then(|sub| sub.active.as_ref())
+            .map(|flight| flight.deadline))
+    }
+    pub(in crate::runtime) fn next(&self) -> Result<Option<Outbound>> {
+        let broker = self.broker()?;
+        let expected = broker.source.current()?;
+        let mut state = broker.state.lock().map_err(|_| Error::Internal)?;
+        let now = broker.now().map_err(|_| Error::Internal)?;
+        let slot = state
+            .views
+            .slots
+            .get_mut(&self.connection)
+            .filter(|slot| slot.epoch == self.epoch)
+            .ok_or(Error::Closed)?;
+        slot.grant.check()?;
+        let Some(subscription) = slot.subscription.as_mut() else {
+            return Ok(None);
+        };
+        if subscription.expired(now) {
+            return Err(Error::ObservationLimit);
+        }
+        if let Some(flight) = &subscription.active {
+            return Ok((!flight.accepted).then_some(Outbound {
+                subscription: subscription.id,
+                message: flight.message_id,
+            }));
+        }
+        if subscription
+            .document
+            .upgrade()
+            .is_none_or(|doc| !Arc::ptr_eq(&doc, &expected))
+        {
+            subscription.metadata_dirty = true;
+        }
+        if !subscription.queued.is_empty()
+            && (!subscription.metadata_dirty || !subscription.prefer_metadata)
+        {
+            subscription.begin_data(now)?;
+            return Ok(subscription.active.as_ref().map(|flight| Outbound {
+                subscription: subscription.id,
+                message: flight.message_id,
+            }));
+        }
+        if !subscription.metadata_dirty {
+            return Ok(None);
+        }
+        let panes = subscription.panes.clone();
+        let caps = subscription.capabilities;
+        let subscription_id = subscription.id;
+        let targets = state.targets.clone();
+        let policy = state.model.script_enabled();
+        let mut visible = Vec::new();
+        let mut bindings = Vec::new();
+        let mut displays = Vec::new();
+        for metadata in state.metadata(now).map_err(|_| Error::Internal)? {
+            let target = metadata.target();
+            if !panes.contains(&target.pane()) || !caps.accepts(&metadata) {
+                continue;
+            }
+            let Some(context) = state.contexts.get(&metadata.owner().id()).cloned() else {
+                continue;
+            };
+            let Ok(binding) = workspace(&expected, target.pane()) else {
+                continue;
+            };
+            visible.push(target);
+            bindings.push((context, target.pane().to_string(), binding));
+            displays.push(metadata);
+        }
+        let id = Id::new().map_err(|_| Error::Internal)?;
+        let encoded:Arc<str>=json!({"event":"displays_changed","subscription":subscription_id,"message_id":id,"epoch":state.model.epoch(),"displays":displays}).to_string().into();
+        let sub = state
+            .views
+            .slots
+            .get_mut(&self.connection)
+            .and_then(|slot| slot.subscription.as_mut())
+            .ok_or(Error::Closed)?;
+        sub.begin_metadata(id, encoded, now)?;
+        sub.document = Arc::downgrade(&expected);
+        sub.active.as_mut().expect("begun metadata").fence = Some(Arc::new(MetadataFence {
+            document: Arc::downgrade(&expected),
+            targets,
+            visible,
+            bindings,
+            policy,
+        }));
+        Ok(Some(Outbound {
+            subscription: subscription_id,
+            message: id,
+        }))
+    }
+    /// poll_ready等は呼出前に行う。callbackは同期transport受付だけとし再入/await/通知禁止。
+    pub(in crate::runtime) fn deliver(
+        &self,
+        token: Outbound,
+        send: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<bool> {
+        let broker = self.broker()?;
+        let (kind, fence, context) = {
+            let state = broker.state.lock().map_err(|_| Error::Internal)?;
+            let sub = state
+                .views
+                .slots
+                .get(&self.connection)
+                .filter(|slot| slot.epoch == self.epoch)
+                .and_then(|slot| slot.subscription.as_ref())
+                .filter(|sub| sub.id == token.subscription)
+                .ok_or(Error::Conflict)?;
+            let Some(flight) = sub
+                .active
+                .as_ref()
+                .filter(|flight| flight.message_id == token.message && !flight.accepted)
+            else {
+                return Ok(false);
+            };
+            let context = match flight.kind {
+                view::MessageKind::Data(target) => state
+                    .model
+                    .observe(target, broker.now().map_err(|_| Error::Internal)?)
+                    .ok()
+                    .and_then(|snapshot| {
+                        state
+                            .contexts
+                            .get(&snapshot.metadata().owner().id())
+                            .cloned()
+                    }),
+                _ => None,
+            };
+            (flight.kind, flight.fence.clone(), context)
+        };
+        let expected = broker.source.current()?;
+        let bindings = match (&context, kind) {
+            (Some(context), view::MessageKind::Data(target)) => vec![(
+                context.clone(),
+                target.pane().to_string(),
+                workspace(&expected, target.pane()).map_err(|_| Error::NotFound)?,
+            )],
+            (None, view::MessageKind::Data(_)) => Vec::new(),
+            _ => fence
+                .as_ref()
+                .map(|fence| fence.bindings.clone())
+                .ok_or(Error::Internal)?,
+        };
+        let refs: Vec<_> = bindings
+            .iter()
+            .map(|(context, pane, workspace)| (&context.authority, pane.as_str(), workspace))
+            .collect();
+        let result = Authority::with_pane_bindings(&refs, || {
+            broker.source.with_current(&expected, || {
+                let mut state = broker.state.lock().map_err(|_| Error::Internal)?;
+                let now = broker.now().map_err(|_| Error::Internal)?;
+                let valid = match kind {
+                    view::MessageKind::Metadata => fence.as_ref().is_some_and(|fence| {
+                        fence
+                            .document
+                            .upgrade()
+                            .is_some_and(|doc| Arc::ptr_eq(&doc, &expected))
+                            && fence.targets == state.targets
+                            && fence.policy == state.model.script_enabled()
+                            && fence
+                                .visible
+                                .iter()
+                                .all(|target| state.model.observe(*target, now).is_ok())
+                    }),
+                    view::MessageKind::Data(target) => {
+                        context.is_some() && state.model.observe(target, now).is_ok()
+                    }
+                };
+                let slot = state
+                    .views
+                    .slots
+                    .get_mut(&self.connection)
+                    .filter(|slot| slot.epoch == self.epoch)
+                    .ok_or(Error::Closed)?;
+                slot.grant.check()?;
+                let sub = slot
+                    .subscription
+                    .as_mut()
+                    .filter(|sub| sub.id == token.subscription)
+                    .ok_or(Error::Conflict)?;
+                let ready = match kind {
+                    view::MessageKind::Data(target) => sub.current_ready(target),
+                    _ => true,
+                };
+                let Some(flight) = sub
+                    .active
+                    .as_mut()
+                    .filter(|flight| flight.message_id == token.message && !flight.accepted)
+                else {
+                    return Ok(false);
+                };
+                if !valid || !ready {
+                    return Ok(false);
+                }
+                if now.monotonic_ms() >= flight.deadline {
+                    return Err(Error::ObservationLimit);
+                }
+                send(flight.encoded.as_deref().ok_or(Error::Conflict)?)?;
+                flight.accepted = true;
+                // transport受付後はpayload/fenceの保持をやめ、ACK creditだけを持つ。
+                flight.encoded = None;
+                flight.fence = None;
+                Ok(true)
+            })
+        });
+        let delivered = match result {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) => Err(error),
+            Err(_) => Ok(false),
+        }?;
+        if !delivered {
+            let mut state = broker.state.lock().map_err(|_| Error::Internal)?;
+            if let Some(sub) = state
+                .views
+                .slots
+                .get_mut(&self.connection)
+                .filter(|slot| slot.epoch == self.epoch)
+                .and_then(|slot| slot.subscription.as_mut())
+                .filter(|sub| sub.id == token.subscription)
+                && sub
+                    .active
+                    .as_ref()
+                    .is_some_and(|flight| flight.message_id == token.message && !flight.accepted)
+            {
+                let flight = sub.active.take().expect("matched flight");
+                if matches!(flight.kind, view::MessageKind::Data(_)) {
+                    sub.bytes -= flight.bytes;
+                }
+                sub.metadata_dirty = true;
+            }
+        }
+        Ok(delivered)
+    }
+}

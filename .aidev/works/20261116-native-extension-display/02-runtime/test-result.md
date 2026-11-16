@@ -39,3 +39,51 @@ Broker5件を追加し、現在87 unique（lib54/controls7/registrations10/runti
 5保護（公開中fence/current action/current index/idle wake/実Authority admission）を一箇所ずつ無効化し、実rebuild・指定FAILED/exit101・exact bytes/SHA256復元後に全positiveを実行した。raw `t2-negative-*.txt`、復元情報`t2-negative-restoration.json`。負対照でも実子を停止してから結果を検査する。idle試験は隔離workerのclock poll/強参照保持がない単独契約で、正式CPU/PSS測定をしたという意味ではない。
 
 開発中はclosureのerror型注釈と試験から実ScreenPortsを使うためのcrate内visibilityを訂正した。実ConnectionGrantのscreen判定は従来のClientsに委譲し、固定trueや文字列screenによる許可は追加しない。未結合のT3以降/親の穴は維持する。
+
+## T3: physical view lease / 実recipient queue / 最後の同期受付
+- `t3-positive.txt`: server 98 unique（lib65/control7/registration10/runtime6/panes6/topology4）+ host controller lib45 = **143 unique PASS**。actual Rust/Node fixtureをbuildして使用。auth-only minimal、server all-target/all-feature clippy -D warnings、owned fmt checkもPASS。
+- T3新增はserver11/host1。serverの実connection fixtureはtoken login/Clients.register/実NativeAuthorityを使う。policyの直接設定はservice unit境界で、disk Preferences/served Vue/frame実行は未受入。WS physical leaseだけ結び、wire consumerはT6へ残す。
+- 実sendのprepared限定件数、64bit signed/unsignedの正確なdata_json、outer escaping容量、active込み16枠/256KiB、metadata公平交互、旧metadata/queued版の最終拒否、grant reset、Drop回収、subscription交換時のrate保持を確認。通常送信のtransport受付以後にbytesを遡及消去したとは扱わない。
+- `t3-negative-restoration.json`の7保護を一箇所ずつ外して実rebuild/指定FAILED、毎回exact bytes/SHA復元後に全positiveをrebuild。負対照中の並行edit/build/reviewなし。
+
+### 負対照 prepared-recipient
+```text
+test runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+```
+
+### 負対照 active-count
+```text
+test runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+```
+
+### 負対照 sent-credit
+```text
+test runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+```
+
+### 負対照 final-current
+```text
+test runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+```
+
+### 負対照 final-grant
+```text
+test runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+```
+
+### 負対照 physical-rate
+```text
+test runtime::displays::view_api::tests::subscription_replacement_does_not_reset_connection_action_rate_or_accept_old_frames ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+```
+
+### 負対照 registry-identity
+```text
+test controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+```

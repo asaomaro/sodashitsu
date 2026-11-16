@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state ... FAILED
+
+failures:
+
+---- runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state stdout ----
+
+thread 'runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state' (1675509) panicked at crates/server/src/runtime/displays/view_api.rs:537:9:
+assertion failed: screen.view.as_ref().unwrap().deliver(token,
+        |_| { callbacks += 1; Ok(()) }).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,26 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.89s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json ... FAILED
+
+failures:
+
+---- runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json stdout ----
+
+thread 'runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json' (1674091) panicked at crates/server/src/runtime/displays/view_api.rs:578:9:
+assertion `left == right` failed
+  left: Number(1)
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

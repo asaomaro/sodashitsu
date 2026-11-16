@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.33s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/b6e2fa9be45c6c67/out/sodashitsu_extension_host-b6e2fa9be45c6c67)
+
+running 1 test
+test controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace ... FAILED
+
+failures:
+
+---- controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace stdout ----
+
+thread 'controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace' (1676235) panicked at crates/extension-host/src/controller/model.rs:1182:9:
+assertion failed: Authority::with_pane_bindings(&[(&a, "00000000-0000-4000-8000-000000000002",
+                        &w), (&b, "00000000-0000-4000-8000-000000000002", &w)],
+        || calls += 1).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --lib`

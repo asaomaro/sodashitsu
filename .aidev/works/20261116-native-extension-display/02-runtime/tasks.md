@@ -24,7 +24,7 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7
   検証: actual Authority/source/binding/登録allowと実runをcore ownerへ変換、current methods/limits/policyを広告、本文/作者dataを通常metadataへ含めない。set/list/close/featuresを実Modelへ委譲し、sendの実recipient受付とmethods追加はT3で完成、現在pane/owner/version/policyの最後のtransport guard、通知はlock外。stopped/scope/pane/TTL sweepで面・rate・contextを回収し、weak link/worker終了で強い循環を作らない。renderer未接続時にqueued/成功数を偽らない。
-- [ ] T3: 接続leaseが所有するview/readiness/送信queueとACKを実装する
+- [x] T3: 接続leaseが所有するview/readiness/送信queueとACKを実装する
   対象: 親research A5、architectureのview/送信境界、新displays/view.rsとBroker、lifecycle.rs::ConnectionGrantの現行接点、view/queue単独tests
   依存: T2
   AC: AC1, AC2, AC3, AC5, AC6, AC7

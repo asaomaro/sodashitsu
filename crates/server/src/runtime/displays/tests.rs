@@ -214,7 +214,7 @@ async fn current_crud_is_owned_and_only_real_implemented_methods_are_advertised(
         )
         .unwrap();
     assert!(features.methods.contains(&"display.set".to_owned()));
-    assert!(!features.methods.contains(&"display.send".to_owned()));
+    assert!(features.methods.contains(&"display.send".to_owned()));
     assert!(features.display["limits"].get("waitMaxMs").is_none());
     let closed = f
         .request(0, "display.close", json!({"paneId":f.pane,"name":"status"}))

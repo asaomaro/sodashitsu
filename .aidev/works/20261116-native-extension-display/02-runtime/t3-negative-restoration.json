@@ -1,0 +1,51 @@
+[
+  {
+    "protection": "prepared-recipient",
+    "source": "crates/server/src/runtime/displays/delivery.rs",
+    "test": "runtime::displays::view_api::tests::real_send_counts_only_prepared_queue_acceptance_and_preserves_exact_integer_json",
+    "exit": 101,
+    "restored_sha256": "b95c86beec01c02cd1393f4b05c32e56fd7917335f194c512f9176a12c4126f6"
+  },
+  {
+    "protection": "active-count",
+    "source": "crates/server/src/runtime/displays/view.rs",
+    "test": "runtime::displays::view::tests::active_data_counts_towards_both_queue_count_and_encoded_bytes",
+    "exit": 101,
+    "restored_sha256": "b2546e056d44d73de77bbf4015a479b1c6a3a43728a9844f2845399a85279c34"
+  },
+  {
+    "protection": "sent-credit",
+    "source": "crates/server/src/runtime/displays/view.rs",
+    "test": "runtime::displays::view::tests::stale_closed_frames_never_remove_the_new_version_and_sent_credit_waits_for_ack",
+    "exit": 101,
+    "restored_sha256": "b2546e056d44d73de77bbf4015a479b1c6a3a43728a9844f2845399a85279c34"
+  },
+  {
+    "protection": "final-current",
+    "source": "crates/server/src/runtime/displays/delivery.rs",
+    "test": "runtime::displays::view_api::tests::metadata_changed_after_preparation_is_not_delivered_and_unsent_old_data_is_reclaimed",
+    "exit": 101,
+    "restored_sha256": "b95c86beec01c02cd1393f4b05c32e56fd7917335f194c512f9176a12c4126f6"
+  },
+  {
+    "protection": "final-grant",
+    "source": "crates/server/src/runtime/displays/delivery.rs",
+    "test": "runtime::displays::view_api::tests::token_reset_rejects_the_old_lease_and_malformed_subscribe_cannot_replace_current_state",
+    "exit": 101,
+    "restored_sha256": "b95c86beec01c02cd1393f4b05c32e56fd7917335f194c512f9176a12c4126f6"
+  },
+  {
+    "protection": "physical-rate",
+    "source": "crates/server/src/runtime/displays/view_api.rs",
+    "test": "runtime::displays::view_api::tests::subscription_replacement_does_not_reset_connection_action_rate_or_accept_old_frames",
+    "exit": 101,
+    "restored_sha256": "e05a907df6d8b05beb44b257a18d8bc84dcdbaeb560bfdba452bf5c71b1fd66d"
+  },
+  {
+    "protection": "registry-identity",
+    "source": "crates/extension-host/src/controller/model.rs",
+    "test": "controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace",
+    "exit": 101,
+    "restored_sha256": "ce854f546df579b46aae209268a222fe8258335a1d6eaef6cdb13a1ee48412d2"
+  }
+]

@@ -980,6 +980,80 @@ impl Authority {
     ) -> Result<T, ModelError> {
         self.guarded(Some(pane), allow, Some(expected), mutation)
     }
+    /// 実Registryの現在scopeに含まれるpane IDを同じguard内で参照する。
+    /// callback内でRegistryへ再入しない。
+    pub fn with_scoped_panes<T>(&self, read: impl FnOnce(&[&str]) -> T) -> Result<T, ModelError> {
+        let inner = self.registry.upgrade().ok_or(ModelError::Stopped)?;
+        let f = inner.0.lock().unwrap_or_else(|p| p.into_inner());
+        if f.stopped || !f.snapshot_valid || f.epoch != self.epoch {
+            return Err(ModelError::Stale);
+        }
+        let run = f
+            .runs
+            .get(&self.key)
+            .filter(|r| r.id == self.id)
+            .ok_or(ModelError::Stale)?;
+        let panes: Vec<_> = f
+            .snapshot
+            .panes
+            .iter()
+            .filter(|pane| {
+                f.workspace_index
+                    .get(&pane.workspace_id)
+                    .and_then(|i| f.snapshot.workspaces.get(*i))
+                    .is_some_and(|w| workspace_in_scope(run, w, f.roots.get(&w.id)))
+            })
+            .map(|pane| pane.id.as_str())
+            .collect();
+        Ok(read(&panes))
+    }
+    /// 複数ownerのmetadataを一つのRegistry guardで最後まで検査する。
+    /// 同じ実Registryのcurrent Authorityと期待workspaceだけを受け付ける。
+    /// callback内ではawait・再入・通知を行わない。空集合はowner情報を含まない。
+    pub fn with_pane_bindings<T>(
+        bindings: &[(&Authority, &str, &Workspace)],
+        mutation: impl FnOnce() -> T,
+    ) -> Result<T, ModelError> {
+        if bindings.len() > 64 {
+            return Err(ModelError::Limit);
+        }
+        let Some((first, _, _)) = bindings.first() else {
+            return Ok(mutation());
+        };
+        let inner = first.registry.upgrade().ok_or(ModelError::Stopped)?;
+        let f = inner.0.lock().unwrap_or_else(|p| p.into_inner());
+        for (authority, pane, expected) in bindings {
+            if !Weak::ptr_eq(&first.registry, &authority.registry)
+                || f.stopped
+                || !f.snapshot_valid
+                || f.epoch != authority.epoch
+            {
+                return Err(ModelError::Stale);
+            }
+            let run = f
+                .runs
+                .get(&authority.key)
+                .filter(|r| r.id == authority.id)
+                .ok_or(ModelError::Stale)?;
+            let p = f
+                .pane_index
+                .get(*pane)
+                .and_then(|i| f.snapshot.panes.get(*i))
+                .ok_or(ModelError::OutOfScope)?;
+            let w = f
+                .workspace_index
+                .get(&p.workspace_id)
+                .and_then(|i| f.snapshot.workspaces.get(*i))
+                .ok_or(ModelError::OutOfScope)?;
+            if *expected != w {
+                return Err(ModelError::Stale);
+            }
+            if !workspace_in_scope(run, w, f.roots.get(&w.id)) {
+                return Err(ModelError::OutOfScope);
+            }
+        }
+        Ok(mutation())
+    }
     fn guarded<T>(
         &self,
         pane: Option<&str>,
@@ -1058,6 +1132,82 @@ mod revision_tests {
         })
         .unwrap();
         assert!(r.0.0.try_lock().is_ok());
+    }
+    #[test]
+    fn batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace() {
+        fn fixture(id: RunId) -> (Registry, Authority) {
+            let r = Registry::new();
+            let w = workspace();
+            r.publish(SessionSnapshot {
+                workspaces: vec![w.clone()],
+                panes: vec![Pane {
+                    id: "00000000-0000-4000-8000-000000000002".into(),
+                    workspace_id: w.id.clone(),
+                    value: serde_json::json!({"id":"00000000-0000-4000-8000-000000000002","workspaceId":w.id}),
+                }],
+            })
+            .unwrap();
+            let epoch = r.begin().unwrap();
+            let authority = r
+                .register(epoch, "user:fixture".into(), id, Scope::User, None, vec![])
+                .unwrap();
+            (r, authority)
+        }
+        let (r, a) = fixture(RunId::new().unwrap());
+        let (other, b) = fixture(a.run_id().clone());
+        let w = workspace();
+        let mut calls = 0;
+        Authority::with_pane_bindings(&[(&a, "00000000-0000-4000-8000-000000000002", &w)], || {
+            assert!(matches!(
+                r.0.0.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
+            calls += 1;
+        })
+        .unwrap();
+        a.with_scoped_panes(|panes| {
+            assert_eq!(panes, &["00000000-0000-4000-8000-000000000002"]);
+            assert!(r.0.0.try_lock().is_err());
+        })
+        .unwrap();
+        let mut changed = w.clone();
+        changed.cwd = "/elsewhere".into();
+        assert!(
+            Authority::with_pane_bindings(
+                &[(&a, "00000000-0000-4000-8000-000000000002", &changed)],
+                || calls += 1
+            )
+            .is_err()
+        );
+        assert!(
+            Authority::with_pane_bindings(
+                &[
+                    (&a, "00000000-0000-4000-8000-000000000002", &w),
+                    (&b, "00000000-0000-4000-8000-000000000002", &w)
+                ],
+                || calls += 1
+            )
+            .is_err()
+        );
+        assert!(Authority::with_pane_bindings(&[(&a, "missing", &w)], || calls += 1).is_err());
+        assert!(
+            Authority::with_pane_bindings(
+                &vec![(&a, "00000000-0000-4000-8000-000000000002", &w); 65],
+                || calls += 1
+            )
+            .is_err()
+        );
+        r.stop();
+        assert!(
+            Authority::with_pane_bindings(
+                &[(&a, "00000000-0000-4000-8000-000000000002", &w)],
+                || calls += 1
+            )
+            .is_err()
+        );
+        assert!(a.with_scoped_panes(|_| calls += 1).is_err());
+        assert_eq!(calls, 1);
+        other.stop();
     }
     fn workspace() -> Workspace {
         Workspace {

@@ -17,6 +17,12 @@ impl Broker {
             .into_iter()
             .map(str::to_owned),
         );
+        if context
+            .allow
+            .contains(&sodashitsu_extension_host::registration::Allow::ScriptHtml)
+        {
+            features.methods.push("display.send".to_owned());
+        }
         features.events.extend(
             ["display.action", "display.closed"]
                 .into_iter()

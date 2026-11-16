@@ -39,3 +39,14 @@
 - 背景: requestは想定したdirectoryではなくrequest.rsの公開APIだった。provider側の再lock禁止とsourceの過渡期の照合、および既存Rust/Node server fixtureがNoServicesだけを前提としていたため追加読解が必要になった。
 - 決定: rootが現物を直読し、正しい公開Requestを使い、Source fenceを補い、server fixtureだけを現在の実CRUD広告へ更新した。standalone controller NoServices fixtureは変更しない。
 - 影響: 本子coding unplanned_lookups現在累計5（T1=2/T2=3）。追加依存はruntime featureだけでauth-only minimalを保つ。
+
+## D9: 実接続leaseの有限queueと最後の同期受付をT3のproducerとする
+- 背景: queue成功数と実JS実行は異なる。metadataは複数ownerを含むため、各ownerを別々に検査してから送るだけでは停止との隙間が残る。
+- 決定: physical WSの開始時にactual ConnectionGrantのViewLeaseを一つ所有し、購読置換/解除でActionRateを作り直さない。native wireはpane_idsと5bool capabilities、frameはsubscription/pane_id/id/version/state、ACKはsubscription/message_idをstrictに読む。metadata eventはdisplays_changed、data eventはdisplay_messageとしdata_jsonへ正確なnative JSON文字列を入れる。16枠/256KiBは送信済みactiveも数え、metadata latest128KiBとは公平な一窓で交互に送る。送信済み無効データは本文を解放してACKまでcreditを持つ。
+- 理由 / 代替案: Model以外へ本文を二重保存せず、最後の同期transport受付でAuthority→現在Source→Model→actual grant/readyを検査する。metadata用に同一実Registryの最大64bindingを一つのguardで照合する限定APIと、同じguard内でscope pane IDを参照するAPIを追加する。prepared tokenは作者データを持たず、metadata fenceのdocumentもWeakとする。検査後にawaitして無条件送信する方法は採用しない。
+- 影響: T3は送信producer/leaseを実装し、HTTPとWS consumerは予定どおりT5/T6で接続する。その間だけ未使用producerを明示したlint expectationを置き、consumer接続時に除く。display.sendはscript-html許可のrunだけ広告し、実prepared recipient queueの受付件数だけを返す。T3 service試験のpolicy直接設定をdisk Preferences受入と呼ばない。
+
+## D10: T3の追加読解はnative authとAuthorityの実定義の2回
+- 背景: 実grantを作るfixtureのauth Commandはstate.rsにあり、Authorityの定義は想定した専用fileではなくmodel.rsだった。
+- 決定: rootが現物を読み、実auth login/Clients.registerと単一Registry guardに直接接続する。固定session/真値の権限fixtureは追加しない。
+- 影響: coding unplanned_lookups現在累計7（T1=2/T2=3/T3=2）。親のscope/子の凍結境界は維持する。

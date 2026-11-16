@@ -1,4 +1,20 @@
 mod ports;
+// 接続/HTTP/WSのconsumerは同じ子のT5/T6で結ぶ。実装済みproducerだけを保持する。
+#[expect(
+    dead_code,
+    reason = "T3 transport producer; T6 attaches actual WS consumer"
+)]
+mod delivery;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "T3 producer; T5/T6 attach consumers")
+)]
+mod view;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "T3 lease producer; T5/T6 attach consumers")
+)]
+mod view_api;
 use super::{
     Error, Result,
     lifecycle::{Clients, Status},
@@ -33,6 +49,7 @@ struct State {
     contexts: BTreeMap<Id, RunContext>,
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
+    views: view::Views,
 }
 impl State {
     fn metadata(&self, now: Now) -> Business<Vec<Metadata>> {
@@ -53,6 +70,7 @@ impl State {
             .into_iter()
             .filter_map(|closed| {
                 let target = closed.metadata().target();
+                self.views.remove_target(target);
                 if self.targets.get(&target.id()) == Some(&target) {
                     self.targets.remove(&target.id());
                 }
@@ -143,6 +161,7 @@ impl Broker {
                 model: Model::new(Id::new().map_err(|_| Error::Internal)?),
                 contexts: BTreeMap::new(),
                 targets: BTreeMap::new(),
+                views: view::Views::default(),
             }),
             link: OnceLock::new(),
             changed: watch::channel(()).0,
@@ -170,27 +189,6 @@ impl Broker {
         state.model.register_owner(owner).map_err(core_error)?;
         state.contexts.entry(id).or_insert_with(|| context.clone());
         Ok(id)
-    }
-    fn in_run<T>(
-        &self,
-        context: &RunContext,
-        operation: impl FnOnce(&mut State, Id) -> Business<T>,
-    ) -> Business<T> {
-        let expected = self.source.current().map_err(runtime_error)?;
-        context
-            .authority
-            .with_run(|| {
-                self.source.with_current(&expected, || {
-                    if self.clients.status() != Status::Running {
-                        return Err(unavailable());
-                    }
-                    let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
-                    let id = Self::register(&mut state, context)?;
-                    operation(&mut state, id)
-                })
-            })
-            .map_err(scope_error)?
-            .map_err(runtime_error)?
     }
     fn in_pane<T>(
         &self,
@@ -245,12 +243,17 @@ impl Broker {
         }
     }
     pub fn display_features(&self, context: &RunContext) -> Business<Value> {
-        self.in_run(context,|state,_| {
+        let expected = self.source.current().map_err(runtime_error)?;
+        context.authority.with_scoped_panes(|panes|self.source.with_current(&expected,|| {
+            if self.clients.status()!=Status::Running {return Err(unavailable());}
+            let mut state=self.state.lock().map_err(|_|BusinessError::internal())?;
+            Self::register(&mut state,context)?;
+            let panes=panes.iter().map(|pane|Id::parse(pane)).collect::<sodashitsu_display::Result<BTreeSet<_>>>().map_err(core_error)?;
             let mut formats=vec!["panel","band","text","markdown","html","actions","collapse"];
             if context.allow.contains(&Allow::ScriptHtml) {formats.push("script-html");}
             Ok(json!({"features":formats,"scriptEnabled":state.model.script_enabled(),"limits":sodashitsu_display::limits::wire(),
-                "renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0},"epoch":state.model.epoch()}))
-        })
+                "renderers":state.views.counts(&panes),"epoch":state.model.epoch()}))
+        })).map_err(scope_error)?.map_err(runtime_error)?
     }
     pub fn handle(
         &self,
@@ -267,15 +270,15 @@ impl Broker {
                 | sodashitsu_display::Close::All { pane },
             ) => *pane,
             Command::Features => return self.display_features(context).map(Some),
-            Command::Send(_) => return Err(BusinessError::unsupported(request.method())),
+            Command::Send(input) => return self.send(context, input.clone()).map(Some),
         };
         let allow=matches!(&command,Command::Set(input) if input.format()==sodashitsu_display::Format::ScriptHtml).then_some(Allow::ScriptHtml);
         let (result,closed,changed)=self.in_pane(context,pane,allow,|state,owner,now| {
             let expired=state.model.expire(now).map_err(core_error)?;let mut changed=!expired.is_empty();let mut closed=state.removed(expired);
             let result=match command {
                 Command::Set(input)=>state.model.set(owner,input,now).map(|metadata|{
-                    state.targets.insert(metadata.target().id(),metadata.target());changed=true;
-                    json!({"display":metadata,"renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0},"epoch":state.model.epoch()})
+                    state.targets.insert(metadata.target().id(),metadata.target());state.views.replaced(metadata.target());changed=true;
+                    json!({"display":metadata,"renderers":state.views.counts(&BTreeSet::from([pane])),"epoch":state.model.epoch()})
                 }).map_err(core_error),
                 Command::List(pane)=>state.model.list(owner,pane,now).map(|list|json!({"displays":list})).map_err(core_error),
                 Command::Close(input)=>state.model.close(owner,input,now).map(|removed|{
