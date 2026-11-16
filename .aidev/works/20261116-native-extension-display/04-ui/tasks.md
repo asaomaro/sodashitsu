@@ -22,7 +22,7 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: なし
   AC: AC3, AC4, AC6, AC7, AC-I2
   検証: metadata/data/subscribe/frame/ACK/現在preferences/operationのexact shape/UUID/owner/format/byte・scalar・数・depth、malformed/未知/重複target/current結果の対応を検査。data_jsonを文字列で保持しbig integerをmain Numberへ変換しない。現在設定のuncertain+actual effect/error/cleanup/resultを取り落とさない。
-- [ ] T2: Clientの現在WS/HTTP display transportを接続する
+- [x] T2: Clientの現在WS/HTTP display transportを接続する
   対象: research A5/A7、web/src/client.ts::{receive,clear,request,control,http}、web/src/protocol.ts Packet接点、new display transport tests、02 runtime/http/displays.rs・view_api.rs
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7, AC-I2

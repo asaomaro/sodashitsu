@@ -158,7 +158,11 @@ export function parseJSON(raw: string, maximum=DOCUMENT): unknown {
   try{return JSON.parse(raw);}catch{return fail();}
 }
 export function packet(raw: string): Packet {
-  const value=parseJSON(raw);
+  return packetValue(parseJSON(raw),encoder.encode(raw).length);
+}
+/** Reuse one bounded JSON parse when a connection consumes multiple packet families. */
+export function packetValue(value: unknown, wireBytes: number): Packet {
+  integer(wireBytes,1,DOCUMENT);
   if(!value||typeof value!=='object'||Array.isArray(value))fail();
   const candidate=value as ObjectValue;
   if(Object.hasOwn(candidate,'id')) {
@@ -169,7 +173,7 @@ export function packet(raw: string): Packet {
   if(typeof candidate.event!=='string')fail();
   if(candidate.event==='welcome'){const o=object(candidate,['event','connection_id']);uuid(o.connection_id);return o as unknown as Packet;}
   if(candidate.event==='state_changed'){const o=object(candidate,['event','state']);return {event:'state_changed',state:document(o.state)};}
-  if(encoder.encode(raw).length>FRAME)fail();
+  if(wireBytes>FRAME)fail();
   if(candidate.event==='terminal_begin')return begin(candidate);
   const o=object(candidate,candidate.event==='terminal_rows'?['event','pane_id','run_id','sequence','rows']:['event','pane_id','run_id','sequence','exit','error']);
   uuid(o.pane_id);uuid(o.run_id);sequence(o.sequence);

@@ -1,10 +1,14 @@
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
-import { document, integer, object, packet, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
+import { document, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
   type RegistrationTarget, type RegistrationEdit, type RegistrationSource, type RegistrationRecord } from './registrations';
+import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displayIntent, displayMutationBody, displayOperation,
+  displayPacket, displayPanes, displayPreferences, displaySubscribe, displayTarget,
+  type DisplayCapabilities, type DisplayIntent, type DisplayOperation, type DisplayOperationKind, type DisplayPacket,
+  type DisplayPreferences, type DisplayTarget } from './displays';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
 export class OperationError extends Error {
@@ -29,6 +33,8 @@ export interface Hooks {
   status: (pane: UUID, status: PaneStatus | null) => void;
   render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
+  displays?: (packet: DisplayPacket) => boolean;
+  displayReset?: () => void;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -46,6 +52,9 @@ const defaultEnvironment = (): Environment => ({
   socket: () => new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`, 'soda.v1'),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
 });
+function httpError(status: number, mutation: boolean): OperationError {
+  return new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[status] ?? (mutation ? 'outcome_unknown' : 'unavailable'));
+}
 /** One connection, a bounded visible set and a separate local input owner. Never replays mutations. */
 export class Client {
   phase: Phase = 'offline';
@@ -73,6 +82,7 @@ export class Client {
   private controlCount = 0;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
+  private displayReads = new Set<AbortController>();
   private readonly env: Environment;
   constructor(private readonly hooks: Hooks, env?: Environment) { this.env = env ?? defaultEnvironment(); }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
@@ -92,6 +102,7 @@ export class Client {
   }
   private clear(code: string): void {
     this.epoch++;
+    for (const read of this.displayReads) read.abort(); // Keep permits until real read/cancel settles.
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.welcomeTimer) clearTimeout(this.welcomeTimer);
     this.heartbeat = null; this.welcomeTimer = null;
@@ -103,6 +114,7 @@ export class Client {
     this.reconciliation = null; this.displayPane = null;
     if (this.inputs.length) this.hooks.notice('input_discarded');
     this.inputs = []; this.inputBytes = 0;
+    this.hooks.displayReset?.();
   }
   dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
   async start(): Promise<void> {
@@ -127,7 +139,7 @@ export class Client {
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[response.status] ?? (mutating ? 'outcome_unknown' : 'unavailable'));
+      if (!response.ok) throw httpError(response.status, mutating);
       const reader = response.body?.getReader(); if (!reader) throw new ProtocolError();
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       try {
@@ -160,7 +172,7 @@ export class Client {
         chain = chain.then(async () => {
           if (epoch !== this.epoch) return;
           if (typeof event.data !== 'string') throw new ProtocolError();
-          await this.receive(event.data, epoch);
+          await this.receive(event.data, epoch, size);
         }).catch(error => { if (epoch === this.epoch) this.protocol(error); }).finally(() => { queuedBytes -= size; queuedFrames--; });
       };
       socket.onclose = () => this.lost(epoch);
@@ -187,8 +199,16 @@ export class Client {
       if (next === this.epoch && !this.stopped) void this.open(next);
     });
   }
-  private async receive(raw: string, epoch: number): Promise<void> {
-    const value = packet(raw);
+  private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
+    const parsed = parseJSON(raw);
+    const value = displayPacket(parsed, wireBytes) ?? packetValue(parsed, wireBytes);
+    if ('event' in value && (value.event === 'displays_changed' || value.event === 'display_message')) {
+      if (!this.connection || !this.hooks.displays) throw new ProtocolError();
+      // Synchronous metadata application / current port handoff, never HTTP, RPC or author execution.
+      if (this.hooks.displays(value) !== true) throw new ProtocolError();
+      if (epoch === this.epoch && this.connection) this.send({ id: 0, method: 'display_ack', params: displayAck(value.subscription, value.message_id) });
+      return;
+    }
     if ('id' in value) {
       const pending = this.pending.get(value.id);
       if (!pending) throw new ProtocolError();
@@ -405,6 +425,85 @@ export class Client {
   }
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
+  get displayGeneration(): number { return this.epoch; }
+  async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities): Promise<UUID> {
+    this.requireReady(); const epoch = this.epoch;
+    const value = await this.control('display_subscribe', { pane_ids: displayPanes(panes), capabilities: displayCapabilities(capabilities) });
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    try { return displaySubscribe(value); } catch (error) { this.protocol(error); throw error; }
+  }
+  async displayFrame(subscription: UUID, target: DisplayTarget, state: 'ready' | 'closed'): Promise<boolean> {
+    this.requireReady(); const epoch = this.epoch;
+    const value = await this.control('display_frame', displayFrame(subscription, target, state));
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    try { return displayFrameReply(value); } catch (error) { this.protocol(error); throw error; }
+  }
+  /** Exactly two actual read/cancel owners, shared across all panes and connection generations. */
+  async displayContent(input: DisplayTarget, cancelled?: Promise<void>): Promise<string> {
+    this.requireReady();
+    const target = displayTarget(input), epoch = this.epoch, connection = this.connection!;
+    if (this.displayReads.size >= 2) throw new OperationError('busy');
+    const controller = new AbortController(); this.displayReads.add(controller);
+    const timer = setTimeout(() => controller.abort(), 12000);
+    let finished = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    void cancelled?.then(() => { if (!finished) controller.abort(); });
+    try {
+      const response = await this.env.fetch('/api/v1/displays/content', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection },
+        body: JSON.stringify(target), credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+      });
+      reader = response.body?.getReader();
+      if (!response.ok) throw httpError(response.status, false);
+      if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+      const h = response.headers, bytes = h.get('Soda-Display-Bytes');
+      if (!reader || h.get('Content-Type') !== 'text/plain; charset=utf-8' || h.get('X-Content-Type-Options') !== 'nosniff'
+        || h.get('Cache-Control') !== 'no-store' || uuid(h.get('Soda-Display-Id')) !== target.id
+        || uuid(h.get('Soda-Display-Version')) !== target.version || bytes === null || !/^(?:0|[1-9][0-9]*)$/.test(bytes)
+        || h.get('Content-Length') !== bytes) throw new ProtocolError();
+      const expected = integer(Number(bytes), 0, 2 * 1024 * 1024);
+      const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+        if (done) break;
+        size += value.byteLength;
+        if (size > expected || size > 2 * 1024 * 1024) throw new ProtocolError();
+        try { raw += decoder.decode(value, { stream: true }); } catch { throw new ProtocolError(); }
+      }
+      try { raw += decoder.decode(); } catch { throw new ProtocolError(); }
+      if (size !== expected) throw new ProtocolError();
+      return raw;
+    } catch (error) {
+      if (error instanceof OperationError || error instanceof ProtocolError) throw error;
+      throw new OperationError('unavailable');
+    } finally {
+      finished = true; controller.abort();
+      try { await reader?.cancel(); } catch { /* An aborted/errored reader is already settled. */ }
+      clearTimeout(timer); this.displayReads.delete(controller);
+    }
+  }
+  private async displayRead(path: string, body: unknown, cancelled?: Promise<void>): Promise<unknown> {
+    this.requireReady(); const epoch = this.epoch, connection = this.connection!;
+    const result = await this.http(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection }, body: JSON.stringify(body) }, cancelled, { maximum: 8192, readOnly: true });
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    return result;
+  }
+  async displayPreferences(cancelled?: Promise<void>): Promise<DisplayPreferences> {
+    return displayPreferences(await this.displayRead('/api/v1/display-settings/read', {}, cancelled));
+  }
+  async displayOperation(id: UUID, kind: DisplayOperationKind, cancelled?: Promise<void>): Promise<DisplayOperation> {
+    const key = uuid(id), domain = kind === 'settings' ? 'display-settings' : 'displays';
+    const record = displayOperation(await this.displayRead(`/api/v1/${domain}/operation`, { operation_id: key }, cancelled), kind);
+    if (record.operation_id !== key) throw new ProtocolError(); return record;
+  }
+  async displayMutate(id: UUID, input: DisplayIntent): Promise<DisplayOperation> {
+    this.requireReady(); const epoch = this.epoch, connection = this.connection!, key = uuid(id), intent = displayIntent(input);
+    const path = intent.kind === 'settings' ? '/api/v1/display-settings/change' : `/api/v1/displays/${intent.kind}`;
+    const result = await this.http(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection }, body: displayMutationBody(key, intent) }, undefined, { maximum: 8192 });
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+    const record = displayOperation(result, intent.kind);
+    if (record.operation_id !== key) throw new ProtocolError(); return record;
+  }
   private async registrationRead(action:string,body:unknown,maximum:number,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch;
     const result=await this.http(`/api/v1/extension-registrations/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},cancelled,{maximum,readOnly:true});

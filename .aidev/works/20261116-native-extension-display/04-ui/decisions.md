@@ -17,3 +17,11 @@
 - 決定: new displays.tsに現在DTO/strict parser/target/intent→REST bodyを定義し、frame action parserの8KiB string fieldsを再利用する。mainの数値型を緩めずdata_jsonは文字列のまま。queued/running/中断unknownと実完了unknownを区別し、caller-known IDと現在kindへ結果を照合できる形にする。
 - 検証: pure49件/typecheck成功、7保護（title scalar/duplicate target/data bytes/epoch UUID/実effect/caller-known ID/完了unknown）を個別変異→現物再transform指定FAILED/raw/exactSHA復元後49件成功。T1 delegated taskcheck指摘0。新DTOはまだClientへ結線せずT2で一度に接続する。
 - 影響: unplanned_lookups=0。sourceは現在Rust model/types/view/delivery/journal/settings/mutationsと照合し、old schema/alias/default rescue無し。
+
+## D4: transportは一度parse/同期handoff後ACKと実read取消までの2枠を所有する
+- 背景: data eventのidはdisplay UUIDなので既存reply整数id判定より前にdisplay familyを区別する必要がある。単純に旧packet(raw)の前で再parseすると全PTYも二重parseになり、循環importでcodecを結ぶ必要もない。
+- 決定: protocolのpacketValueを抽出し、Clientは一度だけbounded JSONをparseしてdisplay/既存familyの厳密検査へ分岐する。既存PTYのsafe integer/FRAME上限は維持。display consumerは同期booleanを返し、metadata適用/currentport handoff又は既知stale消費後trueのときだけcaptured subscription/messageへ即ACKする（HTTP/readyRPC/作者完了をawaitしない）。subscribe/frameは既存control queue32/80msを再利用する。
+- 本文: Clientが全pane/新旧connection generationで実read/cancel ownerを2枠まで保持する。clearはabortだけで枠を戻さず、fetch結果/reader.cancel完了後に回収。raw UTF8/2MiB/Content-LengthとSoda byte/id/version/no-store/nosniffを照合し、epoch/phase/abortを受取前・chunkごと検査する。
+- 操作: 同session cookie＋実welcome connection IDだけを使う。known ID/native intentを一度送信し、mutationのlate replyはunknown、readのlate replyはstale。結果ID/kind/実effectを照合し、再送しない。
+- 検証: 新transport23＋旧protocol/client/T1=156 unique/typecheck成功。11保護（同期handoff、実2枠/実cancel待ち、旧readcontext、version/実byte/UTF8、connection header/late mutation/resultID、一度parse）を個別変異→現物再transform指定FAILED/exactSHA復元後156件成功。T2 delegated taskcheck指摘0。全て単独fakeEnv契約で、actual server認可/SDK/served Vue結合は親へ残す。
+- 影響: unplanned_lookups=0。raw bodyはT3でvisible/current frameへ結び、close RPCのBusy/失敗でserver preparedを残さないため必要なら最新subscriptionを再登録する。resource再登録とauthor mutation replayを混同しない。T4以降でcurrent clientをmain bundle/実Vueへ結線する。

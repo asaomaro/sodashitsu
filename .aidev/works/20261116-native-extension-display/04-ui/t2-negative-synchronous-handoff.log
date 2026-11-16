@@ -1,0 +1,33 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-transport.test.ts (23 tests | 2 failed | 20 skipped) 29ms
+   ❯ display WS transport alongside the existing ordered consumer (8)
+     × fails closed without ACK for a false consumer 6ms
+     × fails closed without ACK for a async consumer 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-transport.test.ts > display WS transport alongside the existing ordered consumer > fails closed without ACK for a false consumer
+ FAIL  tests/display-transport.test.ts > display WS transport alongside the existing ordered consumer > fails closed without ACK for a async consumer
+AssertionError: expected 'ready' to be 'protocol_error' // Object.is equality
+
+Expected: "protocol_error"
+Received: "ready"
+
+ ❯ tests/display-transport.test.ts:80:68
+     78|     const f = fixture(); await f.ready();
+     79|     f.hooks.displays = kind === 'missing' ? undefined : kind === 'fals…
+     80|     f.sockets[0]!.frame(metadata); await tick(); expect(f.c.phase).toB…
+       |                                                                    ^
+     81|     expect(f.sockets[0]!.sent.some(r => r.method === 'display_ack')).t…
+     82|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed | 20 skipped (23)
+   Start at  22:23:00
+   Duration  251ms (transform 70%, tests 16%, import 12%, worker 1%)
+
