@@ -1,0 +1,18 @@
+smoke: 20261116-native-extension-display/04-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-extension-display に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm typecheck
+$ vue-tsc --noEmit
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree/web && pnpm exec playwright test display-ui.spec.ts --grep 'static panel and band|native disclosure|author updates retain|policy result waiter'
+
+Running 4 tests using 1 worker
+
+(node:3120571) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/display-ui.spec.ts:23:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[2/4] tests/display-ui.spec.ts:37:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+[3/4] tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences
+[4/4] tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened
+  4 passed (5.0s)
+smoke: pass (exit 0, 2 本)

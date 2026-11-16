@@ -37,7 +37,7 @@ capable subscriptionとprepared frameを区別し、id/version/subscriptionを�
   依存: T2
   AC: AC3, AC4, AC6, AC7, AC-I3, AC-I4, AC-I5
   検証: 固定asset/CSP/port/無害化/escape/focusのpure/隔離DOM契約、依存/ビルド/license。actual APIからの本文配信との結合は親へ残す。
-- [ ] T4: 現在Vue/SDK例/手順consumerを子reviewまで完了する
+- [x] T4: 現在Vue/SDK例/手順consumerを子reviewまで完了する
   対象: research A7〜A9、architecture「Vue/frame」、04-ui
   依存: T3
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

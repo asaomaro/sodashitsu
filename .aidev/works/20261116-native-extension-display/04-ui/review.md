@@ -25,3 +25,8 @@
 - cross R1 [should] SDKの同一id新版setとT3/T4のlocal開閉が不整合。version付きkeyでuser選択が失われ、collapseした面のbody/frame再生成やopen選択の喪失が起きる指摘。T9で面idの寿命へ分離して修正/検証する。[conv:-]
 
 - T9 R1: delegated CHECK ok/FINDINGS0。同一face idのlocal開閉を版と分離。owner16/browser3/typecheck/build成功。実beforefixのowner/browser各named FAILED、writer一箇所巻戻しで各named FAILED、元source SHA256 fb7cfba15b14195975143f949ff86a52507b4713d7556d4db2eec21f35d18d51 exact復元後再成功。native release再buildを実施。
+
+- cross R2: T9による同一face idのlocal選択保持とbody/RPC版fenceの分離を独立再点検しCHECK ok/FINDINGS0。
+
+## 最終独立review R1
+- fresh context `/root/display_ui_final`: CHECK: ok / FINDINGS: 0。requirements/design/規約・T1〜T7/T9全差分を点検。must0/should0/nit0。親の実結合保留を維持して子scopeを受入。

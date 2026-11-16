@@ -57,7 +57,7 @@ T1〜T7と追加修正T9はprotocol/state/所有/focus/公開入口を変更す�
   依存: T3, T4, T5, T7
   AC: AC4, AC5, AC6, AC-I1, AC-I4, AC-I5
   検証: user collapse/openを作者の次のset/version/初期collapsedと分離し、同じface idなら保持。RPC/body/portのtarget version fenceは維持。閉じたままの更新では新body/frameを作らず、開けばcurrent版を取得。面不在/新idは初期collapsedを使い、mapは現在の最大64面に有界。変更前named FAILED、個別負対照/exact復元、taskcheck/local commitとcross R2を実施する。
-- [ ] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
+- [x] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
   対象: T1〜T7、test-result/review/walkthrough、committed外部worktree/scoped smoke、親進捗
   依存: T1, T2, T3, T4, T5, T6, T7, T9
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
