@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown stdout ----
+
+thread 'runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown' (1756335) panicked at crates/server/src/runtime/displays/settings/tests.rs:445:5:
+assertion failed: report.cleanup_incomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

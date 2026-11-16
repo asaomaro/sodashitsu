@@ -1,0 +1,72 @@
+[
+  {
+    "protection": "late-worker-panic",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "worker-panic",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "strict-version",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "no-init",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::missing_read_and_noop_keep_one_memory_version_without_creating_a_file",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "commit-grant",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::actual_grant_and_source_are_rechecked_after_prepare_before_commit",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "commit-disk",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::disk_target_is_rechecked_after_prepare_and_external_replacement_is_preserved",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "policy-view-reclaim",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "cleanup-report",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "single-link",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  },
+  {
+    "protection": "commit-source",
+    "source": "crates/server/src/runtime/displays/settings.rs",
+    "test": "runtime::displays::settings::tests::actual_grant_and_source_are_rechecked_after_prepare_before_commit",
+    "exit": 101,
+    "restored_sha256": "cd14e592d5f6ab511272e5fa0b3223d279decbbfcffb25f8afaa911aedb5700a"
+  }
+]

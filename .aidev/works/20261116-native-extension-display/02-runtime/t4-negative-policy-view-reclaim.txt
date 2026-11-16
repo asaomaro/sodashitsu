@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.37s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication stdout ----
+
+thread 'runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication' (1755834) panicked at crates/server/src/runtime/displays/settings/tests.rs:627:5:
+assertion `left == right` failed
+  left: (true, false, false, false, false, true)
+ right: (true, true, true, true, true, true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -29,7 +29,7 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: T2
   AC: AC1, AC2, AC3, AC5, AC6, AC7
   検証: actual connectionのpane集合64/capability/subscription UUID、prepared frame64と正確なtarget/version、古いclosed/ACK拒否。lease寿命ActionRate、send queue16/256KiB(active含む)/metadata latest128KiBと両者一つのin-flight、公平交互/3s期限/現在data_jsonのescaping予算。新version/たたみ/policy/scope/lease終了でready/queued/activeを回収し、sendは実recipient queueへ入った数だけ返す。実frame実行済みとは扱わない。
-- [ ] T4: 現在Preferencesのstrict load/CASと所有された保存を実装する
+- [x] T4: 現在Preferencesのstrict load/CASと所有された保存を実装する
   対象: 親research A4、新displays/settings.rs、storage.rs::StateFiles/ServerLease/OperationPool/PreparedWriteの限定seam、Broker policy/起動・終了接点、Preferences/実IO単独tests
   依存: T3
   AC: AC2, AC5, AC6, AC7

@@ -50,3 +50,29 @@
 - 背景: 実grantを作るfixtureのauth Commandはstate.rsにあり、Authorityの定義は想定した専用fileではなくmodel.rsだった。
 - 決定: rootが現物を読み、実auth login/Clients.registerと単一Registry guardに直接接続する。固定session/真値の権限fixtureは追加しない。
 - 影響: coding unplanned_lookups現在累計7（T1=2/T2=3/T3=2）。親のscope/子の凍結境界は維持する。
+
+## D11: Preferencesの結果は単独workerと実IO settlementが所有する
+- 背景: persist Operationのcaller取消/期限はstarted syscallの終了ではない。既存storage::replaceはeffect/cleanupをruntime Errorへ丸めるため設定変更の記録には不足する。
+- 決定: 起動時にstrict現在preferencesをshared poolでstable readし、missingだけ一つのmemory UUID/falseを生成する。BrokerのModelと同じlockに現在document/disk fingerprintを置き、専用queue8/単独workerがactual grantと期待versionを検査する。StateFilesには同Contextで既存server lease/private parentを検査する限定接点だけ追加する。IO workerはStateFilesと実結果の保管先を所有し、期限後もsettledを待って実effect/cleanupを取得する。atomic commit後のpolicy公開/面回収もcaller futureから独立させる。
+- 理由 / 代替案: workerの所有をTicket/HTTP待機に委ねず、結果保管先で取消によるoneshot結果消失を防ぐ。missing/no-opでfileを初期化せず、unknown/invalid/unsafeの修復や旧readerは作らない。
+- 影響: T4はPreferences producerと起動/終了の実結線。known operation ID/session/intentを持つHTTP journalは予定どおりT5のconsumerで接続する。設定read/change consumer未接続中は限定producerのlint expectationを用い、T5で除く。
+
+## D12: 適用後のcleanup失敗は実effectを保持し、正常終了とは扱わない
+- 背景: 実PreparedWriteの一時directoryに試験所有のforeign entryを残すと、renameは成功してもcleanupが失敗する。適用済み設定を旧値へ戻したり、成功扱いで通常運転/終了を続けたりしてはならない。
+- 決定: persistのsettlement effect/cleanupとworkerの実結果を合わせ、Replacedならcaller/期限に関係なく新document/policyを同Model lockへ公開する。post-readのdisk fingerprintが確定できない場合は次のCASを許可せず、cleanup未完/Unknown effectと同様にClientsをFaultへする。foreign entryは勝手に消さず、shutdownは正常完了を返さない。workerの予期しない中断もguardでFaultへする。
+- 理由 / 代替案: metadata/state真実を実IOの効果へ合わせる。期限後commitの途中ではUncertainを公開し、実終了後にFinishedへ更新する。Ticket/観測futureの取消からIO取消を行わない。
+- 影響: 実private file/actual grant/source/queue/操作取消/5秒超commit/cleanup失敗/実leaseの12試験と8保護の一箇所負対照で確認。負対照が失敗する経路でも実拡張/PTY fixtureを先に停止してから観測値をassertするよう試験を調整し、全8負対照を改めて実行した。単独確認の通過回数を正式unique件数へ二重加算しない。
+
+## D13: T4 R1のblocking worker panicを実境界で修正する
+- 背景: 独立taskcheck R1がmust1件を検出。actorのGuardだけではpersist poolが捕捉したblocking worker panicをFaultへ伝えられず、Finished(_)でWorkerPanic/WorkerLostを捨てていた。
+- 決定: FinishedとCommitInProgress両方のboundary errorを保持し、報告をPersistenceへ、WorkerPanic/WorkerLostは実ClientsのFaultへする。実IOのpanicを起こす回帰testは修正前にRunning/Faultの不一致で指定FAILEDを確認し、生出力を保存した。effect/cleanupと適用済みpolicyの所有は変えない。
+- 理由 / 代替案: actorの予期しない中断と、blocking IO境界の中断を両方扱う。単なる固定エラー試験で置き換えない。
+- 影響: 追加1試験により本子Settings直接試験は13。今回fix後に9保護の負対照/現在scoped positiveを再buildし、T4 R2へ修正差分も含む規則全体を再点検する（上限2ラウンド）。初回110 uniqueは履歴とし、最終unique数へ加算しない。
+
+## D14: 期限後の異常はIOのunwind guardで保管し、T4点検上限後はcrossへ渡す
+- 背景: T4 R2がmust1件を検出。Operation::TimedOutは結果receiverを返さないため、5秒超のBeforeRead後panicはboundary errorだけでは取得できない。新しい実deadline→panic試験は修正前にRunning/Fault不一致で指定FAILEDした。
+- 決定: IO closure自身がActualGuardを持ち、unwind時にはWorkerPanicを共有保管先へ残す。settled後はその結果からもboundary failureを読み、結果が欠落したままならWorkerLostとしてFaultへする。Started IOの結果欠落を通常継続へ丸めない。deadline後の正常なcommitは保管された成功/実effectをそのまま公開する。
+- 理由 / 代替案: caller channelと独立した結果所有をpanicにも貫く。poll/推測成功や固定timeout成功を追加しない。T4 taskcheckの2ラウンド上限は消化済みなので、同taskの点検を別IDで再開せず、修正を直接検証してcross/正式fresh reviewへ渡す。
+- 影響: Settings直接試験14。before-fix生出力2件、最終保護10箇所の負対照と全scoped positiveを現在コードへ再buildする。T4指摘2件の独立な最終判断は予定のcross/正式reviewで確認する。
+
+D14件数注記: 「10箇所」は10負対照ケースの意。独立保護は9箇所で、同じFault判定を即時panic/期限後panicの2経路で検証する。

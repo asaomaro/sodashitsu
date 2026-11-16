@@ -130,6 +130,11 @@ pub(super) struct StateFiles {
     domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
 }
 impl StateFiles {
+    /// Preferencesは既存lease/同Contextを検査し、public effectを保つ専用IOを所有する。
+    pub(in crate::runtime) fn checked_parent<'a>(&self, ctx: &'a Context) -> Result<ParentDir<'a>> {
+        self.lease.parent(ctx)
+    }
+
     pub(super) fn directory(&self) -> &Path {
         &self.lease.directory
     }

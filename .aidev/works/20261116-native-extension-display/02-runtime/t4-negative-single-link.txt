@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.53s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair stdout ----
+
+thread 'runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair' (1756796) panicked at crates/server/src/runtime/displays/settings/tests.rs:282:9:
+variant 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

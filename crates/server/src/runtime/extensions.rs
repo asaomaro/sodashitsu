@@ -165,6 +165,7 @@ impl Host {
         auth: AuthService,
         source: Source,
         url: &str,
+        preferences: super::displays::settings::Loaded,
     ) -> Result<Self> {
         let directory = files.directory().to_owned();
         let mut options = Options::new(directory.clone(), directory.clone(), directory.clone());
@@ -179,6 +180,7 @@ impl Host {
             .insert("HOME".into(), directory.into_os_string());
         options.server_url = Some(url.into());
         let displays = Broker::new(source.clone(), clients.clone(), options.clock.clone())?;
+        displays.start_preferences(files.clone(), preferences)?;
         let ports = Arc::new(control::ScreenPorts::new(
             clients.clone(),
             displays.clone(),

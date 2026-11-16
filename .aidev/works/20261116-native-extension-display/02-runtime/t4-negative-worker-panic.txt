@@ -1,0 +1,27 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission stdout ----
+
+thread 'tokio-rt-worker' (1753613) panicked at crates/server/src/runtime/displays/settings.rs:225:13:
+private Preferences IO test panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission' (1753609) panicked at crates/server/src/runtime/displays/settings/tests.rs:713:5:
+assertion `left == right` failed
+  left: Running
+ right: Fault
+
+
+failures:
+    runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

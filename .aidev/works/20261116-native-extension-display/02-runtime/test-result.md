@@ -87,3 +87,119 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out;
 test controller::model::revision_tests::batch_bindings_hold_one_registry_and_reject_foreign_stale_and_changed_workspace ... FAILED
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
 ```
+
+## T4: 現在Preferences/所有IO/実policy公開
+- `t4-positive.txt`: **112 unique PASS**（server lib79/control7/registration10/runtime6/panes6/topology4）。actual Rust/Node fixture build、auth-only minimal、server all-target/all-feature clippy -D warnings、owned fmt check PASS。Settings新增14試験。初回110とR1後111は別raw履歴に保持し最終uniqueへ加算しない。
+- 起動時のstrict現在設定、missing read/no-op非書込/単一memory UUID、現行保存/通常再起動/no-op bytes-mode、unknown/invalid/unsafe拒否・非修復、同Context stable FD/current disk-target CAS、実grant/sourceのprepare後失効、queue8/観測abort、5秒超actual commit、policy offの同lock回収、実cleanup failureとapplied effect、public終了待機abort後のactual state leaseを検証。IOへfake成功/errorを注入せず、実syscall/actual grant/NativeAuthority/private filesを使用。
+- T4 R1/R2は各must1件（blocking panic、期限後blocking panic）。修正前に実panicを発生させRunning/Fault不一致の指定FAILEDを確認。最後の修正はIO自身のunwind時結果保持と欠落結果Fault化で、正式cross/fresh reviewへ独立判断を引継ぐ。T4 taskcheckは上限2/2消化済み。PASSと記録したり別task IDで回数をリセットしたりしない。
+- 最終負対照は**10ケース/独立保護9箇所**。Fault判定は即時/期限後を別々に確認。全件実rebuild/指定FAILED/exact bytes・SHA復元後に上記positiveを実rebuild。負対照中の他edit/build/reviewなし。
+
+### 修正前 worker-panic
+```text
+running 1 test
+test runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission stdout ----
+
+thread 'tokio-rt-worker' (1736972) panicked at crates/server/src/runtime/displays/settings.rs:225:13:
+private Preferences IO test panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission' (1736969) panicked at crates/server/src/runtime/displays/settings/tests.rs:713:5:
+assertion `left == right` failed
+  left: Running
+ right: Fault
+
+
+failures:
+    runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 77 filtered out; finished in 0.01s
+```
+
+### 修正前 late-worker-panic
+```text
+running 1 test
+test runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome stdout ----
+
+thread 'tokio-rt-worker' (1749891) panicked at crates/server/src/runtime/displays/settings.rs:225:13:
+private Preferences IO test panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome' (1749888) panicked at crates/server/src/runtime/displays/settings/tests.rs:748:5:
+assertion `left == right` failed
+  left: Running
+ right: Fault
+
+
+failures:
+    runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 5.02s
+```
+
+### 負対照 late-worker-panic
+```text
+test runtime::displays::settings::tests::deadline_before_blocking_worker_panic_still_faults_server_and_retains_the_outcome ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 5.01s
+```
+
+### 負対照 worker-panic
+```text
+test runtime::displays::settings::tests::actual_blocking_worker_panic_is_terminal_and_faults_the_server_before_further_admission ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+```
+
+### 負対照 strict-version
+```text
+test runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.00s
+```
+
+### 負対照 no-init
+```text
+test runtime::displays::settings::tests::missing_read_and_noop_keep_one_memory_version_without_creating_a_file ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+```
+
+### 負対照 commit-grant
+```text
+test runtime::displays::settings::tests::actual_grant_and_source_are_rechecked_after_prepare_before_commit ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.02s
+```
+
+### 負対照 commit-disk
+```text
+test runtime::displays::settings::tests::disk_target_is_rechecked_after_prepare_and_external_replacement_is_preserved ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+```
+
+### 負対照 policy-view-reclaim
+```text
+test runtime::displays::settings::tests::policy_off_reclaims_script_targets_frames_and_queues_in_the_same_model_publication ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 2.02s
+```
+
+### 負対照 cleanup-report
+```text
+test runtime::displays::settings::tests::actual_cleanup_failure_retains_applied_effect_and_does_not_claim_clean_shutdown ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.01s
+```
+
+### 負対照 single-link
+```text
+test runtime::displays::settings::tests::invalid_unsafe_and_unknown_preferences_refuse_startup_without_repair ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.02s
+```
+
+### 負対照 commit-source
+```text
+test runtime::displays::settings::tests::actual_grant_and_source_are_rechecked_after_prepare_before_commit ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.23s
+```

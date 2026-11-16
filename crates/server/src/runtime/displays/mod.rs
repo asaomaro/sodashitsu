@@ -1,4 +1,9 @@
 mod ports;
+#[expect(
+    dead_code,
+    reason = "T4 Preferences producer; T5 HTTP consumes read/change tickets"
+)]
+pub(in crate::runtime) mod settings;
 // 接続/HTTP/WSのconsumerは同じ子のT5/T6で結ぶ。実装済みproducerだけを保持する。
 #[expect(
     dead_code,
@@ -50,6 +55,7 @@ struct State {
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
     views: view::Views,
+    preferences: Option<settings::Loaded>,
 }
 impl State {
     fn metadata(&self, now: Now) -> Business<Vec<Metadata>> {
@@ -88,6 +94,7 @@ pub(super) struct Broker {
     clock: Arc<dyn Clock>,
     state: Mutex<State>,
     link: OnceLock<ControllerLink>,
+    preferences: OnceLock<settings::Preferences>,
     changed: watch::Sender<()>,
     wake: Arc<Notify>,
     join: tokio::sync::Mutex<Option<JoinHandle<()>>>,
@@ -162,8 +169,10 @@ impl Broker {
                 contexts: BTreeMap::new(),
                 targets: BTreeMap::new(),
                 views: view::Views::default(),
+                preferences: None,
             }),
             link: OnceLock::new(),
+            preferences: OnceLock::new(),
             changed: watch::channel(()).0,
             wake: Arc::new(Notify::new()),
             join: tokio::sync::Mutex::new(None),
@@ -499,7 +508,12 @@ impl Broker {
         let mut join = self.join.lock().await;
         let result = join.as_mut().ok_or(Error::Closed)?.await;
         join.take();
-        result.map_err(|_| Error::ShutdownIncomplete)
+        result.map_err(|_| Error::ShutdownIncomplete)?;
+        drop(join);
+        if let Some(preferences) = self.preferences.get() {
+            preferences.wait_stopped().await?;
+        }
+        Ok(())
     }
 }
 impl Drop for Broker {

@@ -8,3 +8,9 @@ display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FIN
 - T2 R1 / display_broker_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。実Broker/Ports/owner/Target index・guard順とSource公開中fence・worker/回収/通知の寿命を独立点検。87 unique/static/minimalと5負対照の指定FAILED/exact復元を保存。send/view等はT3以降へ未実装のまま引継ぎ。
 
 - T3 R1 / display_view_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。HEAD724c628からのT3差分を独立点検。物理lease/finite queue/整数data_json/最終Authority→Source→Model grant guard/弱参照・Dropと143 unique/static/minimal・7負対照を記録。HTTP/WS consumer/Prefsは予定どおりT4〜T6。
+
+- [must][conv:-] settings.rs:439/462/489 IO poolのWorkerPanic/WorkerLostをFinished(_)で捨て、actual結果NoneでもFaultにしない。対応: T4 R1指摘受領、実blocking IO panicのbefore-fix失敗→boundary error保持とFault化を追加、R2へ再点検。
+
+- [must][conv:-] settings.rs:448/466/476 T4 R2: 期限後BeforeRead panicはTimedOutでboundary resultが失われ、actual保管NoneをFaultへしない。対応: 実5秒超後panicのbefore-fix指定FAILEDを採取し、IO自身のunwind guardで異常を保管、結果欠落もFaultへする。T4 taskcheckは2ラウンド上限消化済み、追加taskcheckは作らずcross/正式reviewで判断する。
+
+- T4 R1/R2 / display_preferences_taskcheck: 各CHECK: findings / FINDINGS: 1、合計must2。各CLI reportを修正前に記録。上記2指摘を直接修正しbefore-fix FAILED/最終10負対照/112 unique/static/minimalを保存。上限消化済みなので以後の独立判断はcross/正式reviewへ引継ぎ、T4 taskcheck通過とは扱わない。

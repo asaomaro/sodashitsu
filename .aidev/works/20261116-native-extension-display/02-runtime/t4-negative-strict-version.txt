@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.83s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean ... FAILED
+
+failures:
+
+---- runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean stdout ----
+
+thread 'runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean' (1754015) panicked at crates/server/src/runtime/displays/settings/tests.rs:152:9:
+assertion failed: Document::parse(value.to_string().as_bytes()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::settings::tests::strict_document_rejects_duplicate_unknown_old_shape_invalid_uuid_and_non_boolean
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

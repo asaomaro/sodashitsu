@@ -146,6 +146,7 @@ impl Server {
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
+        let preferences = displays::settings::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -172,6 +173,7 @@ impl Server {
             auth.clone(),
             panes.source(),
             &access.origin,
+            preferences,
         )?;
         let displays = extensions.displays();
         let shared = Arc::new(Shared {
