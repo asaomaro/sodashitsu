@@ -15,6 +15,7 @@ serde_json = "1.0"
 uuid = { version = "=1.29.2", features = ["serde"] }
 sodashitsu-protocol = { path = "crates/protocol" }
 sodashitsu-extension-host = { path = "crates/extension-host" }
+sodashitsu-extension-package = { path = "crates/extension-package" }
 sodashitsu-persist = { path = "crates/persist" }
 sodashitsu-domain = { path = "crates/domain" }
 sodashitsu-pty = { path = "crates/pty" }

@@ -20,6 +20,7 @@ smokeCommands:
   - ./scripts/smoke --topology
   - ./scripts/smoke --sdk
   - ./scripts/smoke --node-sdk
+  - ./scripts/smoke --package-format
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

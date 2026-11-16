@@ -42,7 +42,7 @@ flowchart LR
 | private staging/公開target | PreparedWrite/同一Context | CreateOnly commit→cleanup。失敗も証明した自分のentriesだけを回収 |
 | pool slot / accepted IO | persist worker Resources | actual worker drop。caller取消/期限で放棄しない |
 | operation / pending result / Cancellation | CLI driver | Outcome分岐で必ずpending.wait/settledまで追跡 |
-| SIGINT/SIGTERM listener | plugin command driver | 最初のsignalでcancel、実終端後/通常終了にdrop |
+| SIGINT/SIGTERM listener | plugin command driver | 最初のsignalでcancel、実終端後/通常終了にreceiver drop。Tokio OS handlerはplugin process寿命に残る |
 
 32MiBはencoded保持でありallocatorやJSON metadata/現在file作業領域を含むheap/PSSではない。複数Store呼出を受ける上限はcallerの共有OperationPoolが管理する。CLIは1枠だけ。
 

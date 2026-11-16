@@ -1,5 +1,19 @@
 use serde_json::{Value, json};
 mod client;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod plugin;
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+mod plugin {
+    pub(super) fn run(_args: &[std::ffi::OsString]) -> std::process::ExitCode {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "{}",
+            serde_json::json!({"error":{"name":"PersistenceError","kind":"Unsupported","message":"package IO is unsupported on this platform"},"effect":"none","cleanup_incomplete":false})
+        );
+        std::process::ExitCode::from(1)
+    }
+}
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::{FRAME_VERSION, Frame, decode_frame};
 use std::{
@@ -11,7 +25,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\nURL: verified HTTPS, or loopback HTTP\nlogin reads SODA_TOKEN; other server commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -104,20 +118,19 @@ fn inspect(bytes: &[u8]) -> Result<Value, Failure> {
     })
 }
 
-fn run() -> Result<(), Failure> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
+fn run(args: &[OsString]) -> Result<(), Failure> {
     if args
         .first()
         .is_some_and(|arg| arg == "login" || arg == "session" || arg == "state" || arg == "logout")
     {
-        return client::run(&args);
+        return client::run(args);
     }
     let mut stdout = io::stdout().lock();
     if args.len() == 1 && args[0] == "--help" {
         writeln!(stdout, "{USAGE}").map_err(Failure::io)?;
         return stdout.flush().map_err(Failure::io);
     }
-    let bytes = input(&args)?;
+    let bytes = input(args)?;
     if args[1] == "line-inspect" {
         let mut reader = LineReader::default();
         reader.push(&bytes);
@@ -137,7 +150,11 @@ fn run() -> Result<(), Failure> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "plugin") {
+        return plugin::run(&args);
+    }
+    match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let value = json!({"error":{"name":error.name,"message":error.message}});

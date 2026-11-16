@@ -1,0 +1,2 @@
+native: actual SDK files, portable current container, independent hashes, no overwrite/execute/register passed
+javascript: actual SDK files, portable current container, independent hashes, no overwrite/execute/register passed

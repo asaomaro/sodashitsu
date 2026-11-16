@@ -13,6 +13,13 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --package-format)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-extension-package --features io
+    "$soda_cargo" test --release --locked --quiet -p sodactl
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example observer
+    python3 scripts/smoke_package_format.py "$soda_target/release/sodactl" "$soda_target/release/examples/observer" "$PWD/packages/extension-sdk"
+    exit 0
+    ;;
   --node-sdk)
     soda_node=${SODA_TEST_NODE:-$(command -v node)}
     case "$soda_node" in /*) ;; *) echo 'node-sdk: Node must be an absolute path' >&2; exit 1 ;; esac
@@ -132,5 +139,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

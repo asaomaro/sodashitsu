@@ -1,0 +1,55 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 5 tests
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... ok
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... ok
+test plugin::tests::deadline_before_commit_waits_for_cleanup_and_is_not_success ... ok
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... ok
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/sodactl/910f161ebc8fcfb2/out/cli-910f161ebc8fcfb2)
+
+running 4 tests
+test bad_frame_is_explicit_and_old_command_is_not_an_alias ... ok
+test hex_and_file_inspect_current_frames ... ok
+test invalid_hex_usage_and_io_have_distinct_errors ... ok
+test bounded_file_input_accepts_limit_and_rejects_one_more ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/lines.rs (target/debug/build/sodactl/1d43aebc8ea76c76/out/lines-1d43aebc8ea76c76)
+
+running 3 tests
+test file_reports_native_lines ... ok
+test hex_reports_utf8_errors_and_unfinished_tail ... ok
+test parser_and_input_limits_are_shared ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/plugin.rs (target/debug/build/sodactl/a9e485fdd8764b46/out/plugin-a9e485fdd8764b46)
+
+running 6 tests
+test real_local_pack_inspect_json_is_inert_and_needs_no_server_credentials ... ok
+test existing_output_and_nonliteral_leaf_are_explicit_errors_without_overwrite ... ok
+test tamper_symlink_and_unknown_json_are_fixed_diagnostics ... ok
+test invalid_flags_and_unavailable_commands_never_start_file_work ... ok
+test actual_deadline_returns_124_after_cleanup_without_publishing ... ok
+test actual_sigint_and_sigterm_return_machine_readable_effect_and_reap ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/server_client.rs (target/debug/build/sodactl/bc1b2a69e1fb43a2/out/server_client-bc1b2a69e1fb43a2)
+
+running 5 tests
+test tls_ca_options_are_explicit_bounded_and_cannot_disable_verification ... ok
+test login_does_not_follow_redirects_to_another_listener ... ok
+test noncanonical_environment_and_set_cookie_secrets_are_rejected ... ok
+test oversized_declared_or_streamed_responses_are_closed_before_waiting_for_the_body_end ... ok
+test endpoint_and_environment_validation_never_echo_credentials ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

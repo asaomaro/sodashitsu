@@ -1,0 +1,24 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... FAILED
+
+failures:
+
+---- plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect stdout ----
+
+thread 'plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect' (658577) panicked at crates/sodactl/src/plugin.rs:474:9:
+assertion `left == right` failed
+  left: None
+ right: Replaced
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`

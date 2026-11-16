@@ -75,7 +75,7 @@ sodactl plugin inspect INPUT [--timeout-ms N]
 
 exit0成功、2入力/形式/整合性/既存出力衝突、1IO/cleanup/unsupported、124期限、130SIGINT/143SIGTERM。エラーJSONにもeffect:none/unknown/replacedとcleanup_incompleteを載せる。error categoryは固定FormatErrorまたはpersist Kind/Stage、任意パス/内容をmessageへ転写しない。
 
-CLIはpack/inspect時だけSIGINT/SIGTERMの受け口を先に設置し、signalとOperation::waitをselectする。signal到来は一度cancelを要求し、その後operation/pending/settlementを追跡し終えて結果を出す。開始済みcommitは中断要求後も公開され得るため、signal受領時は実effectを示して130/143、期限は124とし、成功0へ丸めない。通常完了時はsignal受け口をdropし他CLIの挙動を変えない。OSがIOを無期限停止する場合は、後処理待ちに硬いwall-clock上限を保証しない。作者のコード/hookを起動する回避策は無し。
+CLIはpack/inspect時だけSIGINT/SIGTERMの受け口を先に設置し、signalとOperation::waitをselectする。signal到来は一度cancelを要求し、その後operation/pending/settlementを追跡し終えて結果を出す。開始済みcommitは中断要求後も公開され得るため、signal受領時は実effectを示して130/143、期限は124とし、成功0へ丸めない。通常完了時はsignal receiverをdropする。TokioのOS handlerはそのprocess寿命へ残るため、plugin一命令のprocess内だけで登録し、別CLI命令のprocessはこの初期化を実行しない。OSがIOを無期限停止する場合は、後処理待ちに硬いwall-clock上限を保証しない。作者のコード/hookを起動する回避策は無し。
 
 ## 検証 / ドメイン固有の考慮
 schema/実Entry bind、containerのexact/over/truncated/unknown/tamper、rawbinary/Unicode/0bytes、builder poisonをunitで検証する。filesystemはprivate Tempと実symlink/FIFO/permissions/source/output状態で検証し、内部test hookでread/commit/cleanupを保留してcancel/deadline/identity/衝突を実IOへ通す。CLIは隔離HOME/minimalenv/cwdでpack→inspectを実行し、current SDKのRust release binaryとNode作者例をdataとして扱い、登録/実行/副作用が無いことを確認する。恒久`--package-format`を追加し既存20smokeを保持する。taskごとlocal commit、重要状態/所有taskcheck・cross・fresh final、修正負対照のactual build→厳密復元を省かない。

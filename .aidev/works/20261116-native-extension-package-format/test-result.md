@@ -498,3 +498,199 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; 
 
 error: test failed, to rerun pass `-p sodashitsu-extension-package --lib`
 ```
+
+## T4 開始済commitの期限分類の回帰
+実PreparedWriteをcommit内で保留し期限後に完了させると、CLI driverが公開済みeffectを保持しても終了コードを0へ丸めた。設計の124と異なることをactual IOの修正前FAILEDで確認し、PendingWriteを待った後も期限分類を保持する。
+```text
+   Compiling tokio v1.54.1
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling hyper v1.12.0
+   Compiling tokio-rustls v0.26.6
+   Compiling tower v0.5.3
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling tower-http v0.6.11
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling hyper-util v0.1.21
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.09s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... FAILED
+
+failures:
+
+---- plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 stdout ----
+
+thread 'plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124' (619485) panicked at crates/sodactl/src/plugin.rs:522:9:
+assertion `left == right` failed
+  left: 0
+ right: 124
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+## T4 CLI / 実SDK payload
+- sodactl全23unique passed/failed0/skip0（新driver5/実plugin CLI6、既存debug4/lines3/server-client5）。実minimalenv/HOME/cwdのpack→inspect/JSON・不正flag/重複/衝突/改変/旧JSON拒否/明示timeout、実SIGINT/SIGTERMの捕捉/終了/効果・子reap、private actualIOのsetup順/取消/期限/開始済公開/settlementを確認。workspace all-targets/test-support clippy -Dwarnings/fmt/shell構文通過。
+- 現在Rust SDK release binaryとNode SDKのpackage.json/型/実例/全runtime modulesを本物のdataとしてpack/inspect、Python独立のprefix/header/全file SHA/全体SHA・bytes/source一致・衝突/非実行/非登録/破損拒否を確認（t4-sdk-payloads.txt）。導入/起動の試験とは呼ばない。
+- pending commitの期限分類保持/setup前非受付/signal取消/actualsettlement待機/published effect保持の単一保護をactual Rust rebuildして各negative FAILED、元bytes/SHA256 `f88680d908211fb35d49b7970ef19c69691ce24a0668818f770783c1a83d3a49`へ厳密復元→rebuild正対照passed。
+
+### T4 raw negative: deadline
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... FAILED
+
+failures:
+
+---- plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 stdout ----
+
+thread 'plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124' (657317) panicked at crates/sodactl/src/plugin.rs:522:9:
+assertion `left == right` failed
+  left: 0
+ right: 124
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T4 raw negative: setup-order
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... FAILED
+
+failures:
+
+---- plugin::tests::signal_setup_failure_never_admits_an_operation stdout ----
+
+thread 'plugin::tests::signal_setup_failure_never_admits_an_operation' (657648) panicked at crates/sodactl/src/plugin.rs:416:17:
+operation admitted before signal setup
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::signal_setup_failure_never_admits_an_operation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T4 raw negative: signal-cancel
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... FAILED
+
+failures:
+
+---- plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning stdout ----
+
+thread 'plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning' (657964) panicked at crates/sodactl/src/plugin.rs:442:13:
+assertion `left == right` failed
+  left: Cancelled
+ right: AlreadyCancelled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T4 raw negative: settlement
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: unused variable: `state`
+   --> crates/sodactl/src/plugin.rs:211:28
+    |
+211 |         Outcome::Cancelled(state) | Outcome::TimedOut(state) => {
+    |                            ^^^^^                      ^^^^^
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+help: if this is intentional, prefix it with an underscore
+    |
+211 |         Outcome::Cancelled(_state) | Outcome::TimedOut(_state) => {
+    |                            +                           +
+
+warning: `sodactl` (bin "sodactl" test) generated 1 warning (run `cargo fix --bin "sodactl" -p sodactl --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.71s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... FAILED
+
+failures:
+
+---- plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning stdout ----
+
+thread 'plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning' (658280) panicked at crates/sodactl/src/plugin.rs:444:13:
+assertion failed: !observed.is_finished()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T4 raw negative: published-effect
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... FAILED
+
+failures:
+
+---- plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect stdout ----
+
+thread 'plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect' (658577) panicked at crates/sodactl/src/plugin.rs:474:9:
+assertion `left == right` failed
+  left: None
+ right: Replaced
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```

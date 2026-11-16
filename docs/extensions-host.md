@@ -8,6 +8,8 @@ Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指�
 
 拡張の通信処理には[現在のRust SDK](extension-sdk.md)と[Node.js SDK](node-extension-sdk.md)を利用できます。両方を同じホストへ登録できます。
 
+[配布物の作成・検査](extension-packages.md)はローカルCLIから利用できます。配布物の導入台帳/登録管理・有効化は後続です。
+
 ```json
 {"schema_version":1,"extensions":[
   {"id":"my-rust","execution":{"kind":"native","program":"/absolute/my-extension","args":[]}},

@@ -20,3 +20,8 @@
 - 背景: actual回帰試験でsource根のslash/dotによるsymlink判定回避と、存在しないoutput/.の通常file公開を検出。private paused-clock試験2件はblocking ownerの存続中に自動clock進行を待って停止した。
 - 決定: source.componentsでlexical末尾を除いてroot symlink判定し、outputのliteral leafとfile_nameを照合して別名化を拒否する。末尾以外の利用者明示dot表記は維持する。clock原典をroot照合し、gate保持中はfutureを一回pollして未成立を観測する。source/出力回帰は修正前FAILEDを保存。
 - 理由/影響: packageのroot/非置換保証を具体化するだけでcurrent schema/AC/scopeは変えない。文書点検roundはresetせずT3点検と最終reviewへ渡す。hash共有とTokio照合でunplanned_lookups累計2。
+
+## D5: local CLIのsignal/期限と実effectを分離して保持する
+- 背景: T4 actual commit内の期限試験が修正前に0/期待124でFAILED。Tokio signal原典もreceiver dropがOS handler復元ではないと説明する。
+- 決定: PendingWriteのactual終端を待ち、deadline分類は124、explicit SIGINT/TERMは130/143のままactual effect/cleanupを出力する。setupを受付前へ固定し、plugin一命令processだけでsignal登録する。現在GNU Linux以外は未対応を明示し、既存認証/debug経路はprivate module分岐を通さない。
+- 理由/影響: local file公開を結果不明/中断から成功へ丸めず、accepted IOを失わない。実SDK payloadと独立Python hash照合、恒久--package-formatを21本目へ追加。全体のinstall/台帳/サービスは未完了、途中push無し。coding追加探索はTokio signalで累計3。

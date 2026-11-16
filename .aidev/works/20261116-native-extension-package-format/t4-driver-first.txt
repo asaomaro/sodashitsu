@@ -1,0 +1,13 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 5 tests
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... ok
+test plugin::tests::deadline_before_commit_waits_for_cleanup_and_is_not_success ... ok
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... ok
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... ok
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

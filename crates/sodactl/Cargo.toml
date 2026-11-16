@@ -12,7 +12,7 @@ sodashitsu-extension-host.workspace = true
 sodashitsu-domain.workspace = true
 serde = { workspace = true, features = ["derive"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
-tokio = { version = "=1.54.1", features = ["rt", "net", "time"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "signal", "macros", "sync"] }
 url = "=2.5.8"
 base64 = "=0.22.1"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
@@ -20,3 +20,7 @@ sodashitsu-persist = { workspace = true, features = ["io"] }
 
 [dev-dependencies]
 uuid = { workspace = true }
+tokio = { version = "=1.54.1", features = ["test-util"] }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+sodashitsu-extension-package = { workspace = true, features = ["io"] }

@@ -1,6 +1,6 @@
 # Node.js拡張SDK
 
-`packages/extension-sdk`は現在のRustホストとNDJSONで通信する、依存ライブラリ不要のESM SDKです。Node.js 24以上を使います。リポジトリ内のprivate packageとして提供し、npm公開・拡張パッケージ配布は後続です。[Rust SDK](extension-sdk.md)と同じホストへ同時に登録できます。
+`packages/extension-sdk`は現在のRustホストとNDJSONで通信する、依存ライブラリ不要のESM SDKです。Node.js 24以上を使います。リポジトリ内のprivate packageとして提供し、[配布物の作成・検査](extension-packages.md)を利用できます。npm公開と配布物の導入/有効化は後続です。[Rust SDK](extension-sdk.md)と同じホストへ同時に登録できます。
 
 ## 作成と登録
 

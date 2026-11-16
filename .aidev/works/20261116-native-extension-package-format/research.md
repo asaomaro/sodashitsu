@@ -39,3 +39,5 @@
 manifestのportable execution/native target/現在権限とView、binary header/payloadの上限と整合性、CLI出力/失敗/中断待機、pureとIOの依存境界を定める。install/登録台帳/有効化/ファイル削除は次workのまま。root/deadline/commit所有は既存persistを再利用し、新private unsafe/独自lockを増やさない。数十file未満のslice見積をtasks前に確定する。
 
 - T3実装時の追加照合: bundle::hashのcrate内共有へ変更してpack完了digestを再利用し、payloadの再parse/全file再hashを避ける（T3対象へbundle.rsのvisibilityのみ追加）。またTokio1.54.1実installed source `.../tokio-1.54.1/src/time/clock.rs` のpause/Preventing auto-advance節をrootが直読。spawn_blocking中はclock自動進行が抑止されるため、private gate保持中のready未成立は単回pollで観測する。追加探索2、coding累計unplanned_lookups2。
+
+- T4追加照合: rootがexact installed Tokio1.54.1 `src/signal/unix.rs` Signal/ signal/recvを直読。signal()はruntime/reactor中に登録して失敗を返し、recvは通知を受ける。最初の登録後のOS handlerはprocess寿命へ残り、Signal receiver dropで既定のOS動作は復元しない。plugin一命令のプロセス内だけで登録し、他のCLI命令はそのmoduleを実行しない。追加探索1、coding累計unplanned_lookups3。

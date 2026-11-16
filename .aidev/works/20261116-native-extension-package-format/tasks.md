@@ -25,7 +25,7 @@ T1–T4は公開契約/形式/IO/取消所有の重要taskcheck。各taskの追�
   依存: T1, T2
   AC: AC2, AC3, AC4, AC5, AC6
   点検: 重要taskcheck。root/子NOFOLLOWとidentity・権限・regular・stable/file/総量、宣言外非読取、実CreateOnly衝突・cleanup・private保留でcancel/deadline/commit・effect/settlement/FD解放を確認。既存persistを書き換えず製品env失敗注入無し。
-- [ ] T4: plugin pack/inspect CLIと作者手順・恒久smokeを結線する
+- [x] T4: plugin pack/inspect CLIと作者手順・恒久smokeを結線する
   対象: research A5/A6、architecture plugin driver、新crates/sodactl/src/plugin.rs・tests/plugin.rs、main.rs/Cargo.toml、scripts/smoke_package_format.py（新規）/smoke/.aidev/config.yml、docs/extension-packages.md（新規）とSDK/host手順
   依存: T1, T2, T3
   AC: AC1, AC2, AC4, AC5, AC6, AC7

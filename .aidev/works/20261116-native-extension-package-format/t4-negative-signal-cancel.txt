@@ -1,0 +1,24 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/main.rs (target/debug/build/sodactl/0a524d04e5481b1a/out/sodactl-0a524d04e5481b1a)
+
+running 1 test
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... FAILED
+
+failures:
+
+---- plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning stdout ----
+
+thread 'plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning' (657964) panicked at crates/sodactl/src/plugin.rs:442:13:
+assertion `left == right` failed
+  left: Cancelled
+ right: AlreadyCancelled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`

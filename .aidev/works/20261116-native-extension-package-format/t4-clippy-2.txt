@@ -1,0 +1,34 @@
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error: unused import: `Path`
+ --> crates/sodactl/tests/plugin.rs:6:12
+  |
+6 |     path::{Path, PathBuf},
+  |            ^^^^
+  |
+  = note: `-D unused-imports` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unused_imports)]`
+
+error: this `if` statement can be collapsed
+   --> crates/sodactl/tests/plugin.rs:234:9
+    |
+234 | /         if let Some(child) = self.0.as_mut() {
+235 | |             if child.try_wait().ok().flatten().is_none() {
+236 | |                 let _ = child.kill();
+237 | |                 let _ = child.wait();
+238 | |             }
+239 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+234 ~         if let Some(child) = self.0.as_mut()
+235 ~             && child.try_wait().ok().flatten().is_none() {
+236 |                 let _ = child.kill();
+237 |                 let _ = child.wait();
+238 ~             }
+    |
+
+error: could not compile `sodactl` (test "plugin") due to 2 previous errors

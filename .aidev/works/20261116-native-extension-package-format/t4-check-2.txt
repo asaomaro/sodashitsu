@@ -1,0 +1,21 @@
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+error[E0063]: missing fields `cancel_cause` and `cleanup_os_code` in initializer of `Settlement`
+  --> crates/sodactl/src/plugin.rs:42:5
+   |
+42 |     Settlement {
+   |     ^^^^^^^^^^ missing `cancel_cause` and `cleanup_os_code`
+
+error[E0063]: missing fields `cancel_cause` and `cleanup_os_code` in initializer of `Settlement`
+  --> crates/sodactl/src/plugin.rs:60:21
+   |
+60 |         let state = Settlement {
+   |                     ^^^^^^^^^^ missing `cancel_cause` and `cleanup_os_code`
+
+error[E0063]: missing fields `cancel_cause` and `cleanup_os_code` in initializer of `Settlement`
+   --> crates/sodactl/src/plugin.rs:114:13
+    |
+114 |             Settlement {
+    |             ^^^^^^^^^^ missing `cancel_cause` and `cleanup_os_code`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `sodactl` (bin "sodactl") due to 3 previous errors

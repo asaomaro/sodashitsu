@@ -1,0 +1,22 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: unused import: `Path`
+ --> crates/sodactl/tests/plugin.rs:6:12
+  |
+6 |     path::{Path, PathBuf},
+  |            ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodactl` (test "plugin") generated 1 warning (run `cargo fix --test "plugin" -p sodactl` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.24s
+     Running tests/plugin.rs (target/debug/build/sodactl/a9e485fdd8764b46/out/plugin-a9e485fdd8764b46)
+
+running 5 tests
+test real_local_pack_inspect_json_is_inert_and_needs_no_server_credentials ... ok
+test existing_output_and_nonliteral_leaf_are_explicit_errors_without_overwrite ... ok
+test tamper_symlink_and_unknown_json_are_fixed_diagnostics ... ok
+test invalid_flags_and_unavailable_commands_never_start_file_work ... ok
+test actual_sigint_and_sigterm_return_machine_readable_effect_and_reap ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
