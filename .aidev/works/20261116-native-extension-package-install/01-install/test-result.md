@@ -38,3 +38,19 @@ headerの元bytes保持・strict参照・通常Entry・新bindingは現行機能
 T1 R1の指摘修正ではwith_enabledをResult化しfinishを通す。実際にcanonical EntryをFILE_BYTESちょうどに組み、falseの1byte増加をLimitとして拒否する回帰testを追加。検証を外して旧実装相当の無検査EntryをOkで返す負対照で指定testのFAILEDを確認し、bytes exact復元→再build後4件通過。生出力`t1-negative-enabled-limit.txt`、修正後package.rs SHA256 `44d7bdfdb6c021598eda837bc3bcb0013e221f6180e3987210a7861bc25aa1da`。
 
 修正前に通過したscoped53件に新規境界1件を追加し、T1の検証対象は54 unique。修正はwith_enabledとその呼出テストに限定し、影響するregistration_package4件を再実行した。clippy全target/features、fmt、registration-only/no-default checkも通過。他OS実機/正式性能は未検証。
+
+## T2 開発中の検証
+準備fileのNOFOLLOW/create-only/600・700/8MiB、最大1024entryと独立directory stream、非UTF8/link/FIFOのliteral一覧を実IOで確認。private gatesでforeign target/parent置換、caller drop中の実FDとpool slot、取消後の完了artifact残存を確認する。同Contextのuser/project登録、scope/CAS/final predicate・read無副作用を確認する。準備artifactの残存はpublic登録effect noneと両立する。
+
+初回compileではnix dir feature不足、cancel testではOutcome::CancelledをSettlementと誤認した型エラーを検知し訂正。詳細はdecisions D2。途中のhost commandにstore::edit filterがintegration testにも適用され0件となった出力は成功件数に数えず、filterなしでconfig_edit/config_in_contextを実行する。
+
+4負対照は他build/点検停止中に1箇所ずつ実rebuildし、各指定testのFAILEDを確認した。生出力`t2-negative-*.txt`。全てfinallyでbytes exact復元した。
+
+|保護|対象test|復元SHA256|
+|---|---|---|
+|artifact create-only|artifacts_never_overwrite_existing_files_links_or_special_entries|03438868cb8706e936bebdeb29c4f78e95d2085f5e4885fc153b0f761ce612a2|
+|cleanupのidentity|foreign_target_after_open_is_preserved_and_cleanup_is_incomplete|同上|
+|directory上限|bounded_directory_names_are_complete_independent_and_do_not_follow_entries|同上|
+|同Context final predicate|final_predicate_failure_preserves_registration_and_completed_artifacts|d6400cab861a664dd59403b1ebe6aa27df0f723131768d1f603b9611b70bfd57|
+
+復元後のT2 scopedは41 unique通過（artifact unit4/integration5、既存atomic9/files9、config_in_context4/config_edit8/store edit unit2）。0件filter出力は含めない。all-target/all-feature clippy、fmt、persist no-default checkも通過。独立taskcheck R1は指摘0。親の実server/現在grantや正式OS・性能の検証は含まない。

@@ -330,14 +330,33 @@ fn write(
     expected: &SourceVersion,
     edit: &RegistrationEdit,
 ) -> StoreResult<WriteReport> {
-    write_inner(ctx, location, expected, edit, || {})
+    edit_in(ctx, location, expected, edit, || Ok(()))
+}
+/// Trusted synchronous read inside an already owned persistence worker.
+/// Does not admit another worker or initialize a missing configuration.
+pub fn inspect_in(ctx: &Context, location: &ConfigLocation) -> StoreResult<ConfigSnapshot> {
+    inspect(ctx, location).map(|source| source.snapshot)
+}
+/// Trusted synchronous edit within the caller's operation/writer ownership.
+/// Reuses the same validation, file lease, source CAS and single public commit.
+/// `check` is a read-only final predicate inside commit ownership. It may use
+/// this Context but must not start another commit or a nested operation.
+pub fn edit_in(
+    ctx: &Context,
+    location: &ConfigLocation,
+    expected: &SourceVersion,
+    edit: &RegistrationEdit,
+    check: impl FnOnce() -> sodashitsu_persist::Result<()>,
+) -> StoreResult<WriteReport> {
+    edit.validate(location.scope()).map_err(edit_error)?;
+    write_inner(ctx, location, expected, edit, check)
 }
 fn write_inner(
     ctx: &Context,
     location: &ConfigLocation,
     expected: &SourceVersion,
     edit: &RegistrationEdit,
-    before_final_check: impl FnOnce(),
+    before_final_check: impl FnOnce() -> sodashitsu_persist::Result<()>,
 ) -> StoreResult<WriteReport> {
     let mut dirs = open(ctx, location)?;
     let before = read(ctx, location, &dirs)?;
@@ -384,7 +403,7 @@ fn write_inner(
         CommitMode::CreateOnly
     };
     prepared.commit_with_check(ctx, Some(&lease), mode, || {
-        before_final_check();
+        before_final_check()?;
         match inspect(ctx, location) {
             Ok(source) if source.snapshot.version == expected => Ok(()),
             Err(StoreError::Persistence(error)) => Err(error),
@@ -449,6 +468,7 @@ mod tests {
                     let expected = inspect(ctx, &location).unwrap().snapshot.version;
                     lift(write_inner(ctx, &location, &expected, &add(), || {
                         std::fs::write(&path, b"manual bytes after prepare").unwrap();
+                        Ok(())
                     }))
                 })
                 .unwrap()
@@ -484,6 +504,7 @@ mod tests {
                 lift(write_inner(ctx, &location, &expected, &add(), || {
                     ready.send(()).unwrap();
                     gate.recv().unwrap();
+                    Ok(())
                 }))
             })
             .unwrap();

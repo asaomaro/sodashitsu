@@ -1,0 +1,26 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running tests/config_in_context.rs (target/debug/build/sodashitsu-extension-host/8abe7a615d9981cf/out/config_in_context-8abe7a615d9981cf)
+
+running 1 test
+test final_predicate_failure_preserves_registration_and_completed_artifacts ... FAILED
+
+failures:
+
+---- final_predicate_failure_preserves_registration_and_completed_artifacts stdout ----
+
+thread 'tokio-rt-worker' (781847) panicked at crates/extension-host/tests/config_in_context.rs:74:10:
+called `Result::unwrap_err()` on an `Ok` value: WriteReport { changed: true }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'final_predicate_failure_preserves_registration_and_completed_artifacts' (781846) panicked at crates/extension-host/tests/config_in_context.rs:88:6:
+called `Result::unwrap()` on an `Err` value: Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: Replaced, cleanup_incomplete: false }
+
+
+failures:
+    final_predicate_failure_preserves_registration_and_completed_artifacts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test config_in_context`

@@ -15,7 +15,7 @@ unitでstrict metadata/header/binding/通常登録/未提供検証拒否、priva
   依存: なし
   AC: AC1, AC2, AC5, AC6, AC7
   検証: registration/headerのpure scoped tests、controllerの未提供検証拒否、feature最小compile、重要taskcheck。
-- [ ] T2: pinned準備file/有界directory一覧と同Contextのcurrent登録編集を追加する
+- [x] T2: pinned準備file/有界directory一覧と同Contextのcurrent登録編集を追加する
   対象: research A2/A3、persist/src/file.rsと新artifact.rs、persist実IO tests、host/store/edit.rsと同Context tests
   依存: T1
   AC: AC1, AC4, AC6, AC7

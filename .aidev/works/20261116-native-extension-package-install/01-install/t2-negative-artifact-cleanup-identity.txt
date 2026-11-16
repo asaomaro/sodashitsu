@@ -1,0 +1,52 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+warning: unreachable pattern
+   --> crates/persist/src/artifact.rs:140:25
+    |
+140 |                         _ => return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup)),
+    |                         ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/persist/src/artifact.rs:140:25
+    |
+137 |                         Ok(_) => {}
+    |                         ----- matches some of the same values
+138 |                         Err(error) if error.os_code == Some(2) => return Ok(()),
+139 |                         Err(error) => return Err(error),
+    |                         ---------- matches some of the same values
+140 |                         _ => return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup)),
+    |                         ^ collectively making this unreachable
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `identity` is never read
+   --> crates/persist/src/artifact.rs:127:13
+    |
+123 |         struct Owned<'a, 'op> {
+    |                ----- field in this struct
+...
+127 |             identity: file::Identity,
+    |             ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-persist` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ccabfa52dd2cceee/out/sodashitsu_persist-ccabfa52dd2cceee)
+
+running 1 test
+test artifact::tests::foreign_target_after_open_is_preserved_and_cleanup_is_incomplete ... FAILED
+
+failures:
+
+---- artifact::tests::foreign_target_after_open_is_preserved_and_cleanup_is_incomplete stdout ----
+
+thread 'artifact::tests::foreign_target_after_open_is_preserved_and_cleanup_is_incomplete' (781071) panicked at crates/persist/src/artifact.rs:254:17:
+assertion failed: error.cleanup_incomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    artifact::tests::foreign_target_after_open_is_preserved_and_cleanup_is_incomplete
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`
