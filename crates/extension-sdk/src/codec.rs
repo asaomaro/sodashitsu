@@ -187,6 +187,15 @@ impl Event {
     pub fn value(&self) -> &Value {
         &self.value
     }
+    /// A current value DTO, never a permission grant.
+    pub fn app_call(&self) -> Result<Option<crate::AppCall>> {
+        if self.kind != "app.call" {
+            return Ok(None);
+        }
+        crate::AppCall::from_value(self.value.clone())
+            .map(Some)
+            .map_err(|_| protocol())
+    }
     pub fn into_value(self) -> Value {
         self.value
     }
@@ -445,6 +454,17 @@ pub fn decode(line: &[u8]) -> Result<Message> {
             }
         }
         "display.action" | "display.closed" => display_event(&kind, &map)?,
+        "app.call" => {
+            let mut value = map.clone();
+            value.insert("type".into(), Value::String(kind.clone()));
+            crate::AppCall::from_value(Value::Object(value)).map_err(|error| {
+                Error::new(if error == sodashitsu_apps::Error::Limit {
+                    ErrorKind::ObservationLimit
+                } else {
+                    ErrorKind::Protocol
+                })
+            })?;
+        }
         _ if !identifier(&kind) => return Err(protocol()),
         _ => {}
     }

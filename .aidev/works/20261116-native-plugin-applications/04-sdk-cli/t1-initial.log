@@ -1,0 +1,15 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.09s
+     Running tests/app_events.rs (target/debug/build/sodashitsu-extension-sdk/e6e07e9a987c8e56/out/app_events-e6e07e9a987c8e56)
+
+running 4 tests
+test app_event_exposes_exact_typed_target_and_u64_without_debug_payload ... ok
+test other_current_events_do_not_produce_app_dto ... ok
+test app_event_rejects_missing_unknown_alias_and_invalid_target_ids ... ok
+test app_event_enforces_native_params_and_target_budgets ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

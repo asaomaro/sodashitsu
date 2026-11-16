@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-extension-sdk --test app_events app_event_rejects_missing_unknown_alias_and_invalid_target_ids -- --exact
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/app_events.rs (target/debug/build/sodashitsu-extension-sdk/e6e07e9a987c8e56/out/app_events-e6e07e9a987c8e56)
+
+running 1 test
+test app_event_rejects_missing_unknown_alias_and_invalid_target_ids ... FAILED
+
+failures:
+
+---- app_event_rejects_missing_unknown_alias_and_invalid_target_ids stdout ----
+
+thread 'app_event_rejects_missing_unknown_alias_and_invalid_target_ids' (4161133) panicked at crates/extension-sdk/tests/app_events.rs:11:5:
+invalid app envelope accepted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    app_event_rejects_missing_unknown_alias_and_invalid_target_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test app_events`

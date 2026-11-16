@@ -1876,6 +1876,7 @@ dependencies = [
  "getrandom 0.4.3",
  "nix",
  "serde_json",
+ "sodashitsu-apps",
  "sodashitsu-extension-host",
  "sodashitsu-protocol",
  "tokio",

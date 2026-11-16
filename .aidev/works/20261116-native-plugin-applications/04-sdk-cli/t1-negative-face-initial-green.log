@@ -1,0 +1,19 @@
+$ /home/asaomaro/.cargo/bin/cargo build -p sodashitsu-extension-sdk --example app
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+warning: unused variable: `version`
+   --> crates/extension-sdk/examples/app.rs:164:65
+    |
+164 |                         && f.current.as_ref().is_some_and(|(id, version)| {
+    |                                                                 ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_version`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-sdk` (example "app") generated 1 warning (run `cargo fix --example "app" -p sodashitsu-extension-sdk` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.66s
+$ python3 /tmp/test_soda_app_sdk.py
+test_current_app_sdk_stdio (__main__.AppSdk.test_current_app_sdk_stdio) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.038s
+
+OK

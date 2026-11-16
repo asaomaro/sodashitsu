@@ -1,0 +1,29 @@
+[
+  {
+    "policy": "strict-sdk-event",
+    "path": "crates/extension-sdk/src/codec.rs",
+    "before_sha256": "e2b00e9dc693f9954e7e2c99a297c9b927b28d264fb857de4990d92d9b077e06",
+    "exit": 101,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "e2b00e9dc693f9954e7e2c99a297c9b927b28d264fb857de4990d92d9b077e06"
+  },
+  {
+    "policy": "current-face-version",
+    "path": "crates/extension-sdk/examples/app.rs",
+    "before_sha256": "55086b2f2680cce72be50d957f8be223752eede9ad47f8c45f8600a56e8ce8f2",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "55086b2f2680cce72be50d957f8be223752eede9ad47f8c45f8600a56e8ce8f2"
+  },
+  {
+    "policy": "current-run",
+    "path": "crates/extension-sdk/examples/app.rs",
+    "before_sha256": "55086b2f2680cce72be50d957f8be223752eede9ad47f8c45f8600a56e8ce8f2",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "55086b2f2680cce72be50d957f8be223752eede9ad47f8c45f8600a56e8ce8f2"
+  }
+]

@@ -7,7 +7,7 @@
 Rustはpure appsのAppCallからcurrent target/UUID/params予算を一元consumeし、SDK decoderでapp.callをgeneric unchecked eventのまま通さない。Nodeも同じ値/予算、exact bigint JSON/型を検査。実stdio作者例は共通の公開操作→表示更新→返答処理を持つ。CLIはlocal plugin管理とnetwork semanticを明示dispatchし、現在TLS/session・bounded JSON・raw schema/result_json・generated operation ID保持を確認する。負対照は単一保護/指定FAILED/実rebuild/bytes SHA exact復元、他edit/build/review無し。private fixture/portのみ、元repo/固定参照/実server不変更。親は本子の契約stdioやprivate HTTPを完成全結合の代用にしない。
 
 ## タスク
-- [ ] T1: Rust SDKのstrict AppCall DTOと実app作者例を接続する
+- [x] T1: Rust SDKのstrict AppCall DTOと実app作者例を接続する
   対象: research A7、crates/extension-sdk/src/{codec.rs,lib.rs}、Cargo.toml、examples/new app.rs、tests/new app_events.rs、crates/apps/src/{event,target}.rs
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
