@@ -1,8 +1,8 @@
 schema: 11
 slug: 02-runtime
 parent: 20261116-native-extension-package-install
-current: tasks
-approved: [tasks]
+current: review
+approved: [tasks, coding, test, review]
 mode: autonomous
 profile: full
 humanGates: []

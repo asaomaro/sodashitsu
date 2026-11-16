@@ -20,7 +20,7 @@
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC6, AC7
   検証: 子unit/実IO/CLI・重要taskcheck/cross/fresh review。実server起動は未完了のまま親へ渡す。
-- [ ] T2: 02-runtimeの管理と実検証consumerを子reviewまで完了する
+- [x] T2: 02-runtimeの管理と実検証consumerを子reviewまで完了する
   対象: research A5–A7、architecture「処理フロー」、02-runtime
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7

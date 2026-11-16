@@ -17,3 +17,5 @@
 実装済みの有界process/persist、入力/queue/scope、失効通知の所有、端末Cell圧縮の証跡は各過去workとGit履歴にある。旧形式の互換テスト成功を新しい製品の完了と扱わない。正式性能は未測定。稼働環境と実stateは変更していない。
 
 実装順はVue基盤T6 → 拡張/サービスT7/T8 → CLI/TUI/desktop/media T9/T10 → 残Vue/全体UI T13 → OS/性能/統合T11/T12。基盤が完了しても製品全機能の移植完了とは扱わない。未完了scopeは削減していない。
+
+パッケージ管理consumer補足: 02-runtimeの501103f/1d954e6/8da9f1aでenable/disable/removeと実serverのContext付きverifierを接続。114unique scoped・独立targetの外部package smoke GO・fresh final R1指摘0件でconsumerもreview完了。実Rust/Node/current WS grant結合2件はcompileのみ、親の全21smoke/全Vue58/統合受入を残す。T7の業務service routingは未完了。

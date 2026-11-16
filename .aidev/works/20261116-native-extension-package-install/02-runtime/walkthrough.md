@@ -1,0 +1,7 @@
+# レビューガイド: 管理操作と起動検証consumer
+
+CLIは明示scopeとtyped ManagedIdを検査し、package Store.changeへ渡す。Storeは同じContextで現在snapshotを読み、enableだけpayloadを全検証する。変更保存はConfigEditStoreのlease/CASとcommit内再検証を通り、already-enabledのno-opも独立して再検証する。disableは破損payloadや手動変更を読まずenabledだけfalseにし、removeはbindingが対応する現在登録だけを外す。両方ともartifactを削除しない。
+
+serverは実state directoryを持つChecked resolverをOptionsへ設定する。ControllerのDesired.scope/rootと同じowned Contextでverify_inし、その後に通常Registeredの実行選択へ進む。既存の前後権限/承認/epoch recheckと実ScreenPortsを維持する。crate依存はserver→package→hostでhost→packageを追加しない。
+
+正式114 unique/scoped staticと外部package smokeが子の証拠。実SDK/CLI/server/current WS grantの2結合試験はcompileのみで、親testが実行して初めて全体を受入する。全Vue58/全21smokeも親へ残す。product commitsは501103f、1d954e6、8da9f1a。

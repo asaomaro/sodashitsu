@@ -1,4 +1,35 @@
-# 検証記録（作業中）
+# テスト結果: パッケージ管理と実起動検証consumer
+
+## 正式test R1
+product commit `8da9f1a`で114 unique passed / 0 failed / 0 skipped。生command/outputは`t4-formal.txt`。package全59、Sodactl全34、host registration14/PackageRef4の18、実server resolver単独3件。package/CLI/server all-target/all-feature clippy、server auth-only minimal check、fmtも通過。workspace全体testは実行していない。
+
+## 受け入れ基準ごとの判定（子02の凍結scope）
+- AC3: pass（管理consumer範囲）— 実IO/CLIのenable/disable/remove/更新disabled/破損停止/code-data保持を確認。project画面承認の実結合は親へ残す。
+- AC4: pass（管理consumer範囲）— 同Context CAS、手動binding競合、期限/取消/実commit/cleanupとJSON effectを実worker/CLIで確認。
+- AC5: pass（resolver単独範囲）— 実state/Desired.scope-root由来verify_in、改変/欠落/別state/矛盾scopeの拒否と通常Entryを確認。実起動/再起動/承認/失効の結合受入は親で行う。
+- AC6: pass（子scoped範囲）— current通常登録/既存CLIを保持し、旧reader/初回handoff/compat adapterを追加しない。server全結合とserved Vueは親へ残す。
+- AC7: pass（子scoped範囲）— 重要taskcheck3件とcross、8負対照、scoped static/IO/CLI/unitを記録。外部smoke/fresh finalは後記。
+- AC1/AC2はproducer、AC8と全ACの結合受入は親の責任とする。
+
+## 失敗の証跡
+正式test R1では失敗は発生していない。開発中の型/期待値訂正と負対照は下記節とraw txtへ保存し、正式合否件数に含めない。
+
+## 起動確認（smoke）
+committed外部worktree `8da9f1a`の独立targetで`--package-format`を実行する。子はpackage経路だけ、実server/全Vue/全21smokeは親の統合検証へ残す。raw `t4-external-smoke.txt`と環境記録`t4-external-smoke-env.json`。
+
+結果GO。外部前後clean、main config exact bytes復元済み、SHA256 `169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c`、恒久21項目変更なし。aidevはsmoke記録を親へ集約した。
+
+```text
+native: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+javascript: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+smoke: pass (exit 0)
+```
+
+## 未検証の穴（skip / 環境不足）
+- 親用`extension_packages`の実Rust/Node SDK→CLI→実server/current WS grant→project承認/更新再承認/失効とuser再起動/改変拒否2件はcompileのみ。この子で実行していない。
+- served Vue全58件、恒久全21smokeと家族全体受入は親統合testで実施する。
+- 他OS実機と正式PSS/RSS/CPU/latencyは未検証。署名/OS sandbox/同一UIDの検査後改変封鎖は本work対象外。
+- service routing/残るnative移行全体は未完了。子review完了後も親統合と次のtaskへ継続する。
 
 ## T1 開発中の検証
 typed ManagedIdは現在registrationの共通identifier規則を使い、無効idをIO前に拒否する。enableはbinding/対象/root/file inventory/hashを全検証し、変更保存のcommit内と既にenabledのno-opでも再確認する。disableはbinding不一致やpayload破損でもenabledだけをfalseへ更新でき、removeは現在bindingが対応する登録だけを外してcode/dataを保持する。

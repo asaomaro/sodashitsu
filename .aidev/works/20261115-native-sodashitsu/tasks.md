@@ -89,3 +89,5 @@ T6補足（backend slice当時）: native-workspace-operationsでdomain木編集
 T6 Web操作補足: native-web-workspace-controlsの0bca361でtyped構造client、3c064b7で手動tab/追加/右下分割/名前/順序/個別closeを結線。5efd4e7時点では1pane選択表示、同時配置等は未実装だった。7352932の確認集合照合も加え、171unique/外部17smoke/fresh final R2ゼロで操作UI slice完了。
 
 T6同時表示補足: native-web-multipaneでf20c43d/61d7542/24998fd/b76cc7aと3b82f90/b400c18をlocal commit。64購読・個別model/ACK/input/resize、nested layout/ratio/zoomと生存widget所有を実装。182unique、committed専用target外部17smoke（browser27）、fresh final R2ゼロ。画像・フォーム・display・全設定等はT13に未完了として残る。
+
+T7パッケージ管理consumer補足: 02-runtimeの501103f/1d954e6/8da9f1aでenable/disable/removeと実serverのContext付きverifierを接続。114unique scoped・独立targetの外部package smoke GO・fresh final R1指摘0件でconsumerもreview完了。実Rust/Node/current WS grant結合2件はcompileのみ、親の全21smoke/全Vue58/統合受入を残す。T7の業務service routingは未完了。

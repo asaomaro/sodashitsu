@@ -27,7 +27,7 @@
   依存: T1, T2
   AC: AC4, AC5, AC6, AC7
   検証: state directory/Desired実scope-root由来の検証と正常な通常Entry、改変/欠落/別root/対象不一致の拒否を単独resolver契約で確認。Controller既存前後recheck/承認/epoch/実ScreenPortsを維持。親のRust/Node実server・実画面grant用testをcompileし、実結合実行は親へ残す。重要taskcheck。
-- [ ] T4: consumerのformal test/cross/fresh reviewを記録する
+- [x] T4: consumerのformal test/cross/fresh reviewを記録する
   対象: 本子test-result/review、T1–T3のscoped commandと保存証跡、committed外部package smoke
   依存: T1, T2, T3
   AC: AC3, AC4, AC5, AC6, AC7
