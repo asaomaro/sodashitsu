@@ -1,0 +1,1 @@
+{"browser":"153.0.8010.12","result":{"max":"18446744073709551615","maxType":"bigint","min":"-9223372036854775808","minType":"bigint","floatType":"number","negativeZero":true}}

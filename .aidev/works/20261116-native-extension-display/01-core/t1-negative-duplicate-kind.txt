@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-display --test wire duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected -- --exact
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 1 test
+test duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected ... FAILED
+
+failures:
+
+---- duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected stdout ----
+
+thread 'duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected' (1257866) panicked at crates/display/tests/wire.rs:121:5:
+assertion `left == right` failed
+  left: Limit
+ right: Invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test wire`

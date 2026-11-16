@@ -12,7 +12,7 @@
 T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対象。T6はtest/review工程で消化する自前product差分なしの確認で、個別taskcheckを数えない。cross/fresh finalと修正再reviewは別途実施する。
 
 ## タスク
-- [ ] T1: pure display crateと検査済みwire/identity/limitsを追加する
+- [x] T1: pure display crateと検査済みwire/identity/limitsを追加する
   対象: 親research A1、architecture producer、新crates/display/Cargo.toml・src/lib.rs/types.rs/wire.rs/limits.rs、workspace Cargo.toml/Cargo.lock、新wire単独tests
   依存: なし
   AC: AC1, AC2, AC6, AC7

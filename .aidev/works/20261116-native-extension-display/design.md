@@ -60,6 +60,7 @@ WSへ次の現在view契約を追加する。view登録はidempotentな資源管
 - set/featuresの`renderers`はpane範囲内のcapableな生存subscription数で、frameの存在/描画成功数ではない。sendの`queued:N`だけが現在prepared frameを持つrecipient queueへの受付数を表す。同じpane内の複数面はid/versionで個別に扱う。
 - metadataはwatchで最新へまとめ、`displays_changed`としてvisible集合の有限snapshot（128KiB以内）だけを送る。本文やaction dataを通常stateへ載せない。script宛dataはconnectionごとのqueue最大16件/256KiB（activeを含む）、満杯はそのrecipientを数えない。各envelopeはsubscription/id/versionへ固定し、現在policy/ownerが外れたものを配送しない。
 - metadataとsendを合わせてconnectionごとin-flight一つにする。各messageにUUIDを付け、`display_ack {subscription,message_id}`が一致した後だけ次へ進む。metadataは未送信の最新一つだけを保ち、sendと交互に公平化する。親は検証・metadata反映またはportへのデータ引渡し後にACKし、本文HTTPや作者JSの実行完了を待たない。3秒の未ACKは既存PTYと同じWS1013終了/全view回収とし、無制限なbrowser受信queueを作らない。PTYの既存global ACK/選択/期限は変更しない。
+- send envelopeは現在の`data_json`文字列にcoreの正確なJSON（64KiB以内）を入れる。外側のJSON escaping/metadataもqueue byte budgetへ計上し、送信message自体は256KiB以内。これによりPTY/metadata用の既存JS safe-integer検査を緩めない。frameだけが標準JSON.parseのreviver sourceを使い、安全整数を超える整数lexemeをBigIntへ復元する（floatはNumber）。source未対応ならscript rendererをunsupportedとしてreadyにせず、精度を黙って落とすfallbackは置かない。
 
 HTTPは`/api/v1/displays/{content,action,dismiss,report,operation}`と`/api/v1/display-settings/{read,change,operation}`をPOSTで追加する。既定8KiBを維持し、actionの実data上限8KiBを含むenvelopeだけは16KiBへ限定する。大きいbodyを読む前に実ConnectionGrantを検査する。content/read/operationは副作用を起こさない。画面はsession cookie＋Soda-Connection-Idを使い、拡張へ渡さない。
 

@@ -1,0 +1,26 @@
+[
+  {
+    "protection": "canonical-uuid",
+    "source": "crates/display/src/types.rs",
+    "restored_sha256": "e92b2494e728a472a8a6ed8cba17628e1c1be610e9f618536997cc07c227a5f8",
+    "test": "canonical_non_nil_identity_and_target_cannot_adopt_aliases"
+  },
+  {
+    "protection": "content-bytes",
+    "source": "crates/display/src/types.rs",
+    "restored_sha256": "e92b2494e728a472a8a6ed8cba17628e1c1be610e9f618536997cc07c227a5f8",
+    "test": "utf8_content_budget_is_bytes_and_title_budget_is_scalars"
+  },
+  {
+    "protection": "encoded-bytes",
+    "source": "crates/display/src/types.rs",
+    "restored_sha256": "e92b2494e728a472a8a6ed8cba17628e1c1be610e9f618536997cc07c227a5f8",
+    "test": "send_preserves_null_integer_precision_and_escaped_byte_limits"
+  },
+  {
+    "protection": "duplicate-kind",
+    "source": "crates/display/src/lib.rs",
+    "restored_sha256": "556675edd4333611018bb9ec5a381e6b34a98690c98fd5013c67d1aca6dcf196",
+    "test": "duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected"
+  }
+]

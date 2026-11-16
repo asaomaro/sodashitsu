@@ -1,0 +1,35 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-display --test wire send_preserves_null_integer_precision_and_escaped_byte_limits -- --exact
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+warning: field `maximum` is never read
+   --> crates/display/src/types.rs:258:9
+    |
+256 |     struct Count {
+    |            ----- field in this struct
+257 |         bytes: usize,
+258 |         maximum: usize,
+    |         ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-display` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 1 test
+test send_preserves_null_integer_precision_and_escaped_byte_limits ... FAILED
+
+failures:
+
+---- send_preserves_null_integer_precision_and_escaped_byte_limits stdout ----
+
+thread 'send_preserves_null_integer_precision_and_escaped_byte_limits' (1257658) panicked at crates/display/tests/wire.rs:229:41:
+called `Result::unwrap_err()` on an `Ok` value: Data { bytes: 65538 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    send_preserves_null_integer_precision_and_escaped_byte_limits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test wire`

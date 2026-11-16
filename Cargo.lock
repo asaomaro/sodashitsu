@@ -1804,6 +1804,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-display"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sodashitsu-domain",
+ "sodashitsu-protocol",
+ "uuid",
+]
+
+[[package]]
 name = "sodashitsu-domain"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-display --test wire canonical_non_nil_identity_and_target_cannot_adopt_aliases -- --exact
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 1 test
+test canonical_non_nil_identity_and_target_cannot_adopt_aliases ... FAILED
+
+failures:
+
+---- canonical_non_nil_identity_and_target_cannot_adopt_aliases stdout ----
+
+thread 'canonical_non_nil_identity_and_target_cannot_adopt_aliases' (1257222) panicked at crates/display/tests/wire.rs:31:9:
+assertion `left == right` failed
+  left: Ok(Id(aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa))
+ right: Err(Invalid)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    canonical_non_nil_identity_and_target_cannot_adopt_aliases
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test wire`

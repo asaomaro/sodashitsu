@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-display --test wire utf8_content_budget_is_bytes_and_title_budget_is_scalars -- --exact
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 1 test
+test utf8_content_budget_is_bytes_and_title_budget_is_scalars ... FAILED
+
+failures:
+
+---- utf8_content_budget_is_bytes_and_title_budget_is_scalars stdout ----
+
+thread 'utf8_content_budget_is_bytes_and_title_budget_is_scalars' (1257430) panicked at crates/display/tests/wire.rs:150:48:
+called `Result::unwrap_err()` on an `Ok` value: Content { bytes: 2097153 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    utf8_content_budget_is_bytes_and_title_budget_is_scalars
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test wire`

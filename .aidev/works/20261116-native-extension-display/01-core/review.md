@@ -2,3 +2,6 @@
 
 ## tasks R1
 display_core_tasks_doccheck（別context、子tasksのみ）: CHECK: ok / FINDINGS: 0。CLI report済み。6taskの依存/射程・重要点検とT6のtest/review消化を確認。家族coverage13/13、gap0。
+
+## タスク点検ログ
+- T1 R1 / display_wire_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。private validation/current wire/UUID/UTF8/encoded byte-node-depth/整数/Debugを点検し、14 unique/staticと4負対照のFAILED/exact source SHA復元も確認。
