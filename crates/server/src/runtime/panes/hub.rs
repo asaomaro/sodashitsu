@@ -1,7 +1,7 @@
 #[path = "topology.rs"]
 mod topology;
 use super::{
-    Job, Operation,
+    Job, Operation, Source,
     owner::{self, Handle},
     snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
     valid_path,
@@ -20,10 +20,10 @@ use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, RwLock},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
 struct Slot {
     pane: Pane,
@@ -118,9 +118,8 @@ impl Slot {
     }
 }
 pub(super) struct State {
-    document: Arc<RwLock<Arc<SessionDocument>>>,
+    source: Source,
     files: Arc<StateFiles>,
-    changed: watch::Sender<Arc<SessionDocument>>,
     auth: AuthService,
     clients: Arc<Clients>,
     slots: BTreeMap<Uuid, Slot>,
@@ -141,19 +140,13 @@ impl Drop for Guard {
 }
 impl State {
     pub fn new(
-        document: Arc<RwLock<Arc<SessionDocument>>>,
-        changed: watch::Sender<Arc<SessionDocument>>,
+        source: Source,
         files: Arc<StateFiles>,
         auth: AuthService,
         clients: Arc<Clients>,
     ) -> Result<Self> {
         let mut slots = BTreeMap::new();
-        for workspace in &document
-            .read()
-            .map_err(|_| Error::Internal)?
-            .snapshot()
-            .workspaces
-        {
+        for workspace in &source.current()?.snapshot().workspaces {
             for tab in &workspace.tabs {
                 for pane in &tab.panes {
                     slots.insert(pane.id, Slot::new(pane.clone()));
@@ -161,8 +154,7 @@ impl State {
             }
         }
         Ok(Self {
-            document,
-            changed,
+            source,
             files,
             auth,
             clients: clients.clone(),
@@ -176,10 +168,7 @@ impl State {
         })
     }
     fn current(&self) -> Result<Arc<SessionDocument>> {
-        self.document
-            .read()
-            .map(|document| document.clone())
-            .map_err(|_| Error::Internal)
+        self.source.current()
     }
     async fn publish(
         &self,
@@ -187,9 +176,15 @@ impl State {
         document: SessionDocument,
     ) -> Result<()> {
         let document = Arc::new(document);
-        self.files.save_domain(expected, document.clone()).await?;
-        *self.document.write().map_err(|_| Error::Internal)? = document.clone();
-        self.changed.send_replace(document);
+        self.source.prepare_publish(&expected)?;
+        self.files
+            .save_domain(expected.clone(), document.clone())
+            .await?;
+        if let Err(error) = self.source.publish(&expected, document, &self.clients) {
+            // 保存後のscope公開失敗では、古い権限のまま動作を続けない。
+            self.clients.fault();
+            return Err(error);
+        }
         Ok(())
     }
     async fn launch(&self, pane: &Pane) -> Result<Handle> {

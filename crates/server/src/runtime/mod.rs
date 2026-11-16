@@ -168,7 +168,7 @@ impl Server {
             files.clone(),
             clients.clone(),
             auth.clone(),
-            panes.changed(),
+            panes.source(),
             &access.origin,
         )?;
         let shared = Arc::new(Shared {

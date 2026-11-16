@@ -3,6 +3,9 @@ mod control;
 mod journal;
 mod package;
 mod registration;
+use super::panes::Source;
+#[cfg(test)]
+use super::panes::scope_snapshot as snapshot;
 use super::{
     Error, Result,
     lifecycle::{Clients, Status},
@@ -15,11 +18,9 @@ pub(super) use registration::{
     EditRequest as RegistrationEditRequest, Target as RegistrationTarget,
 };
 use serde_json::{Value, json};
+#[cfg(test)]
 use sodashitsu_domain::SessionDocument;
-use sodashitsu_extension_host::controller::{
-    Controller, Options,
-    model::{Pane, SessionSnapshot, Workspace},
-};
+use sodashitsu_extension_host::controller::{Controller, Options};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -114,36 +115,6 @@ async fn drain(cleanup: &Cleanup) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
-fn snapshot(document: &SessionDocument) -> SessionSnapshot {
-    let mut result = SessionSnapshot::default();
-    for workspace in &document.snapshot().workspaces {
-        result.workspaces.push(Workspace {
-            id: workspace.id.to_string(),
-            cwd: workspace.cwd.clone(),
-            project_dir: None,
-        });
-        for tab in &workspace.tabs {
-            for pane in &tab.panes {
-                result.panes.push(Pane {
-                    id: pane.id.to_string(),
-                    workspace_id: workspace.id.to_string(),
-                    value: json!({"id":pane.id,"workspaceId":workspace.id,"tabId":tab.id,
-                        "label":pane.label,"cwd":pane.cwd,"shell":pane.shell}),
-                });
-            }
-        }
-    }
-    result
-}
-fn publish(
-    controller: &Controller,
-    documents: &mut watch::Receiver<Arc<SessionDocument>>,
-) -> Result<()> {
-    let document = documents.borrow_and_update().clone();
-    controller
-        .publish_snapshot(snapshot(&document))
-        .map_err(|_| Error::Internal)
-}
 fn controller_error(error: ControllerError) -> Error {
     match error {
         ControllerError::Busy
@@ -188,7 +159,7 @@ impl Host {
         files: Arc<StateFiles>,
         clients: Arc<Clients>,
         auth: AuthService,
-        documents: watch::Receiver<Arc<SessionDocument>>,
+        source: Source,
         url: &str,
     ) -> Result<Self> {
         let directory = files.directory().to_owned();
@@ -205,16 +176,16 @@ impl Host {
         options.server_url = Some(url.into());
         let ports = Arc::new(control::ScreenPorts::new(clients.clone())?);
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
-        Self::own(controller, files, clients, auth, documents)
+        Self::own(controller, files, clients, auth, source)
     }
     fn own(
         controller: Controller,
         files: Arc<StateFiles>,
         clients: Arc<Clients>,
         auth: AuthService,
-        mut documents: watch::Receiver<Arc<SessionDocument>>,
+        source: Source,
     ) -> Result<Self> {
-        publish(&controller, &mut documents)?;
+        source.bind_scope(controller.link())?;
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));
         let journal = Arc::new(Journal::default());
@@ -224,7 +195,7 @@ impl Host {
             _files: files,
             journal: journal.clone(),
         }));
-        let join = tokio::spawn(run(guard, auth, documents, receive, startup.clone()));
+        let join = tokio::spawn(run(guard, auth, receive, startup.clone()));
         Ok(Self {
             controller,
             send,
@@ -302,7 +273,6 @@ impl Host {
 async fn run(
     mut guard: Guard,
     auth: AuthService,
-    mut documents: watch::Receiver<Arc<SessionDocument>>,
     mut receive: mpsc::Receiver<Job>,
     startup: Arc<Mutex<Startup>>,
 ) -> Result<()> {
@@ -323,17 +293,11 @@ async fn run(
         }
         tokio::select! { biased;
             _ = status.changed() => {},
-            changed = documents.changed() => {
-                if changed.is_err() || publish(controller, &mut documents).is_err() {
-                    clients.fault(); break;
-                }
-            },
             job = receive.recv() => {
                 let Some(job) = job else { clients.stop(); break; };
                 let operation_id = job.operation.operation_id();
                 let result = if clients.status() != Status::Running { Err(Error::Closed) }
                 else if !auth.verify_session(Some(&job.secret)) || job.operation.check_session(&job.secret).is_err() { Err(Error::Unauthorized) }
-                else if !matches!(&job.operation, Operation::Log(_) | Operation::RegistrationRead(_)) && publish(controller, &mut documents).is_err() { clients.fault(); Err(Error::Internal) }
                 else { match job.operation {
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
@@ -541,7 +505,7 @@ mod tests {
             release: Mutex::new(blocked),
         });
         let controller = Controller::new(options).unwrap();
-        let (_documents, receive) = watch::channel(Arc::new(SessionDocument::empty(0)));
+        let receive = Source::new(Arc::new(SessionDocument::empty(0)));
         let host = Host::own(
             controller,
             files.clone(),
@@ -721,7 +685,7 @@ mod tests {
             release: Mutex::new(blocked),
         });
         let controller = Controller::new(options).unwrap();
-        let (_documents, receiver) = watch::channel(Arc::new(SessionDocument::empty(0)));
+        let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
         let host = Arc::new(
             Host::own(
                 controller,

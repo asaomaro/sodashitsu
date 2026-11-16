@@ -1,0 +1,73 @@
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'build', '--locked', '-p', 'sodashitsu-extension-host', '--features', 'test-support', '--bin', 'soda-extension-fixture']
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.94s
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'test', '--locked', '-p', 'sodashitsu-server', '--features', 'test-support', '--lib', '--test', 'panes', '--test', 'topology', '--test', 'extension_runtime', '--test', 'extension_controls', '--test', 'extension_registrations']
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.03s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/e89e815c2beeedf9/out/sodashitsu_server-e89e815c2beeedf9)
+
+running 48 tests
+test runtime::assets::tests::fixed_build_and_public_asset_whitelist ... ok
+test runtime::extensions::journal::tests::persistence_errors_keep_replaced_unknown_and_cleanup_information ... ok
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test runtime::extensions::journal::tests::queued_intents_are_session_bound_and_duplicate_ids_never_retarget ... ok
+test runtime::extensions::journal::tests::capacity_preserves_in_progress_and_evicts_only_old_terminal_results ... ok
+test runtime::extensions::journal::tests::registration_condition_errors_keep_effect_and_cleanup_information ... ok
+test runtime::extensions::journal::tests::retention_expires_terminal_results_but_never_turns_an_interrupted_start_into_rejection ... ok
+test runtime::extensions::journal::tests::registration_metadata_is_bounded_and_results_are_separate_domains_with_shared_capacity ... ok
+test runtime::extensions::tests::domain_snapshot_preserves_ids_and_native_fields ... ok
+test runtime::lifecycle::tests::login_window_and_fault_remain_bounded_and_sticky ... ok
+test runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive ... ok
+test runtime::panes::render::tests::unchanged_ticks_have_no_sequence_increment_and_resume_never_rewinds_a_run ... ok
+test runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+test runtime::panes::render::tests::observers_share_latest_rows_and_last_unsubscribe_releases_cache_without_pty_activity ... ok
+test runtime::panes::render::tests::observation_budget_failure_closes_only_observers_and_parser_keeps_query_ownership ... ok
+test runtime::extensions::tests::stop_notification_keeps_polled_management_future_until_actual_completion ... ok
+test runtime::storage::tests::cancelled_io_keeps_process_lease_until_worker_settles ... ok
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... ok
+test runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease ... ok
+test runtime::panes::owner::tests::unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends ... ok
+test runtime::tls::tests::public_names_are_canonical_and_default_https_port_is_allowed ... ok
+test runtime::extensions::package::tests::actual_verifier_rejects_tamper_missing_metadata_and_wrong_state_directory ... ok
+test runtime::tests::failed_manager_join_is_consumed_before_another_wait ... ok
+test runtime::ws::tests::json_writer_rejects_expansion_before_retaining_an_oversized_frame ... ok
+test runtime::ws::input_tests::native_input_is_bounded_canonical_base64url_and_opaque_bytes ... ok
+test runtime::extensions::tests::empty_registry_starts_no_children_and_releases_lease_after_shutdown ... ok
+test runtime::extensions::tests::aborted_owner_transfers_lease_until_actual_blocking_io_finishes ... ok
+test runtime::ws::tests::one_unacknowledged_pane_blocks_display_only_and_ready_watches_rotate ... ok
+test runtime::extensions::tests::registration::registered_owner_edits_keep_known_results_and_hide_them_from_other_sessions_and_domains ... ok
+test runtime::extensions::package::tests::actual_verifier_rejects_contradictory_managed_scope_and_preserves_normal_registration ... ok
+test runtime::extensions::package::tests::actual_verifier_selects_only_the_installed_current_user_and_project_root ... ok
+test runtime::transport::tests::shutdown_waits_for_actual_tcp_and_handshake_permits_after_clients_are_drained ... ok
+test runtime::tests::disconnected_http_login_and_shutdown_keep_accepted_save_and_lease ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... ok
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... ok
+test runtime::panes::hub::topology::tests::queued_close_checks_latest_pane_set_before_any_process_cleanup ... ok
+test runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease ... FAILED
+test runtime::panes::hub::topology::tests::failed_add_save_reaps_spawn_without_publishing_candidate ... ok
+test runtime::panes::hub::topology::tests::failed_close_save_does_not_publish_deleted_structure ... ok
+test runtime::panes::hub::topology::tests::accepted_add_and_close_survive_callers_cancelled_while_saving ... ok
+test runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch ... ok
+test runtime::extensions::tests::controls::queued_changes_keep_session_binding_and_a_full_queue_does_not_create_a_record ... ok
+test runtime::extensions::tests::management_queue_is_bounded_and_rechecks_revoked_credentials_at_dequeue ... ok
+test runtime::extensions::tests::registration::full_owner_queue_never_reserves_an_unaccepted_registration_intent ... ok
+test runtime::tests::ws_input_wait_timeout_is_unknown_and_accepted_job_still_settles_once ... ok
+test runtime::extensions::tests::shutdown_deadline_does_not_abandon_late_io_and_auth_lease_cleanup ... ok
+
+failures:
+
+---- runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease stdout ----
+
+thread 'runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease' (1432053) panicked at crates/server/src/runtime/mod.rs:319:14:
+called `Result::unwrap()` on an `Err` value: Persistence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease
+
+test result: FAILED. 47 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.17s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

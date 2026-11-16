@@ -64,7 +64,7 @@ async fn queued_changes_keep_session_binding_and_a_full_queue_does_not_create_a_
         Arc::new(control::ScreenPorts::new(clients.clone()).unwrap()),
     )
     .unwrap();
-    let (_documents, receiver) = watch::channel(Arc::new(SessionDocument::empty(0)));
+    let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
     let host = Arc::new(
         Host::own(
             controller,

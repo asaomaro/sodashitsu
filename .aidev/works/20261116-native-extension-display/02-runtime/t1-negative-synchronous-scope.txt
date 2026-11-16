@@ -1,0 +1,31 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `link`
+  --> crates/server/src/runtime/panes/source.rs:82:13
+   |
+82 |         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
+   |             ^^^^ help: if this is intentional, prefix it with an underscore: `_link`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.64s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/e89e815c2beeedf9/out/sodashitsu_server-e89e815c2beeedf9)
+
+running 1 test
+test runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch ... FAILED
+
+failures:
+
+---- runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch stdout ----
+
+thread 'runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch' (1439229) panicked at crates/server/src/runtime/panes/source.rs:297:9:
+old pane after synchronous publication
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 2.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

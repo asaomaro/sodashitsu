@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/e89e815c2beeedf9/out/sodashitsu_server-e89e815c2beeedf9)
+
+running 1 test
+test runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive ... FAILED
+
+failures:
+
+---- runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive stdout ----
+
+thread 'runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive' (1438542) panicked at crates/server/src/runtime/panes/source.rs:198:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Conflict)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

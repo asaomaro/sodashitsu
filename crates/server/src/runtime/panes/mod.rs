@@ -1,4 +1,8 @@
 mod hub;
+mod source;
+pub(super) use source::Source;
+#[cfg(test)]
+pub(super) use source::scope_snapshot;
 mod owner;
 pub(crate) mod render;
 mod snapshot;
@@ -10,10 +14,7 @@ use super::{
 use crate::auth::{AuthService, Secret};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
-use std::{
-    path::Path,
-    sync::{Arc, RwLock},
-};
+use std::{path::Path, sync::Arc};
 use tokio::{
     sync::{Mutex, mpsc, oneshot, watch},
     task::JoinHandle,
@@ -47,8 +48,7 @@ struct Job {
 }
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
-    document: Arc<RwLock<Arc<SessionDocument>>>,
-    changed: watch::Sender<Arc<SessionDocument>>,
+    source: Source,
     auth: AuthService,
     clients: Arc<Clients>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
@@ -79,34 +79,26 @@ impl Hub {
         clients: Arc<Clients>,
     ) -> Result<Self> {
         preflight(&document)?;
-        let (changed, _) = watch::channel(document.clone());
-        let document = Arc::new(RwLock::new(document));
+        let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
-        let state = hub::State::new(
-            document.clone(),
-            changed.clone(),
-            files,
-            auth.clone(),
-            clients.clone(),
-        )?;
+        let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
         let future = hub::run(state, receive);
         Ok(Self {
             send,
-            document,
-            changed,
+            source,
             auth,
             clients,
             join: Mutex::new(Some(tokio::spawn(future))),
         })
     }
+    pub fn source(&self) -> Source {
+        self.source.clone()
+    }
     pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
-        self.changed.subscribe()
+        self.source.changed()
     }
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
-        self.document
-            .read()
-            .map(|document| document.clone())
-            .map_err(|_| Error::Internal)
+        self.source.current()
     }
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<serde_json::Value> {
         if self.clients.status() != Status::Running {

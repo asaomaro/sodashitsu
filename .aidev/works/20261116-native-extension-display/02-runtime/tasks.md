@@ -14,7 +14,7 @@ run32枠とrate、実ConnectionGrantとWS lease、prepared frame/queue/ACK、bod
 T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtaskcheckする。T7はtest/reviewの確認で自前product差分を生まず、task_checksに加算しない。cross/fresh finalと修正差分の再reviewを省かない。保護の負対照は一箇所ずつ実rebuild/指定FAILED/raw/exact bytes/SHA復元を記録し、その間は他edit/build/点検を止める。
 
 ## タスク
-- [ ] T1: Hubの現在documentと拡張scopeの同期sourceを結線する
+- [x] T1: Hubの現在documentと拡張scopeの同期sourceを結線する
   対象: 親research A2/A3/A4、runtime/panes/{mod.rs,hub.rs}のHub/current/State::publish、新panes/source.rs、runtime/extensions.rs::snapshot/publish/Host::start/own/run、runtime/mod.rsの起動、source/既存Host単独tests
   依存: なし
   AC: AC2, AC5, AC6, AC7

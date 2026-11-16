@@ -1,0 +1,32 @@
+[
+  {
+    "protection": "current-arc",
+    "test": "runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents",
+    "exit": 101,
+    "restored_sha256": "c1458f13dfde451defc78485bbd3e7cabe25e79e70b5876e728d03eedc854fe1"
+  },
+  {
+    "protection": "initial-binding",
+    "test": "runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive",
+    "exit": 101,
+    "restored_sha256": "c1458f13dfde451defc78485bbd3e7cabe25e79e70b5876e728d03eedc854fe1"
+  },
+  {
+    "protection": "unbound-before-save",
+    "test": "runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents",
+    "exit": 101,
+    "restored_sha256": "c1458f13dfde451defc78485bbd3e7cabe25e79e70b5876e728d03eedc854fe1"
+  },
+  {
+    "protection": "synchronous-scope",
+    "test": "runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch",
+    "exit": 101,
+    "restored_sha256": "c1458f13dfde451defc78485bbd3e7cabe25e79e70b5876e728d03eedc854fe1"
+  },
+  {
+    "protection": "stopping-completion",
+    "test": "runtime::tests::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease",
+    "exit": 101,
+    "restored_sha256": "c1458f13dfde451defc78485bbd3e7cabe25e79e70b5876e728d03eedc854fe1"
+  }
+]

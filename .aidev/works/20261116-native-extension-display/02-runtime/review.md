@@ -2,3 +2,6 @@
 
 ## tasks R1
 display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FINDINGS: 0。CLI report済み。7taskの直列依存とproducer/実service/後続rendererの境界、T7のtest/review消化を確認。rootがT2のgrant表記を登録allowと明確化した（実ConnectionGrantはT3/T5/T6の画面側で検査する）。
+
+## タスク点検ログ
+- T1 R1 / display_source_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。現在Source/一度だけbinding/保存後同期scope/期待Arc/lock順・Host旧watch撤去・停止中保存所有/実fixture Busyを独立点検。82 unique/staticと5負対照の指定FAILED/exact SHA復元を確認。
