@@ -93,7 +93,7 @@ impl Harness {
         .unwrap();
         let controller = Controller::with_ports(
             options,
-            Arc::new(control::ScreenPorts::new(clients.clone(), displays.clone()).unwrap()),
+            Arc::new(control::ScreenPorts::new(clients.clone(), displays.clone(), None).unwrap()),
         )
         .unwrap();
         let host = Arc::new(
@@ -102,8 +102,9 @@ impl Harness {
                 files.clone(),
                 clients.clone(),
                 auth.clone(),
-                receiver,
+                receiver.clone(),
                 displays,
+                crate::runtime::apps::Broker::new(receiver, clients.clone(), auth.clone()).unwrap(),
             )
             .unwrap(),
         );

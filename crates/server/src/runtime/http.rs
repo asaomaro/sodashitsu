@@ -1,3 +1,4 @@
+mod apps;
 mod displays;
 mod registrations;
 use super::{Shared, lifecycle::Status, ws};
@@ -638,6 +639,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/api/v1/logout", post(logout))
         .route("/api/v1/session", get(get_session))
         .route("/api/v1/state", get(state))
+        .route("/api/v1/apps/catalog", post(apps::catalog))
         .route("/api/v1/extensions", get(extensions))
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(

@@ -1,0 +1,31 @@
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `Edit`
+  --> crates/server/src/runtime/apps/tests.rs:12:14
+   |
+12 |     AppEdit, Edit, SessionDocument, Snapshot, ViewPlacement, ViewTarget, Workspace,
+   |              ^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0624]: method `publish` is private
+   --> crates/server/src/runtime/apps/tests.rs:169:14
+    |
+169 |               .publish(&expected, document, &self.clients)
+    |                ^^^^^^^ private method
+    |
+   ::: crates/server/src/runtime/panes/source.rs:125:5
+    |
+125 | /     pub(super) fn publish(
+126 | |         &self,
+127 | |         expected: &Arc<SessionDocument>,
+128 | |         document: Arc<SessionDocument>,
+129 | |         clients: &Clients,
+130 | |     ) -> Result<()> {
+    | |___________________- private method defined here
+
+For more information about this error, try `rustc --explain E0624`.
+warning: `sodashitsu-server` (lib test) generated 1 warning
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error; 1 warning emitted

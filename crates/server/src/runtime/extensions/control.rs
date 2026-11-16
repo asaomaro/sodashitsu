@@ -39,18 +39,28 @@ pub(in crate::runtime) struct ScreenPorts {
     clients: Arc<Clients>,
     base: NoServices,
     displays: Arc<Broker>,
+    apps: Option<Arc<crate::runtime::apps::Broker>>,
 }
 impl ScreenPorts {
-    pub fn new(clients: Arc<Clients>, displays: Arc<Broker>) -> Result<Self> {
+    pub fn new(
+        clients: Arc<Clients>,
+        displays: Arc<Broker>,
+        apps: Option<Arc<crate::runtime::apps::Broker>>,
+    ) -> Result<Self> {
         Ok(Self {
             clients,
             displays,
+            apps,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
     }
 }
 impl Ports for ScreenPorts {
     fn features(&self, c: &RunContext) -> std::result::Result<Features, BusinessError> {
+        if let Some(apps) = &self.apps {
+            apps.admitted(c)
+                .map_err(|_| BusinessError::new("unavailable", "app context is unavailable"))?;
+        }
         self.displays.features(&self.base, c)
     }
     fn handle<'a>(
@@ -62,6 +72,9 @@ impl Ports for ScreenPorts {
     }
     fn stopped(&self, c: &RunContext) {
         self.displays.stopped(c);
+        if let Some(apps) = &self.apps {
+            apps.stopped(c);
+        }
     }
     fn owned_panes(&self, c: &RunContext) -> Vec<String> {
         self.displays.owned_panes(c)

@@ -1,4 +1,5 @@
 //! One native owner of current state, authentication and bounded native transport.
+mod apps;
 mod assets;
 mod displays;
 mod extensions;
@@ -92,6 +93,7 @@ struct Shared {
     panes: panes::Hub,
     extensions: extensions::Host,
     displays: Arc<displays::Broker>,
+    apps: Arc<apps::Broker>,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -176,6 +178,7 @@ impl Server {
             preferences,
         )?;
         let displays = extensions.displays();
+        let apps = extensions.apps();
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),
@@ -183,6 +186,7 @@ impl Server {
             panes,
             extensions,
             displays,
+            apps,
             access,
         });
         let guard = ManagerGuard(clients);

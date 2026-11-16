@@ -1,0 +1,58 @@
+[
+  {
+    "policy": "session-revocation",
+    "test": "runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected",
+    "source": "grants.rs",
+    "exact_restored": true,
+    "before_sha256": "2fc7ae9461adeaaa5f1817bd3a835f355e3e1e551415c48b487e358d2adf2c96",
+    "after_sha256": "2fc7ae9461adeaaa5f1817bd3a835f355e3e1e551415c48b487e358d2adf2c96"
+  },
+  {
+    "policy": "same-session-connection",
+    "test": "runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected",
+    "source": "grants.rs",
+    "exact_restored": true,
+    "before_sha256": "2fc7ae9461adeaaa5f1817bd3a835f355e3e1e551415c48b487e358d2adf2c96",
+    "after_sha256": "2fc7ae9461adeaaa5f1817bd3a835f355e3e1e551415c48b487e358d2adf2c96"
+  },
+  {
+    "policy": "explicit-project",
+    "test": "runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback",
+    "source": "catalog.rs",
+    "exact_restored": true,
+    "before_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374",
+    "after_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374"
+  },
+  {
+    "policy": "declared-placement",
+    "test": "runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback",
+    "source": "catalog.rs",
+    "exact_restored": true,
+    "before_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374",
+    "after_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374"
+  },
+  {
+    "policy": "model-generation",
+    "test": "runtime::apps::tests::catalog_rejects_admitted_context_set_changed_after_its_candidate_probe",
+    "source": "catalog.rs",
+    "exact_restored": true,
+    "before_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374",
+    "after_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374"
+  },
+  {
+    "policy": "fixed-source-snapshot",
+    "test": "runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard",
+    "source": "catalog.rs",
+    "exact_restored": true,
+    "before_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374",
+    "after_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374"
+  },
+  {
+    "policy": "encoded-catalog-budget",
+    "test": "runtime::apps::tests::catalog_encoded_budget_counts_escaped_json_without_allocating_an_encoded_copy",
+    "source": "catalog.rs",
+    "exact_restored": true,
+    "before_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374",
+    "after_sha256": "19f7dd5442241679328087ca096e37b84fa80f4c452fb80985031fada3132374"
+  }
+]

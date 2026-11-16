@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard ... FAILED
+
+failures:
+
+---- runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard stdout ----
+
+thread 'runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard' (3777963) panicked at crates/server/src/runtime/apps/tests.rs:677:5:
+assertion `left == right` failed
+  left: Ok(Object {"candidates": Array [Object {"extension_id": String("fixture"), "main": Object {"available": Bool(true), "declaration": Object {"display": String("main"), "mobile_display": Null, "requires_project": Bool(false), "terminal_display": Null, "title": String("Current app")}, "reason": Null}, "scope": String("user"), "selection": Object {"digest": String("e8d1d81f329bea46c97424c9369189fa6d8ff1daa9b6444ef5832d42ca27ba0c"), "extension_key": String("user:fixture"), "run_id": String("0a1c2cae-0c18-4cc9-9390-4758d895eabf")}, "views": Array [Object {"available": Bool(true), "declaration": Object {"assistant": Bool(false), "id": String("details"), "placements": Array [String("right"), String("float")], "requires_project": Bool(false), "targets": Array [String("tab"), String("pane")], "terminal": Null, "title": String("Details")}, "reason": Null}]}], "epoch": String("e9a2e4c3-9f17-41b0-be7d-ba6581783ec2"), "instances": Array [], "source_revision": Number(1), "workspace_id": String("c7b427c2-7d13-4faf-a840-5899c92f2533")})
+ right: Err(Conflict)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 133 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

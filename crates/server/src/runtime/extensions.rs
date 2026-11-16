@@ -72,6 +72,7 @@ struct Startup {
 pub(super) struct Host {
     controller: Controller,
     displays: Arc<Broker>,
+    apps: Arc<crate::runtime::apps::Broker>,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
@@ -181,12 +182,15 @@ impl Host {
         options.server_url = Some(url.into());
         let displays = Broker::new(source.clone(), clients.clone(), options.clock.clone())?;
         displays.start_preferences(files.clone(), preferences)?;
+        let apps =
+            crate::runtime::apps::Broker::new(source.clone(), clients.clone(), auth.clone())?;
         let ports = Arc::new(control::ScreenPorts::new(
             clients.clone(),
             displays.clone(),
+            Some(apps.clone()),
         )?);
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
-        Self::own(controller, files, clients, auth, source, displays)
+        Self::own(controller, files, clients, auth, source, displays, apps)
     }
     fn own(
         controller: Controller,
@@ -195,6 +199,7 @@ impl Host {
         auth: AuthService,
         source: Source,
         displays: Arc<Broker>,
+        apps: Arc<crate::runtime::apps::Broker>,
     ) -> Result<Self> {
         displays.bind(controller.link())?;
         source.bind_scope(controller.link())?;
@@ -211,11 +216,15 @@ impl Host {
         Ok(Self {
             controller,
             displays,
+            apps,
             send,
             startup,
             journal,
             join: tokio::sync::Mutex::new(Some(join)),
         })
+    }
+    pub fn apps(&self) -> Arc<crate::runtime::apps::Broker> {
+        self.apps.clone()
     }
     pub fn displays(&self) -> Arc<Broker> {
         self.displays.clone()
@@ -534,8 +543,9 @@ mod tests {
             files.clone(),
             clients.clone(),
             auth.clone(),
-            receive,
+            receive.clone(),
             displays,
+            crate::runtime::apps::Broker::new(receive, clients.clone(), auth.clone()).unwrap(),
         )
         .unwrap();
         tokio::time::timeout(Duration::from_secs(3), entry)
@@ -718,8 +728,9 @@ mod tests {
                 files.clone(),
                 clients.clone(),
                 auth.clone(),
-                receiver,
+                receiver.clone(),
                 displays,
+                crate::runtime::apps::Broker::new(receiver, clients.clone(), auth.clone()).unwrap(),
             )
             .unwrap(),
         );

@@ -14,7 +14,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I2
   検証: catalog/current宣言選択、strict構成intent/known UUID/期待revision/u53/actual run+digest参照、semantic対象指定/optional instance/名前/params object64KiB、結果raw result_json/input_schema_jsonによるu64保持。全体envelope余白とcount/depth/node予算、unknown/duplicate/nil/旧alias拒否、Debug非漏洩。parse自体をgrantと呼ばない。04のprefix解決と矛盾しない対象型を決める。
-- [ ] T2: actual admitted context/catalog/current bindingとcaller権限を所有する
+- [x] T2: actual admitted context/catalog/current bindingとcaller権限を所有する
   対象: research A2/A3/A4/A5、new server/runtime/apps/{mod,model,catalog,grants}.rs、panes/source.rs::current_with_revision/with_version、lifecycle.rs::ConnectionGrant/AuthService、RunContext::app_declarations/Authority
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC6, AC7

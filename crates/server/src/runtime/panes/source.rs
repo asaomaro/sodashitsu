@@ -14,7 +14,7 @@ use std::sync::{
 };
 use tokio::sync::watch;
 
-const MAX_SOURCE_REVISION: u64 = (1_u64 << 53) - 1;
+const MAX_SOURCE_REVISION: u64 = sodashitsu_apps::limits::SOURCE_REVISION_MAX;
 struct DocumentState {
     document: Arc<SessionDocument>,
     revision: u64,
@@ -113,6 +113,16 @@ impl Source {
             .map_err(|_| Error::Unavailable)?;
         *publisher = Some(link);
         Ok(())
+    }
+    /// Single-owner model fixtures without a Hub. Not a product mutation route.
+    #[cfg(test)]
+    pub(in crate::runtime) fn publish_fixture(
+        &self,
+        expected: &Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+        clients: &Clients,
+    ) -> Result<()> {
+        self.publish(expected, document, clients)
     }
     pub(super) fn prepare_publish(&self, expected: &Arc<SessionDocument>) -> Result<()> {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;

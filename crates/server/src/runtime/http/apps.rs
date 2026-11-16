@@ -1,0 +1,52 @@
+//! App UI reads use the actual websocket connection capability.
+use super::*;
+pub(super) async fn catalog(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (secret, grant) = match displays::grant(&headers, &shared) {
+        Ok(v) => v,
+        Err(e) => return operation_error(e),
+    };
+    let workspace = (|| {
+        if single(&headers, "content-type").and_then(|v| v.split(';').next())
+            != Some("application/json")
+        {
+            return Err(super::super::Error::InvalidInput);
+        }
+        let value = sodashitsu_protocol::json::parse(
+            &body,
+            sodashitsu_protocol::json::Limits {
+                input_bytes: 1024,
+                output_bytes: 1024,
+                max_depth: 2,
+                max_nodes: 4,
+            },
+        )
+        .map_err(|_| super::super::Error::InvalidInput)?;
+        let object = value.as_object().ok_or(super::super::Error::InvalidInput)?;
+        if object.len() != 1 {
+            return Err(super::super::Error::InvalidInput);
+        }
+        sodashitsu_apps::Id::parse(
+            object
+                .get("workspace_id")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(super::super::Error::InvalidInput)?,
+        )
+        .map_err(|_| super::super::Error::InvalidInput)
+    })();
+    let workspace = match workspace {
+        Ok(id) => id,
+        Err(_) => return operation_error(super::super::Error::InvalidInput),
+    };
+    let caller = match shared.apps.caller(secret) {
+        Ok(c) => c,
+        Err(e) => return operation_error(e),
+    };
+    match shared.apps.catalog(&caller, &grant, workspace) {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => operation_error(e),
+    }
+}

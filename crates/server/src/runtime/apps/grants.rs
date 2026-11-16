@@ -1,0 +1,43 @@
+use crate::{
+    auth::{AuthService, Secret},
+    runtime::{
+        Error, Result,
+        lifecycle::{Clients, ConnectionGrant, Status},
+    },
+};
+use std::{fmt, sync::Arc};
+/// Actual authenticated session capability, independent of a websocket screen.
+#[derive(Clone)]
+pub(in crate::runtime) struct CallerGrant {
+    auth: AuthService,
+    clients: Arc<Clients>,
+    secret: Secret,
+}
+impl CallerGrant {
+    pub(super) fn new(auth: AuthService, clients: Arc<Clients>, secret: Secret) -> Result<Self> {
+        let grant = Self {
+            auth,
+            clients,
+            secret,
+        };
+        grant.check()?;
+        Ok(grant)
+    }
+    pub(in crate::runtime) fn check(&self) -> Result<()> {
+        if self.clients.status() != Status::Running || !self.auth.verify_session(Some(&self.secret))
+        {
+            Err(Error::Unauthorized)
+        } else {
+            Ok(())
+        }
+    }
+    pub(super) fn check_connection(&self, grant: &ConnectionGrant) -> Result<()> {
+        self.check()?;
+        grant.check_session(&self.secret)
+    }
+}
+impl fmt::Debug for CallerGrant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CallerGrant([redacted])")
+    }
+}

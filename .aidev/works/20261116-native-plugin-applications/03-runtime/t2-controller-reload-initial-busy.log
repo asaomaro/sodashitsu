@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.22s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 7 tests
+test runtime::apps::tests::catalog_encoded_budget_counts_escaped_json_without_allocating_an_encoded_copy ... ok
+test runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run ... FAILED
+test runtime::apps::tests::caller_capability_is_a_real_session_and_catalog_requires_its_live_connection ... ok
+test runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids ... ok
+test runtime::apps::tests::admitted_catalog_uses_current_private_declarations_and_current_domain_bindings ... ok
+test runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected ... ok
+test runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback ... ok
+
+failures:
+
+---- runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run stdout ----
+
+thread 'runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run' (3741431) panicked at crates/server/src/runtime/apps/tests.rs:338:33:
+called `Result::unwrap()` on an `Err` value: Busy
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 2.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

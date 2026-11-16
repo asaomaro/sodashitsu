@@ -1,0 +1,30 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.87s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 7 tests
+test runtime::apps::tests::catalog_encoded_budget_counts_escaped_json_without_allocating_an_encoded_copy ... ok
+test runtime::apps::tests::caller_capability_is_a_real_session_and_catalog_requires_its_live_connection ... ok
+test runtime::apps::tests::admitted_catalog_uses_current_private_declarations_and_current_domain_bindings ... ok
+test runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected ... ok
+test runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback ... ok
+test runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids ... FAILED
+test runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run ... ok
+
+failures:
+
+---- runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids stdout ----
+
+thread 'runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids' (3738292) panicked at crates/server/src/runtime/apps/tests.rs:574:5:
+assertion `left == right` failed
+  left: 403
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 4.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

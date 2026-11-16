@@ -10,3 +10,9 @@
 - 対象: semantic Selectorはkind(workspace/tab/pane)/canonical UUID prefix(4..36)/required nullable instance_id。full nil/uppercase/不正ハイフンを拒否し、曖昧さと現在scope解決はT2以降。Callerがowner key/runをcall targetへ注入しない。
 - 値: CallRequestはcall UUID/Selector/公開名/64KiB params、外側70KiB/depth9/nodes4128。構成16KiB/depth8/nodes512。JsonText/PublicOperationはauthor resultとinput schemaをJSON文字列として保持し、外側JSONのNumberに変えずu64を保つ。JSONschemaを実行/評価しない。progress/effectの実意味はT3 journalが定義する。
 - 検証: 9新unit＋2新compilefail、既存込み35unique pass。6single-policy negativesで指定FAILED/実rebuild/exact SHA復元→再35pass、clippy全target -Dwarnings/workspacealltarget/fmt成功。追加探索0。
+
+## D3: T2は実admitted宣言・現在domainと実session/connectionからcatalogを作る
+- 背景: 登録候補やcaller指定keyをactive runへ合成せず、current Sourceと実Authorityを一貫して読む必要がある。
+- 決定: 最大32のimmutable RunContextとchecked generationをApp Brokerが所有する。candidate probe後にRegistry→Source(expected Arc/revision)→Model(generation)を共通guardで再照合し、現在main/view bindingだけを投影する。requires_project/targets/placement不適合や宣言/実run欠落はinactiveを返し、UUIDを再生成しない。encoded catalog512KiBは実JSON出力byteを数えてbusy、切り詰めない。CallerGrantはactual AuthService/Secret/Clients、catalogは同sessionのactual ConnectionGrantも要求する。
+- 理由 / 代替案: 生存候補の一覧と保存snapshotを独立に合成する方式では更新競合を検出できない。runtimeはopaque admitted keyをconsumeするだけ。実keyの上限確認のみresearch A3外のtrust::instance_keyまで1回追加探索し、現在生成keyが2KiB契約内と確認した。key生成式をBrokerへ再実装しない。
+- 影響: production ScreenPorts/Host/Sharedと仕様どおりPOST /api/v1/apps/catalogへ最小結線。T7で残りのstrict HTTPを完成する。pure/model fixtureのtest-only Source.publish_fixtureはHub無しsingle-owner fixture専用で、本体mutation経路ではない。HTTP検証はactual native Server/admitted Controller/AuthService/ClientLeaseを使い、SDK/実browser WSの全結合は親へ残す。初期Scope Serialize/fixture visibility/query期待400→既存403/reload Busy/admitted宣言更新待ちの失敗rawを残し修正。134unique server lib pass（新10含む）、7保護の指定FAILEDとexact SHA復元、clippy -Dwarnings/workspace all-target/fmt pass。app methods/eventsはT5/T6の実提供まで広告しない。

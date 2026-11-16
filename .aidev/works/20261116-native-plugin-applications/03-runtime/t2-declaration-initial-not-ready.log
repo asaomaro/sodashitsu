@@ -1,0 +1,31 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.40s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 8 tests
+test runtime::apps::tests::catalog_encoded_budget_counts_escaped_json_without_allocating_an_encoded_copy ... ok
+test runtime::apps::tests::caller_capability_is_a_real_session_and_catalog_requires_its_live_connection ... ok
+test runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected ... ok
+test runtime::apps::tests::admitted_catalog_uses_current_private_declarations_and_current_domain_bindings ... ok
+test runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback ... ok
+test runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids ... ok
+test runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run ... ok
+test runtime::apps::tests::removed_declaration_and_disabled_run_leave_the_saved_binding_inactive ... FAILED
+
+failures:
+
+---- runtime::apps::tests::removed_declaration_and_disabled_run_leave_the_saved_binding_inactive stdout ----
+
+thread 'runtime::apps::tests::removed_declaration_and_disabled_run_leave_the_saved_binding_inactive' (3745708) panicked at crates/server/src/runtime/apps/tests.rs:624:5:
+assertion `left == right` failed
+  left: String("not_running_or_out_of_scope")
+ right: "declaration_missing"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::tests::removed_declaration_and_disabled_run_leave_the_saved_binding_inactive
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 4.08s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -113,7 +113,7 @@ impl Fixture {
         let broker = Broker::new(source.clone(), clients.clone(), clock.clone()).unwrap();
         let (send, mut receive) = tokio::sync::mpsc::channel(2);
         let ports = Arc::new(Capture {
-            ports: ScreenPorts::new(clients.clone(), broker.clone()).unwrap(),
+            ports: ScreenPorts::new(clients.clone(), broker.clone(), None).unwrap(),
             contexts: send,
         });
         assert!(!ports.is_screen("screen"));

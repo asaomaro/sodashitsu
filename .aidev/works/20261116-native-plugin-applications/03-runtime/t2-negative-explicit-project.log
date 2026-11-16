@@ -1,0 +1,40 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `project`
+  --> crates/server/src/runtime/apps/catalog.rs:26:49
+   |
+26 | pub(super) fn main_reason(context: &RunContext, project: bool) -> Option<&'static str> {
+   |                                                 ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_project`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `main`
+  --> crates/server/src/runtime/apps/catalog.rs:27:14
+   |
+27 |     let Some(main) = context.app_declarations().main_view() else {
+   |              ^^^^ help: if this is intentional, prefix it with an underscore: `_main`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/852a28186132c8e6/out/sodashitsu_server-852a28186132c8e6)
+
+running 1 test
+test runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback ... FAILED
+
+failures:
+
+---- runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback stdout ----
+
+thread 'runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback' (3776594) panicked at crates/server/src/runtime/apps/tests.rs:339:5:
+assertion `left == right` failed
+  left: Null
+ right: "project_required"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 133 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
