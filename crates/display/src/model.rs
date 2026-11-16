@@ -1,0 +1,565 @@
+use crate::{Close, Content, Error, Format, Id, Kind, Name, Result, Set, Target, Title, limits};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+// UTCメタデータはJavaScriptでも正確に表現できる範囲に限定する。
+const MAX_WALL_MS: u64 = 253_402_300_799_999;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Now {
+    mono_ms: u64,
+    wall_ms: u64,
+}
+
+impl Now {
+    pub fn new(mono_ms: u64, wall_ms: u64) -> Result<Self> {
+        if wall_ms > MAX_WALL_MS {
+            return Err(Error::Limit);
+        }
+        Ok(Self { mono_ms, wall_ms })
+    }
+    pub fn monotonic_ms(self) -> u64 {
+        self.mono_ms
+    }
+    pub fn wall_ms(self) -> u64 {
+        self.wall_ms
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    User,
+    Project,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OwnerInfo {
+    run_id: Id,
+    extension_id: String,
+    scope: Scope,
+}
+impl OwnerInfo {
+    pub fn id(&self) -> Id {
+        self.run_id
+    }
+    pub fn extension_id(&self) -> &str {
+        &self.extension_id
+    }
+    pub fn scope(&self) -> Scope {
+        self.scope
+    }
+}
+/// 信頼する接続側が、承認済みrun・表示名・scope・登録時の許可を渡す。
+/// 拡張から受け取るwireの項目ではない。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owner {
+    info: OwnerInfo,
+    script_html: bool,
+}
+impl Owner {
+    pub fn new(id: Id, extension_id: &str, scope: Scope, script_html: bool) -> Result<Self> {
+        if extension_id.is_empty()
+            || extension_id.len() > 64
+            || extension_id.chars().any(char::is_control)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            info: OwnerInfo {
+                run_id: id,
+                extension_id: extension_id.into(),
+                scope,
+            },
+            script_html,
+        })
+    }
+    pub fn id(&self) -> Id {
+        self.info.id()
+    }
+    pub fn info(&self) -> &OwnerInfo {
+        &self.info
+    }
+    pub fn script_html(&self) -> bool {
+        self.script_html
+    }
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Metadata {
+    #[serde(flatten)]
+    target: Target,
+    name: Name,
+    owner: OwnerInfo,
+    kind: Kind,
+    format: Format,
+    title: Option<Title>,
+    size: u16,
+    collapsed: bool,
+    expires_at_ms: Option<u64>,
+}
+impl Metadata {
+    pub fn target(&self) -> Target {
+        self.target
+    }
+    pub fn name(&self) -> &Name {
+        &self.name
+    }
+    pub fn owner(&self) -> &OwnerInfo {
+        &self.owner
+    }
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+    pub fn format(&self) -> Format {
+        self.format
+    }
+    pub fn title(&self) -> Option<&Title> {
+        self.title.as_ref()
+    }
+    pub fn size(&self) -> u16 {
+        self.size
+    }
+    pub fn collapsed(&self) -> bool {
+        self.collapsed
+    }
+    pub fn expires_at_ms(&self) -> Option<u64> {
+        self.expires_at_ms
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    metadata: Metadata,
+    content: Content,
+}
+impl Snapshot {
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+    pub fn content(&self) -> &Content {
+        &self.content
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClosedReason {
+    Closed,
+    Dismissed,
+    Ttl,
+    PaneClosed,
+    OutOfScope,
+    RunStopped,
+    ScriptDisabled,
+    RenderFailed,
+    Navigated,
+    Unresponsive,
+    FocusSteal,
+}
+#[derive(Clone, Debug)]
+pub struct Closed {
+    metadata: Metadata,
+    reason: ClosedReason,
+    at_ms: u64,
+}
+impl Closed {
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+    pub fn reason(&self) -> ClosedReason {
+        self.reason
+    }
+    pub fn at_ms(&self) -> u64 {
+        self.at_ms
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usage {
+    pub owners: usize,
+    pub displays: usize,
+    pub bytes: usize,
+}
+struct Entry {
+    snapshot: Snapshot,
+    deadline: Option<u64>,
+}
+impl Entry {
+    fn live(&self, now: Now) -> bool {
+        self.deadline.is_none_or(|at| now.mono_ms < at)
+    }
+}
+/// 読み手が保持するsnapshotとは独立して、現在の状態の容量を制限する。
+/// 製品側ではsnapshot/IOの同時保持数も別途制限する。
+pub struct Model {
+    epoch: Id,
+    owners: BTreeMap<Id, Owner>,
+    entries: BTreeMap<Id, Entry>,
+    script_html: bool,
+    last_mono: u64,
+}
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DisplayModel")
+            .field("usage", &self.usage())
+            .field("script_html", &self.script_html)
+            .finish()
+    }
+}
+impl Model {
+    pub fn new(epoch: Id) -> Self {
+        Self {
+            epoch,
+            owners: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            script_html: false,
+            last_mono: 0,
+        }
+    }
+    pub fn epoch(&self) -> Id {
+        self.epoch
+    }
+    pub fn script_enabled(&self) -> bool {
+        self.script_html
+    }
+    pub fn usage(&self) -> Usage {
+        Usage {
+            owners: self.owners.len(),
+            displays: self.entries.len(),
+            bytes: self
+                .entries
+                .values()
+                .map(|e| e.snapshot.content.bytes())
+                .sum(),
+        }
+    }
+    pub fn register_owner(&mut self, owner: Owner) -> Result<bool> {
+        if let Some(current) = self.owners.get(&owner.id()) {
+            return if current == &owner {
+                Ok(false)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        if self.owners.len() >= limits::OWNER_SLOTS {
+            return Err(Error::Limit);
+        }
+        self.owners.insert(owner.id(), owner);
+        Ok(true)
+    }
+    pub fn owner(&self, id: Id) -> Option<&Owner> {
+        self.owners.get(&id)
+    }
+    fn time(&self, now: Now) -> Result<()> {
+        if now.mono_ms < self.last_mono {
+            Err(Error::Invalid)
+        } else {
+            Ok(())
+        }
+    }
+    pub fn set(&mut self, owner: Id, input: Set, now: Now) -> Result<Metadata> {
+        self.set_using(owner, input, now, &mut Id::new)
+    }
+    fn set_using(
+        &mut self,
+        owner: Id,
+        input: Set,
+        now: Now,
+        generate: &mut impl FnMut() -> Result<Id>,
+    ) -> Result<Metadata> {
+        self.time(now)?;
+        let identity = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        if input.format == Format::ScriptHtml {
+            if !identity.script_html {
+                return Err(Error::Unsupported);
+            }
+            if !self.script_html {
+                return Err(Error::ScriptDisabled);
+            }
+        }
+        let old = self
+            .entries
+            .iter()
+            .find(|(_, e)| {
+                e.snapshot.metadata.target.pane() == input.pane
+                    && e.snapshot.metadata.name == input.name
+            })
+            .map(|(id, e)| (*id, e));
+        if old.is_some_and(|(_, e)| e.snapshot.metadata.owner.id() != owner) {
+            return Err(Error::Conflict);
+        }
+        let excluded = old.map(|(id, _)| id);
+        let remaining = self.entries.iter().filter(|(id, _)| Some(**id) != excluded);
+        let mut total = 0usize;
+        let mut bytes = 0usize;
+        let mut owned = 0usize;
+        let mut owned_bytes = 0usize;
+        let mut same_kind = 0usize;
+        for (_, entry) in remaining {
+            let meta = &entry.snapshot.metadata;
+            let size = entry.snapshot.content.bytes();
+            total += 1;
+            bytes += size;
+            if meta.owner.id() == owner {
+                owned += 1;
+                owned_bytes += size;
+            }
+            if meta.target.pane() == input.pane && meta.kind == input.kind {
+                same_kind += 1;
+            }
+        }
+        let kind_max = match input.kind {
+            Kind::Panel => limits::PANELS_PER_PANE,
+            Kind::Band => limits::BANDS_PER_PANE,
+        };
+        if total >= limits::TOTAL
+            || owned >= limits::OWNER_DISPLAYS
+            || same_kind >= kind_max
+            || bytes
+                .checked_add(input.content.bytes())
+                .is_none_or(|v| v > limits::SERVER_BYTES)
+            || owned_bytes
+                .checked_add(input.content.bytes())
+                .is_none_or(|v| v > limits::OWNER_BYTES)
+        {
+            return Err(Error::Limit);
+        }
+        let deadline = input
+            .ttl_ms
+            .map(|ttl| now.mono_ms.checked_add(ttl).ok_or(Error::Limit))
+            .transpose()?;
+        let expires_at_ms = input
+            .ttl_ms
+            .map(|ttl| {
+                now.wall_ms
+                    .checked_add(ttl)
+                    .filter(|v| *v <= MAX_WALL_MS)
+                    .ok_or(Error::Limit)
+            })
+            .transpose()?;
+        let version = generate()?;
+        let id = if let Some((id, old)) = old {
+            if version == old.snapshot.metadata.target.version() || version == id {
+                return Err(Error::Entropy);
+            }
+            id
+        } else {
+            let id = generate()?;
+            if self.entries.contains_key(&id) || id == version {
+                return Err(Error::Entropy);
+            }
+            id
+        };
+        let metadata = Metadata {
+            target: Target::new(input.pane, id, version),
+            name: input.name,
+            owner: identity.info.clone(),
+            kind: input.kind,
+            format: input.format,
+            title: input.title,
+            size: input.size,
+            collapsed: input.collapsed,
+            expires_at_ms,
+        };
+        let entry = Entry {
+            snapshot: Snapshot {
+                metadata: metadata.clone(),
+                content: input.content,
+            },
+            deadline,
+        };
+        self.entries.insert(id, entry);
+        self.last_mono = now.mono_ms;
+        Ok(metadata)
+    }
+    pub fn list(&self, owner: Id, pane: Id, now: Now) -> Result<Vec<Metadata>> {
+        self.time(now)?;
+        if !self.owners.contains_key(&owner) {
+            return Err(Error::NotFound);
+        }
+        let mut list: Vec<_> = self
+            .entries
+            .values()
+            .filter(|e| {
+                e.snapshot.metadata.owner.id() == owner
+                    && e.snapshot.metadata.target.pane() == pane
+                    && e.live(now)
+            })
+            .map(|e| e.snapshot.metadata.clone())
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(list)
+    }
+    /// 画面側で現在のgrant・scope・購読・読み手の予算を検査してから使う。
+    pub fn observe(&self, target: Target, now: Now) -> Result<Snapshot> {
+        self.time(now)?;
+        let entry = self
+            .entries
+            .get(&target.id())
+            .filter(|e| e.snapshot.metadata.target == target && e.live(now))
+            .ok_or(Error::NotFound)?;
+        if entry.snapshot.metadata.format == Format::ScriptHtml && !self.script_html {
+            return Err(Error::ScriptDisabled);
+        }
+        Ok(entry.snapshot.clone())
+    }
+    fn remove(&mut self, id: Id, reason: ClosedReason, now: Now) -> Closed {
+        let entry = self.entries.remove(&id).expect("selected current entry");
+        Closed {
+            metadata: entry.snapshot.metadata,
+            reason,
+            at_ms: now.wall_ms,
+        }
+    }
+    fn remove_where(
+        &mut self,
+        now: Now,
+        reason: ClosedReason,
+        select: impl Fn(&Entry) -> bool,
+    ) -> Result<Vec<Closed>> {
+        self.time(now)?;
+        let ids: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| select(e))
+            .map(|(id, _)| *id)
+            .collect();
+        let closed = ids
+            .into_iter()
+            .map(|id| self.remove(id, reason, now))
+            .collect();
+        self.last_mono = now.mono_ms;
+        Ok(closed)
+    }
+    pub fn close(&mut self, owner: Id, input: Close, now: Now) -> Result<Vec<Closed>> {
+        self.time(now)?;
+        if !self.owners.contains_key(&owner) {
+            return Err(Error::NotFound);
+        }
+        let (pane, name) = match input {
+            Close::Named { pane, name } => (pane, Some(name)),
+            Close::All { pane } => (pane, None),
+        };
+        self.remove_where(now, ClosedReason::Closed, |e| {
+            e.snapshot.metadata.owner.id() == owner
+                && e.snapshot.metadata.target.pane() == pane
+                && name
+                    .as_ref()
+                    .is_none_or(|name| name == &e.snapshot.metadata.name)
+        })
+    }
+    pub fn dismiss(&mut self, target: Target, reason: ClosedReason, now: Now) -> Result<Closed> {
+        self.time(now)?;
+        self.observe(target, now)?;
+        let closed = self.remove(target.id(), reason, now);
+        self.last_mono = now.mono_ms;
+        Ok(closed)
+    }
+    pub fn expire(&mut self, now: Now) -> Result<Vec<Closed>> {
+        self.remove_where(now, ClosedReason::Ttl, |e| !e.live(now))
+    }
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.entries.values().filter_map(|e| e.deadline).min()
+    }
+    pub fn close_owner(&mut self, owner: Id, now: Now) -> Result<Vec<Closed>> {
+        let closed = self.remove_where(now, ClosedReason::RunStopped, |e| {
+            e.snapshot.metadata.owner.id() == owner
+        })?;
+        self.owners.remove(&owner);
+        Ok(closed)
+    }
+    pub fn close_owner_pane(&mut self, owner: Id, pane: Id, now: Now) -> Result<Vec<Closed>> {
+        self.remove_where(now, ClosedReason::OutOfScope, |e| {
+            e.snapshot.metadata.owner.id() == owner && e.snapshot.metadata.target.pane() == pane
+        })
+    }
+    pub fn close_missing_panes(&mut self, panes: &BTreeSet<Id>, now: Now) -> Result<Vec<Closed>> {
+        self.remove_where(now, ClosedReason::PaneClosed, |e| {
+            !panes.contains(&e.snapshot.metadata.target.pane())
+        })
+    }
+    pub fn set_script_policy(&mut self, enabled: bool, now: Now) -> Result<Vec<Closed>> {
+        self.time(now)?;
+        let closed = if enabled {
+            Vec::new()
+        } else {
+            self.remove_where(now, ClosedReason::ScriptDisabled, |e| {
+                e.snapshot.metadata.format == Format::ScriptHtml
+            })?
+        };
+        self.script_html = enabled;
+        self.last_mono = now.mono_ms;
+        Ok(closed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Command;
+    use serde_json::json;
+
+    fn set(pane: Id) -> Set {
+        let Command::Set(value) = Command::from_value(
+            "display.set",
+            Some(&json!({
+                "paneId":pane,"name":"x","kind":"panel","format":"text","content":"kept"
+            })),
+        )
+        .unwrap() else {
+            unreachable!()
+        };
+        value
+    }
+    #[test]
+    fn entropy_failure_and_current_id_collisions_are_non_destructive() {
+        let mut model = Model::new(Id::new().unwrap());
+        let run = Id::new().unwrap();
+        model
+            .register_owner(Owner::new(run, "test", Scope::User, false).unwrap())
+            .unwrap();
+        let pane = Id::new().unwrap();
+        let now = Now::new(0, 0).unwrap();
+        assert_eq!(
+            model
+                .set_using(run, set(pane), now, &mut || Err(Error::Entropy))
+                .unwrap_err(),
+            Error::Entropy
+        );
+        let same = Id::new().unwrap();
+        assert_eq!(
+            model
+                .set_using(run, set(pane), now, &mut || Ok(same))
+                .unwrap_err(),
+            Error::Entropy
+        );
+        assert_eq!(model.usage().displays, 0);
+        let first = model.set(run, set(pane), now).unwrap();
+        for collision in [first.target().version(), first.target().id()] {
+            assert_eq!(
+                model
+                    .set_using(run, set(pane), now, &mut || Ok(collision))
+                    .unwrap_err(),
+                Error::Entropy
+            );
+        }
+        let mut calls = 0;
+        assert_eq!(
+            model
+                .set_using(run, set(Id::new().unwrap()), now, &mut || {
+                    calls += 1;
+                    if calls == 1 {
+                        Id::new()
+                    } else {
+                        Ok(first.target().id())
+                    }
+                })
+                .unwrap_err(),
+            Error::Entropy
+        );
+        assert_eq!(calls, 2);
+        assert_eq!(model.usage().displays, 1);
+        assert_eq!(
+            model
+                .observe(first.target(), now)
+                .unwrap()
+                .content()
+                .as_str(),
+            "kept"
+        );
+    }
+}

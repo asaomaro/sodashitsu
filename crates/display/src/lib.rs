@@ -1,7 +1,11 @@
 //! Bounded current display values. This crate performs no process or file IO.
 pub mod limits;
+mod model;
 mod types;
 mod wire;
+pub use model::{
+    Closed, ClosedReason, Metadata, Model, Now, Owner, OwnerInfo, Scope, Snapshot, Usage,
+};
 pub use types::{Action, ActionName, Content, Data, Format, Id, Kind, Name, Target, Title};
 pub use wire::{Close, Command, Send, Set};
 
@@ -11,6 +15,9 @@ pub enum Error {
     Limit,
     Unsupported,
     Entropy,
+    NotFound,
+    Conflict,
+    ScriptDisabled,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -19,6 +26,9 @@ impl std::fmt::Display for Error {
             Self::Limit => "display budget exceeded",
             Self::Unsupported => "unsupported display operation",
             Self::Entropy => "display identity generation failed",
+            Self::NotFound => "display target not found",
+            Self::Conflict => "display target conflicts with current state",
+            Self::ScriptDisabled => "script display is disabled",
         })
     }
 }

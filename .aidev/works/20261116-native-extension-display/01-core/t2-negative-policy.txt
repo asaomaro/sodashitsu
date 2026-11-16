@@ -1,0 +1,22 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running tests/model.rs (target/debug/build/sodashitsu-display/dd4692aa31a57fff/out/model-dd4692aa31a57fff)
+
+running 1 test
+test script_requires_both_permissions_and_policy_off_reclaims_only_scripts ... FAILED
+
+failures:
+
+---- script_requires_both_permissions_and_policy_off_reclaims_only_scripts stdout ----
+
+thread 'script_requires_both_permissions_and_policy_off_reclaims_only_scripts' (1307386) panicked at crates/display/tests/model.rs:369:10:
+called `Result::unwrap_err()` on an `Ok` value: Metadata { target: Target { pane_id: Id(a39f6868-fd4d-4022-9ea6-32afd4ba342d), id: Id(13c36947-c96a-478b-b796-c383abe78704), version: Id(26aa9e75-bc11-4a95-880a-f0f5d6114948) }, name: Name("script"), owner: OwnerInfo { run_id: Id(d05a78d1-3667-4cd4-b2d2-1b8ffac46094), extension_id: "extension", scope: User }, kind: Panel, format: ScriptHtml, title: None, size: 320, collapsed: false, expires_at_ms: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    script_requires_both_permissions_and_policy_off_reclaims_only_scripts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test model`

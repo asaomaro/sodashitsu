@@ -27,3 +27,10 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out;
 
 ## consumerへの引継ぎ
 Dataのnative integerとVue safe-integerの境界で追加一次照合1回（decisions D2）。data_json envelopeとframeの標準reviver sourceを仕様へ具体化した。Chromium153のabout:blank小試作は`t1-browser-json-probe.cjs/txt`。これは技術的接点の確認で、上記14件や製品browser受入へ加算しない。Node SDKのNode専用codecをbrowserへそのままimportしない。他OS/正式資源測定/実serviceは未検証。
+
+## T2 開発中の検証
+owner・pane・面ID/version・現在本文のModelを追加した。新規ID/更新version、異なるownerの同名拒否、global64/32MiB・owner32枠/16面/8MiB・pane panel4/band2、monotonic TTLとUTC表示時刻、scope/pane/run/policy回収、entropy/overflow失敗の非破壊性を検証した。Model11＋entropy単独1を追加し、T1と合わせ26 unique passed / 0 failed / 0 skipped。`t2-positive.txt`に全test/clippy全target -D warnings/root fmt -- --checkの生出力。
+
+Arc snapshotの旧本文は現在容量から外れるが、既に渡した読み手から取り戻す保証ではない。後続Brokerでは実読み手permitを別途制限する。TTL経過時はlist/observeが即非表示にし、expireで現在保持分と通知を回収する。後続Brokerは最短deadlineでsweepを所有する。run枠は最後の面のcloseでは外さず、run停止だけで回収する。T3のrateはまだ追加していない。
+
+所有者照合・owner byte上限・TTL境界・script policyの4保護を一箇所ずつ外し、実rebuildして対応testがFAILED/exit101になることを確認した。各回exact bytes/SHA256復元後にpositive全26と静的検査を実施。生の失敗出力は`t2-negative-owner.txt`・`t2-negative-quota.txt`・`t2-negative-ttl.txt`・`t2-negative-policy.txt`、復元SHAと指定testは`t2-negative-restoration.json`。server/画面の結合や正式資源測定の代わりにはしない。

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/model.rs (target/debug/build/sodashitsu-display/dd4692aa31a57fff/out/model-dd4692aa31a57fff)
+
+running 1 test
+test ownership_conflicts_and_close_are_scoped_without_mutation_on_failure ... FAILED
+
+failures:
+
+---- ownership_conflicts_and_close_are_scoped_without_mutation_on_failure stdout ----
+
+thread 'ownership_conflicts_and_close_are_scoped_without_mutation_on_failure' (1306679) panicked at crates/display/tests/model.rs:91:14:
+called `Result::unwrap_err()` on an `Ok` value: Metadata { target: Target { pane_id: Id(77b0acb8-968c-484e-b8a3-be18823bdd77), id: Id(40a4fd26-fbef-4130-8744-c521821029fb), version: Id(e6544808-bf2a-43ff-a03f-e7c4ea8ecf0a) }, name: Name("x"), owner: OwnerInfo { run_id: Id(4443d18e-99f4-43de-a874-5f90d885834f), extension_id: "extension", scope: User }, kind: Panel, format: Text, title: None, size: 320, collapsed: false, expires_at_ms: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ownership_conflicts_and_close_are_scoped_without_mutation_on_failure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test model`

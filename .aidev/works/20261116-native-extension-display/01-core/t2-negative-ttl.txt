@@ -1,0 +1,22 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running tests/model.rs (target/debug/build/sodashitsu-display/dd4692aa31a57fff/out/model-dd4692aa31a57fff)
+
+running 1 test
+test ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep ... FAILED
+
+failures:
+
+---- ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep stdout ----
+
+thread 'ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep' (1307148) panicked at crates/display/tests/model.rs:301:14:
+called `Result::unwrap_err()` on an `Ok` value: Snapshot { metadata: Metadata { target: Target { pane_id: Id(ce8bb97f-9455-4a7c-a78c-e5b7256726ae), id: Id(48fa00ce-e87b-402e-a2d4-9bbe162d5238), version: Id(a61dda87-fcf1-418c-9898-d96077d82b09) }, name: Name("x"), owner: OwnerInfo { run_id: Id(987c6d5a-cde7-456d-b14c-0af66cc2a587), extension_id: "extension", scope: User }, kind: Panel, format: Text, title: None, size: 320, collapsed: false, expires_at_ms: Some(1001010) }, content: Content { bytes: 3 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test model`

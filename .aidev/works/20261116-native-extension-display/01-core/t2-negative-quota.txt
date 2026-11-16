@@ -1,0 +1,22 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/model.rs (target/debug/build/sodashitsu-display/dd4692aa31a57fff/out/model-dd4692aa31a57fff)
+
+running 1 test
+test owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body ... FAILED
+
+failures:
+
+---- owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body stdout ----
+
+thread 'owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body' (1306904) panicked at crates/display/tests/model.rs:240:14:
+called `Result::unwrap_err()` on an `Ok` value: Metadata { target: Target { pane_id: Id(60e90e8d-9ad8-40a4-9b09-c7eae3297bf9), id: Id(f3469346-3f06-4edb-84c3-2a4dcb489b0e), version: Id(94ab02d2-8618-45e8-b656-a074b76b041a) }, name: Name("extra"), owner: OwnerInfo { run_id: Id(992b74e7-cd05-4780-937e-8a368238fb18), extension_id: "extension", scope: User }, kind: Panel, format: Text, title: None, size: 320, collapsed: false, expires_at_ms: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.18s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test model`

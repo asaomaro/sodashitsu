@@ -1,0 +1,26 @@
+[
+  {
+    "protection": "owner",
+    "test": "ownership_conflicts_and_close_are_scoped_without_mutation_on_failure",
+    "exit": 101,
+    "restored_sha256": "ac15cc8072db969d05d28532725de8ab303ff9ef155431a4d2a0925398f669d5"
+  },
+  {
+    "protection": "quota",
+    "test": "owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body",
+    "exit": 101,
+    "restored_sha256": "ac15cc8072db969d05d28532725de8ab303ff9ef155431a4d2a0925398f669d5"
+  },
+  {
+    "protection": "ttl",
+    "test": "ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep",
+    "exit": 101,
+    "restored_sha256": "ac15cc8072db969d05d28532725de8ab303ff9ef155431a4d2a0925398f669d5"
+  },
+  {
+    "protection": "policy",
+    "test": "script_requires_both_permissions_and_policy_off_reclaims_only_scripts",
+    "exit": 101,
+    "restored_sha256": "ac15cc8072db969d05d28532725de8ab303ff9ef155431a4d2a0925398f669d5"
+  }
+]

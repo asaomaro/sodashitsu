@@ -17,7 +17,7 @@ T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対
   依存: なし
   AC: AC1, AC2, AC6, AC7
   検証: canonical nonnil UUID・strict現在形状/unknown/duplicate/UTF8・kind/format/name/title/size/TTL・send/actionのbyte/node/depth、private validation/Debug非漏洩。pure cargo test/check/clippy/fmtと重要taskcheck。未実装Model/serverを成功stubにしない。
-- [ ] T2: owner付きModelの面と容量・TTL・policy回収を実装する
+- [x] T2: owner付きModelの面と容量・TTL・policy回収を実装する
   対象: T1 crateの検査済み型/limits、新src/model.rs、model lifecycle/capacity/TTLの単独tests
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7
