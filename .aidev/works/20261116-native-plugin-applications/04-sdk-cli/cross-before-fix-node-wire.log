@@ -1,0 +1,25 @@
+✖ current host escaped strings and short float notation retain their original bounded wire sizes (6.423563ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 98.407705
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/app-events.test.mjs:50:1
+✖ current host escaped strings and short float notation retain their original bounded wire sizes (6.423563ms)
+  Error [SdkError]: extension SDK: ObservationLimit
+      at fail (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18:45)
+      at push (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/json.mjs:82:66)
+      at quoted (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/json.mjs:92:30)
+      at visit (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/json.mjs:103:21)
+      at visit (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/json.mjs:129:52)
+      at encodeJSON (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/json.mjs:135:3)
+      at bounded (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/app.mjs:11:2)
+      at validateAppCall (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/app.mjs:24:2)
+      at decodeHostLine (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/wire.mjs:60:29)
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/app-events.test.mjs:55:14)

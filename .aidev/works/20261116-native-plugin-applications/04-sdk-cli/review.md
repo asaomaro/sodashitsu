@@ -14,3 +14,7 @@ plugin_sdk_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の5task/対象/
 - [must][conv:agents!] T4 R1 plugin_cli_network_taskcheck: known-ID読取の404/認証失効/通信断/不正応答がeffect:noneになり、参照先の未実行を誤って示す（operations/network.rs:164/197、operations.rs:92）。読取自体の非mutationと参照先の実効果を分ける必要がある。実CLI回帰を先に修正前コードで失敗確認し、known読取失敗をunknownへ修正してR2へ。
 
 - T4 R2: plugin_cli_network_taskcheck CHECK: ok/FINDINGS: 0。known-IDの送信前/HTTP拒否/transport/不正応答/runtime/stdout失敗で参照先unknownを保持する修正と実回帰を再点検。CLI52＋TLS1、T4negative7/指定FAILED/exact復元、clippy/fmt pass。
+
+- [must][conv:-] cross R1 plugin_sdk_cli_cross: Node AppCall検査の再encodeは改行を6byte、Rust current hostは2byteとして数えるため、ホストが受理したparamsをNode側で予算超過と誤拒否する（app.mjs:11/24、json.mjs:91、apps/types.rs:133）。actual host wireのbyte範囲を入力に同じ予算を検査し、readonly accessorで再encodeによる別サイズ判定をしない修正と実回帰を行う。
+
+- cross R2: plugin_sdk_cli_cross CHECK: ok/FINDINGS: 0。実host byte span/freeze/WeakSetとtyped accessor、Rust/Nodeの改行/指数表記・exact全体上限・新規raw params上限を新しい規則として再点検。SDK35/Node48/CLI52＋stdio2＋TLS1=138unique、cross3追加で20valid negatives/指定FAILED/exact復元。

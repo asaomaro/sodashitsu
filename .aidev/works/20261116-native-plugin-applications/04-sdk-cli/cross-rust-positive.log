@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running tests/app_events.rs (target/debug/build/sodashitsu-extension-sdk/e6e07e9a987c8e56/out/app_events-e6e07e9a987c8e56)
+
+running 5 tests
+test other_current_events_do_not_produce_app_dto ... ok
+test app_event_exposes_exact_typed_target_and_u64_without_debug_payload ... ok
+test app_event_rejects_missing_unknown_alias_and_invalid_target_ids ... ok
+test current_host_wire_uses_short_escapes_and_exponents_within_the_same_app_budgets ... ok
+test app_event_enforces_native_params_and_target_budgets ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

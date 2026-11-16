@@ -1,0 +1,41 @@
+[
+  {
+    "policy": "before-fix-wire",
+    "restorations": [
+      {
+        "path": "packages/extension-sdk/src/app.mjs",
+        "exact_bytes_restored": true,
+        "before_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb",
+        "after_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb"
+      },
+      {
+        "path": "packages/extension-sdk/src/wire.mjs",
+        "exact_bytes_restored": true,
+        "before_sha256": "c405dd9d9286692975224ea40db96d2410ff3b5f35c372b9637aec7779ce0ec0",
+        "after_sha256": "c405dd9d9286692975224ea40db96d2410ff3b5f35c372b9637aec7779ce0ec0"
+      }
+    ]
+  },
+  {
+    "policy": "params-raw-byte-budget",
+    "restorations": [
+      {
+        "path": "packages/extension-sdk/src/app.mjs",
+        "exact_bytes_restored": true,
+        "before_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb",
+        "after_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb"
+      }
+    ]
+  },
+  {
+    "policy": "whole-wire-byte-budget",
+    "restorations": [
+      {
+        "path": "packages/extension-sdk/src/app.mjs",
+        "exact_bytes_restored": true,
+        "before_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb",
+        "after_sha256": "f0f39ab788023c8507badbdc308257d319f6b544d8472619ced27187555c96bb"
+      }
+    ]
+  }
+]

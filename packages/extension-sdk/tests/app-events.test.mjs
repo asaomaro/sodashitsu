@@ -47,3 +47,18 @@ test('public accessor never executes getters or proxy traps and validates curren
  assert.throws(()=>appCall(proxy),SdkError);assert.equal(ran,false);
  const v=value();v.target.owner='forged';assert.throws(()=>appCall({type:'app.call',value:v}),SdkError);
 });
+test('current host escaped strings and short float notation retain their original bounded wire sizes',()=>{
+ // Rust serde_json host emits short escapes and compact exponent notation.
+ const base=value();base.params={text:'\n'.repeat(11000)};
+ const wire=JSON.stringify({...base,params:base.params,target:base.target},(_key,v)=>typeof v==='bigint'?v.toString():v);
+ assert.ok(Buffer.byteLength(wire)<64*1024);
+ const padded=Buffer.alloc(70*1024,32);Buffer.from(wire).copy(padded);assert.ok(appCall(decodeHostLine(padded)));
+ assert.throws(()=>decodeHostLine(Buffer.concat([padded,Buffer.from(' ')])),SdkError);
+ const event=decodeHostLine(Buffer.from(wire));const call=appCall(event);
+ assert.equal(call.params.text.length,11000);
+ const numbers=Array(3000).fill('1e-6').join(',');
+ const compact=wire.replace(JSON.stringify(base.params),`{"numbers":[${numbers}],"text":"${'x'.repeat(46000)}"}`);
+ assert.ok(Buffer.byteLength(compact)<64*1024);
+ const floats=appCall(decodeHostLine(Buffer.from(compact)));
+ assert.equal(floats.params.numbers.length,3000);assert.equal(floats.params.numbers[0],0.000001);
+});

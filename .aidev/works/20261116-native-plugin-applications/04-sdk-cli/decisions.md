@@ -35,3 +35,9 @@
 - 決定: 有効なknown IDの読取では送信前の認証/CA/runtime構築失敗、HTTP拒否、transport、不正応答、stdout書込失敗も参照先効果unknownを保持する。listのnone、call送信前のnone/送信後unknown/明示拒否は区別を維持する。
 - 理由 / 代替案: read-only要求自身の効果と参照先の効果を同じnoneへ丸めない。実CLIの401/404/503/不正shape/type/別ID/切断/不正sessionでUUID維持とunknownを確認。修正前の実rebuildで指定FAILED、同じ二file修正を戻す再負対照でもFAILED/bytes SHA exact復元。
 - 影響: CLI52unique（new known-read1）、T4selected negatives7（before-fix再実行は重複加算無し）。全CLI/復元TLS/clippy/fmtを修正後に再確認してR2へ。追加探索0。
+
+## D7: crossのRust/Node再符号化によるbyte差を現在host wireで解消する
+- 背景: cross R1 must1。Node exact codecは改行を6byte、Rust host serde_jsonは2byteへescapeする。同じ値をSDK側で別encodeして数えると、実hostで有効なAppCallをNodeが拒否する。短い浮動小数点表記でも同様の差がある。
+- 決定: Node app decoderは既にnative grammar/duplicate検査済みの実受信byte列からroot/params/targetのvalue範囲だけを有限走査し、現在hostが送ったbyteを数える。形/UUID/key/content/depth/node検査を維持する。検査済みpayloadはfreezeしWeakSetで印を持ち、accessorで別再encodeせずimmutable DTOを返す。raw本文を別台帳へ保持しない。外部手作りeventは従来のexact codecでsafe copy/検査する。
+- 理由 / 代替案: Rust浮動小数点やescapeをNodeで擬似再現する変換器、旧wireへの互換経路を作らない。実hostのcanonical出力をそのまま検査し、全体70KiB/params64KiB/target5120/depth/nodeの保護を維持する。Rust SDKでも改行11000と1e-6を3000＋本文46000の実encodeを受理する同じ回帰を確認し、Nodeはこのnative wireとexact70KiB/1byte超過を検証する。
+- 影響: SDK35/Node48/CLI52＋stdio2＋TLS1=138unique。cross修正前相当二file→指定FAILED/exact復元、新しいparams/whole wire byte保護も各単独negativeでFAILED/exact復元、cross追加3（累計20valid）。全Node24/26＋実stdio、Rust AppCall5/既存合計35とclippy/fmtを再確認。cross R2は書き直したbyte規則全体も新規実装として再点検する。追加探索0。

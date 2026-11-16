@@ -38,5 +38,5 @@ export interface AppCall {
  readonly type:'app.call'; readonly call_id:string; readonly operation:string;
  readonly params:JsonObject; readonly target:CallTarget;
 }
-/** Returns a strict immutable copy; non-app events return undefined. */
+/** Returns a strict immutable current DTO; non-app events return undefined. */
 export function appCall(event:Event):AppCall|undefined;

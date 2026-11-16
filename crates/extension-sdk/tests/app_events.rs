@@ -116,3 +116,21 @@ fn other_current_events_do_not_produce_app_dto() {
     };
     assert!(e.app_call().unwrap().is_none());
 }
+#[test]
+fn current_host_wire_uses_short_escapes_and_exponents_within_the_same_app_budgets() {
+    for params in [
+        json!({"text":"\n".repeat(11000)}),
+        json!({"numbers":vec![0.000001;3000],"text":"x".repeat(46000)}),
+    ] {
+        let mut v = event();
+        v["params"] = params;
+        let call = sodashitsu_extension_sdk::AppCall::from_value(v).unwrap();
+        let bytes = call.encode().unwrap();
+        assert!(bytes.len() < 65536);
+        assert!(bytes.contains("\\n") || bytes.contains("1e-6"));
+        let Message::Event(e) = decode(bytes.as_bytes()).unwrap() else {
+            panic!()
+        };
+        assert!(e.app_call().unwrap().is_some());
+    }
+}

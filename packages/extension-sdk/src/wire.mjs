@@ -57,7 +57,7 @@ export function decodeHostLine(bytes){
   if(type==='ext.panes'){keys(value,['type','panes']);if(!Array.isArray(value.panes))fail();}
   else if(type==='ext.error'){keys(value,['type','code','message']);if(typeof value.code!=='string'||typeof value.message!=='string')fail();}
   else if(type==='ext.dropped'){keys(value,['type','count']);if(!positive(value.count))fail();}
-  else if(type==='app.call')validateAppCall(value);
+  else if(type==='app.call')validateAppCall(value,bytes);
   else if(type==='display.action'||type==='display.closed')displayEvent(type,value);else if(!identifier(type))fail();
   return {kind:'event',type,value};
 }
