@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "34741399ecc935f081ed0a6737c1bcb552574ca3",
+  "config_original_sha256": "169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "entrypoints": 2,
+  "unchanged_rust_embedded_assets_from": "91dc71c; git diff crates/Cargo/web-dist empty; reuse actual independent release binary",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c",
+  "external_clean_after": true
+}

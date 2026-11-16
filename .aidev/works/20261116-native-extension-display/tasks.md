@@ -32,7 +32,7 @@ capable subscriptionとprepared frameを区別し、id/version/subscriptionを�
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7
   検証: actual source/grant/Broker・IO/journal/lease・view/ACK/回収の単独契約。実frame/全browserは親へ残す。
-- [ ] T3: 固定renderer producerを子reviewまで完了する
+- [x] T3: 固定renderer producerを子reviewまで完了する
   対象: research A6、architecture「Vue/frame」の固定page/renderer、03-renderer
   依存: T2
   AC: AC3, AC4, AC6, AC7, AC-I3, AC-I4, AC-I5

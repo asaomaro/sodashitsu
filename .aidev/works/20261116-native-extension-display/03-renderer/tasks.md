@@ -36,7 +36,7 @@ T1〜T4は公開protocol/安全/所有を変更するのでtaskcheck、T5の確�
   依存: T1, T2, T3
   AC: AC3, AC4, AC6, AC7, AC-I3, AC-I4, AC-I5
   検証: static固定JS/script固定inlineの自己完結出力・CSP/Permissions-Policy/no-store/nosniff/no-referrer/frame-ancestorsとpublic whitelist、mainはframe-src selfだけ追加。source/nonce/opaque origin/first load/readyで一度portを渡し、後のwindow message/旧portを拒否。hostはclose/navigation/escape/visible pingの実lifetimeを持ち、native APIやVue/PTYへ依存しない。親へrender/data/action/失敗/閉鎖を有界な現在型で渡せることを、実served DOMで確認する。
-- [ ] T5: renderer単独の正式browser/scoped/cross/fresh reviewと引継ぎを完了する
+- [x] T5: renderer単独の正式browser/scoped/cross/fresh reviewと引継ぎを完了する
   対象: T1〜T4のproducer、web/tests/new display-frame.spec.ts・harness/Playwrightの限定入口、test-result/review/walkthrough、committed外部smoke、親進捗
   依存: T1, T2, T3, T4
   AC: AC3, AC4, AC6, AC7, AC-I3, AC-I4, AC-I5
