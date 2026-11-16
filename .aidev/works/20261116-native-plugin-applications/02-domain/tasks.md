@@ -29,7 +29,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: T3
   AC: AC2, AC3, AC5, AC6, AC7, AC-I5
   検証: slots/spawn/start/観測/input/resizeはterminalのみ、appだけの通常restoreでPTY/slot無し、app/pane/tab閉鎖の回収と無shell、64総pane制限をslotsで代用しない。保存済cleanup問題でもactual documentを同期公開し、公開不能はfault。caller取消後のaccepted Job保持、既存terminal失敗rollbackを維持。
-- [ ] T5: Sourceのcoherent revision/project/content/view metadataを公開する
+- [x] T5: Sourceのcoherent revision/project/content/view metadataを公開する
   対象: research A2/F4/F5、server/runtime/panes/source.rs::{Inner,current,with_current,publish,scope_snapshot}、displays/mod.rs::workspaceと関連Source/Registry試験
   依存: T4
   AC: AC1, AC2, AC5, AC6, AC7

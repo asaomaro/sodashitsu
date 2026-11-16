@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.17s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication ... FAILED
+
+failures:
+
+---- runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication stdout ----
+
+thread 'runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication' (3588326) panicked at crates/server/src/runtime/panes/source.rs:279:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Conflict)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

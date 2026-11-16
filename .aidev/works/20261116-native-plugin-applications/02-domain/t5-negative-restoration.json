@@ -1,0 +1,50 @@
+[
+  {
+    "policy": "coherent-revision",
+    "source": "panes/source.rs",
+    "test": "runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions",
+    "exact_restored": true,
+    "before_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45",
+    "after_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45"
+  },
+  {
+    "policy": "expected-revision",
+    "source": "panes/source.rs",
+    "test": "runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions",
+    "exact_restored": true,
+    "before_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45",
+    "after_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45"
+  },
+  {
+    "policy": "safe-revision-limit",
+    "source": "panes/source.rs",
+    "test": "runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication",
+    "exact_restored": true,
+    "before_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45",
+    "after_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45"
+  },
+  {
+    "policy": "current-project",
+    "source": "panes/source.rs",
+    "test": "runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views",
+    "exact_restored": true,
+    "before_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45",
+    "after_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45"
+  },
+  {
+    "policy": "view-anchor-metadata",
+    "source": "panes/source.rs",
+    "test": "runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views",
+    "exact_restored": true,
+    "before_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45",
+    "after_sha256": "281337bcdd252a1961f7679c52d386e7fb48f42102cfcc23744456debc584b45"
+  },
+  {
+    "policy": "display-project-binding",
+    "source": "displays/mod.rs",
+    "test": "runtime::displays::tests::display_authority_uses_the_current_explicit_project_binding",
+    "exact_restored": true,
+    "before_sha256": "d40438629fe5d62042bc0fd6cff29d4a87cc44829cf2083489f354d07ff3bc2f",
+    "after_sha256": "d40438629fe5d62042bc0fd6cff29d4a87cc44829cf2083489f354d07ff3bc2f"
+  }
+]

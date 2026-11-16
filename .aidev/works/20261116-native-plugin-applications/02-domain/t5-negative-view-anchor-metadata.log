@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.29s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views ... FAILED
+
+failures:
+
+---- runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views stdout ----
+
+thread 'runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views' (3589019) panicked at crates/server/src/runtime/panes/source.rs:357:9:
+assertion `left == right` failed
+  left: Array [Object {"extension_key": String("opaque:view"), "id": String("6aa57c75-1ca4-4b09-96f9-e4fa7c03a5ac"), "pane_id": String("58508b01-cc45-422b-b778-4a4439ddd6bf"), "placement": String("float"), "target": String("tab"), "view_id": String("side")}, Object {"extension_key": String("opaque:other"), "id": String("8682b1a0-85ca-49ce-9b36-abe0038fb927"), "pane_id": String("281b1535-c88b-4706-9cd1-87c17d8ea559"), "placement": String("right"), "target": String("pane"), "view_id": String("other")}]
+ right: Array [Object {"extension_key": String("opaque:view"), "id": String("6aa57c75-1ca4-4b09-96f9-e4fa7c03a5ac"), "pane_id": String("58508b01-cc45-422b-b778-4a4439ddd6bf"), "placement": String("float"), "target": String("tab"), "view_id": String("side")}]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

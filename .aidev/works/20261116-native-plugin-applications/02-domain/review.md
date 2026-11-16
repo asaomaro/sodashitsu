@@ -16,3 +16,5 @@ plugin_domain_tasks_doccheck: CHECK: ok/FINDINGS: 0。凍結scope・対象/依�
 - T3 R2: plugin_domain_storage_taskcheck CHECK: ok/FINDINGS: 0。前mustのfault責任転送/公開順と実Hub回帰/receiver不在を再確認。9unique storage pass、T3累計7negative指定FAILED/exact復元、workspace alltarget/clippy lib -Dwarnings/fmt成功。追加探索1（子累計1）。
 
 - T4 R1: plugin_domain_hub_taskcheck CHECK: ok/FINDINGS: 0。terminal-only slots/launch、domain総数予算、app閉鎖/reanchorと公開後cleanup失敗反映/未公開rollbackを確認。panes18/storage9/owner4=31unique server pass、新4単独testと4negative指定FAILED/exact復元。clippy lib -Dwarnings/workspacealltarget/fmt成功。追加探索0（子累計1）。実app admission/APIは03へ。
+
+- T5 R1: plugin_domain_source_taskcheck CHECK: ok/FINDINGS: 0。Doc/revision同lock/actual Arc/expected revision/fence、保存前枯渇拒否、Registry先行→Doc→guard外通知、project/view実anchor metadataとdisplay current projectを確認。最新panes21/display6/storage9の36unique pass、T4 owner4と合わせserver40/domain31は子累計71。6negative指定FAILED/exact復元、workspacealltarget/clippy/fmt成功。追加探索0（子累計1）。

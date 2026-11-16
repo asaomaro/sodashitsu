@@ -145,7 +145,7 @@ fn workspace(document: &sodashitsu_domain::SessionDocument, pane: Id) -> Busines
         .map(|workspace| Workspace {
             id: workspace.id.to_string(),
             cwd: workspace.cwd.clone(),
-            project_dir: None,
+            project_dir: workspace.project_dir.clone(),
         })
         .ok_or_else(|| BusinessError::new("not_found", "pane not found"))
 }

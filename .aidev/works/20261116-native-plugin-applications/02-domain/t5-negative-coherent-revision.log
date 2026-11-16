@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.16s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions ... FAILED
+
+failures:
+
+---- runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions stdout ----
+
+thread 'runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions' (3587623) panicked at crates/server/src/runtime/panes/source.rs:242:9:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

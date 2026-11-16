@@ -14,8 +14,13 @@ use std::sync::{
 };
 use tokio::sync::watch;
 
+const MAX_SOURCE_REVISION: u64 = (1_u64 << 53) - 1;
+struct DocumentState {
+    document: Arc<SessionDocument>,
+    revision: u64,
+}
 struct Inner {
-    current: RwLock<Arc<SessionDocument>>,
+    current: RwLock<DocumentState>,
     publisher: Mutex<Option<ControllerLink>>,
     changed: watch::Sender<Arc<SessionDocument>>,
     publishing: AtomicBool,
@@ -39,17 +44,24 @@ impl Source {
     pub(in crate::runtime) fn new(document: Arc<SessionDocument>) -> Self {
         let (changed, _) = watch::channel(document.clone());
         Self(Arc::new(Inner {
-            current: RwLock::new(document),
+            current: RwLock::new(DocumentState {
+                document,
+                revision: 1,
+            }),
             publisher: Mutex::new(None),
             changed,
             publishing: AtomicBool::new(false),
         }))
     }
     pub(in crate::runtime) fn current(&self) -> Result<Arc<SessionDocument>> {
+        self.current_with_revision().map(|(document, _)| document)
+    }
+    /// Both values come from one read. A revision is not a connection grant.
+    pub(in crate::runtime) fn current_with_revision(&self) -> Result<(Arc<SessionDocument>, u64)> {
         self.0
             .current
             .read()
-            .map(|value| value.clone())
+            .map(|state| (state.document.clone(), state.revision))
             .map_err(|_| Error::Internal)
     }
     pub(in crate::runtime) fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
@@ -61,11 +73,32 @@ impl Source {
         expected: &Arc<SessionDocument>,
         operation: impl FnOnce() -> T,
     ) -> Result<T> {
+        let (_, revision) = self.current_with_revision()?;
+        self.with_version(expected, revision, operation)
+    }
+    pub(in crate::runtime) fn with_version<T>(
+        &self,
+        expected: &Arc<SessionDocument>,
+        revision: u64,
+        operation: impl FnOnce() -> T,
+    ) -> Result<T> {
         let current = self.0.current.read().map_err(|_| Error::Internal)?;
-        if self.0.publishing.load(Ordering::Acquire) || !Arc::ptr_eq(&current, expected) {
+        if self.0.publishing.load(Ordering::Acquire)
+            || current.revision != revision
+            || !Arc::ptr_eq(&current.document, expected)
+        {
             return Err(Error::Conflict);
         }
         Ok(operation())
+    }
+    fn next_revision(&self, expected: &Arc<SessionDocument>) -> Result<u64> {
+        let (_, revision) = self.current_with_revision()?;
+        self.with_version(expected, revision, || {
+            revision
+                .checked_add(1)
+                .filter(|next| *next <= MAX_SOURCE_REVISION)
+                .ok_or(Error::Conflict)
+        })?
     }
     /// listenerを受け付ける前に一度だけ実Controllerへ結ぶ。
     pub(in crate::runtime) fn bind_scope(&self, link: ControllerLink) -> Result<()> {
@@ -86,7 +119,7 @@ impl Source {
         if publisher.is_none() {
             return Err(Error::Unavailable);
         }
-        self.with_current(expected, || ())
+        self.next_revision(expected).map(|_| ())
     }
     /// 呼出元は一つのHub workerだけ。保存後に同期公開し、通知はguardを抜けてから行う。
     pub(super) fn publish(
@@ -96,7 +129,7 @@ impl Source {
         clients: &Clients,
     ) -> Result<()> {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;
-        self.with_current(expected, || ())?;
+        let revision = self.next_revision(expected)?;
         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
         let publishing = Publishing::begin(&self.0.publishing);
         if link.publish_snapshot(scope_snapshot(&document)).is_err()
@@ -107,10 +140,15 @@ impl Source {
         // 停止中は全grantが閉じている。受理済み保存の完了だけを現在documentへ反映する。
         {
             let mut current = self.0.current.write().map_err(|_| Error::Internal)?;
-            if !Arc::ptr_eq(&current, expected) {
+            if !Arc::ptr_eq(&current.document, expected)
+                || current.revision.checked_add(1) != Some(revision)
+            {
                 return Err(Error::Conflict);
             }
-            *current = document.clone();
+            *current = DocumentState {
+                document: document.clone(),
+                revision,
+            };
         }
         drop(publishing);
         drop(publisher);
@@ -124,15 +162,20 @@ pub(in crate::runtime) fn scope_snapshot(document: &SessionDocument) -> SessionS
         result.workspaces.push(Workspace {
             id: workspace.id.to_string(),
             cwd: workspace.cwd.clone(),
-            project_dir: None,
+            project_dir: workspace.project_dir.clone(),
         });
         for tab in &workspace.tabs {
             for pane in &tab.panes {
+                let views: Vec<_> = tab
+                    .views
+                    .iter()
+                    .filter(|view| view.pane_id == pane.id)
+                    .collect();
                 result.panes.push(Pane {
                     id: pane.id.to_string(),
                     workspace_id: workspace.id.to_string(),
                     value: json!({"id":pane.id,"workspaceId":workspace.id,"tabId":tab.id,
-                        "label":pane.label,"content":pane.content}),
+                        "label":pane.label,"content":pane.content,"project_dir":workspace.project_dir,"views":views}),
                 });
             }
         }
@@ -175,6 +218,150 @@ mod tests {
             directory.to_owned(),
         ))
         .unwrap()
+    }
+    #[test]
+    fn source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions() {
+        let initial = Arc::new(SessionDocument::empty(0));
+        let source = Source::new(initial.clone());
+        let path = std::env::temp_dir().join(format!(
+            "soda-source-version-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let c = controller(&path);
+        source.bind_scope(c.link()).unwrap();
+        let (first, revision) = source.current_with_revision().unwrap();
+        assert!(Arc::ptr_eq(&first, &initial));
+        assert_eq!(revision, 1);
+        let mut changed = source.changed();
+        let next = Arc::new(SessionDocument::empty(1));
+        source
+            .publish(&initial, next.clone(), &Clients::new())
+            .unwrap();
+        let (current, now) = source.current_with_revision().unwrap();
+        assert!(Arc::ptr_eq(&current, &next));
+        assert_eq!(now, 2);
+        assert!(changed.has_changed().unwrap());
+        assert!(Arc::ptr_eq(&changed.borrow_and_update(), &current));
+        assert_eq!(
+            source.with_version(&initial, 1, || 42),
+            Err(Error::Conflict)
+        );
+        assert_eq!(
+            source.with_version(&current, 1, || 42),
+            Err(Error::Conflict)
+        );
+        assert_eq!(
+            source.with_version(&Arc::new(SessionDocument::empty(1)), now, || 42),
+            Err(Error::Conflict)
+        );
+        assert_eq!(source.with_version(&current, now, || 42), Ok(42));
+        let fence = Publishing::begin(&source.0.publishing);
+        assert_eq!(
+            source.with_version(&current, now, || 42),
+            Err(Error::Conflict)
+        );
+        drop(fence);
+        assert_eq!(source.with_version(&current, now, || 42), Ok(42));
+        c.stop_now();
+    }
+    #[test]
+    fn exhausted_source_revision_is_rejected_before_save_or_scope_publication() {
+        let initial = Arc::new(SessionDocument::empty(0));
+        let source = Source::new(initial.clone());
+        let path = std::env::temp_dir().join(format!(
+            "soda-source-version-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let c = controller(&path);
+        source.bind_scope(c.link()).unwrap();
+        source.0.current.write().unwrap().revision = MAX_SOURCE_REVISION;
+        let changed = source.changed();
+        assert_eq!(source.prepare_publish(&initial), Err(Error::Conflict));
+        assert_eq!(
+            source.publish(
+                &initial,
+                Arc::new(SessionDocument::empty(1)),
+                &Clients::new()
+            ),
+            Err(Error::Conflict)
+        );
+        let (current, revision) = source.current_with_revision().unwrap();
+        assert!(Arc::ptr_eq(&current, &initial));
+        assert_eq!(revision, MAX_SOURCE_REVISION);
+        assert!(!changed.has_changed().unwrap());
+        c.stop_now();
+    }
+    #[test]
+    fn current_scope_contains_explicit_project_content_and_only_real_anchor_views() {
+        use sodashitsu_domain::{AppBinding, PaneContent, ViewBinding, ViewPlacement, ViewTarget};
+        let mut w = DomainWorkspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let project = std::env::temp_dir().to_str().unwrap().to_owned();
+        w.project_dir = Some(project.clone());
+        let pane = w.tabs[0].panes[0].id;
+        let binding = AppBinding {
+            id: sodashitsu_domain::new_id().unwrap(),
+            extension_key: "opaque:app".into(),
+        };
+        w.tabs[0].panes[0].content = PaneContent::App {
+            binding: binding.clone(),
+        };
+        let view = ViewBinding {
+            id: sodashitsu_domain::new_id().unwrap(),
+            extension_key: "opaque:view".into(),
+            view_id: "side".into(),
+            target: ViewTarget::Tab,
+            pane_id: pane,
+            placement: ViewPlacement::Float,
+        };
+        w.tabs[0].views.push(view.clone());
+        let mut s = Snapshot::empty(0);
+        s.workspaces.push(w);
+        let doc = SessionDocument::new(s).unwrap();
+        let split = doc
+            .plan(
+                sodashitsu_domain::Edit::SplitPane {
+                    pane_id: pane,
+                    direction: sodashitsu_domain::Direction::Right,
+                    ratio: 0.5,
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
+                },
+                1,
+            )
+            .unwrap();
+        let second = split.added[0].id;
+        let doc = split
+            .document
+            .plan_app(
+                sodashitsu_domain::AppEdit::AddView {
+                    tab_id: split.document.snapshot().workspaces[0].tabs[0].id,
+                    pane_id: second,
+                    target: ViewTarget::Pane,
+                    placement: ViewPlacement::Right,
+                    extension_key: "opaque:other".into(),
+                    view_id: "other".into(),
+                },
+                2,
+            )
+            .unwrap()
+            .document;
+        let other = doc.snapshot().workspaces[0].tabs[0].views[1].clone();
+        let scope = scope_snapshot(&doc);
+        assert_eq!(scope.workspaces[0].project_dir, Some(project.clone()));
+        let folder = scope.workspaces[0].folder();
+        assert!(folder.explicit_project);
+        assert_eq!(folder.path, project);
+        let value = &scope.panes[0].value;
+        assert_eq!(value["content"], json!({"kind":"app","binding":binding}));
+        assert_eq!(value["project_dir"], project);
+        assert_eq!(value["views"], json!([view]));
+        assert_eq!(scope.panes[1].value["views"], json!([other]));
+        assert!(value.get("cwd").is_none() && value.get("shell").is_none());
+        let mut none = doc.into_snapshot();
+        none.workspaces[0].project_dir = None;
+        let scope = scope_snapshot(&SessionDocument::new(none).unwrap());
+        assert!(!scope.workspaces[0].folder().explicit_project);
+        assert_eq!(scope.workspaces[0].folder().path, "/tmp");
     }
     #[test]
     fn source_rejects_unbound_publication_and_equal_but_distinct_documents() {
@@ -277,8 +464,9 @@ mod tests {
         let config = path.join("extensions.json");
         std::fs::write(&config,json!({"schema_version":1,"extensions":[{"id":"fixture","execution":{"kind":"native","program":"/bin/sleep","args":["60"]}}]}).to_string()).unwrap();
         std::fs::set_permissions(config, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let workspace =
+        let mut workspace =
             DomainWorkspace::single(path.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        workspace.project_dir = Some(path.to_str().unwrap().into());
         let pane = workspace.tabs[0].panes[0].id.to_string();
         let mut snapshot = Snapshot::empty(0);
         snapshot.workspaces.push(workspace);
@@ -302,6 +490,31 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(context.authority.with_pane(&pane, || 42), Ok(42));
+        let expected_project = scope_snapshot(&initial).workspaces.remove(0);
+        assert_eq!(
+            context
+                .authority
+                .with_pane_binding(&pane, &expected_project, None, || 42),
+            Ok(42)
+        );
+        let mut candidate = initial.snapshot().clone();
+        candidate.workspaces[0].project_dir = None;
+        let updated_project = Arc::new(SessionDocument::new(candidate).unwrap());
+        source
+            .publish(&initial, updated_project.clone(), &Clients::new())
+            .unwrap();
+        let old_project_rejected = context
+            .authority
+            .with_pane_binding(&pane, &expected_project, None, || 42)
+            .is_err();
+        let expected_current = scope_snapshot(&updated_project).workspaces.remove(0);
+        let current_project_accepted =
+            context
+                .authority
+                .with_pane_binding(&pane, &expected_current, None, || 42)
+                == Ok(42);
+        assert!(Arc::ptr_eq(&changed.borrow_and_update(), &updated_project));
+        let initial = updated_project;
         let next = Arc::new(SessionDocument::empty(1));
         source.prepare_publish(&initial).unwrap();
         let (entered, held) = std::sync::mpsc::channel();
@@ -329,6 +542,7 @@ mod tests {
         .is_ok();
         let effect_blocked = matches!(source.with_current(&initial, || 42), Err(Error::Conflict));
         let old_document = Arc::ptr_eq(&source.current().unwrap(), &initial);
+        let old_revision = source.current_with_revision().unwrap().1;
         release.send(()).unwrap();
         fence.join().unwrap().unwrap();
         publishing.join().unwrap().unwrap();
@@ -350,5 +564,7 @@ mod tests {
         assert!(old_document, "document changed before Registry publication");
         assert!(effect_blocked, "effect accepted during partial publication");
         assert!(scope_revoked, "old pane after synchronous publication");
+        assert_eq!(old_revision, 2);
+        assert!(old_project_rejected && current_project_accepted);
     }
 }

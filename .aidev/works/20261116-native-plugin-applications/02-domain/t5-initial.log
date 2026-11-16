@@ -1,0 +1,12 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.19s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 4 tests
+test runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents ... ok
+test runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive ... ok
+test runtime::panes::source::tests::stopping_accepts_only_document_completion_while_running_or_fault_rejects_dead_scope ... ok
+test runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 116 filtered out; finished in 2.01s
+

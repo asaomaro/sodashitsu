@@ -21,3 +21,9 @@
 - 決定: State slotsとadded launchをterminalだけにし、全pane予算は現在domainの総数を数える。remove/closeでappにslotが無くてもcleanup欠落とみなさず、実terminalの欠落は拒否する。terminal候補は一度filterした有界Vecをrun生成とlaunchで共有する。
 - 実効果: Hub publishはDomainSaveと実Source公開の成否をPublicationへ分ける。公開後cleanup failureならslot/構造を実documentへ反映してからerror、未公開だけrollbackする。新semantic操作/known-IDへの返却は03で接続する。
 - 検証: actual private state restore→app端末API拒否/閉鎖/再起動、64appの予算、live terminal PID/runを保つapp閉鎖とview reanchor、trusted pure AppEdit→実State.apply_changeの無PTYを別々に確認。最後の単独State fixtureは03の公開app admission/APIの代わりではない。追加探索0。
+
+## D5: Sourceのcurrent document/revisionを同じRW lockで所有
+- 決定: Source currentはDocumentState(document Arc,revision)でinitial1、安全整数上限までchecked increment。current_with_revisionは同一readで二値を返し、with_versionはexpected Arc/revision/publishingを同じguardで照合する。revisionはConnectionGrantではなく03が実grantと併用する。通常displayのwith_current/既存watchとRegistry先行→Doc後→guard外通知を保持する。
+- 枯渇: prepare_publishとpublish両方で次revisionを検査し、枯渇時は保存/Registry公開前に拒否。新プロセスでrevision再開しても古い接続許可を再利用しない（03担当）。
+- metadata: explicit project_dir/content/実anchorだけのview instanceをscopeへ公開し、display workspace guardも同じcurrent projectを使う。old cwd/shell pane aliasは追加しない。現在author ID/targetmetadataの既存camel fieldは現在契約のまま。
+- 検証: coherent version/old・捏造・publication中拒否/枯渇、2paneのview anchor分離、実admitted Authorityのproject変更とwatch前失効、実display author/project bindingを確認。6single-policy negatives指定FAILED/exact復元。追加探索0。

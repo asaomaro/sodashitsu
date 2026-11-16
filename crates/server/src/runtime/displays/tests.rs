@@ -80,6 +80,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_project(false).await
+    }
+    async fn with_project(project: bool) -> Self {
         let path = std::env::temp_dir().join(format!(
             "soda-display-broker-{}",
             sodashitsu_domain::new_id().unwrap()
@@ -94,8 +97,11 @@ impl Fixture {
         )
         .unwrap();
         std::fs::set_permissions(config, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let workspace =
+        let mut workspace =
             DomainWorkspace::single(path.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        if project {
+            workspace.project_dir = Some(path.to_str().unwrap().into());
+        }
         let pane = Id::from_uuid(workspace.tabs[0].panes[0].id).unwrap();
         let mut snapshot = Snapshot::empty(0);
         snapshot.workspaces.push(workspace);
@@ -361,4 +367,15 @@ async fn idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_d
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn display_authority_uses_the_current_explicit_project_binding() {
+    let fixture = Fixture::with_project(true).await;
+    let result = fixture.set(0, "project-owned", "text", json!({}));
+    fixture.finish().await;
+    assert!(
+        result.is_ok(),
+        "current explicit project was replaced by a cwd-only binding"
+    );
 }

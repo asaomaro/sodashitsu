@@ -1,0 +1,18 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 6 tests
+test runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops ... ok
+test runtime::displays::tests::ttl_and_run_stop_release_model_indices_and_run_owned_contexts ... ok
+test runtime::displays::tests::display_authority_uses_the_current_explicit_project_binding ... ok
+test runtime::displays::tests::actual_authority_and_current_version_guard_the_final_action_callback ... ok
+test runtime::displays::tests::script_policy_defaults_to_denial_and_guard_rejects_removed_script_targets ... ok
+test runtime::displays::tests::current_crud_is_owned_and_only_real_implemented_methods_are_advertised ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 118 filtered out; finished in 2.06s
+
