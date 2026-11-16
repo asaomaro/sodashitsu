@@ -1,0 +1,51 @@
+[
+  {
+    "policy": "total-panes",
+    "test": "total_panes_and_per_tab_and_total_views_have_distinct_budgets",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "tab-views",
+    "test": "total_panes_and_per_tab_and_total_views_have_distinct_budgets",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "total-views",
+    "test": "total_panes_and_per_tab_and_total_views_have_distinct_budgets",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "same-tab-anchor",
+    "test": "instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "main-instance-identity",
+    "test": "instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "project-budget",
+    "test": "project_key_and_declaration_bounds_are_validated_without_granting_authority",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  },
+  {
+    "policy": "key-budget",
+    "test": "project_key_and_declaration_bounds_are_validated_without_granting_authority",
+    "exact_restored": true,
+    "before_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "after_sha256": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2"
+  }
+]

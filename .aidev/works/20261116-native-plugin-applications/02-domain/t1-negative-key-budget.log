@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-domain --test app_values project_key_and_declaration_bounds_are_validated_without_granting_authority -- --exact
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.55s
+     Running tests/app_values.rs (target/debug/build/sodashitsu-domain/50b2048347bf4e32/out/app_values-50b2048347bf4e32)
+
+running 1 test
+test project_key_and_declaration_bounds_are_validated_without_granting_authority ... FAILED
+
+failures:
+
+---- project_key_and_declaration_bounds_are_validated_without_granting_authority stdout ----
+
+thread 'project_key_and_declaration_bounds_are_validated_without_granting_authority' (3497799) panicked at crates/domain/tests/app_values.rs:153:9:
+assertion `left == right` failed
+  left: true
+ right: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    project_key_and_declaration_bounds_are_validated_without_granting_authority
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test app_values`

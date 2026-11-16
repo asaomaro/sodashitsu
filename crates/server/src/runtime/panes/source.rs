@@ -132,7 +132,7 @@ pub(in crate::runtime) fn scope_snapshot(document: &SessionDocument) -> SessionS
                     id: pane.id.to_string(),
                     workspace_id: workspace.id.to_string(),
                     value: json!({"id":pane.id,"workspaceId":workspace.id,"tabId":tab.id,
-                        "label":pane.label,"cwd":pane.cwd,"shell":pane.shell}),
+                        "label":pane.label,"content":pane.content}),
                 });
             }
         }

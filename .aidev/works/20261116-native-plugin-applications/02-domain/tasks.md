@@ -9,7 +9,7 @@ T1では現在型とRust既存consumer/fixtureを機械的追従し、terminal l
 pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned保存replacement/cleanup/caller drop、実Hub terminalだけの所有/起動/回収、同じlock内Doc/revisionとcurrent Registry/project metadataを確認する。新規利用current shapeだけで全fixtureを更新、old parser/aliasを追加しない。重要single-policy negativeは指定FAILED/実rebuild/exact SHA復元、他edit/build/reviewを並行しない。scoped suiteとcommitted外部smoke、最後の独立review。全API/SDK/Vueは親へ残し、全22smokeの二重実行をしない。
 
 ## タスク
-- [ ] T1: current content/project/viewのstrict domain型とRust既存consumerを更新する
+- [x] T1: current content/project/viewのstrict domain型とRust既存consumerを更新する
   対象: research A1/A2/A10、domain/src/{model,validate,operations}.rs・tests/{session,operations}.rs・examples/session_smoke.rs、server/runtime/panes/{mod,hub,source}.rsとdisplays/mod.rs、Rust current fixture/constructor
   依存: なし
   AC: AC1, AC2, AC3, AC6, AC7

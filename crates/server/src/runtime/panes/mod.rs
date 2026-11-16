@@ -63,7 +63,12 @@ pub(super) fn preflight(document: &SessionDocument) -> Result<()> {
         for tab in &workspace.tabs {
             for pane in &tab.panes {
                 count += 1;
-                if count > 64 || !valid_path(&pane.cwd) || !valid_path(&pane.shell) {
+                if count > 64
+                    || pane
+                        .content
+                        .terminal()
+                        .is_some_and(|(cwd, shell)| !valid_path(cwd) || !valid_path(shell))
+                {
                     return Err(Error::InvalidState);
                 }
             }

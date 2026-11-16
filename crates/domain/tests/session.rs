@@ -7,8 +7,10 @@ fn sample() -> Snapshot {
     let pane = Pane {
         id: new_id().unwrap(),
         label: Some("端末".into()),
-        cwd: w.cwd.clone(),
-        shell: "/bin/sh".into(),
+        content: PaneContent::Terminal {
+            cwd: w.cwd.clone(),
+            shell: "/bin/sh".into(),
+        },
     };
     let tab = &mut w.tabs[0];
     tab.layout = Layout::Split {
@@ -82,6 +84,7 @@ fn required_fields_unknown_fields_and_types_are_rejected() {
         "/snapshot/workspaces/0",
         "/snapshot/workspaces/0/tabs/0",
         "/snapshot/workspaces/0/tabs/0/panes/0",
+        "/snapshot/workspaces/0/tabs/0/panes/0/content",
         "/snapshot/workspaces/0/tabs/0/layout",
         "/snapshot/workspaces/0/tabs/0/layout/first",
     ] {
@@ -133,6 +136,7 @@ fn nullable_current_fields_are_required_even_when_empty() {
     for (pointer, field) in [
         ("/snapshot", "focus"),
         ("/snapshot/workspaces/0", "group_id"),
+        ("/snapshot/workspaces/0", "project_dir"),
         ("/snapshot/workspaces/0/tabs/0", "zoomed_pane_id"),
         ("/snapshot/workspaces/0/tabs/0/panes/0", "label"),
     ] {
@@ -295,8 +299,10 @@ fn chain(depth: usize) -> Snapshot {
         t.panes.push(Pane {
             id,
             label: None,
-            cwd: "/tmp".into(),
-            shell: "sh".into(),
+            content: PaneContent::Terminal {
+                cwd: "/tmp".into(),
+                shell: "sh".into(),
+            },
         });
         t.layout = Layout::Split {
             id: new_id().unwrap(),

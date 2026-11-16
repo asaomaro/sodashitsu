@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-domain --test app_values instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor -- --exact
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running tests/app_values.rs (target/debug/build/sodashitsu-domain/50b2048347bf4e32/out/app_values-50b2048347bf4e32)
+
+running 1 test
+test instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor ... FAILED
+
+failures:
+
+---- instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor stdout ----
+
+thread 'instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor' (3496972) panicked at crates/domain/tests/app_values.rs:190:9:
+assertion `left == right` failed: case 3
+  left: Ok(SessionDocument(Snapshot { saved_ms: 123, workspaces: [Workspace { id: 6c3575aa-79ac-49fd-b712-fef531e19829, label: "", cwd: "/tmp", project_dir: Some("/tmp"), group_id: None, active_tab_id: 147658e9-453b-4342-8abb-439a817b71df, tabs: [Tab { id: 147658e9-453b-4342-8abb-439a817b71df, label: "", focused_pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, zoomed_pane_id: None, layout: Pane { pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533 }, panes: [Pane { id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, label: None, content: App { binding: AppBinding { id: 48657896-19e0-414c-b0d8-40abf5acb940, key_bytes: 22 } } }], views: [ViewBinding { id: db7936d5-df75-425b-93d1-8fee998b267e, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d3f73d9c-1c57-4d61-8085-2f9a0261ad94, placement: Left }, ViewBinding { id: 7ea36a29-39b4-4826-8e49-2d248a359a4b, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: Right }, ViewBinding { id: 2a9c5b94-3328-4cb6-85ed-33c05ed03280, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: Top }, ViewBinding { id: c769e536-3183-4f7e-874c-cc1509c41d1e, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: Bottom }, ViewBinding { id: 5f784fc2-50f3-4dbe-8af2-6d5d944c34b6, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: Float }, ViewBinding { id: 8893a49c-520a-45da-a5dd-992693372480, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: BandTop }, ViewBinding { id: cb3dd039-8788-4b7f-95e5-025a6cd37839, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: 00223f92-2d2b-45e2-b71c-c9e2d4aa7533, placement: BandBottom }] }] }, Workspace { id: bbfb7a49-b66c-4442-8632-8254f7b64309, label: "", cwd: "/other", project_dir: None, group_id: None, active_tab_id: f9b29bec-6a68-42d3-8ca7-18d9afcb69d7, tabs: [Tab { id: f9b29bec-6a68-42d3-8ca7-18d9afcb69d7, label: "", focused_pane_id: d3f73d9c-1c57-4d61-8085-2f9a0261ad94, zoomed_pane_id: None, layout: Pane { pane_id: d3f73d9c-1c57-4d61-8085-2f9a0261ad94 }, panes: [Pane { id: d3f73d9c-1c57-4d61-8085-2f9a0261ad94, label: None, content: Terminal { cwd: "/other", shell: "sh" } }], views: [] }] }], groups: [], focus: None }))
+ right: Err(InvalidSession)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test app_values`

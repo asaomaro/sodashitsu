@@ -304,8 +304,7 @@ impl SessionDocument {
                 let pane = Pane {
                     id: new_id()?,
                     label: None,
-                    cwd,
-                    shell,
+                    content: PaneContent::Terminal { cwd, shell },
                 };
                 let split_id = new_id()?;
                 let tab = &mut s.workspaces[w].tabs[t];

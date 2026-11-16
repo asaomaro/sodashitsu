@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-domain --test app_values total_panes_and_per_tab_and_total_views_have_distinct_budgets -- --exact
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running tests/app_values.rs (target/debug/build/sodashitsu-domain/50b2048347bf4e32/out/app_values-50b2048347bf4e32)
+
+running 1 test
+test total_panes_and_per_tab_and_total_views_have_distinct_budgets ... FAILED
+
+failures:
+
+---- total_panes_and_per_tab_and_total_views_have_distinct_budgets stdout ----
+
+thread 'total_panes_and_per_tab_and_total_views_have_distinct_budgets' (3496429) panicked at crates/domain/tests/app_values.rs:216:5:
+assertion `left == right` failed
+  left: Ok(SessionDocument(Snapshot { saved_ms: 123, workspaces: [Workspace { id: 70cf159f-dcae-4a28-88ab-cf4496982c40, label: "", cwd: "/tmp", project_dir: Some("/tmp"), group_id: None, active_tab_id: 97bd7d29-3eb7-4df7-8bcd-a4f920f05e63, tabs: [Tab { id: 97bd7d29-3eb7-4df7-8bcd-a4f920f05e63, label: "", focused_pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, zoomed_pane_id: None, layout: Pane { pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28 }, panes: [Pane { id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, label: None, content: App { binding: AppBinding { id: bcd32489-6b63-4554-8246-c27ac39d0b89, key_bytes: 22 } } }], views: [ViewBinding { id: 73d1c201-155e-486b-a5c1-26087c034cb2, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Left }, ViewBinding { id: 01e8e25c-40e7-404d-a7c2-d3445a7252a5, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Right }, ViewBinding { id: 6d146b08-52be-4237-a66d-385043d18a45, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Top }, ViewBinding { id: 9ca07b70-247f-41f8-a937-8e465e17a866, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Bottom }, ViewBinding { id: d128883f-9c3c-4875-b9ad-dd58c70de90e, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Float }, ViewBinding { id: 49b8b7e0-3e54-43ca-9d5e-3931bd32ec44, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: BandTop }, ViewBinding { id: cda6bee0-eb51-4657-a7e7-eb88f602f7c2, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: BandBottom }, ViewBinding { id: 5aafca20-f73a-4446-97e9-ca63b98be383, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Left }, ViewBinding { id: 0b842c3b-3308-433d-904f-7f8602de6a67, key_bytes: 23, view_id_bytes: 12, target: Tab, pane_id: d9c1cefc-f4d0-4471-b772-5bd3371f9f28, placement: Left }] }] }], groups: [], focus: None }))
+ right: Err(LimitExceeded)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    total_panes_and_per_tab_and_total_views_have_distinct_budgets
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test app_values`

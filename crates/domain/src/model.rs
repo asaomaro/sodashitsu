@@ -25,6 +25,8 @@ pub struct Workspace {
     pub label: String,
     pub cwd: String,
     #[serde(deserialize_with = "required_option")]
+    pub project_dir: Option<String>,
+    #[serde(deserialize_with = "required_option")]
     pub group_id: Option<Uuid>,
     pub active_tab_id: Uuid,
     pub tabs: Vec<Tab>,
@@ -38,6 +40,7 @@ impl Workspace {
             id,
             label: String::new(),
             cwd: cwd.clone(),
+            project_dir: None,
             group_id: None,
             active_tab_id: tab,
             tabs: vec![Tab {
@@ -46,11 +49,11 @@ impl Workspace {
                 focused_pane_id: pane,
                 zoomed_pane_id: None,
                 layout: Layout::Pane { pane_id: pane },
+                views: vec![],
                 panes: vec![Pane {
                     id: pane,
                     label: None,
-                    cwd,
-                    shell,
+                    content: PaneContent::Terminal { cwd, shell },
                 }],
             }],
         };
@@ -73,6 +76,7 @@ pub struct Tab {
     pub zoomed_pane_id: Option<Uuid>,
     pub layout: Layout,
     pub panes: Vec<Pane>,
+    pub views: Vec<ViewBinding>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,9 +84,81 @@ pub struct Pane {
     pub id: Uuid,
     #[serde(deserialize_with = "required_option")]
     pub label: Option<String>,
-    pub cwd: String,
-    pub shell: String,
+    pub content: PaneContent,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PaneContent {
+    Terminal { cwd: String, shell: String },
+    App { binding: AppBinding },
+}
+impl PaneContent {
+    pub fn terminal(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Terminal { cwd, shell } => Some((cwd, shell)),
+            Self::App { .. } => None,
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppBinding {
+    pub id: Uuid,
+    pub extension_key: String,
+}
+impl std::fmt::Debug for AppBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppBinding")
+            .field("id", &self.id)
+            .field("key_bytes", &self.extension_key.len())
+            .finish()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewBinding {
+    pub id: Uuid,
+    pub extension_key: String,
+    pub view_id: String,
+    pub target: ViewTarget,
+    pub pane_id: Uuid,
+    pub placement: ViewPlacement,
+}
+impl ViewBinding {
+    pub fn display_name(&self) -> String {
+        self.id.simple().to_string()
+    }
+}
+impl std::fmt::Debug for ViewBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ViewBinding")
+            .field("id", &self.id)
+            .field("key_bytes", &self.extension_key.len())
+            .field("view_id_bytes", &self.view_id.len())
+            .field("target", &self.target)
+            .field("pane_id", &self.pane_id)
+            .field("placement", &self.placement)
+            .finish()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewTarget {
+    Tab,
+    Pane,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewPlacement {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Float,
+    BandTop,
+    BandBottom,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {

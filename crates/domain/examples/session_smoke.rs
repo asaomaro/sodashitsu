@@ -10,8 +10,10 @@ fn main() -> Result<()> {
     let pane = Pane {
         id: new_id()?,
         label: Some("second".into()),
-        cwd: w.cwd.clone(),
-        shell: "sh".into(),
+        content: PaneContent::Terminal {
+            cwd: w.cwd.clone(),
+            shell: "sh".into(),
+        },
     };
     let tab = &mut w.tabs[0];
     tab.layout = Layout::Split {

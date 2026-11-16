@@ -188,11 +188,12 @@ impl State {
         Ok(())
     }
     async fn launch(&self, pane: &Pane) -> Result<Handle> {
+        let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
         owner::start(
             SpawnSpec {
-                program: pane.shell.clone().into(),
+                program: shell.into(),
                 args: vec![],
-                cwd: pane.cwd.clone().into(),
+                cwd: cwd.into(),
                 env: std::env::vars_os()
                     .filter(|(key, _)| !matches!(key.to_str(), Some("SODA_TOKEN" | "SODA_SESSION")))
                     .chain([("TERM".into(), "xterm-256color".into())])
