@@ -14,7 +14,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: なし
   AC: AC1, AC2, AC3, AC6, AC7
   検証: required nullable project_dir/required views、TerminalとAppの排他的content、main binding UUID/key、view UUID/key/view_id/target/real anchor/7placement、8/tab・64全view・64全pane、重複/nil/不正型/予算・旧shape拒否/current roundtrip/UUID保持。Rust workspace全target checkで機械的consumer漏れを検査。T1ではapp PTY拒否を明示しdummyを作らない。
-- [ ] T2: app/view/projectの純粋計画とanchor閉鎖を実装する
+- [x] T2: app/view/projectの純粋計画とanchor閉鎖を実装する
   対象: research A1/A2、domain/src/operations.rs::{Edit,EditOutcome,SessionDocument::plan,remove_tab,remove_leaf}とtests/operations.rs/new apps.rs
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7

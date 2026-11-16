@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-domain --test app_operations closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids -- --exact
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.85s
+     Running tests/app_operations.rs (target/debug/build/sodashitsu-domain/378cc6d4ae6726cd/out/app_operations-378cc6d4ae6726cd)
+
+running 1 test
+test closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids ... FAILED
+
+failures:
+
+---- closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids stdout ----
+
+thread 'closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids' (3505815) panicked at crates/domain/tests/app_operations.rs:132:70:
+called `Result::unwrap()` on an `Err` value: InvalidInput
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test app_operations`

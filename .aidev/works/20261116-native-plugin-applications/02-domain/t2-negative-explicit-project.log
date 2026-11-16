@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-domain --test app_operations project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively -- --exact
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/app_operations.rs (target/debug/build/sodashitsu-domain/378cc6d4ae6726cd/out/app_operations-378cc6d4ae6726cd)
+
+running 1 test
+test project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively ... FAILED
+
+failures:
+
+---- project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively stdout ----
+
+thread 'project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively' (3506640) panicked at crates/domain/tests/app_operations.rs:165:5:
+assertion `left == right` failed
+  left: None
+ right: Some("/tmp")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test app_operations`

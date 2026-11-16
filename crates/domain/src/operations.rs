@@ -113,10 +113,28 @@ impl From<Error> for EditError {
 #[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
 pub enum EditOutcome {
-    Tab { tab_id: Uuid, pane_id: Uuid },
-    Split { pane_id: Uuid, split_id: Uuid },
-    Closed { closed: bool },
-    Updated { updated: bool },
+    Tab {
+        tab_id: Uuid,
+        pane_id: Uuid,
+    },
+    Split {
+        pane_id: Uuid,
+        split_id: Uuid,
+    },
+    App {
+        tab_id: Uuid,
+        pane_id: Uuid,
+        instance_id: Uuid,
+    },
+    View {
+        instance_id: Uuid,
+    },
+    Closed {
+        closed: bool,
+    },
+    Updated {
+        updated: bool,
+    },
 }
 pub struct Change {
     pub document: SessionDocument,
@@ -124,6 +142,10 @@ pub struct Change {
     pub removed: Vec<Uuid>,
     pub outcome: EditOutcome,
 }
+#[path = "app_operations.rs"]
+mod apps;
+pub use apps::AppEdit;
+
 type EditResult<T> = std::result::Result<T, EditError>;
 fn pane_at(s: &Snapshot, id: Uuid) -> EditResult<(usize, usize, usize)> {
     for (w, workspace) in s.workspaces.iter().enumerate() {
@@ -333,6 +355,19 @@ impl SessionDocument {
                     let tab = &mut s.workspaces[w].tabs[t];
                     tab.layout = remove_leaf(tab.layout.clone(), pane_id).expect("remaining leaf");
                     tab.panes.remove(p);
+                    let anchor = first_pane(&tab.layout);
+                    tab.views.retain_mut(|view| {
+                        if view.pane_id != pane_id {
+                            return true;
+                        }
+                        match view.target {
+                            ViewTarget::Pane => false,
+                            ViewTarget::Tab => {
+                                view.pane_id = anchor;
+                                true
+                            }
+                        }
+                    });
                     if tab.focused_pane_id == pane_id {
                         tab.focused_pane_id = first_pane(&tab.layout);
                     }

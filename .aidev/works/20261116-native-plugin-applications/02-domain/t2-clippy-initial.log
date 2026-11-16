@@ -1,0 +1,49 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+error: unneeded late initialization
+   --> crates/domain/src/app_operations.rs:53:9
+    |
+ 53 |         let outcome;
+    |         ^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_late_init
+    = note: `-D clippy::needless-late-init` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_late_init)]`
+help: move the declaration `outcome` here and remove the assignments from the `match` arms
+    |
+ 53 ~         
+ 54 ~         let outcome = match edit {
+ 55 |             AppEdit::Create {
+...
+ 88 |                 added.push(pane);
+ 89 ~                 EditOutcome::App {
+ 90 |                     tab_id,
+ 91 |                     pane_id,
+ 92 |                     instance_id,
+ 93 ~                 }
+ 94 |             }
+...
+116 |                 });
+117 ~                 EditOutcome::View { instance_id }
+118 |             }
+...
+121 |                 s.workspaces[w].tabs[t].views.remove(v);
+122 ~                 EditOutcome::Closed { closed: true }
+123 |             }
+...
+131 |                 view.placement = placement;
+132 ~                 EditOutcome::Updated { updated: changed }
+133 |             }
+...
+144 |                 workspace.project_dir = project_dir;
+145 ~                 EditOutcome::Updated { updated: changed }
+146 |             }
+147 ~         };
+    |
+
+error: could not compile `sodashitsu-domain` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-domain` (lib test) due to 1 previous error
