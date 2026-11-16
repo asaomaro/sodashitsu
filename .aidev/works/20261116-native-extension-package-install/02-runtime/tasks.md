@@ -12,7 +12,7 @@
 本子は管理Storeのpure/実IO、CLI実process、resolverの単独契約を確認する。実Rust/完全Node SDK配布物→導入→実server/現在WS grant→承認/失効/再起動と全Vue/全smokeの横断結合は親testへ集約する。必要な実serverテストはこの子で追加/compileし、実行結果を親で初めて受入に使う。T1–T3は状態/安全/CLI/公開接点なのでtaskcheck対象。T4は自前product差分のないformal test/reviewで個別taskcheckを数えない。crossとfresh final、修正再reviewを省略しない。
 
 ## タスク
-- [ ] T1: 管理Storeへenable/disable/removeを追加する
+- [x] T1: 管理Storeへenable/disable/removeを追加する
   対象: 親research A1/A2、architecture package/managed、managed/mod.rs/store.rs/store_tests.rs、host registration identifier接点、managed実IO tests
   依存: なし
   AC: AC3, AC4, AC5, AC6, AC7

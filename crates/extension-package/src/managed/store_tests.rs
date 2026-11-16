@@ -81,6 +81,206 @@ async fn settled_pool(pool: &OperationPool) {
     .await
     .unwrap();
 }
+async fn value<T>(operation: Operation<Result<T>>) -> T {
+    match operation.wait().await {
+        Outcome::Finished(Ok(Ok(value))) => value,
+        Outcome::Finished(Ok(Err(error))) => panic!("management error {error:?}"),
+        Outcome::Finished(Err(error)) => panic!("IO error {error:?}"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+fn configured(location: &ConfigLocation) -> bool {
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(location.path()).unwrap()).unwrap();
+    value["extensions"][0]["enabled"].as_bool().unwrap()
+}
+#[tokio::test]
+async fn management_enable_rechecks_payload_for_changed_and_noop_current_documents() {
+    for already_enabled in [false, true] {
+        let source = Temp::new();
+        let root = Temp::new();
+        let location = root.location();
+        let store = Store::new(OperationPool::new());
+        let id = ManagedId::parse("test").unwrap();
+        let installed = value(
+            store
+                .install(location.clone(), input(&source))
+                .unwrap()
+                .operation,
+        )
+        .await;
+        if already_enabled {
+            value(
+                store
+                    .change(location.clone(), id.clone(), Action::Enable)
+                    .unwrap(),
+            )
+            .await;
+        }
+        let mut changing = store.clone();
+        let path = root
+            .0
+            .join("packages")
+            .join(installed.install_id)
+            .join("payload/entry.mjs");
+        changing.hooks.before_commit =
+            Some(Arc::new(move || fs::write(&path, b"bad content!").unwrap()));
+        let outcome = changing
+            .change(location.clone(), id, Action::Enable)
+            .unwrap()
+            .wait()
+            .await;
+        if already_enabled {
+            assert!(matches!(
+                outcome,
+                Outcome::Finished(Ok(Err(Error::Integrity)))
+            ));
+        } else {
+            assert!(matches!(
+                outcome,
+                Outcome::Finished(Err(sodashitsu_persist::Error {
+                    kind: Kind::ConditionChanged,
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(configured(&location), already_enabled);
+    }
+}
+#[tokio::test]
+async fn management_caller_drop_before_commit_retains_writer_until_actual_completion() {
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = root.location();
+    let pool = OperationPool::with_limit(1).unwrap();
+    let mut store = Store::new(pool.clone());
+    value(
+        store
+            .install(location.clone(), input(&source))
+            .unwrap()
+            .operation,
+    )
+    .await;
+    let (gate, hook, entered) = Gate::new();
+    store.hooks.before_commit = Some(hook);
+    let operation = store
+        .change(
+            location.clone(),
+            ManagedId::parse("test").unwrap(),
+            Action::Enable,
+        )
+        .unwrap();
+    timeout(Duration::from_secs(3), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(operation);
+    assert!(store.is_writing());
+    assert_eq!(pool.in_flight(), 1);
+    assert!(!configured(&location));
+    gate.release();
+    settled_pool(&pool).await;
+    assert!(!store.is_writing());
+    assert!(!configured(&location));
+}
+#[tokio::test]
+async fn management_disable_commit_retains_lease_on_deadline_and_finishes_after_cancel_request() {
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = root.location();
+    let pool = OperationPool::with_limit(1).unwrap();
+    let initial = Store::new(pool.clone());
+    let id = ManagedId::parse("test").unwrap();
+    value(
+        initial
+            .install(location.clone(), input(&source))
+            .unwrap()
+            .operation,
+    )
+    .await;
+    value(
+        initial
+            .change(location.clone(), id.clone(), Action::Enable)
+            .unwrap(),
+    )
+    .await;
+    let mut store = Store::with_timeout(pool.clone(), Duration::from_secs(1));
+    let (gate, hook, entered) = Gate::new();
+    store.hooks.in_commit = Some(hook);
+    let operation = store.change(location.clone(), id, Action::Disable).unwrap();
+    timeout(Duration::from_secs(3), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    let monitor = operation.cancellation();
+    assert_eq!(monitor.cancel(), CancelDecision::CommitInProgress);
+    let pending = match operation.wait().await {
+        Outcome::CommitInProgress(pending) => pending,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(configured(&location));
+    assert!(root.0.join("extensions.json.lock").exists());
+    assert!(store.is_writing());
+    assert_eq!(pool.in_flight(), 1);
+    gate.release();
+    let report = pending.wait().await.unwrap().unwrap();
+    assert_eq!(report.enabled, Some(false));
+    let settlement = monitor.settled().await;
+    assert_eq!(settlement.effect, TargetEffect::Replaced);
+    assert!(!settlement.cleanup_incomplete);
+    assert!(!configured(&location));
+    assert_eq!(pool.in_flight(), 0);
+}
+#[tokio::test]
+async fn independent_management_actions_from_one_source_conflict_without_removing_code() {
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = root.location();
+    let initial = Store::new(OperationPool::new());
+    let id = ManagedId::parse("test").unwrap();
+    let installed = value(
+        initial
+            .install(location.clone(), input(&source))
+            .unwrap()
+            .operation,
+    )
+    .await;
+    let mut first = Store::new(OperationPool::new());
+    let mut second = Store::new(OperationPool::new());
+    let (gate1, hook1, entered1) = Gate::new();
+    first.hooks.before_commit = Some(hook1);
+    let (gate2, hook2, entered2) = Gate::new();
+    second.hooks.before_commit = Some(hook2);
+    let first = first
+        .change(location.clone(), id.clone(), Action::Enable)
+        .unwrap();
+    timeout(Duration::from_secs(3), entered1)
+        .await
+        .unwrap()
+        .unwrap();
+    let second = second.change(location.clone(), id, Action::Remove).unwrap();
+    timeout(Duration::from_secs(3), entered2)
+        .await
+        .unwrap()
+        .unwrap();
+    gate1.release();
+    assert!(value(first).await.changed);
+    gate2.release();
+    assert!(matches!(
+        second.wait().await,
+        Outcome::Finished(Ok(Err(Error::Registration(
+            sodashitsu_extension_host::store::StoreError::ConfigurationChanged
+        ))))
+    ));
+    assert!(configured(&location));
+    assert!(
+        root.0
+            .join("packages")
+            .join(installed.install_id)
+            .join("payload/entry.mjs")
+            .exists()
+    );
+}
 #[tokio::test]
 async fn caller_drop_keeps_completed_artifact_and_worker_until_actual_cleanup() {
     let source = Temp::new();

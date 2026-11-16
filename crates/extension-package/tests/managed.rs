@@ -5,7 +5,9 @@ use sodashitsu_extension_host::{
 };
 use sodashitsu_extension_package::{
     Builder, Manifest,
-    managed::{ArtifactState, ConfigLocation, Error, ListStatus, Store, verify_in},
+    managed::{
+        Action, ArtifactState, ConfigLocation, Error, ListStatus, ManagedId, Store, verify_in,
+    },
 };
 use sodashitsu_persist::operation::{Operation, OperationPool, Outcome};
 use std::{
@@ -102,6 +104,219 @@ fn copy_fixture_tree(from: &std::path::Path, to: &std::path::Path) {
         } else {
             fs::copy(entry.path(), target).unwrap();
         }
+    }
+}
+#[test]
+fn management_identifiers_use_the_current_registration_rules_and_redact_debug() {
+    for valid in ["a", "0", "a_b-9", &"a".repeat(64)] {
+        assert_eq!(ManagedId::parse(valid).unwrap().as_str(), valid);
+    }
+    for invalid in [
+        "",
+        "_leading",
+        "-leading",
+        "UPPER",
+        "../escape",
+        "a.b",
+        "a b",
+        "a\nb",
+        "日本語",
+        &"a".repeat(65),
+    ] {
+        assert!(ManagedId::parse(invalid).is_err(), "{invalid}");
+    }
+    assert!(!format!("{:?}", ManagedId::parse("private_id").unwrap()).contains("private_id"));
+}
+#[tokio::test]
+async fn management_enable_disable_remove_preserves_code_and_normal_noop_source_in_both_scopes() {
+    for native in [false, true] {
+        for project in [false, true] {
+            let source = Temp::new();
+            let root = Temp::new();
+            let location = location(&root, project);
+            let store = Store::new(OperationPool::new());
+            let id = ManagedId::parse("test").unwrap();
+            let installed = finish(
+                store
+                    .install(
+                        location.clone(),
+                        package(&source, native, "1.0.0", b"not executed"),
+                    )
+                    .unwrap()
+                    .operation,
+            )
+            .await
+            .unwrap();
+            let enabled = finish(
+                store
+                    .change(location.clone(), id.clone(), Action::Enable)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            assert!(enabled.changed);
+            assert_eq!(enabled.enabled, Some(true));
+            assert!(document(&location).entries()[0].enabled());
+            let raw = fs::read(location.path()).unwrap();
+            fs::set_permissions(location.path(), fs::Permissions::from_mode(0o640)).unwrap();
+            let meta = fs::metadata(location.path()).unwrap();
+            let noop = finish(
+                store
+                    .change(location.clone(), id.clone(), Action::Enable)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            assert!(!noop.changed);
+            assert_eq!(fs::read(location.path()).unwrap(), raw);
+            assert_eq!(
+                fs::metadata(location.path()).unwrap().permissions().mode(),
+                meta.permissions().mode()
+            );
+            let disabled = finish(
+                store
+                    .change(location.clone(), id.clone(), Action::Disable)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            assert!(disabled.changed);
+            assert!(!document(&location).entries()[0].enabled());
+            let removed = finish(store.change(location.clone(), id, Action::Remove).unwrap())
+                .await
+                .unwrap();
+            assert!(removed.changed);
+            assert_eq!(removed.enabled, None);
+            assert!(document(&location).entries().is_empty());
+            assert!(
+                payload(&location, &installed.install_id)
+                    .join(if native { "bin/entry" } else { "lib/entry.mjs" })
+                    .exists()
+            );
+        }
+    }
+}
+#[tokio::test]
+async fn broken_payload_does_not_prevent_explicit_disable_or_registration_removal() {
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = location(&root, false);
+    let store = Store::new(OperationPool::new());
+    let id = ManagedId::parse("test").unwrap();
+    let installed = finish(
+        store
+            .install(
+                location.clone(),
+                package(&source, false, "1.0.0", b"not executed"),
+            )
+            .unwrap()
+            .operation,
+    )
+    .await
+    .unwrap();
+    finish(
+        store
+            .change(location.clone(), id.clone(), Action::Enable)
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let dir = payload(&location, &installed.install_id);
+    fs::write(dir.join("lib/entry.mjs"), b"broken").unwrap();
+    fs::remove_file(dir.parent().unwrap().join("package.header")).unwrap();
+    fs::write(dir.join("user-data"), b"KEEP").unwrap();
+    assert!(
+        finish(
+            store
+                .change(location.clone(), id.clone(), Action::Enable)
+                .unwrap()
+        )
+        .await
+        .is_err()
+    );
+    let disabled = finish(
+        store
+            .change(location.clone(), id.clone(), Action::Disable)
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(disabled.changed);
+    assert!(!document(&location).entries()[0].enabled());
+    finish(store.change(location.clone(), id, Action::Remove).unwrap())
+        .await
+        .unwrap();
+    assert!(document(&location).entries().is_empty());
+    assert_eq!(fs::read(dir.join("user-data")).unwrap(), b"KEEP");
+    assert_eq!(fs::read(dir.join("lib/entry.mjs")).unwrap(), b"broken");
+}
+#[tokio::test]
+async fn manually_changed_managed_registration_can_be_disabled_but_not_enabled_or_removed() {
+    let source = Temp::new();
+    let root = Temp::new();
+    let location = location(&root, false);
+    let store = Store::new(OperationPool::new());
+    let id = ManagedId::parse("test").unwrap();
+    finish(
+        store
+            .install(
+                location.clone(),
+                package(&source, false, "1.0.0", b"not executed"),
+            )
+            .unwrap()
+            .operation,
+    )
+    .await
+    .unwrap();
+    let mut raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(location.path()).unwrap()).unwrap();
+    raw["extensions"][0]["enabled"] = serde_json::json!(true);
+    raw["extensions"][0]["description"] = serde_json::json!("manual description");
+    fs::write(location.path(), raw.to_string()).unwrap();
+    let before = fs::read(location.path()).unwrap();
+    for action in [Action::Enable, Action::Remove] {
+        assert!(matches!(
+            finish(store.change(location.clone(), id.clone(), action).unwrap()).await,
+            Err(Error::Conflict)
+        ));
+        assert_eq!(fs::read(location.path()).unwrap(), before);
+    }
+    finish(store.change(location.clone(), id, Action::Disable).unwrap())
+        .await
+        .unwrap();
+    let entry = document(&location).entries()[0].clone();
+    assert!(!entry.enabled());
+    assert_eq!(entry.description(), Some("manual description"));
+    assert!(!entry.package_binding_matches().unwrap());
+}
+#[tokio::test]
+async fn management_never_adopts_manual_entries_or_initializes_a_missing_project_config() {
+    let root = Temp::new();
+    let store = Store::new(OperationPool::new());
+    let id = ManagedId::parse("test").unwrap();
+    for action in [Action::Enable, Action::Disable, Action::Remove] {
+        assert!(matches!(
+            finish(
+                store
+                    .change(location(&root, true), id.clone(), action)
+                    .unwrap()
+            )
+            .await,
+            Err(Error::Registration(
+                sodashitsu_extension_host::store::StoreError::EntryMissing
+            ))
+        ));
+        assert!(!root.0.join(".soda").exists());
+    }
+    let location = location(&root, false);
+    let raw=br#"{"schema_version":1,"extensions":[{"id":"test","execution":{"kind":"native","program":"/manual"}}]}"#;
+    fs::write(location.path(), raw).unwrap();
+    for action in [Action::Enable, Action::Disable, Action::Remove] {
+        assert!(matches!(
+            finish(store.change(location.clone(), id.clone(), action).unwrap()).await,
+            Err(Error::NotManaged)
+        ));
+        assert_eq!(fs::read(location.path()).unwrap(), raw);
     }
 }
 #[tokio::test]

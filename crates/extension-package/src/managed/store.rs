@@ -92,6 +92,42 @@ pub struct ListItem {
 pub struct ListReport {
     pub packages: Vec<ListItem>,
 }
+/// A validated current extension author ID, not a filesystem path or entity ID.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ManagedId(String);
+impl ManagedId {
+    pub fn parse(value: &str) -> Result<Self> {
+        if !sodashitsu_extension_host::registration::identifier(value) {
+            return Err(Error::Format(crate::Error::Value));
+        }
+        Ok(Self(value.into()))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl fmt::Debug for ManagedId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ManagedId")
+            .field("bytes", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Enable,
+    Disable,
+    Remove,
+}
+#[derive(Serialize)]
+pub struct ChangeReport {
+    pub id: String,
+    pub install_id: String,
+    pub action: Action,
+    pub enabled: Option<bool>,
+    pub changed: bool,
+}
 #[derive(Clone, Default)]
 struct Hooks {
     #[cfg(test)]
@@ -189,6 +225,20 @@ impl Store {
         artifact::validate_location(&location)?;
         self.pool
             .start(self.timeout, move |ctx| managed::lift(list(ctx, &location)))
+    }
+    /// Local management only. Project approval remains a separate host action.
+    /// Disable/remove do not open payload and never delete code or user data.
+    pub fn change(
+        &self,
+        location: ConfigLocation,
+        id: ManagedId,
+        action: Action,
+    ) -> sodashitsu_persist::Result<Operation<Result<ChangeReport>>> {
+        artifact::validate_location(&location)?;
+        let hooks = self.hooks.clone();
+        self.writer.start(&self.pool, self.timeout, move |ctx| {
+            managed::lift(change(ctx, &location, &id, action, &hooks))
+        })
     }
 }
 impl fmt::Debug for Store {
@@ -396,4 +446,71 @@ fn list(ctx: &Context, location: &ConfigLocation) -> Result<ListReport> {
     }
     root.verify_current(ctx)?;
     Ok(ListReport { packages })
+}
+fn change(
+    ctx: &Context,
+    location: &ConfigLocation,
+    id: &ManagedId,
+    action: Action,
+    hooks: &Hooks,
+) -> Result<ChangeReport> {
+    let before = inspect_in(ctx, location)?;
+    let entry = before
+        .document()
+        .entries()
+        .iter()
+        .find(|entry| entry.id() == id.as_str())
+        .ok_or(Error::Registration(
+            sodashitsu_extension_host::store::StoreError::EntryMissing,
+        ))?;
+    let reference = entry.package().ok_or(Error::NotManaged)?;
+    if action != Action::Disable
+        && !entry
+            .package_binding_matches()
+            .map_err(|_| Error::Integrity)?
+    {
+        return Err(Error::Conflict);
+    }
+    if action == Action::Enable {
+        artifact::verify_in(ctx, location, entry)?;
+    }
+    let enabled = match action {
+        Action::Enable => Some(true),
+        Action::Disable => Some(false),
+        Action::Remove => None,
+    };
+    let edit = if let Some(enabled) = enabled {
+        let next = entry.with_enabled(enabled).map_err(|error| match error {
+            sodashitsu_extension_host::registration::Error::Limit => {
+                Error::Registration(sodashitsu_extension_host::store::StoreError::TooLarge)
+            }
+            _ => Error::Integrity,
+        })?;
+        RegistrationEdit::replace(id.as_str(), next)
+    } else {
+        RegistrationEdit::remove(id.as_str())
+    };
+    hooks.before_commit();
+    // A current-document no-op has no commit callback. Still perform the final
+    // content check when explicitly enabling an already-enabled registration.
+    if action == Action::Enable && entry.enabled() {
+        artifact::verify_in(ctx, location, entry)?;
+    }
+    let report = edit_in(ctx, location, before.version(), &edit, || {
+        hooks.in_commit();
+        if action == Action::Enable {
+            artifact::verify_in(ctx, location, entry)
+                .map(|_| ())
+                .map_err(final_error)
+        } else {
+            Ok(())
+        }
+    })?;
+    Ok(ChangeReport {
+        id: id.as_str().into(),
+        install_id: reference.install_id().into(),
+        action,
+        enabled,
+        changed: report.changed,
+    })
 }

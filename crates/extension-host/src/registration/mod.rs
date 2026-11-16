@@ -225,7 +225,8 @@ impl fmt::Debug for View {
             .finish_non_exhaustive()
     }
 }
-pub(crate) fn identifier(text: &str) -> bool {
+/// Current author-supplied extension identifier; distinct from entity UUIDs.
+pub fn identifier(text: &str) -> bool {
     (1..=64).contains(&text.len())
         && text
             .bytes()

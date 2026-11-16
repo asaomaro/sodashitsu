@@ -6,8 +6,8 @@ use sodashitsu_extension_host::store::StoreError;
 pub use sodashitsu_extension_host::store::edit::ConfigLocation;
 use sodashitsu_persist::{Error as IoError, Kind};
 pub use store::{
-    Accepted, ArtifactMonitor, ArtifactReport, ArtifactState, InstallReport, ListItem, ListReport,
-    ListStatus, Store,
+    Accepted, Action, ArtifactMonitor, ArtifactReport, ArtifactState, ChangeReport, InstallReport,
+    ListItem, ListReport, ListStatus, ManagedId, Store,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
