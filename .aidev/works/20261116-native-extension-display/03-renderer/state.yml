@@ -2,7 +2,7 @@ schema: 11
 slug: 03-renderer
 parent: 20261116-native-extension-display
 current: tasks
-approved: []
+approved: [tasks]
 mode: autonomous
 profile: full
 humanGates: []
