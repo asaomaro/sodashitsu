@@ -30,3 +30,5 @@
 
 ## 最終独立review R1
 - fresh context `/root/display_ui_final`: CHECK: ok / FINDINGS: 0。requirements/design/規約・T1〜T7/T9全差分を点検。must0/should0/nit0。親の実結合保留を維持して子scopeを受入。
+
+- T10 R1: delegated CHECK ok/FINDINGS0。parent integrationで捕捉したdisplay応答によるPTY回収阻害を修正。actual送信後だけdisplay tail解放、共通80ms/32保留/epoch/timeout/sync receiptは維持。新4回帰beforefix FAILED・一箇所negative4 FAILED・exact source復元、全260unit/関連78unit/Vue+native build、実browser既存2回帰成功。初案の余分なPromise段階によるstate通知順の1FAILEDはt10-positive.logに保存し、非displayの元の継続順序を保持して修正。追加探索0（累計4）。cross上限2回記録は維持し、fresh final修正再reviewと親全結合で確認する。

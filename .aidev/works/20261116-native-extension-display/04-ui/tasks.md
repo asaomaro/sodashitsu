@@ -57,8 +57,13 @@ T1〜T7と追加修正T9はprotocol/state/所有/focus/公開入口を変更す�
   依存: T3, T4, T5, T7
   AC: AC4, AC5, AC6, AC-I1, AC-I4, AC-I5
   検証: user collapse/openを作者の次のset/version/初期collapsedと分離し、同じface idなら保持。RPC/body/portのtarget version fenceは維持。閉じたままの更新では新body/frameを作らず、開けばcurrent版を取得。面不在/新idは初期collapsedを使い、mapは現在の最大64面に有界。変更前named FAILED、個別負対照/exact復元、taskcheck/local commitとcross R2を実施する。
-- [x] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
+- [x] T10: display RPC応答の停止でPTY購読解除を阻害しない送信キューにする
+  対象: 親統合初回2件FAILED、web/src/client.ts::control、web/tests/client.test.ts、既存browser.spec.ts:302/364
+  依存: T2, T3, T9
+  AC: AC4, AC5, AC6, AC7, AC-I5
+  検証: 同じ80ms送信ペースと全体32queued/inflight上限・実reply同期apply・epoch fenceを保ち、display_subscribe/display_frameだけは送信済み後の応答を次control送信の条件にしない。実未応答displayの後でもpane_unsubscribeを送る単独回帰/変更前FAILED/一箇所negative/exact復元、実browser2件とSDK3件を含む全browserを再検証。重要taskcheck/local commit、最終独立修正再reviewを行う。
+- [ ] T8: 単独consumerの正式検証/独立review/親引継ぎを完了する
   対象: T1〜T7、test-result/review/walkthrough、committed外部worktree/scoped smoke、親進捗
-  依存: T1, T2, T3, T4, T5, T6, T7, T9
+  依存: T1, T2, T3, T4, T5, T6, T7, T9, T10
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: test/reviewで消化。単独protocol/transport/owner/DOMのscoped確認、32bit/64bitと資源/取消/設定不明/焦点世代、重要負対照/全横断/fresh final/修正再review/strict verify。actual兄弟producerとの全結合は未検証穴と親実行入口を対応させ、review後は親統合testへ自動前進する。

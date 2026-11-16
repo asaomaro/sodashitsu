@@ -82,3 +82,9 @@
 - 背景: T7 SDK例は同じ面へのsetで本文versionを更新する。T3のlocal開閉mapがbody target key（id/version）を使っていたため、T4 UIでは利用者の選択が作者の初期collapsedに戻り、閉じた面もbody/frameを作り直すcross不整合を受けた。
 - 決定: 現在面の寿命を表すUUID idにlocal選択を結び、body/RPC/portのversion fenceと別にする。明示選択だけをoverrideとし、現在面集合から消えれば回収、新idなら作者の初期値へ戻す。max64の有限mapは維持する。
 - 影響: 同じ凍結scopeの実装欠陥修正であり新feature/旧互換/再分割ではない。T9をcoding修正として追加しACと既知アンカーを明記、T8確認はT9へ依存。重要taskcheck/local commit後にcross R2を行う。親のactual SDK/served Vue結合と正式資源/他OS/残nativeは未完了を維持する。
+
+## D11: 親のslow consumer統合退行をT10で修正する
+- 背景: 初回外部全22smokeは16入口成功後、web100件で98pass/2fail。既存のblocked terminal tail/hidden statusのpane_unsubscribeが送信されない。display controlが従来の「送信＋reply完了」直列tailを占有するため、遅い受信でdisplay replyが止まるとPTY回収要求を送れない。
+- 決定: 共通80ms送信ペースと32queued+inflight保留上限は維持し、display2種だけ送信完了後にtailを解放する。request/replyの所有・5秒timeout/no replay/epoch・同期applyは維持する。非display controlの旧順序は維持。新queue/無限並列/固定成功を導入しない。
+- 差し戻し: 親testのrawを保存してsent_back、04のreview/test/codingを逆順unapproveしてcoding再開。T10を同凍結scope内のintegration欠陥修正として追加。crossは既に上限2回を消化した記録を維持し、T10独立taskcheckとfresh final修正再review/親統合最終reviewで横断影響を確認する。AC/未検証範囲は拡大しない。
+- 再検証: shared Client変更のためbrowser全100を再実行する。全22のうち不変更Rust処理の既成功16入口は生出力を再利用し、未成功web以後の6入口を新committed外部worktreeで受入する。理由なく全22を再実行しない。

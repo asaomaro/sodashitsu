@@ -1,0 +1,5 @@
+{
+  "mutation": "hold display send lane until reply again",
+  "exit": 1,
+  "exact_restored_sha256": "c594a18e886b37b2d68183bb74bb3be68f5962ac325f6a43e7ca8d64130a4374"
+}

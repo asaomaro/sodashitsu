@@ -450,3 +450,25 @@ describe('current registration reads and accepted edits',()=>{
     expect(f.fetches.filter(r=>r.path.endsWith('/edit'))).toHaveLength(1);expect(f.fetches.filter(r=>r.path.endsWith('/operation'))).toHaveLength(1);
   });
 });
+
+describe('display control completion cannot block terminal retirement',()=>{
+ const capabilities={panel:true,band:true,actions:true,script_html:true,collapse:true};
+ for(const kind of ['subscribe','ready','closed'] as const)it(`sends pane unsubscribe while a display ${kind} reply is held`,async()=>{
+  const f=fixture();await f.selected();const socket=f.sockets[0]!,original=socket.handler;
+  socket.handler=request=>{if(request.method==='display_subscribe'||request.method==='display_frame')return;original(request);};
+  const held=(kind==='subscribe'?f.c.displaySubscribe([P],capabilities):f.c.displayFrame(W,{pane_id:P,id:C,version:R},kind)).catch(()=>{});
+  await tick();expect(socket.sent.some(request=>request.method.startsWith('display_'))).toBe(true);
+  const retired=f.c.view([],null).catch(()=>{});await tick();
+  expect(socket.sent.filter(request=>request.method==='pane_unsubscribe')).toHaveLength(1);await retired;
+  f.c.dispose();await held;
+ });
+ it('counts unanswered display replies toward the same finite control capacity',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,original=socket.handler;socket.handler=request=>{if(request.method==='display_subscribe')return;original(request);};
+  const sleeps:number[]=[];f.setSleep(async ms=>{sleeps.push(ms);});
+  const held=Array.from({length:32},()=>f.c.displaySubscribe([P],capabilities).catch(()=>{}));
+  await expect(f.c.displaySubscribe([P],capabilities)).rejects.toMatchObject({code:'busy'});
+  for(let i=0;i<8;i++)await tick();
+  expect(socket.sent.filter(request=>request.method==='display_subscribe')).toHaveLength(32);expect(sleeps).toEqual(Array(32).fill(80));
+  f.c.dispose();await Promise.all(held);
+ });
+});

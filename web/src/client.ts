@@ -295,16 +295,25 @@ export class Client {
   private control(method: string, params?: unknown, apply?: (result: unknown) => void): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
+    const display = method === 'display_subscribe' || method === 'display_frame';
+    let sent: (() => void) | undefined;
+    const dispatched = display ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
-      const value = await this.request(method, params, apply);
+      const reply = this.request(method, params, apply);
+      sent?.();
+      const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
       if (field && object(value, [field])[field] !== true) throw new ProtocolError();
       return value;
     });
-    this.controls = result.catch(() => undefined); return result.catch(error => {
+    // Keep one paced send lane and bounded pending replies. Display completion
+    // must not hold a terminal unsubscribe behind an already blocked receiver.
+    if (dispatched) { this.controls = dispatched; void result.catch(() => sent?.()); }
+    else this.controls = result.catch(() => undefined);
+    return result.catch(error => {
       if (epoch === this.epoch && error instanceof ProtocolError) this.protocol(error);
       throw error;
     }).finally(() => { if (epoch === this.epoch) this.controlCount--; });

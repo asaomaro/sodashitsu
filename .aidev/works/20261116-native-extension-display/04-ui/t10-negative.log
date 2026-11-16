@@ -1,0 +1,58 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (54 tests | 4 failed | 50 skipped) 41ms
+   ❯ display control completion cannot block terminal retirement (4)
+     × sends pane unsubscribe while a display subscribe reply is held 30ms
+     × sends pane unsubscribe while a display ready reply is held 3ms
+     × sends pane unsubscribe while a display closed reply is held 2ms
+     × counts unanswered display replies toward the same finite control capacity 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display subscribe reply is held
+ FAIL  tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display ready reply is held
+ FAIL  tests/client.test.ts > display control completion cannot block terminal retirement > sends pane unsubscribe while a display closed reply is held
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/client.test.ts:462:76
+    460|   await tick();expect(socket.sent.some(request=>request.method.startsW…
+    461|   const retired=f.c.view([],null).catch(()=>{});await tick();
+    462|   expect(socket.sent.filter(request=>request.method==='pane_unsubscrib…
+       |                                                                            ^
+    463|   f.c.dispose();await held;
+    464|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/client.test.ts > display control completion cannot block terminal retirement > counts unanswered display replies toward the same finite control capacity
+AssertionError: expected [ { id: 2, …(2) } ] to have a length of 32 but got 1
+
+- Expected
++ Received
+
+- 32
++ 1
+
+ ❯ tests/client.test.ts:471:77
+    469|   await expect(f.c.displaySubscribe([P],capabilities)).rejects.toMatch…
+    470|   for(let i=0;i<8;i++)await tick();
+    471|   expect(socket.sent.filter(request=>request.method==='display_subscri…
+       |                                                                             ^
+    472|   f.c.dispose();await Promise.all(held);
+    473|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 50 skipped (54)
+   Start at  02:03:27
+   Duration  393ms (transform 77%, tests 14%, import 9%, worker 1%)
+
