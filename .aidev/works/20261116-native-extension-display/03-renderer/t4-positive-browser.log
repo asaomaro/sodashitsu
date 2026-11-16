@@ -1,0 +1,18 @@
+
+Running 10 tests using 1 worker
+
+(node:2124389) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests/display-frame.spec.ts:52:1 › fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry
+[2/10] tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[3/10] tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+[4/10] tests/display-frame.spec.ts:110:1 › actual script frame preserves 64bit data, blocks parent/auth networking/eval, and ignores public-window action forgeries
+[5/10] tests/display-frame.spec.ts:126:1 › actual trusted Escape is captured before author code and returns focus to the live parent head
+[6/10] tests/display-frame.spec.ts:134:1 › second iframe load closes the current realm and rejects old renderer/data observations
+[7/10] tests/display-frame.spec.ts:143:1 › queued old port actions are discarded on close and cannot affect a replacement frame
+[8/10] tests/display-frame.spec.ts:152:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[9/10] tests/display-frame.spec.ts:158:1 › visible frame ping has one pending ID, exact pong progress, and cleanup on close
+[10/10] tests/display-frame.spec.ts:168:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+  10 passed (34.4s)

@@ -31,3 +31,11 @@
 - 決定: 一回render前にimmutable soda.action(name,data?)とtrusted Escape captureを設置し、作者inlineを文書順に起動する。外部script srcをloaderへ変えず、受信はhost/source object無しのmessage event dataだけ。close後のaction/dataと重複renderを拒否し、作者error/rejectionは固定failedのみ。JSON.parse/BigIntと数値判定を作者前に捕捉し、標準sourceの整数精度を保つ。
 - 検証: script実DOM6件＋static7＋pure19=32件とtypecheck成功。Escape順/信頼key/close後操作/数値helper/外部loader/作者error/close後dataの7負対照を各現物IIFE rebuildして指定FAILED/raw/exact SHA復元後32件再成功。T3独立taskcheck指摘0。実opaque origin/CSP/port/ping/navigationはT4/T5へ残す。
 - 影響: 作者APIの入力はfalseで拒否、成功trueはbridgeへのhandoffのみでserver/拡張実行済みを意味しない。CPU/heap hard limit・作者のnative form submitは保証しない。
+
+## D6: 固定page/専用HTTP policyと一window/port ownerを実接続する
+- 背景: renderer producerが揃ったため、作者本文をpublic HTMLへechoせず、固定pages/現在bundle/nonce fragment/一回channelを接続する。
+- 決定: web/scripts/build-display.mjsが自己完結IIFEを別buildし、staticは固定JS、scriptは固定inlineだけを配布する。固定page/sourceとtracked web/distを埋め込みwhitelistへ追加し、main CSPはframe-src selfだけ追加。frame専用HTTP CSP sandbox/Permissions-Policy/no-store/nosniff/no-referrer/frame-ancestors selfを設定する。frame responseはXFO DENYを付けずCSPで同origin祖先だけを許可する。
+- owner: FrameHostは期待window/opaque origin/nonce/protocol/mode/first loadとhelloを揃えて一portを渡し、bound後のwindow messageを外す。blank ready→consumerの明示一render、bounded action/data、trusted Escape/第二load閉鎖、visible2秒ping/one pending UUID/10秒無応答を所有する。hide/visibilitychange/closeは時計・pending・port・intervalを回収し、旧callbackはclosedで拒否する。native target/grant/実API/Vue focus/cooldownは04の所有。
+- 検証: 実Rust release server/現物固定pageと実MessageChannelのbrowser10件、assets3件、前taskの不変更pure/DOM32件で本子45 unique。型/fmt成功。T4の9保護（親source/origin/nonce、一render/二回load、visible限定、main/static/script HTTP policy）を一つずつ現物rebuildし指定FAILED/raw/exact bytes-SHA復元、全browser10/asset3を復元後成功。T4 delegated taskcheck指摘0。
+- 調査/試験: HTTPの明示routesも更新が必要なことをhttp.rsで再探索したためunplanned_lookupsを更に1件（本子計2）。初期fixtureのMessageChannel tapは非同期bind前に元へ戻して観測できていなかったため、parent fixture lifetimeで保持へ直した（製品へinstrumentationなし）。CSP検証はsubstringではself+unsafe-inline追加を検出できないため、script-src/sandbox directiveの正確集合を検査する。偽bootstrapは本物opaque別window/不正nonce/mode/protocolと同source FIFO probeで、originは限定synthetic入力で独立に確認する。
+- 影響: 実Rust/Node作者→native API/body/ready→Vueの結合は04/親まで未受入。新固定page入口の恒久smokeは04/親の全結合と一緒に追加し、03ではcommitted独立worktreeの固定asset/実browserをscoped smokeで起動する。

@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2121092) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:134:1 › second iframe load closes the current realm and rejects old renderer/data observations
+  1) tests/display-frame.spec.ts:134:1 › second iframe load closes the current realm and rejects old renderer/data observations 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('iframe')
+    Expected: 0
+    Received: 1
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('iframe') with timeout 8000ms
+      - waiting for locator('iframe')
+        20 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      136 |   expect(await render(page, '<button onclick="location.href=\'about:blank\'">移動</button>', 'script-html')).toBe(true);
+      137 |   await page.frameLocator('iframe').getByRole('button', { name: '移動' }).click();
+    > 138 |   await expect(page.locator('iframe')).toHaveCount(0); await expect.poll(() => events(page)).toEqual(['ready', 'navigated']);
+          |                                        ^
+      139 |   expect(await page.evaluate(() => (window as unknown as Fixture).host.data('{}'))).toBe(false);
+      140 |   expect(await render(page, 'stale', 'script-html')).toBe(false);
+      141 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:138:40
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-second-ifram-ae400--renderer-data-observations/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-second-ifram-ae400--renderer-data-observations/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:134:1 › second iframe load closes the current realm and rejects old renderer/data observations 

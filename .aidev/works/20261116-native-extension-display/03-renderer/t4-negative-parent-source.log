@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:2119934) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+  1) tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 1
+
+       97 |     await source.evaluate(data => { parent.postMessage(data, new URL(location.href).origin); parent.postMessage({ type: 'probe-done' }, new URL(location.href).origin); }, data);
+       98 |     await expect.poll(() => page.evaluate(() => (window as unknown as Fixture).probes)).toBe(++probes);
+    >  99 |     expect(await page.evaluate(() => (window as unknown as Fixture).channelCount)).toBe(0);
+          |                                                                                    ^
+      100 |   }
+      101 |   await page.evaluate(hello => { const f = window as unknown as Fixture; window.dispatchEvent(new MessageEvent('message', { source: f.host.element.contentWindow, origin: 'https://wrong.test', data: hello })); }, hello);
+      102 |   expect(await page.evaluate(() => (window as unknown as Fixture).channelCount)).toBe(0);
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:99:84
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-parent-rejec-86b5d--accepting-one-current-port/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-parent-rejec-86b5d--accepting-one-current-port/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port 

@@ -1,0 +1,11 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.96s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/96efbfd8e343c0f0/out/sodashitsu_server-96efbfd8e343c0f0)
+
+running 3 tests
+test runtime::assets::tests::fixed_build_and_public_asset_whitelist ... ok
+test runtime::assets::tests::script_bridge_is_fixed_inline_without_external_chunks_or_static_dependencies ... ok
+test runtime::assets::tests::fixed_frame_headers_keep_main_and_two_sandboxes_distinct ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
+

@@ -31,7 +31,7 @@ T1〜T4は公開protocol/安全/所有を変更するのでtaskcheck、T5の確�
   依存: T1, T2
   AC: AC3, AC6, AC7, AC-I3, AC-I4, AC-I5
   検証: fixed bridgeが先に起動し、その後一度だけ作者HTML/inline scriptを挿入。soda.action(name,data?)とmessage受信だけを提供し、親DOM/管理/terminal/資格情報を渡さない。標準reviver sourceのunsafe integer/BigInt、作者実行前のtrusted Escape capture、ping応答/close、stale port/未知data拒否。script sandbox native formは提供せず、同realm自己申告を認可根拠にしない。actual served script/CSPはT4/T5へ接続する。
-- [ ] T4: 固定build/HTTP CSPと親FrameHostを実際のpageへ接続する
+- [x] T4: 固定build/HTTP CSPと親FrameHostを実際のpageへ接続する
   対象: 親research A6/A7/A9、web/vite.config.ts/package.json/new scripts/build-display.mjs、display-frame/{entry-static.ts,entry-script.ts,host.ts,page templates}、tracked web/dist、server runtime/assets.rs、frame/asset/browser scoped tests
   依存: T1, T2, T3
   AC: AC3, AC4, AC6, AC7, AC-I3, AC-I4, AC-I5

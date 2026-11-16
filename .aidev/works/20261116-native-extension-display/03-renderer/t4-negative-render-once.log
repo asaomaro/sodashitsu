@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:2120744) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+  1) tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: false
+    Received: true
+
+      80 |   await frame.getByRole('textbox', { name: 'Title' }).fill('after'); await frame.getByRole('button', { name: '保存' }).click();
+      81 |   await expect.poll(() => events(page)).toEqual(['ready', { action: 'save', data: { title: 'after', save: 'yes' } }]);
+    > 82 |   expect(await render(page, 'duplicate', 'text')).toBe(false);
+         |                                                   ^
+      83 |   expect(await page.evaluate(() => (window as unknown as Fixture).host.data('{}'))).toBe(false);
+      84 | });
+      85 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:82:51
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-actual-stati-76db6-bmits-trusted-string-fields/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-actual-stati-76db6-bmits-trusted-string-fields/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields 

@@ -625,6 +625,9 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route("/", get(super::assets::serve))
         .route("/assets/app.js", get(super::assets::serve))
         .route("/assets/app.css", get(super::assets::serve))
+        .route("/display/static.html", get(super::assets::serve))
+        .route("/display/script.html", get(super::assets::serve))
+        .route("/assets/display-static.js", get(super::assets::serve))
         .route("/fonts/nerd-symbols.ttf", get(super::assets::serve))
         .route("/licenses/web.txt", get(super::assets::serve))
         .route(

@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:2121603) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:168:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+  1) tests/display-frame.spec.ts:168:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 6
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "id": "6e77dd6e-9ccb-40e1-8723-899a2b097e96",
+    +     "type": "ping",
+    +   },
+    + ]
+
+      173 |   // success after a sleep; the host should not send any ping while explicitly hidden.
+      174 |   await page.evaluate(() => new Promise<void>(resolve => { let ticks = 0; const timer = setInterval(() => { if (++ticks === 3) { clearInterval(timer); resolve(); } }, 2000); }));
+    > 175 |   expect(await page.evaluate(() => (window as unknown as Fixture).tape)).toEqual([]); await expect(page.locator('iframe')).toHaveCount(1);
+          |                                                                          ^
+      176 |   await page.evaluate(() => (window as unknown as Fixture).host.setVisible(true));
+      177 |   await expect.poll(() => events(page), { timeout: 14000 }).toEqual(['ready', 'unresponsive']); await expect(page.locator('iframe')).toHaveCount(0);
+      178 |   expect(await page.evaluate(() => (window as unknown as Fixture).tape.filter(e => e.type === 'ping').length)).toBe(1);
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:175:74
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-visible-unan-fb7e7--host-keeps-no-pending-ping/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-visible-unan-fb7e7--host-keeps-no-pending-ping/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:168:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping 

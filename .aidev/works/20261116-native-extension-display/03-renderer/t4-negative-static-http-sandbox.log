@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.74s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/96efbfd8e343c0f0/out/sodashitsu_server-96efbfd8e343c0f0)
+
+running 1 test
+test runtime::assets::tests::fixed_frame_headers_keep_main_and_two_sandboxes_distinct ... FAILED
+
+failures:
+
+---- runtime::assets::tests::fixed_frame_headers_keep_main_and_two_sandboxes_distinct stdout ----
+
+thread 'runtime::assets::tests::fixed_frame_headers_keep_main_and_two_sandboxes_distinct' (2123026) panicked at crates/server/src/runtime/assets.rs:160:13:
+assertion `left == right` failed
+  left: Some("sandbox allow-scripts allow-forms allow-same-origin")
+ right: Some("sandbox allow-scripts allow-forms")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::assets::tests::fixed_frame_headers_keep_main_and_two_sandboxes_distinct
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
