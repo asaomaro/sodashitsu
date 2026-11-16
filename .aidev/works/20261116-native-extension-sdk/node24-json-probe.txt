@@ -1,0 +1,1 @@
+{"node":"v24.22.2","rawJSON":"function","decoded":"bigint","encoded":"{\"n\":18446744073709551615}"}
