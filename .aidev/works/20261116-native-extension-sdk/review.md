@@ -16,3 +16,5 @@ tasks R1: CHECK ok / FINDINGS 0。4task/8AC/依存・重要点検と実pipe/実p
 - T2 R1: sdk_runtime_taskcheck別context、CHECK: ok / FINDINGS: 0。固定IO owner/gate/permit/期限/event/実joinを点検。
 
 - T3 R1: sdk_stdio_taskcheck別context、CHECK: ok / FINDINGS: 0。OwnedFd/AsyncFd/unsafe境界、flagsとclaimのconstructor失敗/両owner終了、実pipeを点検。
+
+- cross R1: sdk_cross別context、CHECK: ok / FINDINGS: 0。T1–T4の方向別codec/owner/stdio/実peer・docs・恒久smoke結線を横断点検。T4は事前方針どおり実例/tests/docsだけをcrossへ集約。

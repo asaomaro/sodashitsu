@@ -6,6 +6,8 @@
 
 Linuxの`soda serve --state-dir ABS`が拡張ホストを所有します。指定state directory内の`extensions.json`に[native登録](extensions-registration.md)の現在形式を保存します。JavaScriptはNode.js、nativeは指定した実行ファイルを別プロセスで起動し、標準JSONのNDJSONで通信します。未登録なら拡張の子プロセスを起動せず、nativeだけならNode.jsは不要です。
 
+Rust拡張の通信処理には[現在のRust SDKと実例](extension-sdk.md)を利用できます。Node.jsの実行は維持し、Node SDKは後続です。
+
 ```json
 {"schema_version":1,"extensions":[
   {"id":"my-rust","execution":{"kind":"native","program":"/absolute/my-extension","args":[]}},

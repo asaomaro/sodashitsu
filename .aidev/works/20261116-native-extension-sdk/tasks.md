@@ -26,7 +26,7 @@ codec変更はprotocol unit/現在consumer静的検証を一度。各task scoped
   依存: T2
   AC: AC2, AC3, AC5, AC7
   点検: 重要taskcheck。safe OwnedFd/AsyncFd、nonblock/readiness/partial write/逆圧、constructor失敗とflags復元、stdio singleton、停止中read取消/実join、非Linux explicit Unsupported。SDK自身のunsafe raw FD移譲やblocking threadを作らない。
-- [ ] T4: 実Rust拡張例・製品結合・手順と恒久smokeを仕上げる
+- [x] T4: 実Rust拡張例・製品結合・手順と恒久smokeを仕上げる
   対象: research A6/A7、design「実例/検証」、SDK example、crates/server/tests SDK integration（新規）、scripts/smoke_sdk.py（新規）/scripts/smoke/.aidev/config.yml、docs/extension-sdk.md（新規）、work内external driver/test-result/walkthrough、native親T7/progress（deliver時）
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8

@@ -17,3 +17,9 @@
 - GNU Linux actual pipe/private singleton tests5、clippy全SDK targets、fmt通過（t3-test/clippy/fmt.txt）。read pending→ready、write逆圧→再開、constructor不適切FD失敗、constructor取消/成功close後の両flags復元、元FDの利用継続、alias/claimを確認。
 - 初期個別flags復元のalias live writer問題を実buildで再現（t3-negative-early-restore.txt）。共有ownerへ修正後、同じ早期復元だけを戻したactual build負対照も失敗（t3-negative-shared-restore.txt）。元source bytes/SHA256 `e5173e4b1a3cb3b772112cfafd0aed368a8d406fa2f23fb0d7a5c954628bc2f6`一致へ復元・再build正対照通過（t3-positive-shared-restore.txt）。
 - 非Linux helperは明示Unsupportedで実機受入未実施。process stdio自体の成功/永久singleton/開いたstdinのままprocess終了はT4実exampleで確認する。
+
+## T4 coding確認
+- real SDK observerをbuildし、stdioを開いたまま実process終了/permanent singletonを確認（t4-build-observer.txt/t4-stdio-smoke.txt）。実サーバSDK2試験でuser pane通知/restart/実画面による無効→有効/通常server restart、project実画面承認/root限定通知/新digestで停止と再承認/失効を確認（t4-server-sdk.txt）。
+- 初回はtestのrestartを永続変更のkindへ誤って入れて400（t4-server-sdk-first.txt）。現在APIでrestartは専用endpointであり、fixtureを正しいendpointへ訂正。製品にaliasを足していない。
+- root release --sdk（SDK26試験+実stdio+製品2試験）成功（t4-sdk-smoke.txt、user有効/無効追加前のinitial release）。workspace all-targets/test-support clippyとfmt通過。正式testではcommit済み外部worktreeの全19smokeで最終版を確認する。
+- T4追加の有効/無効試験と実stdio probeの最小環境指定はtestのみの補強で、fresh finalはこれらも含む最終差分を対象とする。

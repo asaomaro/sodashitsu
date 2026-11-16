@@ -1,0 +1,10 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.25s
+     Running tests/extension_sdk.rs (target/debug/build/sodashitsu-server/bd48f3213cd2d973/out/extension_sdk-bd48f3213cd2d973)
+
+running 2 tests
+test sdk_project_obeys_current_screen_approval_root_scope_new_digest_and_revocation ... ok
+test sdk_user_observes_real_panes_restarts_and_survives_normal_server_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.36s
+

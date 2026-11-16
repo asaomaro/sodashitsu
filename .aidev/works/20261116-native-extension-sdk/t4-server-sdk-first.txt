@@ -1,0 +1,27 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.82s
+     Running tests/extension_sdk.rs (target/debug/build/sodashitsu-server/bd48f3213cd2d973/out/extension_sdk-bd48f3213cd2d973)
+
+running 2 tests
+test sdk_user_observes_real_panes_restarts_and_survives_normal_server_restart ... FAILED
+test sdk_project_obeys_current_screen_approval_root_scope_new_digest_and_revocation ... ok
+
+failures:
+
+---- sdk_user_observes_real_panes_restarts_and_survives_normal_server_restart stdout ----
+
+thread 'sdk_user_observes_real_panes_restarts_and_survives_normal_server_restart' (163331) panicked at crates/server/tests/extension_sdk.rs:97:13:
+assertion `left == right` failed
+  left: 400
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    sdk_user_observes_real_panes_restarts_and_survives_normal_server_restart
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.59s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_sdk`
