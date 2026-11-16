@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2460386) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+  1) tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('button', { name: '作業パネル', exact: true })
+    Expected: "true"
+    Received: "false"
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('button', { name: '作業パネル', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '作業パネル', exact: true })
+        20 × locator resolved to <button aria-expanded="false" class="quiet display-disclosure" aria-controls="display-eeaa42fd-c52b-4762-91ba-61d20c46cf65-content">…</button>
+           - unexpected value "false"
+
+
+      38 |  const disclosure=page.getByRole('button',{name:'作業パネル',exact:true});
+      39 |  await expect(page.locator('.display-panels iframe')).toHaveCount(1);
+    > 40 |  await expect(disclosure).toHaveAttribute('aria-expanded','true');
+         |                           ^
+      41 |  const id=await disclosure.getAttribute('aria-controls');expect(id).toBeTruthy();
+      42 |  await disclosure.click();await expect(disclosure).toHaveAttribute('aria-expanded','false');await expect(page.locator('.display-panels iframe')).toHaveCount(0);
+      43 |  await expect(page.locator('#'+id)).toBeHidden();
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:40:27
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-native-disclosu-6bdbd--without-optimistic-dismiss/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-native-disclosu-6bdbd--without-optimistic-dismiss/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss 

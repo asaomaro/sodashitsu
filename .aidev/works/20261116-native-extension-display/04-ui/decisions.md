@@ -34,3 +34,13 @@
 - 操作: DisplayOperationsはApp lifetime、immutable intent/caller-known UUID/最大32/未完了不evict。mutationを一度だけ送信し、累計30回×2秒result read、再接続やdialog reopenでresetしない。not_foundは未実行の証明ではなくknown IDを保持しmanual readへ。actual completed uncertain/effect/cleanupも保持する。
 - 終了: current window/ports/body cancelを即開始し、同一dispose promiseで実pipeline/server RPCとunsubscribe結果までjoinする。独立consumerの解除失敗はrejectし、Appはphysical Clientも閉じる。operation storeのdisposeはUI観測停止だけでserver accepted IO取消ではない。
 - 検証: manager14/operations11とreal Client+manager queued-reply1を追加し、旧protocol/client/T1/T2と合わせ182 unique/typecheck成功。17保護を一つずつ現物再transform→指定FAILED/raw/exact SHA復元し、復元後182件を再成功。T3 delegated taskcheckは指摘0。initial negativeの3ケースはfixture gateがassert失敗後に残ってcleanup timeoutも出たため原rawを保存し、dispose開始後にvalid fixture gateを必ず解放するteardownへ訂正、全17を再確認した（製品の成功stubではない）。単独契約でactual native API/SDK/served Vue全結合を代弁しない。
+
+## D6: 静的Vue部品はterminal widgetと現在frame instanceを別々に所有する
+- 背景: 表示面の本文/操作結果の更新でTerminalPaneや同版frameを再生成すると、端末の入力・IME・focusや作者の状態を失う。
+- 決定: 既存TerminalPaneのrun key/refを維持し、その親の安定したterminal列と、右panel/上bandを分ける。面はface ID、実frameだけをownerのinstance UUIDでkeyにする。local collapseでrealmを閉じ、再表示はcurrent bodyを読み直す。題/owner/scope/run短縮IDとnative disclosure、明示dismiss、local body failureだけのreadonly retryを出す。dismiss送信だけでは面を消さない。
+- 入力: blocked時は親の操作buttonを無効化し、frame containerをinertにしてaction callbackも拒否する。新set/版更新はfocusしない。script capabilityは引き続きfalse（T5未完了）。狭い分割も対象にするためviewportではなくpane containerの420px境界で縦並び/scrollへ切り替える。
+- 結線: Appの実Client hooks→App lifetime DisplayClient→PaneView/FrameHost。metadata/frame RPC/dataはT2/T3の現在transportを使い、表示部品に成功stubや別認可を作らない。App終了はmanager joinとphysical Client disposeをともに開始する。購読失敗は固定UI文言で知らせる。
+- 検証: 新4 browserはreal Vue/FrameHost/DisplayClientと現在native固定pageを通す部品契約。transportは明示fakeで、actual native認可/SDK/served App全結合を代弁しない。現物Vue/TS/CSSを試験毎にViteでcompileし、実DOM/keyboard/iframe/入力要素同一性/位置を確認する。既存protocol/owner/transport98件とtypecheck/build成功。8保護を個別変異→現物compile→指定FAILED→exact byte/SHA復元。最初のdisclosure負対照が通ったrawを保存し、expanded=trueの初期/再表示検査を加え、全8を再実施した。これは製品変更ではなく試験の不足の訂正。
+- 影響: unplanned_lookups=0。配信app assetsはbuild済み、現在Rust binaryを再build。scriptのengage/focus/cooldownは次T5、設定はT6、全結合は親へ残す。terminal入力/IMEの全既存browserは親統合で一度実行する。
+
+- D6追記（T4 R1後）: 独立点検で120px paneの端末切り落としと、狭幅panel無しでも220pxへ縮む2件を受けた。terminal列min-height0、has-display-panels付きの狭幅だけ縦積み/fixed高へ最小修正。新2browserは変更前実FAILED、個別修正巻戻し各FAILED/exact SHA復元。T4は6browser/10負対照となる。既存8負対照のSHAは修正前の当該version、追加2は修正後CSSのSHAで各actual compileを記録する。

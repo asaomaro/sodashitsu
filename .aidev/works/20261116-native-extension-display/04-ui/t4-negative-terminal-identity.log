@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2458260) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+  1) tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.terminal-host textarea')
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.terminal-host textarea') with timeout 8000ms
+      - waiting for locator('.terminal-host textarea')
+        20 × locator resolved to <textarea readonly tabindex="-1" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+           - unexpected value "inactive"
+
+
+      25 |  await call(page,'add');await call(page,'add','band');
+      26 |  await expect(page.frameLocator('.display-panels iframe').getByRole('textbox',{name:'Title'})).toBeVisible();
+    > 27 |  await expect(page.locator('.terminal-host textarea')).toBeFocused();
+         |                                                        ^
+      28 |  const boxes=await page.evaluate(()=>({terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON(),panel:document.querySelector('.display-panels')!.getBoundingClientRect().toJSON(),bands:document.querySelector('.display-bands')!.getBoundingClientRect().toJSON()}));
+      29 |  expect(boxes.panel.x).toBeGreaterThanOrEqual(boxes.terminal.right);expect(boxes.bands.bottom).toBeLessThanOrEqual(boxes.terminal.y);
+      30 |  await expect(page.locator('.display-owner').first()).toContainText('contract-fixture · 全体');
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:27:56
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-static-panel-an-3e331-h-metadata-and-body-changes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-static-panel-an-3e331-h-metadata-and-body-changes/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes 

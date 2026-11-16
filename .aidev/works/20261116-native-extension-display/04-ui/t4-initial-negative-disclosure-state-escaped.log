@@ -1,0 +1,9 @@
+
+Running 1 test using 1 worker
+
+(node:2457271) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+  1 passed (1.6s)

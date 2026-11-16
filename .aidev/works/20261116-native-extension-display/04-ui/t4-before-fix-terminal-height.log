@@ -1,0 +1,61 @@
+
+Running 2 tests using 1 worker
+
+(node:2469312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/display-ui.spec.ts:71:1 › minimum-height pane keeps the terminal inside its actual available content height
+  1) tests/display-ui.spec.ts:71:1 › minimum-height pane keeps the terminal inside its actual available content height 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 119.5
+    Received:    136
+
+      73 |  await page.locator('#fixture').evaluate(element=>{element.style.height='120px';});
+      74 |  const boxes=await page.evaluate(()=>({content:document.querySelector('.pane-content')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.terminal-host')!.getBoundingClientRect().toJSON()}));
+    > 75 |  expect(boxes.terminal.height).toBeGreaterThan(20);expect(boxes.terminal.bottom).toBeLessThanOrEqual(boxes.content.bottom+.5);
+         |                                                                                  ^
+      76 | });
+      77 | test('narrow terminal without display panels uses the full available pane height',async({page,soda})=>{
+      78 |  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:75:82
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-minimum-height--7ae98-al-available-content-height/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-minimum-height--7ae98-al-available-content-height/error-context.md
+
+
+(node:2469543) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height
+  2) tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 600
+    Received:   220
+
+      78 |  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
+      79 |  const boxes=await page.evaluate(()=>({content:document.querySelector('.pane-content')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON()}));
+    > 80 |  expect(boxes.terminal.height).toBeGreaterThan(600);expect(boxes.terminal.height).toBeCloseTo(boxes.content.height,0);
+         |                                ^
+      81 | });
+      82 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:80:32
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-narrow-terminal-8eb90--full-available-pane-height/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-narrow-terminal-8eb90--full-available-pane-height/error-context.md
+
+
+  2 failed
+    tests/display-ui.spec.ts:71:1 › minimum-height pane keeps the terminal inside its actual available content height 
+    tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height 

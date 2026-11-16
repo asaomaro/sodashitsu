@@ -1,0 +1,66 @@
+[
+  {
+    "protection": "terminal-identity",
+    "file": "web/src/components/PaneView.vue",
+    "sha256": "68f8180e13162680ad3a488f0f387b8c660b9a03418dc69772368980d72bc961",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "frame-instance",
+    "file": "web/src/components/DisplaySurface.vue",
+    "sha256": "d7a4a1aebc571b5a5e9555388220df129a7cc7f939966f534f6a562db464de64",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "collapse",
+    "file": "web/src/components/DisplaySurface.vue",
+    "sha256": "d7a4a1aebc571b5a5e9555388220df129a7cc7f939966f534f6a562db464de64",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "dismiss-authority",
+    "file": "web/src/display-client.ts",
+    "sha256": "686055972263921ac3dd1b7ea4cba4b072b5f60cbda715a86cb66447b58810d9",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "disclosure-state",
+    "file": "web/src/components/DisplaySurface.vue",
+    "sha256": "d7a4a1aebc571b5a5e9555388220df129a7cc7f939966f534f6a562db464de64",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "blocked-frame",
+    "file": "web/src/components/DisplayFrame.vue",
+    "sha256": "260d349bd9adcc47b4e16213c076121e6269d89695ae7d381a1f6a8e6699d025",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "narrow-layout",
+    "file": "web/src/style.css",
+    "sha256": "582a6b84ed8f132004278eec7e50dcc14bb438ffd6be9e1088034e098d6c3444",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  },
+  {
+    "protection": "local-retry",
+    "file": "web/src/components/DisplaySurface.vue",
+    "sha256": "d7a4a1aebc571b5a5e9555388220df129a7cc7f939966f534f6a562db464de64",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build before browser observation"
+  }
+]

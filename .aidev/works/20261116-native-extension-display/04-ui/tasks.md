@@ -32,7 +32,7 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T1, T2
   AC: AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I4
   検証: visible最大64/current subscription、有限面集合からのfetch全体2/取消実回収、stale response破棄、body+blank ready→backend ready ACK→一render、data actual handoff後ACK、版/phase/pane/close/collapseの回収。操作ID/intent固定/上限32/不明保持/read-only有限観測/手動read/close後所有と再送無し。実consumerが揃うまでscript能力を広告しない。
-- [ ] T4: 静的表示面を既存pane/terminalの隣へ接続する
+- [x] T4: 静的表示面を既存pane/terminalの隣へ接続する
   対象: research A7、web/src/{App.vue,style.css}・components/PaneView.vue/TerminalPane.vue、new components/{DisplaySurface.vue,DisplayFrame.vue}、03 FrameHost、new web/tests/display-ui.spec.ts（部品契約fixture）
   依存: T3
   AC: AC3, AC4, AC6, AC7, AC-I1, AC-I3, AC-I4, AC-I5

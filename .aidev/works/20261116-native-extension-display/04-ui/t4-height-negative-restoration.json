@@ -1,0 +1,18 @@
+[
+  {
+    "protection": "minimum-height",
+    "file": "web/src/style.css",
+    "sha256": "875eebc9e4ba4de1fa3d35f2971438c6e767fb60fba22f3da99bda96ca9ac9d0",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build"
+  },
+  {
+    "protection": "no-panel-height",
+    "file": "web/src/style.css",
+    "sha256": "875eebc9e4ba4de1fa3d35f2971438c6e767fb60fba22f3da99bda96ca9ac9d0",
+    "restored": true,
+    "expected_failed": true,
+    "compile": "current Vue/TS/CSS compiled by fixture Vite build"
+  }
+]

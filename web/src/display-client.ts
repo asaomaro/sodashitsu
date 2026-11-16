@@ -10,7 +10,7 @@ export type DisplayTransport = Pick<Client, 'phase' | 'displayGeneration' | 'dis
 export interface DisplayRenderer { render(format: Format, content: string): boolean; data(raw: string): boolean; close(): void }
 export interface DisplayView {
   readonly metadata: DisplayMetadata; readonly instance: UUID; readonly collapsed: boolean;
-  readonly phase: 'waiting' | 'preparing' | 'ready' | 'failed'; readonly error: string | null;
+  readonly phase: 'waiting' | 'preparing' | 'ready' | 'failed'; readonly error: string | null; readonly retryable: boolean;
 }
 export interface DisplayAttachment {
   ready(): void; action(value: DisplayAction): DisplayOperationView | null; failed(reason: FrameFailure): void; close(): void;
@@ -55,7 +55,7 @@ export class DisplayClient {
   get views(): readonly DisplayView[] {
     return [...this.#slots.values()].map(slot => ({ metadata: displayMetadata(slot.metadata), instance: slot.instance,
       collapsed: slot.collapsed, phase: slot.error ? 'failed' as const : slot.rendered ? 'ready' as const : slot.pipeline ? 'preparing' as const : 'waiting' as const,
-      error: slot.error }));
+      error: slot.error, retryable: !!slot.error && !slot.reported && !this.#failureLimit }));
   }
   #context(subscription: UUID, epoch: number): boolean {
     return !this.#disposed && this.#active && this.transport.phase === 'ready' && this.transport.displayGeneration === epoch && this.#subscription === subscription;

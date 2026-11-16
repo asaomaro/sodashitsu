@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2458835) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+  1) tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.display-panels iframe').contentFrame().getByText('Updated body')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" locator('.display-panels iframe').contentFrame().getByText('Updated body') with timeout 8000ms
+      - waiting for locator('.display-panels iframe').contentFrame().getByText('Updated body')
+
+
+      30 |  await expect(page.locator('.display-owner').first()).toContainText('contract-fixture · 全体');
+      31 |  await call(page,'refresh');await call(page,'update');
+    > 32 |  await expect(page.frameLocator('.display-panels iframe').getByText('Updated body')).toBeVisible();
+         |                                                                                      ^
+      33 |  expect(await page.evaluate(()=>document.querySelector('.terminal-host textarea')===(window as any).originalTerminal)).toBe(true);
+      34 |  await expect(page.locator('.terminal-host textarea')).toBeFocused();
+      35 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:32:86
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-static-panel-an-3e331-h-metadata-and-body-changes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-static-panel-an-3e331-h-metadata-and-body-changes/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes 

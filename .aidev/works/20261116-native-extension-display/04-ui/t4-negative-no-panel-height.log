@@ -1,0 +1,32 @@
+
+Running 1 test using 1 worker
+
+(node:2471746) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height
+  1) tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 600
+    Received:   220
+
+      78 |  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
+      79 |  const boxes=await page.evaluate(()=>({content:document.querySelector('.pane-content')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON()}));
+    > 80 |  expect(boxes.terminal.height).toBeGreaterThan(600);expect(boxes.terminal.height).toBeCloseTo(boxes.content.height,0);
+         |                                ^
+      81 | });
+      82 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:80:32
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-narrow-terminal-8eb90--full-available-pane-height/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-narrow-terminal-8eb90--full-available-pane-height/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height 

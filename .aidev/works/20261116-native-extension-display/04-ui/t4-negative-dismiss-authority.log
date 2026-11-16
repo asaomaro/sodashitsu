@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2459852) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+  1) tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('.display-surface')
+    Expected: 1
+    Received: 0
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('.display-surface') with timeout 8000ms
+      - waiting for locator('.display-surface')
+        20 × locator resolved to 0 elements
+           - unexpected value "0"
+
+
+      45 |  await expect.poll(()=>tape(page,'reads')).toHaveLength(2);
+      46 |  await page.getByRole('button',{name:'表示を閉じる',exact:true}).click();
+    > 47 |  await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);await expect(page.locator('.display-surface')).toHaveCount(1);
+         |                                                                                                               ^
+      48 |  await call(page,'remove');await expect(page.locator('.display-surface')).toHaveCount(0);
+      49 | });
+      50 | test('static form Tab and Enter produce one current action and blocked frames accept no interaction',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:47:111
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-native-disclosu-6bdbd--without-optimistic-dismiss/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-native-disclosu-6bdbd--without-optimistic-dismiss/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss 

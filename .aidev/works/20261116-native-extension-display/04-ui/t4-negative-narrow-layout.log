@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:2461376) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:60:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable
+  1) tests/display-ui.spec.ts:60:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable 
+
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 699
+    Received:    36
+
+      65 |  await page.setViewportSize({width:390,height:700});
+      66 |  const boxes=await page.evaluate(()=>({terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON(),panel:document.querySelector('.display-panels')!.getBoundingClientRect().toJSON(),scroll:document.documentElement.scrollWidth,width:innerWidth}));
+    > 67 |  expect(boxes.panel.y).toBeGreaterThanOrEqual(boxes.terminal.bottom);expect(boxes.scroll).toBeLessThanOrEqual(boxes.width);
+         |                        ^
+      68 |  await expect(page.getByRole('button',{name:'表示を閉じる',exact:true})).toBeInViewport();
+      69 | });
+      70 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:67:24
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-local-body-erro-2bf1b-erminal-and-heads-reachable/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-local-body-erro-2bf1b-erminal-and-heads-reachable/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:60:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable 
