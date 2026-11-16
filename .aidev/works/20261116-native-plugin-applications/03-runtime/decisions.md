@@ -64,3 +64,9 @@
 - 決定: semantic list/call/operationを三つの固定POSTルートにし、handlerは内部enumでだけ選ぶ。二つのapp API namespace配下の非正規/未知POSTは本文収集前に404とし、符号化/未知の経路を既知操作のaliasへ変換しない。現在の六exact入口の認証と上限を維持する。
 - 理由 / 代替案: raw URIと別のdecodeで権限/上限を決める方式を避ける。実未完了TCP本文と、認証済み短本文/70KiB本文でencoded call/list/operation/changeが早期404かつ非配送になることを確認。修正部分だけをR1相当（二file）へ戻し実rebuild/指定FAILED、両source bytes/SHA exact復元→再positive。短本文の実dispatch確認を回帰ケースへ足し同じ負対照を再実行したが、検証数は重複加算しない。
 - 影響: 176全server lib pass＋同じencoded regression scoped再確認（重複）、pure36を再利用。clippylib/check/fmt成功、T7 valid selected negativesは11。R2はこの修正差分だけを独立再点検する。追加探索0。
+
+## D12: 単独runtime受入から04へ進む
+- 背景: T1〜T7と正式単独test/reviewが完了。親のSDK/CLI/Vue結合は未完了。
+- 決定: 212unique、66有効負対照、全7taskcheck/cross/fresh final指摘0（T4/T7修正R2含む）とcommitted外部release3入口GOを子範囲の受入とする。T8を確認taskとして完了し04へ自動前進。
+- 理由 / 代替案: 子のliteral作者peerを完成Rust/Node SDKやGUIの代用にしない。親で恒久新app入口と全22+結合を実行するため、本子はexact復元したscoped設定で起動確認した。
+- 影響: docs/app-runtime.mdとwalkthrough/test-resultへ手順・scopeを記録。上位T7/全移行は未完了、途中push無し。

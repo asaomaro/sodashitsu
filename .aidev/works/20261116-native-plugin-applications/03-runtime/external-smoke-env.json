@@ -1,0 +1,12 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "4042a5016c10acf25b12ebada4b7f865bd795adc",
+  "config_original_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "runtime release app contracts and actual server/auth/Hub/NDJSON peer plus built binary startup; Rust/Node SDK, CLI and Vue integration remain children04/05 and parent",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "427c19167271f5dfbfc0ac012ab88caff2c37afb1ec0213a3faa8dc8311eb7a2",
+  "external_clean_after": true
+}

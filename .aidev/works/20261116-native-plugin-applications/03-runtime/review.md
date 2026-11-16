@@ -20,3 +20,13 @@ plugin_runtime_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope/対象/依存/
 - [must][conv:-] T7 R1 plugin_runtime_http_taskcheck: 動的Path decodeとraw URI policy不一致によりencoded operation名でpreflight/上限がずれる（http/apps.rs::policy/plugin、http.rs::router/admit）。対応: semantic固定三ルート＋internal enum、app namespaceの非正規POST早期404。encoded actionの未完了TCP/認証済short/70KiB本文を実回帰確認。R1修正前相当の二file変異で指定FAILED/bytes SHA exact復元→再positive、176unique serverpassとclippy/check/fmt。修正差分をR2へ。
 
 - T7 R2: plugin_runtime_http_taskcheck CHECK: ok/FINDINGS: 0。固定ルートと同一policyによる事前認証/本文上限、encoded path早期拒否、実TCPと認証済短文・70KiB回帰を再点検。176unique server＋pure36 pass、11負対照/指定FAILED/exact復元。全体cross/正式test/fresh finalは後続。
+
+- cross R1: plugin_runtime_cross CHECK: ok/FINDINGS: 0。9de6e4a..4042a50の全7taskをまたぐactual権限/Source/構成保存/固定配送/結果/失効/停止とHTTPの不変条件を独立点検。task単独の解消済指摘を再集計しない。
+
+## 正式review R1: root一次照合
+- requirements/designと子scopeを照合。AC1/2/4/5/6/I2のruntime producer、AC3表示回収producerを確認し、SDK/CLI/UIの全結合を本子の完成と偽っていない。親12ACは未完了のまま維持。
+- actual CallerGrant/ConnectionGrant、Registry→Source→Model→Journal、immutable targetとactual enqueue/作者完了の区別、owned Hub IOのeffect/cleanup、weak worker/joinを実コードで確認。ordinary topology迂回修正とHTTP固定六入口を確認。
+- 価値/規約: 不要PTY/旧reader/別app永続台帳無し、caller取消で保存を放棄しない。原repo/実state不変更、Node拡張とRust処理方針、CPU/PSS未測定明記。外部smokeは現在committed製品/独立target、恒久22設定exact復元。66負対照と補助green/重複実行を区別。
+- 現在API手順とwalkthroughを追加。docsのapp.register返却fieldを実コードのkey/version/changedへ照合。完成SDK/CLI/VueやOS sandboxとは記載しない。root照合の未解決指摘0。fresh finalの結果は後続追記。
+
+- fresh final R1: plugin_runtime_final_review CHECK: ok/FINDINGS: 0。9de6e4a..4042a50と現在手順/正式試験/walkthroughを別contextで点検。未解決must/should/nit=0、後続04/05/親の結合穴を維持。

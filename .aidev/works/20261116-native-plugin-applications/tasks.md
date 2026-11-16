@@ -27,7 +27,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I5
   検証: current kind/project/view/純粋plan/ID、terminalだけspawn/回収、owned保存actual effect、同期publication/metadataと無PTY/normal restore、現在baseline/型更新。public App API/完成GUIは後続。
-- [ ] T3: 実app runtime/router/認証APIを子reviewまで受け入れる
+- [x] T3: 実app runtime/router/認証APIを子reviewまで受け入れる
   対象: research A3〜A6、App Broker/ScreenPorts/Hub admission/known journal/current grant/API/owned event、03-runtime
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2

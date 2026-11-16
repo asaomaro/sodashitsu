@@ -44,7 +44,7 @@ pure API値/budgetsと実Authority/Source/current grant/context/model/journal/Hu
   依存: T6
   AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I2
   検証: actual cookie/session認証、UI catalog/changeは実Soda-Connection-Id/same-session grant、semantic list/call/known readは実CallerGrantだけでCLIをscreenへ偽装しない。有限native JSON・正確u64・safe error/status、known ID別intent拒否/結果read-only/自動再送無し。無権限/expired/別session/旧connection/悪意query/overbudget/偽targetを非破壊拒否。実NDJSON peer/実APIでproducer→runtimeの単独結線を確認しSDK/GUIの全結合は親へ残す。
-- [ ] T8: 正式単独検証と独立review後に04へ引き継ぐ
+- [x] T8: 正式単独検証と独立review後に04へ引き継ぐ
   対象: T1〜T7/test-result/review/walkthrough/current API手順/committed外部scoped smoke/親進捗
   依存: T1, T2, T3, T4, T5, T6, T7
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2
