@@ -1,6 +1,7 @@
 //! Current Rust extension SDK. Standard NDJSON; no old wire adapters.
 pub mod codec;
 mod runtime;
+mod stdio;
 pub use runtime::{CallOptions, Client, CloseReport, Options, Session};
 use std::fmt;
 

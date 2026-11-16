@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.78s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-sdk/dba5c23ab4d545c4/out/sodashitsu_extension_sdk-dba5c23ab4d545c4)
+
+running 1 test
+test stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation ... FAILED
+
+failures:
+
+---- stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation stdout ----
+
+thread 'stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation' (154254) panicked at crates/extension-sdk/src/stdio.rs:320:13:
+live aliased writer must stay nonblocking
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --lib`

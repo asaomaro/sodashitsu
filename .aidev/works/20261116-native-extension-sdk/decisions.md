@@ -59,3 +59,15 @@
 - 決定: designを「CASが成立した状態（caller dropのCASを含む）」へ最小訂正。slot ownerはCommand/Pendingで変えず、public取消APIは追加しない。構造点検R1は0件。
 - 理由・代替案: gateのCAS実行者とpermitのownerを混同しない。上流scope/ACを変えず具体化へ整合させる。
 - 影響: design点検の上限はresetせず、最終reviewで仕様・構造・実装の同じ状態遷移を照合する。
+
+## D11: Tokio登録のunsafe境界をOwnedFdの安定した私有ownerで閉じる
+- 背景: T3でinstalled Tokio1.54.1 AsyncFdの定義とDropを直読し、newはdeprecated、register_with_interestはstable FD lifetimeを要求するunsafe APIだと確認。
+- 決定: safe try_clone_to_ownedから得たOwnedFdをprivate Arc<Restore>だけが所有し、FDを交換/closeする入口を出さず、一箇所のunsafe registerにSAFETY根拠を記す。raw FDからownershipを作るunsafe変換は一切行わない。
+- 理由・代替案: deprecated newへのlint抑制やblocking stdinを採用しない。登録→deregister→所有FD dropの順を守る。nix read/write/fcntlもinstalled定義を直読。
+- 影響: T3の重要点検はこの境界も含む。scope/ACやraw ownership移譲禁止は変更しない。
+
+## D12: flags復元は両IO ownerが終了してから一度行う
+- 背景: T3 initial実装の個別Drop復元では、入力/出力が同じopen file descriptionを参照するとreader終了時にlive writerがblockingへ戻る。追加実テストのactual buildで失敗。
+- 決定: private Arc<Restore>が2個のOwnedFdと変更前flags/claimを保持、両AsyncFdのderegister後にflagsを戻してFDをcloseし、その後claimを解放。両flagsのsnapshotも変更前に取得する。
+- 理由・代替案: alias判定の不確かな推測や追加FD複製を使わず、通常pipe/aliasの両方で常に同じ終了順にする。
+- 影響: T3 pipe tests/重要taskcheckと単一早期復元変異のnegative→exact復元→positiveで確認。成功stdioの永久claim、失敗時実IO終了までclaim保持は維持。

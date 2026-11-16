@@ -1,0 +1,13 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.78s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-sdk/dba5c23ab4d545c4/out/sodashitsu_extension_sdk-dba5c23ab4d545c4)
+
+running 5 tests
+test stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation ... ok
+test stdio::linux::tests::actual_pipes_read_write_backpressure_and_restore_flags ... ok
+test stdio::linux::tests::constructor_failure_restores_input_and_releases_claim_after_adapters_drop ... ok
+test stdio::linux::tests::constructor_cancel_ends_pending_pipe_read_and_restores_both_fd_flags ... ok
+test stdio::linux::tests::successful_session_close_restores_flags_and_preserves_original_descriptors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+

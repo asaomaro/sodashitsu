@@ -21,7 +21,7 @@ codec変更はprotocol unit/現在consumer静的検証を一度。各task scoped
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7
   点検: 重要taskcheck。8slots/8MiB byte/未poll結果、partialwrite/QueuedCancel競合、Future drop/期限/late reply/未知ID、slow write中のread/deadline、event pane置換/overflow/排出/terminal、EOF/close/panic cleanupと実IOjoin、Debug非漏洩。周期idle pollを置かない。
-- [ ] T3: Linux stdio adapterと取消・flags・資源を結線する
+- [x] T3: Linux stdio adapterと取消・flags・資源を結線する
   対象: research A5のTokio一次資料、design/Linux stdio、architecture stdio、SDKstdio module、nix/tokio必要featuresと実pipe試験
   依存: T2
   AC: AC2, AC3, AC5, AC7
