@@ -1,0 +1,11 @@
+{"node":"v24.22.2","source_numbers":"[18446744073709551615,-9223372036854775808,-0.0,0.1,1e-320]","utf8_fatal":true,"bom_preserved":true,"unpaired_detectable":true,"duplicate_overwritten":true}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.aidev/works/20261116-native-node-extension-sdk/probe-stdio.py", line 12, in <module>
+    assert process.wait(timeout=3)==0
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1264, in wait
+    return self._wait(timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2045, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['/home/asaomaro/.nvm/versions/node/v24.22.2/bin/node', '/workspaces/sodashiitsu-rust/.aidev/works/20261116-native-node-extension-sdk/probe-node.mjs', 'release']' timed out after 3 seconds

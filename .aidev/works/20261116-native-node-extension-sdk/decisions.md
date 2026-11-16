@@ -1,0 +1,19 @@
+# 決定記録
+
+## D1: 親T7のNode SDKを独立full/autonomous workで継続する
+- 背景: Rust SDKのba12519着地後もnative全体は未完了。前work D2/親T7がNode SDKを独立sliceへ明示分割済みで、利用者は確認不要の間の継続とtaskごとのlocal commitを承認している。
+- 決定: 新公開API/IO所有/取消/JSON値/実peerを扱うためfull、researchとarchitectureも実施する。humanGatesなし。既存featureブランチを維持し、root実装と独立点検で進める。
+- 理由・代替案: 行動不変の小変更ではなくlight対象外。RustSDK/package/servicesを一つの巨大差分へ混ぜず、単独検証可能なNode側へ限定する。旧Node互換再現を追加する理由はない。
+- 影響: 全工程の状態はCLIだけで更新し、実装単位はtasksで数十files以内か判定。途中push/PR無し、完了後もpackage/services/残UI等へ継続。charter/backlog出自は無い。
+
+## D2: 組込みNode APIと明示所有のpure ESM SDKを採用する
+- 背景: 現在hostの標準Value/方向別上限とNode24/26のJSON/stdio/逆圧を原典と実probeで確認。Rust Futureの未poll所有やstdioFDcloseはNodeへ同一視できない。
+- 決定: Node>=24のpure ESM+型宣言、private Session state、strict標準JSON検査とBigInt表現、8要求/8MiB送信/event32・8MiB、単独reader/writer、Abort/期限のqueuedとwriting区別を採用。generic実closeとstdio占有解除をreportのmodeで分ける。
+- 理由・代替案: Rust bridge/別JSONengineやnpm runtime依存を増やさない。JSON.parseだけではduplicate拒否/大整数保持が不足し、stdout.destroy closeイベントだけではFD解放を証明できない。SDKでprivate _handle/強制process.exitを使わない。
+- 影響: design R1の2指摘は送信待ちqueueとevent queue、reason/件数集合の最小明記で対応。architectureでowner/終了順を具体化し、scopeはNode SDKだけで維持する。
+
+## D3: 4実装taskと正式受入taskを分け、Node SDKを段階commitする
+- 背景: strict codec・stream所有・stdio・実hostが相互依存し、16–21product filesで一つのNode SDKを構成する。正式committed外部test/review/deliverはコードcommit後に実施する必要がある。
+- 決定: T1–T4を順に実装しlocal commit、T5はtest/review/deliverで消化してcoding承認時には未チェックで残す。task境界はJSON/wire、generic所有、stdio/型、実結合/手順。T1–T3重要点検、T4 tests/docsはcross、T5は実行記録だけなのでtaskcheckへ数えない。
+- 理由・代替案: 正式受入をcode未commitの段階で完了扱いしない。独立package/servicesを混ぜてsubtaskや巨大workにしない。通常phaseは同じaidevのまま省略しない。
+- 影響: tasks_planned5、coding時tasks_done4が正常。T5を終えて全AC/verifyを満たしてlocal deliverし親T7を同期する。stdio claimはprocess共通の同一ownerとして複数importでも排他し、worker/非対応stdioへ成功のふりをせず実型で拒否する。

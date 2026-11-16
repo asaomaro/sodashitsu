@@ -1,0 +1,2 @@
+/home/asaomaro/.nvm/versions/node/v24.22.2/bin/node: {"accepted": false, "timer_before_write": true, "queued": 2097152}; actual pipe drain resumed callback/process exit
+/run/user/1000/fnm_multishells/10368_1794614515618/bin/node: {"accepted": false, "timer_before_write": true, "queued": 2097152}; actual pipe drain resumed callback/process exit

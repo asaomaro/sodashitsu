@@ -1,0 +1,4 @@
+{"node":"v24.22.2","source_numbers":"[18446744073709551615,-9223372036854775808,-0.0,0.1,1e-320]","utf8_fatal":true,"bom_preserved":true,"unpaired_detectable":true,"duplicate_overwritten":true}
+/home/asaomaro/.nvm/versions/node/v24.22.2/bin/node: actual open-stdin process exited after public pause + active write callback + setImmediate + socket.unref
+{"node":"v26.13.1","source_numbers":"[18446744073709551615,-9223372036854775808,-0.0,0.1,1e-320]","utf8_fatal":true,"bom_preserved":true,"unpaired_detectable":true,"duplicate_overwritten":true}
+/run/user/1000/fnm_multishells/10368_1794614515618/bin/node: actual open-stdin process exited after public pause + active write callback + setImmediate + socket.unref
