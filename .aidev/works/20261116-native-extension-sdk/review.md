@@ -25,3 +25,6 @@ fresh context sdk_final、CHECK: findings / FINDINGS: 1。要件/価値/正確�
 
 ### T2再開点検
 - T2 R2: sdk_runtime_taskcheck、CHECK: ok / FINDINGS: 0。最終R1修正のOption件数/guard同期capture/未poll・途中drop・不明の3経路、docs/specを独立再点検。T2の上限2roundは消費済みとして維持。
+
+## 最終review R2
+同じ独立review context sdk_finalが04d1f62→eec427cの修正差分だけを再点検しCHECK: ok / FINDINGS: 0。R1 should1はD13のOption/capture/3経路試験で解消。review承認の累計はmust0/should1/nit0（R2だけの0へ置き換えない）。rootの一次source照合/要件・価値・残scopeの点検とも整合。人間によるPRレビューは未実施（利用者指示により全体完了までpush/PRしない）。

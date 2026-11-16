@@ -1,0 +1,11 @@
+{
+  "head": "eec427c8e450f0323ea175e60a2b1d30a3031ad8",
+  "scope": "--sdk only; unchanged previous18 reused from external-env.json",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "isolated_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_sha256": "337931056aad84fedb0599ce33936e83e188a09437a4ddc81eae82d46aeb7d36",
+  "exit": 0,
+  "external_status": "",
+  "external_head": "eec427c8e450f0323ea175e60a2b1d30a3031ad8",
+  "config_exact_bytes_unchanged": true
+}

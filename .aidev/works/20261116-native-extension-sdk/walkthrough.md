@@ -5,9 +5,9 @@
 
 ## 重要ポイント
 - `crates/protocol/src/json.rs:8` と `crates/extension-sdk/src/codec.rs:8`: default入力/方向別上限。host producer replyの>4MiBをSDKで受ける。resultの欠落とnullをremoveで分ける。別JSON parser/旧wireのaliasはない。
-- `crates/extension-sdk/src/runtime.rs:209`: admissionで8slot/8MiBを取得。Command→Pending→responseのslotとwriter jobのbyte ownerを分離。responseを未pollでも枠/input permitを保持する。
-- `crates/extension-sdk/src/runtime.rs:493` / `:530`: writerがQueued→Writing CAS後にIO。caller drop/期限/EOFもCASが成立したものだけ未送信と呼び、Writing以降はUnknown/late replyを追跡。write中もread/deadlineは別ownerで進む。
-- `crates/extension-sdk/src/runtime.rs:112` / `:397`: pane coalescingとrequired overflow、fault後event排出を分ける。IO handlesはcleanup guardが保持し、await中にguard Futureをdropしても最大1つの独立drainへ移す。Closedは実IO終了、残event/caller response Valueはそれぞれのowner。
+- `crates/extension-sdk/src/runtime.rs:214`: admissionで8slot/8MiBを取得。Command→Pending→responseのslotとwriter jobのbyte ownerを分離。responseを未pollでも枠/input permitを保持する。
+- `crates/extension-sdk/src/runtime.rs:491` / `:530`: writerがQueued→Writing CAS後にIO。caller drop/期限/EOFもCASが成立したものだけ未送信と呼び、Writing以降はUnknown/late replyを追跡。write中もread/deadlineは別ownerで進む。
+- `crates/extension-sdk/src/runtime.rs:113` / `:397`: pane coalescingとrequired overflow、fault後event排出を分ける。IO handlesはcleanup guardが保持し、await中にguard Futureをdropしても最大1つの独立drainへ移す。Closedは実IO終了、残event/caller response Valueはそれぞれのowner。
 - `crates/extension-sdk/src/stdio.rs:62`: private Arc<Restore>の2OwnedFdは交換/close入口なし。registerのunsafe境界にstable lifetime根拠を記す。両AsyncFd deregister後にflags復元→FD close→claim解放。aliasでもlive writerを早期blockingへ戻さない（D11/D12）。
 
 ## 処理フロー

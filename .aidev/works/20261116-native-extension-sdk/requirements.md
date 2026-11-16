@@ -39,14 +39,14 @@ native-sodashitsu T7では拡張host・登録保存・認証管理とVue editor�
 full/autonomous aidev、各重要taskの独立点検と全cross/fresh final。rootが実装・一次source照合を行う。各task local commit、途中push/PRなし。元repo/固定参照/実server/実state/実資格情報は不変更。既存protocol/coreの共有を優先し、旧wire adapterを足さない。軽量な拡張基盤のため不要な新runtime/依存を増やさず、上限を実PSS保証と混同しない。
 
 ## 完了条件 (受け入れ基準)
-- [ ] AC1: Rustの公開APIから現在hello/available features/run情報、通常request/result（result欠落も含む）/error/eventを扱え、現在wireに接続できる。
-- [ ] AC2: byte/行/構造/送信/保留/event等の上限と逆圧が明示され、要求IDの衝突・交錯・別replyの完了を起こさない。分割UTF8や大きい入力でも有界。
-- [ ] AC3: caller取消/期限/遅いreply/EOF/異常/明示終了で待機とIO/timerの所有を保ち、未実行・実行不明を区別する。自動再送せず、後着replyを別要求へ渡さない。
-- [ ] AC4: SDKを使う実Rust拡張例を隔離した製品serverへ現在形式で登録し、ext.features/ext.panes等の実往復・event・失敗・停止/restartを確認できる。
-- [ ] AC5: malformed UTF8/JSON/unknown version・shape・不正値/上限を成功にせず、秘密やpayloadを自動diagnosticへ漏らさない。旧wire/旧登録を読む経路を追加しない。
-- [ ] AC6: 実例は通常のuser/project登録・承認・有効/失効管理を使い、SDK経由で管理権限を得ない。現在提供しない機能をfeatureとして偽らない。
-- [ ] AC7: Rust scoped/static/実stdio/実peerと既存Node runtimeの関連回帰、committed外部smoke、fresh finalと必要な負対照/再点検を通す。他OS/正式性能の未検証を記録する。
-- [ ] AC8: 作成・登録・実行・終了・エラー/上限の利用手順とサンプルを揃え、通常Node拡張の実行を維持し、native親T7の残Node SDK/package/services等を未完了のまま継続する。
+- [x] AC1: Rustの公開APIから現在hello/available features/run情報、通常request/result（result欠落も含む）/error/eventを扱え、現在wireに接続できる。
+- [x] AC2: byte/行/構造/送信/保留/event等の上限と逆圧が明示され、要求IDの衝突・交錯・別replyの完了を起こさない。分割UTF8や大きい入力でも有界。
+- [x] AC3: caller取消/期限/遅いreply/EOF/異常/明示終了で待機とIO/timerの所有を保ち、未実行・実行不明を区別する。自動再送せず、後着replyを別要求へ渡さない。
+- [x] AC4: SDKを使う実Rust拡張例を隔離した製品serverへ現在形式で登録し、ext.features/ext.panes等の実往復・event・失敗・停止/restartを確認できる。
+- [x] AC5: malformed UTF8/JSON/unknown version・shape・不正値/上限を成功にせず、秘密やpayloadを自動diagnosticへ漏らさない。旧wire/旧登録を読む経路を追加しない。
+- [x] AC6: 実例は通常のuser/project登録・承認・有効/失効管理を使い、SDK経由で管理権限を得ない。現在提供しない機能をfeatureとして偽らない。
+- [x] AC7: Rust scoped/static/実stdio/実peerと既存Node runtimeの関連回帰、committed外部smoke、fresh finalと必要な負対照/再点検を通す。他OS/正式性能の未検証を記録する。
+- [x] AC8: 作成・登録・実行・終了・エラー/上限の利用手順とサンプルを揃え、通常Node拡張の実行を維持し、native親T7の残Node SDK/package/services等を未完了のまま継続する。
 
 ## 未確定事項 / 確認したいこと
 researchで現在のhello/event/result wire・既存parser/queue/permit/終了の契約・Rust依存と実Rust/Node fixtureをrootが一次codeで確認する。Rust SDKの同期/非同期API、保留IDと期限/終了・eventのqueue方針、適切なmodule/task分割をdesignで確定する。既承認方針内で自律判断し、利用者の新しい方針判断が必要な場合だけ確認する。

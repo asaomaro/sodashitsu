@@ -1,0 +1,1 @@
+committed external SDK smoke passed; actual process/server/IO verified; previous unchanged18 not repeated

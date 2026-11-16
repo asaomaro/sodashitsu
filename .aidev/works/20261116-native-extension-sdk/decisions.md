@@ -77,3 +77,9 @@
 - 決定: CloseReport.unresolvedをOption<usize>とし、通常はSome(pending.len)、取得前異常はNone。Cleanupへ取得済み件数を移し、finishを通常fn→async blockにしてFutureの作成時点で同期captureする。未poll/途中dropの両方で保持する。
 - 理由・代替案: 推測の0やguard内の再計数では証明できない。現在Rust APIの表現を訂正し、旧型adapterを足さない。scope/ACは同じ観測結果の正確性。
 - 影響: T2を再開して残りのtaskcheck R2を使い、reset/架空taskは作らない。crossは初回の全横断点検を保持、最終review R2で修正差分を再点検する。共有protocol/host/Node/Vueは未変更なので既存外部18smoke/ブラウザ57の証拠は再利用し、SDK26+actualstdio+serverSDK2だけを新commit外部worktreeで再確認する。
+
+## D14: Rust SDKをローカル着地しNode SDKへ継続
+- 背景: 8AC/重要taskcheck/crossと修正再点検、126unique試験、外部19入口、fresh final R2指摘0でこの独立sliceの受入を満たした。remote未設定、tracker:none。
+- 決定: 利用者の明示指示どおり各taskの履歴を保ちlocal branchへdeliverし、途中push/PRしない。次のnative-node-extension-sdkを直ちに開始、親T7/全体は未完了。
+- 理由・代替案: leaf完了で停止せず、Rust-only scopeと残Node SDK/package/servicesを混同しない。backlog出自無し、完了済みbacklogの追加消込は無い。
+- 影響: native親T7とdocs/migration/progressを同commitで同期。人間レビュー/最終remote指定とpushは親T12へ残す。正式性能/OS実機もこのleafで受入済みにしない。

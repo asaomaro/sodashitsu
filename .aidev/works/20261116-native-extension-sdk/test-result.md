@@ -441,3 +441,41 @@ error: test failed, to rerun pass `-p sodashitsu-extension-sdk --lib`
 ```
 
 単一保護のactual再build負対照はいずれも失敗。元source bytes/SHA256 `6f32196346f4b6542fa991fe64a59e18f0822910112c40dd659d7379117b311a`一致へ厳密復元、再build正対照通過（r1-positive-*.txt）。
+
+## review R1後の正式test
+
+新HEAD `eec427c` のcommitted外部worktree/独立targetでSDK26+actualstdio+serverSDK2を再実行し全通過。変更のない残18smoke（既存extensions23/browser57/topology4等）とprotocol14は04d1f62の証拠を再利用する。合計unique126 passed/failed0/skip0。ソース変更はRust SDKの終了レポートとその試験/仕様に限定、Vue/host/共有codecは未変更。external-fix-env.jsonでHEAD/clean/設定不変更を確認。
+
+```text
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+sdk: current NDJSON, explicit close with open stdin, actual process exit and permanent stdio claim passed
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.19s
+
+```
+
+正式testの再実行で失敗は発生していない。
+
+## 最終判定
+AC7のfresh finalはR1 should1→修正/負対照・再test→R2指摘0で完了。全8AC pass。全製品の残作業/他OS/正式性能の未検証は上記どおり親へ残す。
