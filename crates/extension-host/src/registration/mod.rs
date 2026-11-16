@@ -1,8 +1,10 @@
 //! Native registration values. Parsing grants no permission to load or execute.
 mod edit;
+mod package;
 mod wire;
 pub use crate::launch::Scope;
 pub use edit::{EditError, RegistrationEdit, RegistrationEditKind};
+pub use package::PackageRef;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use sodashitsu_protocol::json::{self as native, Limits};
@@ -285,6 +287,9 @@ pub struct Entry {
 }
 impl Entry {
     fn finish(mut data: wire::EntryData, scope: Scope) -> Result<Self> {
+        if let Some(package) = &data.package {
+            package.validate()?;
+        }
         if !identifier(&data.id) {
             return Err(Error::Value);
         }

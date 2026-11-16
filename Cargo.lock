@@ -1826,6 +1826,7 @@ dependencies = [
  "sodashitsu-persist",
  "sodashitsu-protocol",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

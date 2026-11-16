@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.70s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/ebd8c8e6314300ff/out/controller_runtime-ebd8c8e6314300ff)
+
+running 1 test
+test managed_start_reload_restart_rejects_resolver_without_verification ... FAILED
+
+failures:
+
+---- managed_start_reload_restart_rejects_resolver_without_verification stdout ----
+
+thread 'managed_start_reload_restart_rejects_resolver_without_verification' (763051) panicked at crates/extension-host/tests/controller_runtime.rs:58:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    managed_start_reload_restart_rejects_resolver_without_verification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

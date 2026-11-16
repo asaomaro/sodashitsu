@@ -31,6 +31,52 @@ impl LaunchResolver for Native {
         })
     }
 }
+#[tokio::test]
+async fn managed_start_reload_restart_rejects_resolver_without_verification() {
+    use sodashitsu_extension_host::registration::{Entry, PackageRef, Scope};
+    let h = Harness::new(Arc::new(Native));
+    let entry = Entry::from_value(
+        serde_json::json!({"id":"fixture","execution":{"kind":"native","program":"/fixture"}}),
+        Scope::User,
+    )
+    .unwrap();
+    let package = PackageRef::new(
+        "12345678-1234-4234-8234-123456789abc",
+        &"a".repeat(64),
+        &entry.package_binding_digest().unwrap(),
+    )
+    .unwrap();
+    let entry = entry.with_package(package).unwrap();
+    let path = h.temp.0.join("state/extensions.json");
+    fs::write(
+        &path,
+        serde_json::json!({"schema_version":1,"extensions":[entry]}).to_string(),
+    )
+    .unwrap();
+    mode(path, 0o600);
+    management_available(|| h.controller.start()).await;
+    assert_eq!(h.controller.live_children(), 0);
+    assert_eq!(h.controller.snapshot()[0].state, RunState::Backoff);
+    management_available(|| h.controller.reload()).await;
+    assert_eq!(h.controller.live_children(), 0);
+    let result = timeout(Duration::from_secs(3), async {
+        loop {
+            match h.controller.restart("user:fixture").await {
+                Err(Error::Busy) => tokio::task::yield_now().await,
+                result => break result,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        result,
+        Err(Error::Prepare(PrepareError::PackageUnverified))
+    ));
+    assert_eq!(h.controller.live_children(), 0);
+    assert!(h.controller.stop().await.complete);
+    idle(&h.controller).await;
+}
 struct Harness {
     temp: Temp,
     controller: Controller,

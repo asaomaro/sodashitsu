@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/registration_package.rs (target/debug/build/sodashitsu-extension-host/6a276f60f0800a52/out/registration_package-6a276f60f0800a52)
+
+running 1 test
+test binding_ignores_enabled_and_package_reference_but_covers_current_registration ... FAILED
+
+failures:
+
+---- binding_ignores_enabled_and_package_reference_but_covers_current_registration stdout ----
+
+thread 'binding_ignores_enabled_and_package_reference_but_covers_current_registration' (762119) panicked at crates/extension-host/tests/registration_package.rs:81:9:
+assertion `left == right` failed
+  left: "28cae0dd5b41f8cc16e50b3e7296a1972a799e23de9502ea0ea99cd30bbf00c1"
+ right: "b36232c3fb478c158cd9dc6813dfc14774be5718ce8a10acef234f22cd88cbb0"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    binding_ignores_enabled_and_package_reference_but_covers_current_registration
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test registration_package`

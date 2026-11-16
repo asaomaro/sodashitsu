@@ -1,0 +1,23 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/566a989e1e8f03a0/out/bundle-566a989e1e8f03a0)
+
+running 1 test
+test header_alone_rejects_invalid_associations_truncation_and_aggregate_limits ... FAILED
+
+failures:
+
+---- header_alone_rejects_invalid_associations_truncation_and_aggregate_limits stdout ----
+
+thread 'header_alone_rejects_invalid_associations_truncation_and_aggregate_limits' (762499) panicked at crates/extension-package/tests/bundle.rs:91:51:
+called `Result::unwrap_err()` on an `Ok` value: PackageHeader { files: 4, container_bytes: 33555267, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    header_alone_rejects_invalid_associations_truncation_and_aggregate_limits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test bundle`

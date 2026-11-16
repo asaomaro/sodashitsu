@@ -4,6 +4,8 @@ mod error;
 #[cfg(feature = "io")]
 pub mod io;
 mod manifest;
-pub use bundle::{Builder, CONTAINER_BYTES, FILE_BYTES, FileInfo, HEADER_BYTES, Metadata, Package};
+pub use bundle::{
+    Builder, CONTAINER_BYTES, FILE_BYTES, FileInfo, HEADER_BYTES, Metadata, Package, PackageHeader,
+};
 pub use error::{Error, Result};
 pub use manifest::{FileSpec, MANIFEST_BYTES, Manifest, NativeArch, NativeOs, NativeTarget};

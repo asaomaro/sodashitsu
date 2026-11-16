@@ -89,6 +89,19 @@ impl Clock for RealClock {
 }
 pub trait LaunchResolver: Send + Sync {
     fn select(&self, entry: &Desired) -> Result<Executable, PrepareError>;
+    /// Called inside the owned preparation worker. A resolver that does not
+    /// implement actual package verification must reject managed registrations.
+    fn select_checked(
+        &self,
+        entry: &Desired,
+        context: &sodashitsu_persist::operation::Context,
+    ) -> Result<Executable, PrepareError> {
+        let _ = context;
+        if entry.entry.package().is_some() {
+            return Err(PrepareError::PackageUnverified);
+        }
+        self.select(entry)
+    }
 }
 pub struct Registered;
 impl LaunchResolver for Registered {
@@ -755,7 +768,7 @@ impl Shared {
                         run_id,
                         server_url: options.server_url,
                     };
-                    match options.resolver.select(&d)? {
+                    match options.resolver.select_checked(&d, ctx)? {
                         Executable::Native { program, args } => launch::prepare_native(
                             &program,
                             args,

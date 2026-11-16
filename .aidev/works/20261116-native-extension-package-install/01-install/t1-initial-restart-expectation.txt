@@ -1,0 +1,41 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.03s
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/ebd8c8e6314300ff/out/controller_runtime-ebd8c8e6314300ff)
+
+running 20 tests
+test config_change_during_prepare_is_checked_again_before_spawn ... ok
+test stopped_maintenance_has_no_periodic_clock_or_poll_activity ... ok
+test maintenance_prunes_only_approved_missing_roots_and_preserves_denials ... ok
+test managed_start_reload_restart_rejects_resolver_without_verification ... FAILED
+test last_user_handle_drop_stops_owned_process_even_with_monitor_alive ... ok
+test current_metadata_digest_fence_and_completion_time_share_the_owned_write ... ok
+test failed_forced_root_resolution_stays_required_across_normal_maintenance ... ok
+test stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded ... ok
+test owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped ... ok
+test controller_pump_native_values_notifications_errors_and_private_log ... ok
+test controller_request_workers_are_two_and_third_packet_waits_without_loss ... ok
+test stopped_write_is_rejected_and_external_approval_loss_revokes_real_child ... ok
+test bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_reader ... ok
+test admission_counts_real_children_including_closing_at_32 ... ok
+test screen_actions_disable_enable_and_stale_registration_use_real_stores ... ok
+test controller_handler_deadline_revokes_before_delayed_side_effect ... ok
+test registered_native_argv_normal_exit_and_reload ... ok
+test normal_exit_reclaims_slot_for_over_limit_registration_without_restarting_exited_one ... ok
+test explicit_native_start_repeat_restart_stop_and_restart_after_stop ... ok
+test logical_backoff_restarts_and_exhausts_after_five_crashes ... ok
+
+failures:
+
+---- managed_start_reload_restart_rejects_resolver_without_verification stdout ----
+
+thread 'managed_start_reload_restart_rejects_resolver_without_verification' (759175) panicked at crates/extension-host/tests/controller_runtime.rs:1412:26:
+unexpected management result: Err(Prepare(PackageUnverified))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    managed_start_reload_restart_rejects_resolver_without_verification
+
+test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.10s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test controller_runtime`

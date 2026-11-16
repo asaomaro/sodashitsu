@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sodashitsu_extension_package::{
-    Builder, CONTAINER_BYTES, Error, FILE_BYTES, HEADER_BYTES, Manifest, Package,
+    Builder, CONTAINER_BYTES, Error, FILE_BYTES, HEADER_BYTES, Manifest, Package, PackageHeader,
 };
 
 fn manifest(paths: &[&str]) -> Manifest {
@@ -35,6 +35,62 @@ fn wire(header: &Value, payload: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(header.as_bytes());
     bytes.extend_from_slice(payload);
     bytes
+}
+#[test]
+fn header_preserves_original_bytes_and_does_not_claim_payload_integrity() {
+    let original = packed(&["entry.mjs", "empty"], &[b"private payload", b""]);
+    let (mut value, payload) = parts(&original);
+    // Arbitrary, valid hash: a header-only parse cannot authenticate payload.
+    value["files"][0]["sha256"] = json!("0".repeat(64));
+    let text = serde_json::to_string_pretty(&value).unwrap();
+    let mut header = b"SODAPKG\x01".to_vec();
+    header.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    header.extend_from_slice(text.as_bytes());
+    let parsed = PackageHeader::parse(&header).unwrap();
+    assert_eq!(parsed.raw(), header);
+    assert_eq!(parsed.raw().as_ptr(), header.as_ptr());
+    assert_eq!(parsed.files().len(), 2);
+    assert_eq!(parsed.container_bytes(), header.len() + payload.len());
+    assert_eq!(parsed.manifest().id(), "test");
+    assert!(!format!("{parsed:?}").contains("日本語"));
+    let mut full = header.clone();
+    full.extend_from_slice(payload);
+    assert_eq!(Package::parse(&full).unwrap_err(), Error::Integrity);
+    assert_eq!(PackageHeader::parse(&full).unwrap_err(), Error::Shape);
+    let good = Package::parse(&original).unwrap();
+    assert_eq!(good.header().raw(), &original[..good.header().raw().len()]);
+}
+#[test]
+fn header_alone_rejects_invalid_associations_truncation_and_aggregate_limits() {
+    let bytes = packed(&["entry.mjs"], &[b"data"]);
+    let (header, _) = parts(&bytes);
+    let raw = wire(&header, &[]);
+    for length in 0..raw.len() {
+        assert!(PackageHeader::parse(&raw[..length]).is_err());
+    }
+    for (field, invalid) in [
+        ("path", json!("other.mjs")),
+        ("bytes", json!(FILE_BYTES + 1)),
+        ("sha256", json!("f".repeat(63))),
+    ] {
+        let mut bad = header.clone();
+        bad["files"][0][field] = invalid;
+        assert!(PackageHeader::parse(&wire(&bad, &[])).is_err(), "{field}");
+    }
+    let paths = ["entry.mjs", "a", "b", "c"];
+    let mut large = Builder::new(manifest(&paths));
+    for path in paths {
+        large.push(path, b"").unwrap();
+    }
+    let bytes = large.finish().unwrap();
+    let (mut header, _) = parts(&bytes);
+    for record in header["files"].as_array_mut().unwrap() {
+        record["bytes"] = json!(FILE_BYTES);
+    }
+    assert_eq!(
+        PackageHeader::parse(&wire(&header, &[])).unwrap_err(),
+        Error::Limit
+    );
 }
 #[test]
 fn current_binary_container_roundtrips_borrowed_payload_and_inert_metadata() {

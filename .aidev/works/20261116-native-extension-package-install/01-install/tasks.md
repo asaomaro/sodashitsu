@@ -10,7 +10,7 @@
 unitでstrict metadata/header/binding/通常登録/未提供検証拒否、private実IOでNOFOLLOW/有界inventory/準備失敗/取消/cleanup/CAS、CLIでRust/Nodeのinertな導入とread無副作用、Vue current DTOと既存画面を対象にする。実server起動の結合とcommitted全smokeは親へ残す。T1–T4は状態/プロトコル/安全のtaskcheckを実施、T5は自前差分のない検証taskで個別taskcheckを数えない。
 
 ## タスク
-- [ ] T1: strict PackageRef/Entry bindingとPackageHeader・managed既定起動拒否を追加する
+- [x] T1: strict PackageRef/Entry bindingとPackageHeader・managed既定起動拒否を追加する
   対象: research A1/A4/A5、registration/mod.rs/wire.rsと新package.rs、extension-host Cargo.toml/controller/runtime.rs/launch.rs、extension-package bundle.rs/lib.rs、対応pure tests
   依存: なし
   AC: AC1, AC2, AC5, AC6, AC7

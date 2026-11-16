@@ -10,6 +10,8 @@ pub(super) struct Document {
 #[serde(deny_unknown_fields)]
 pub(super) struct EntryData {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<super::PackageRef>,
     pub execution: Execution,
     #[serde(default)]
     pub description: Option<String>,

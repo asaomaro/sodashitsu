@@ -77,42 +77,47 @@ impl fmt::Debug for Metadata {
             .finish_non_exhaustive()
     }
 }
-/// Validated package. The caller continues to own the input byte storage.
-pub struct Package<'a> {
+/// Structurally checked metadata only. Payload contents remain unverified.
+pub struct PackageHeader<'a> {
     manifest: Manifest,
     records: Vec<Record>,
-    payload: &'a [u8],
     ranges: Vec<Range<usize>>,
-    digest: String,
-    bytes: usize,
+    raw: &'a [u8],
+    container_bytes: usize,
 }
-impl<'a> Package<'a> {
+fn header_end(bytes: &[u8]) -> Result<usize> {
+    if bytes.len() < PREFIX {
+        return Err(Error::Truncated);
+    }
+    if bytes[..7] != MAGIC[..7] {
+        return Err(Error::Shape);
+    }
+    if bytes[7] != MAGIC[7] {
+        return Err(Error::Version);
+    }
+    let size = u32::from_le_bytes(bytes[8..12].try_into().expect("fixed prefix")) as usize;
+    if size > HEADER_BYTES {
+        return Err(Error::Limit);
+    }
+    let end = PREFIX.checked_add(size).ok_or(Error::Limit)?;
+    if bytes.len() < end {
+        return Err(Error::Truncated);
+    }
+    Ok(end)
+}
+impl<'a> PackageHeader<'a> {
+    /// Input must contain exactly the original prefix and header, without payload.
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        if bytes.len() > CONTAINER_BYTES {
-            return Err(Error::Limit);
-        }
-        if bytes.len() < PREFIX {
-            return Err(Error::Truncated);
-        }
-        if bytes[..7] != MAGIC[..7] {
+        let end = header_end(bytes)?;
+        if bytes.len() != end {
             return Err(Error::Shape);
         }
-        if bytes[7] != MAGIC[7] {
-            return Err(Error::Version);
-        }
-        let size = u32::from_le_bytes(bytes[8..12].try_into().expect("fixed prefix")) as usize;
-        if size > HEADER_BYTES {
-            return Err(Error::Limit);
-        }
-        let start = PREFIX.checked_add(size).ok_or(Error::Limit)?;
-        let header = bytes.get(PREFIX..start).ok_or(Error::Truncated)?;
-        let value = strict::parse(header, limits()).map_err(json_error)?;
+        let value = strict::parse(&bytes[PREFIX..], limits()).map_err(json_error)?;
         let header: Header = serde_json::from_value(value).map_err(|_| Error::Shape)?;
         let manifest = Manifest::from_value(header.manifest)?;
         if header.files.len() != manifest.files().len() {
             return Err(Error::Shape);
         }
-        let payload = &bytes[start..];
         let mut offset = 0usize;
         let mut ranges = Vec::with_capacity(header.files.len());
         for (record, spec) in header.files.iter().zip(manifest.files()) {
@@ -131,36 +136,30 @@ impl<'a> Package<'a> {
                 return Err(Error::Value);
             }
             let count = usize::try_from(record.bytes).map_err(|_| Error::Limit)?;
-            let end = offset.checked_add(count).ok_or(Error::Limit)?;
-            let data = payload.get(offset..end).ok_or(Error::Truncated)?;
-            if hash(data) != record.sha256 {
-                return Err(Error::Integrity);
+            let next = offset.checked_add(count).ok_or(Error::Limit)?;
+            if end.checked_add(next).ok_or(Error::Limit)? > CONTAINER_BYTES {
+                return Err(Error::Limit);
             }
-            ranges.push(offset..end);
-            offset = end;
-        }
-        if offset != payload.len() {
-            return Err(Error::Shape);
+            ranges.push(offset..next);
+            offset = next;
         }
         Ok(Self {
             manifest,
             records: header.files,
-            payload,
             ranges,
-            digest: hash(bytes),
-            bytes: bytes.len(),
+            raw: bytes,
+            container_bytes: end + offset,
         })
     }
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
-    pub fn digest(&self) -> &str {
-        &self.digest
+    /// Exact original prefix and header. This does not attest to any payload.
+    pub fn raw(&self) -> &'a [u8] {
+        self.raw
     }
-    pub fn file_data(&self, index: usize) -> Option<&'a [u8]> {
-        self.ranges
-            .get(index)
-            .and_then(|range| self.payload.get(range.clone()))
+    pub fn container_bytes(&self) -> usize {
+        self.container_bytes
     }
     pub fn files(&self) -> impl ExactSizeIterator<Item = FileInfo> + '_ {
         self.records
@@ -173,11 +172,69 @@ impl<'a> Package<'a> {
                 executable: spec.executable(),
             })
     }
+}
+impl fmt::Debug for PackageHeader<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackageHeader")
+            .field("files", &self.records.len())
+            .field("container_bytes", &self.container_bytes)
+            .finish_non_exhaustive()
+    }
+}
+/// Validated package. The caller continues to own the input byte storage.
+pub struct Package<'a> {
+    header: PackageHeader<'a>,
+    payload: &'a [u8],
+    digest: String,
+}
+impl<'a> Package<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        if bytes.len() > CONTAINER_BYTES {
+            return Err(Error::Limit);
+        }
+        let end = header_end(bytes)?;
+        let header = PackageHeader::parse(&bytes[..end])?;
+        if bytes.len() < header.container_bytes {
+            return Err(Error::Truncated);
+        }
+        if bytes.len() > header.container_bytes {
+            return Err(Error::Shape);
+        }
+        let payload = &bytes[end..];
+        for (record, range) in header.records.iter().zip(&header.ranges) {
+            if hash(&payload[range.clone()]) != record.sha256 {
+                return Err(Error::Integrity);
+            }
+        }
+        Ok(Self {
+            header,
+            payload,
+            digest: hash(bytes),
+        })
+    }
+    pub fn header(&self) -> &PackageHeader<'a> {
+        &self.header
+    }
+    pub fn manifest(&self) -> &Manifest {
+        self.header.manifest()
+    }
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+    pub fn file_data(&self, index: usize) -> Option<&'a [u8]> {
+        self.header
+            .ranges
+            .get(index)
+            .and_then(|range| self.payload.get(range.clone()))
+    }
+    pub fn files(&self) -> impl ExactSizeIterator<Item = FileInfo> + '_ {
+        self.header.files()
+    }
     pub fn metadata(&self) -> Metadata {
         Metadata {
             digest: self.digest.clone(),
-            bytes: self.bytes,
-            manifest: self.manifest.clone(),
+            bytes: self.header.container_bytes,
+            manifest: self.header.manifest.clone(),
             files: self.files().collect(),
         }
     }
@@ -185,8 +242,8 @@ impl<'a> Package<'a> {
 impl fmt::Debug for Package<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Package")
-            .field("bytes", &self.bytes)
-            .field("files", &self.records.len())
+            .field("bytes", &self.header.container_bytes)
+            .field("files", &self.header.records.len())
             .finish_non_exhaustive()
     }
 }

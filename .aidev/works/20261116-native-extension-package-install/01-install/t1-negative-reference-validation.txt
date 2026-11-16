@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running tests/registration_package.rs (target/debug/build/sodashitsu-extension-host/6a276f60f0800a52/out/registration_package-6a276f60f0800a52)
+
+running 1 test
+test package_reference_rejects_unknown_fields_versions_and_noncanonical_ids_or_hashes ... FAILED
+
+failures:
+
+---- package_reference_rejects_unknown_fields_versions_and_noncanonical_ids_or_hashes stdout ----
+
+thread 'package_reference_rejects_unknown_fields_versions_and_noncanonical_ids_or_hashes' (761846) panicked at crates/extension-host/tests/registration_package.rs:56:9:
+storage_version
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    package_reference_rejects_unknown_fields_versions_and_noncanonical_ids_or_hashes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-host --test registration_package`

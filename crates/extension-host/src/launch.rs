@@ -35,6 +35,7 @@ pub enum PrepareError {
     NodeIsSelf,
     NodeNotFound,
     SelfIdentityUnavailable,
+    PackageUnverified,
 }
 impl std::fmt::Display for PrepareError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -45,6 +46,7 @@ impl std::fmt::Display for PrepareError {
             Self::NodeIsSelf => "Node candidate is this executable",
             Self::NodeNotFound => "no executable Node candidate found",
             Self::SelfIdentityUnavailable => "cannot identify the current executable",
+            Self::PackageUnverified => "managed extension package is not verified",
         })
     }
 }
