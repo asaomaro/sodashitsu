@@ -14,6 +14,9 @@
 
 clippyはhost/package/persist/CLIのall-target/all-featuresで警告をerrorとして検査。fmt、Vue typecheckも通過。新browser testはDOM上のJSON/確認/保存結果/再読取とブラウザの送信requestを判定に使い、harnessが現在app.jsのserve bytesを確認した。
 
+## 修正後の正式test R2
+修正済みproduct commitは`951826292e7dadd5cc12acabb8c15703d0224d2a`。追加された2件を含め175 unique passed / 0 failed / 0 skipped。R2では共有Snapshotの変更が影響するpackage50/host52/Sodactl29の131件を再実行し、変更のないpersist27/Vue16/browser1の44件はR1の結果を再利用した。raw command/outputは`t5-formal-r2.txt`。host/package/persist/CLIのall-target/all-feature clippyとfmtも再通過。実行していない全workspaceやOSを受入済みにはしない。
+
 ## 受け入れ基準ごとの判定（子01の凍結scopeだけ）
 - AC1: pass（producer範囲）— 実Rust/Node配布物とuser/project導入、disabled、宣言bytes/bit/target、無実行をCLI/IO/独立Pythonで確認。
 - AC2: pass — missing/empty/invalid/unverifiedとread無副作用、header単独読取を確認。
@@ -36,6 +39,8 @@ native: actual SDK files, independent hashes, inert pack/inspect, disabled insta
 javascript: actual SDK files, independent hashes, inert pack/inspect, disabled install/list/update in both scopes passed
 smoke: pass (exit 0)
 ```
+
+R2は修正commit `951826292e7dadd5cc12acabb8c15703d0224d2a`へcleanな外部worktreeを進めて同経路を再実行しGO（`t5-external-smoke-r2.txt`）。外部は前後clean、main configは同じSHA256へexact復元、親に2回目のsmoke記録を保存した。上記2行のSDK検査と`smoke: pass (exit 0)`を再確認した。
 
 ## 未検証の穴（skip / 環境不足）
 - enable/disable/removeと実server checked resolver、実Rust/Node/current画面grant/承認/失効を含む結合は兄弟02と親で完成・検証する。子のproducer/core結果から受入済みとしない。

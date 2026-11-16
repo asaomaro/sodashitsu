@@ -20,3 +20,6 @@ taskcheckの既修正2件は正式review件数に混ぜない。正式指摘を�
 
 ## 修正cross R2
 package_install_producer_crossによるSnapshot→自己初期化→CASの修正差分点検はCHECK: ok / FINDINGS: 0。CLI report済み。
+
+## 正式review R2
+package_install_producer_finalがe186548..9518262の修正差分とR1解消を独立再点検し、CHECK: ok / FINDINGS: 0。R1のshouldは解消済み。正式通算はmust0/should1/nit0（taskcheck2件は含めない）。175 unique scopedと修正committed外部smoke GO、未結合はtest-resultの穴へ明記。子reviewを承認し、兄弟02へ自律継続する。人間レビュー未実施、途中push/PRなし。

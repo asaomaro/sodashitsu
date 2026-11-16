@@ -15,7 +15,7 @@
 子はunit/契約とprivate実IO/CLIまで。01はheader/strict ref/binding/通常Entry、未提供verifier拒否、safe準備/有界走査/競合/取消/cleanup/CAS、一覧無副作用。02はfull検証の起動接点/管理操作/破損停止/権限とscope。親は実Rust/Node/server/current grantとreconcile、assetを本当にserveしたVue、外部committed smokeを行う。重要taskは子tasksで明示、文書/testのみはcross、fresh finalは省略しない。正式他OS/性能は本workで未検証。
 
 ## メタタスク
-- [ ] T1: 01-installの導入producerを子reviewまで完了する
+- [x] T1: 01-installの導入producerを子reviewまで完了する
   対象: research A1–A5/A7/A8、architecture「コンポーネント」、01-install
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC6, AC7

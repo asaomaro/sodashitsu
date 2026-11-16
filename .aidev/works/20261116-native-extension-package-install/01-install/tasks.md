@@ -30,7 +30,7 @@ unitでstrict metadata/header/binding/通常登録/未提供検証拒否、priva
   依存: T3
   AC: AC1, AC2, AC4, AC6, AC7
   検証: strict scope/引数・signal/timeout/出力effect、inert実CLI install/list、strict DTO/既存served assets、重要taskcheck。
-- [ ] T5: 子のscoped formal test/cross/fresh reviewを記録する
+- [x] T5: 子のscoped formal test/cross/fresh reviewを記録する
   対象: 本子test-result/review、T1–T4のscoped command/保存証跡
   依存: T1, T2, T3, T4
   AC: AC1, AC2, AC4, AC5, AC6, AC7

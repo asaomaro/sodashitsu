@@ -1,0 +1,271 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-extension-package --all-features
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/28d7d8ee7ebd76e9/out/sodashitsu_extension_package-28d7d8ee7ebd76e9)
+
+running 18 tests
+test io::tests::file_changed_after_open_is_not_packed_as_a_stable_read ... ok
+test io::tests::concurrent_target_creation_wins_without_any_overwrite ... ok
+test io::tests::source_root_replacement_before_publication_is_rejected ... ok
+test io::tests::deadline_before_commit_retains_prepared_staging_until_actual_cleanup ... ok
+test io::tests::cleanup_failure_preserves_published_effect_and_unknown_staging_entry ... ok
+test io::tests::accepted_commit_survives_cancel_and_deadline_and_reports_real_publication ... ok
+test io::tests::source_root_replacement_inside_commit_prevents_atomic_publication ... ok
+test managed::store::tests::caller_drop_keeps_completed_artifact_and_worker_until_actual_cleanup ... ok
+test managed::store::tests::concurrent_registration_edit_is_preserved_with_completed_artifact_report ... ok
+test managed::store::tests::artifact_replacement_inside_commit_preserves_foreign_tree_and_does_not_register ... ok
+test managed::store::tests::existing_project_directory_replacement_is_not_adopted_as_initial_creation ... ok
+test managed::store::tests::project_initialization_does_not_adopt_a_changed_created_scope_directory_mode ... ok
+test managed::store::tests::project_initialization_does_not_adopt_a_changed_original_root_mode ... ok
+test managed::store::tests::payload_change_inside_commit_is_rechecked_before_registration_publication ... ok
+test managed::store::tests::independent_installs_from_same_source_register_only_one_and_retain_both_artifacts ... ok
+test io::tests::dropped_caller_keeps_pool_slot_and_actual_file_fd_until_worker_releases ... ok
+test managed::store::tests::deadline_before_registration_commit_retains_placement_and_none_effect ... ok
+test managed::store::tests::deadline_during_commit_keeps_operation_lease_and_actual_publication ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/37717410423e1b92/out/bundle-37717410423e1b92)
+
+running 9 tests
+test current_binary_container_roundtrips_borrowed_payload_and_inert_metadata ... ok
+test header_alone_rejects_invalid_associations_truncation_and_aggregate_limits ... ok
+test failed_push_poison_is_permanent_and_finish_requires_every_declared_file ... ok
+test truncated_wrong_magic_unknown_version_old_json_and_extra_tail_are_rejected ... ok
+test header_preserves_original_bytes_and_does_not_claim_payload_integrity ... ok
+test hashes_association_record_order_count_and_lengths_are_validated_before_exposure ... ok
+test all_128_files_including_empty_payloads_retain_their_own_metadata ... ok
+test strict_header_json_shape_depth_nodes_and_exact_header_budget ... ok
+test exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+     Running tests/io.rs (target/debug/build/sodashitsu-extension-package/14d3e340dd50cd7b/out/io-14d3e340dd50cd7b)
+
+running 8 tests
+test invalid_paths_and_timeout_are_rejected_before_pool_admission ... ok
+test nonliteral_output_basename_never_retargets_to_a_child_file ... ok
+test source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected ... ok
+test inspect_refuses_links_special_unsafe_oversized_and_tampered_input ... ok
+test pack_and_inspect_only_declared_data_never_execute_or_collect_unrelated_files ... ok
+test missing_or_oversized_files_and_invalid_manifest_leave_no_output ... ok
+test existing_file_symlink_and_directory_outputs_are_preserved ... ok
+test internal_links_fifo_and_unsafe_permissions_never_publish ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/managed.rs (target/debug/build/sodashitsu-extension-package/bc39ef69bcf87e5c/out/managed-bc39ef69bcf87e5c)
+
+running 8 tests
+test readonly_empty_missing_and_invalid_sources_never_initialize_or_repair ... ok
+test target_mismatch_invalid_archive_and_source_links_do_not_create_artifacts ... ok
+test manual_and_manually_changed_registrations_are_not_overwritten ... ok
+test metadata_missing_invalid_target_scope_and_root_aliases_fail_without_execution ... ok
+test original_header_digest_is_verified_even_when_valid_payload_hashes_match ... ok
+test update_uses_new_uuid_resets_disabled_and_preserves_old_code_and_other_entries ... ok
+test payload_tamper_is_unverified_in_list_and_rejected_by_full_verification ... ok
+test native_and_node_user_project_install_disabled_without_running_any_code ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/manifest.rs (target/debug/build/sodashitsu-extension-package/25089388f6261933/out/manifest-25089388f6261933)
+
+running 7 tests
+test binding_is_always_disabled_and_preserves_current_fields_and_scope ... ok
+test casefold_duplicates_and_casefold_file_ancestors_are_rejected ... ok
+test current_manifest_defaults_roundtrip_and_redacted_debug ... ok
+test portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions ... ok
+test native_target_requires_executable_entry_and_exact_matching_binding ... ok
+test unknown_versions_fields_invalid_unicode_json_and_duplicate_keys_are_rejected ... ok
+test metadata_versions_file_count_and_current_registration_limits_are_enforced ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_extension_package
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+exit: 0
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-extension-host --all-features --test registration --test registration_package --test controller_runtime --test config_in_context --test config_edit
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.32s
+     Running tests/config_edit.rs (target/debug/build/sodashitsu-extension-host/1a28f5252c59401a/out/config_edit-1a28f5252c59401a)
+
+running 8 tests
+test held_cooperative_lock_keeps_worker_owned_until_cancelled_and_settled ... ok
+test private_non_utf8_locations_are_not_reconstructed_from_display_text ... ok
+test identical_replace_preserves_raw_bytes_inode_mode_and_version ... ok
+test scopes_ids_duplicates_and_missing_entries_have_fixed_errors ... ok
+test manual_byte_inode_mode_and_parent_changes_reject_the_old_version ... ok
+test invalid_unsafe_and_nonregular_current_sources_are_never_replaced ... ok
+test reads_do_not_initialize_and_real_edits_preserve_other_entries_and_order ... ok
+test independent_stores_with_one_version_serialize_and_only_one_edit_wins ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/config_in_context.rs (target/debug/build/sodashitsu-extension-host/9a5e700c791b2d8d/out/config_in_context-9a5e700c791b2d8d)
+
+running 4 tests
+test context_read_is_strict_and_never_initializes_project_metadata ... ok
+test synchronous_edits_reject_scope_and_stale_source_without_calling_final_predicate ... ok
+test final_predicate_failure_preserves_registration_and_completed_artifacts ... ok
+test one_context_can_prepare_artifacts_then_cas_register_and_read_them ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/controller_runtime.rs (target/debug/build/sodashitsu-extension-host/42df881124d0a223/out/controller_runtime-42df881124d0a223)
+
+running 20 tests
+test stopped_maintenance_has_no_periodic_clock_or_poll_activity ... ok
+test config_change_during_prepare_is_checked_again_before_spawn ... ok
+test maintenance_prunes_only_approved_missing_roots_and_preserves_denials ... ok
+test managed_start_reload_restart_rejects_resolver_without_verification ... ok
+test last_user_handle_drop_stops_owned_process_even_with_monitor_alive ... ok
+test current_metadata_digest_fence_and_completion_time_share_the_owned_write ... ok
+test stop_during_blocking_prepare_prevents_late_spawn_and_busy_is_bounded ... ok
+test controller_pump_native_values_notifications_errors_and_private_log ... ok
+test failed_forced_root_resolution_stays_required_across_normal_maintenance ... ok
+test owned_callbacks_do_not_reenter_fence_and_out_of_scope_actions_are_dropped ... ok
+test controller_request_workers_are_two_and_third_packet_waits_without_loss ... ok
+test stopped_write_is_rejected_and_external_approval_loss_revokes_real_child ... ok
+test bad_line_flood_stops_at_twenty_and_releases_child_slot_after_aborted_reader ... ok
+test admission_counts_real_children_including_closing_at_32 ... ok
+test controller_handler_deadline_revokes_before_delayed_side_effect ... ok
+test screen_actions_disable_enable_and_stale_registration_use_real_stores ... ok
+test registered_native_argv_normal_exit_and_reload ... ok
+test normal_exit_reclaims_slot_for_over_limit_registration_without_restarting_exited_one ... ok
+test explicit_native_start_repeat_restart_stop_and_restart_after_stop ... ok
+test logical_backoff_restarts_and_exhausts_after_five_crashes ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.09s
+
+     Running tests/registration.rs (target/debug/build/sodashitsu-extension-host/79ec9b42bf923038/out/registration-79ec9b42bf923038)
+
+running 14 tests
+test all_shapes_reject_unknown_fields_old_aliases_and_duplicate_json_keys ... ok
+test current_edit_conflicts_and_mismatched_identifiers_do_not_mutate_truth ... ok
+test current_edit_plans_preserve_other_entries_order_and_original_document ... ok
+test current_edit_scopes_cannot_mix_and_valid_project_documents_roundtrip ... ok
+test defaults_option_nulls_and_canonical_permission_order_are_explicit ... ok
+test main_screen_and_additional_views_keep_separate_normal_functions ... ok
+test native_and_node_are_distinct_and_do_not_interpret_argv ... ok
+test paths_scope_and_text_follow_native_rules ... ok
+test parser_limits_standard_json_and_debug_do_not_leak_input ... ok
+test view_and_permission_collections_are_finite_unique_and_typed ... ok
+test arg_count_individual_and_total_byte_limits_have_exact_boundaries ... ok
+test document_roundtrip_entry_count_duplicates_and_borrowed_getters_are_consistent ... ok
+test current_edit_checks_whole_document_entry_count_and_canonical_byte_budget ... ok
+test canonical_default_expansion_is_bounded_even_for_valid_input_shape ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/registration_package.rs (target/debug/build/sodashitsu-extension-host/8923cb712386c7b4/out/registration_package-8923cb712386c7b4)
+
+running 4 tests
+test current_unmanaged_remains_unmanaged_and_managed_roundtrips ... ok
+test package_reference_rejects_unknown_fields_versions_and_noncanonical_ids_or_hashes ... ok
+test binding_ignores_enabled_and_package_reference_but_covers_current_registration ... ok
+test enabled_change_revalidates_the_exact_canonical_byte_limit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+exit: 0
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-extension-host --all-features --lib store::edit
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.61s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-host/5926a0d4b2a42df6/out/sodashitsu_extension_host-5926a0d4b2a42df6)
+
+running 2 tests
+test store::edit::tests::accepted_store_commit_retains_gate_pool_and_lease_after_caller_cancellation ... ok
+test store::edit::tests::final_store_check_rejects_a_manual_change_after_prepare ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+exit: 0
+$ /home/asaomaro/.cargo/bin/cargo test -p sodactl
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.30s
+     Running unittests src/main.rs (target/debug/build/sodactl/cc36fcc66d868d7b/out/sodactl-cc36fcc66d868d7b)
+
+running 5 tests
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... ok
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... ok
+test plugin::tests::deadline_before_commit_waits_for_cleanup_and_is_not_success ... ok
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... ok
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/sodactl/e24e10b089dbc601/out/cli-e24e10b089dbc601)
+
+running 4 tests
+test bad_frame_is_explicit_and_old_command_is_not_an_alias ... ok
+test hex_and_file_inspect_current_frames ... ok
+test invalid_hex_usage_and_io_have_distinct_errors ... ok
+test bounded_file_input_accepts_limit_and_rejects_one_more ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/lines.rs (target/debug/build/sodactl/b9ac3fb5dce3ec36/out/lines-b9ac3fb5dce3ec36)
+
+running 3 tests
+test file_reports_native_lines ... ok
+test hex_reports_utf8_errors_and_unfinished_tail ... ok
+test parser_and_input_limits_are_shared ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/plugin.rs (target/debug/build/sodactl/86dafa4067a8ae28/out/plugin-86dafa4067a8ae28)
+
+running 6 tests
+test real_local_pack_inspect_json_is_inert_and_needs_no_server_credentials ... ok
+test existing_output_and_nonliteral_leaf_are_explicit_errors_without_overwrite ... ok
+test tamper_symlink_and_unknown_json_are_fixed_diagnostics ... ok
+test invalid_flags_and_unavailable_commands_never_start_file_work ... ok
+test actual_deadline_returns_124_after_cleanup_without_publishing ... ok
+test actual_sigint_and_sigterm_return_machine_readable_effect_and_reap ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/plugin_managed.rs (target/debug/build/sodactl/28b72079e87ca5bb/out/plugin_managed-28b72079e87ca5bb)
+
+running 6 tests
+test lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr ... ok
+test input_conflicts_and_invalid_current_config_preserve_data_and_report_no_artifact ... ok
+test scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize ... ok
+test update_keeps_old_files_and_list_distinguishes_header_missing_from_unverified_payload ... ok
+test actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified ... ok
+test real_signals_during_accepted_install_and_deadline_preserve_placement_information ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.44s
+
+     Running tests/server_client.rs (target/debug/build/sodactl/6abf7d3db9148417/out/server_client-6abf7d3db9148417)
+
+running 5 tests
+test tls_ca_options_are_explicit_bounded_and_cannot_disable_verification ... ok
+test login_does_not_follow_redirects_to_another_listener ... ok
+test noncanonical_environment_and_set_cookie_secrets_are_rejected ... ok
+test oversized_declared_or_streamed_responses_are_closed_before_waiting_for_the_body_end ... ok
+test endpoint_and_environment_validation_never_echo_credentials ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+exit: 0
+$ /home/asaomaro/.cargo/bin/cargo clippy -p sodashitsu-extension-host -p sodashitsu-extension-package -p sodashitsu-persist -p sodactl --all-targets --all-features -- -D warnings
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.31s
+
+exit: 0
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check
+
+exit: 0
