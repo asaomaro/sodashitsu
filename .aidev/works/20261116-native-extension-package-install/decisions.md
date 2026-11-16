@@ -14,3 +14,8 @@
 
 ## D3: 親T3は統合test/review/deliver工程で消化する
 - 親codingは作らず、子の受入範囲を親実結合の受入に転用しない。tasks.md T3のチェックは実証と着地後に更新する。
+
+## D4: 家族の結合受入後はlocal deliverしT7 servicesへ進む
+- 背景: 両子review済み、親の実SDK/CLI/server/current grant2件・served Vue58・committed外部全21smokeとfresh final R1指摘0件が揃った。mainには本家族のfeature commitsが未着地で、事後記録モードではない。
+- 決定: パッケージ導入管理sliceをlocal commitで着地し、次のnative拡張表示/service routingの要件・調査を開始する。T7全体は未完了。
+- 理由/影響: remoteは未設定、tracker none・backlog出自なし。ユーザーの最後に履歴維持pushという既承認指示に従い、途中push/PRも追加確認も行わない。他OS/正式性能はT11であり本workの合格へ含めない。macro tasksとprogressへ実証参照を反映する。

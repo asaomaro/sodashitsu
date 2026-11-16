@@ -39,14 +39,14 @@ native親T7でRust/Node SDK、現在manifest/containerとpack/inspectが完了�
 full/autonomous aidev、root実装/一次照合、独立contextはdoccheck/重要task/cross/fresh final。taskごとのlocal commit/途中push・PR無し。元repo/固定参照/稼働server/PTY/実state・実資格情報不変更、private fixture/state/HOME/portだけを使う。current形式だけを扱い、NodeはJS拡張に維持する。保存のowner・bounded worker・target identity/leaseを再利用し、数十fileを超えそうなら要件/調査後に低結合sliceへ分割する。encoded budgetとheap/PSS、通常の保存/更新と旧版移行を混同しない。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: 現在Rust/nativeとNodeの実配布物を明示user/project範囲へ導入でき、宣言file/bit/対象/metadataと現在登録が対応し、導入時は無効でコード/hookを実行しない。
-- [ ] AC2: 一覧/読取は空/導入済/無効/破損/未検証を区別する有限metadataを返し、readだけでstate/登録/コード実行を生まない。
-- [ ] AC3: 有効化/無効化/登録削除と新コードの更新が機能し、既定無効/コード・制作データ保持/project別途承認を守る。破損による停止不能を避ける。
-- [ ] AC4: 同idの無関係/手動編集や同時編集・file/target/metadata競合、IO失敗/取消/期限/commit/cleanupでデータを失わず、配置/登録/不明/未回収を実状態とJSON/終了コードで区別できる。
-- [ ] AC5: 実ホストの開始/再起動/有効化/再読込で改変/欠落/不完全・対象不一致・別rootの導入物を実行せず、現在の権限/承認・失効とscopeを維持する。管理操作の資格情報や偽の画面grantを拡張へ渡さない。
-- [ ] AC6: 現在の通常登録/SDK/user-project管理と正常なserver再起動、必要なDTO/UI表示を壊さず、旧形式reader/初回handoff/compat adapterを追加しない。
-- [ ] AC7: strict/static/scoped純粋/実IO/実CLI・Rust/Node実server/必要な画面・committed外部smoke、重要task/cross/fresh finalと修正負対照を通し、未検証OS/性能等を明記する。
-- [ ] AC8: 導入/確認/有効化/停止/削除/更新・競合と不明時の手順を揃え、台帳/親進捗へ証拠を反映し、残るservice routing等へ止まらず継続する。
+- [x] AC1: 現在Rust/nativeとNodeの実配布物を明示user/project範囲へ導入でき、宣言file/bit/対象/metadataと現在登録が対応し、導入時は無効でコード/hookを実行しない。
+- [x] AC2: 一覧/読取は空/導入済/無効/破損/未検証を区別する有限metadataを返し、readだけでstate/登録/コード実行を生まない。
+- [x] AC3: 有効化/無効化/登録削除と新コードの更新が機能し、既定無効/コード・制作データ保持/project別途承認を守る。破損による停止不能を避ける。
+- [x] AC4: 同idの無関係/手動編集や同時編集・file/target/metadata競合、IO失敗/取消/期限/commit/cleanupでデータを失わず、配置/登録/不明/未回収を実状態とJSON/終了コードで区別できる。
+- [x] AC5: 実ホストの開始/再起動/有効化/再読込で改変/欠落/不完全・対象不一致・別rootの導入物を実行せず、現在の権限/承認・失効とscopeを維持する。管理操作の資格情報や偽の画面grantを拡張へ渡さない。
+- [x] AC6: 現在の通常登録/SDK/user-project管理と正常なserver再起動、必要なDTO/UI表示を壊さず、旧形式reader/初回handoff/compat adapterを追加しない。
+- [x] AC7: strict/static/scoped純粋/実IO/実CLI・Rust/Node実server/必要な画面・committed外部smoke、重要task/cross/fresh finalと修正負対照を通し、未検証OS/性能等を明記する。
+- [x] AC8: 導入/確認/有効化/停止/削除/更新・競合と不明時の手順を揃え、台帳/親進捗へ証拠を反映し、残るservice routing等へ止まらず継続する。
 
 ## 未確定事項 / 確認したいこと
 台帳と現在登録の単一の真実、段階的file配置とpublic登録のcommit/cleanup、低コストmetadata読取と実起動前検証の接点、依存cycleを生まないhost/package接続をrootがresearchで確認する。既承認方針内の選択は自律で行い、実装方式は調査後に決める。GUIを増設するのではなく、既存現在管理の境界と表示を維持するために必要な接点だけを扱う。

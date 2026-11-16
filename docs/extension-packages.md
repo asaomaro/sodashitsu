@@ -128,4 +128,10 @@ fileのSHA-256は内容の整合性、全体digestは配布物の識別に使い
 ./scripts/smoke --package-format
 ```
 
-この試験はpure契約、実FD/IO・取消/期限/commit/cleanup、実CLIのJSONとsignalを検証し、Rust SDKのrelease binaryとNode SDK一式を実際のデータとして作成・独立hash照合します。配布物を導入・実行する試験ではありません。他OS実機・正式資源比較、導入台帳/有効化/削除・業務services等の残作業は[親の進捗](migration/progress.md)に残ります。
+この試験はpure契約、実FD/IO・取消/期限/commit/cleanup、実CLIのJSONとsignalを検証し、Rust SDKのrelease binaryとNode SDK一式を実際のデータとして作成・独立hash照合します。さらに両scopeの導入・更新・有効化・破損時の無効化と登録削除、code/data保持を確認します。この経路では配布物のcodeを起動しません。
+
+```sh
+./scripts/smoke --extensions
+```
+
+こちらは実際のRust/Node配布物をCLIで導入してserverで起動し、現在の画面接続によるproject承認・更新後の再承認・失効と停止、通常の再起動と改変拒否も確認します。他OS実機・正式資源比較・業務services等の残作業は[親の進捗](migration/progress.md)に残ります。

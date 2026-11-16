@@ -1,0 +1,9 @@
+# レビューガイド: 配布物から現在の承認と実起動まで
+
+現在extensions.jsonのEntry.packageだけが管理参照で、別台帳を作らない。installは新UUIDのprivate artifactを全検証し、一回のConfigEditStore CASでdisabled登録を公開する。元code/dataは更新・失敗・removeでも保持し、配置monitorと登録effectを別々に報告する。
+
+01-installがPackageRef/元header/同Context保存・artifact検証/導入一覧/CLI/DTOを提供し、02-runtimeが管理操作と実server Checked resolverで消費する。enableは変更/no-opとも全検証し、変更commit内でも再確認する。disableはpayloadを読まず停止意図を保存、removeは対応する登録だけを削除する。
+
+実serverは実state directoryとController Desired.scope/rootから検証位置を決め、同じowned Contextでverify_inしてから通常の実行選択へ進む。前後の権限/承認/epoch recheckと実画面ConnectionGrantを維持し、projectは更新後のdigestを再承認しなければ動かない。crate依存はserver→package→hostでcycleを生まない。
+
+子の175/114 scoped結果は重複加算しない。親は実Rust/完全Node SDK配布物・実CLI/server/current WS grantの2結合試験、実served Vue58と独立target・committed外部69ec893の全21smokeで結合を確認した。初回引継ぎ/旧reader/compat adapterは追加していない。検査後の同一UID改変を封鎖するOS sandboxではなく、他OS実機・正式性能と残servicesはnative親の後続taskに残る。

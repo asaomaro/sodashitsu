@@ -1,0 +1,15 @@
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked -p sodashitsu-extension-sdk --example observer
+    Finished `release` profile [optimized] target(s) in 0.09s
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked -p sodactl
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `release` profile [optimized] target(s) in 6.33s
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-server --features test-support --test extension_packages -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running tests/extension_packages.rs (target/debug/build/sodashitsu-server/4bfdfe80779b895b/out/extension_packages-4bfdfe80779b895b)
+
+running 2 tests
+test actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup ... ok
+test actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.34s
+

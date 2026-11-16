@@ -25,7 +25,7 @@
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7
   検証: 子の管理/実resolver契約、重要taskcheck/cross/fresh review。
-- [ ] T3: 親結合test/fresh final/文書/受入・着地を完了する
+- [x] T3: 親結合test/fresh final/文書/受入・着地を完了する
   対象: 子test-result未結合、requirements AC1–AC8、scripts/smoke、docs/extension-packages.md、親test-result/review/native進捗
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
