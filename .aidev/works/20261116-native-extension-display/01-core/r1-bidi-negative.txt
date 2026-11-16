@@ -1,0 +1,24 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.56s
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 1 test
+test title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners ... FAILED
+
+failures:
+
+---- title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners stdout ----
+
+thread 'title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners' (1387000) panicked at crates/display/tests/wire.rs:175:9:
+assertion `left == right` failed: U+061C
+  left: Ok(Title { bytes: 4 })
+ right: Err(Invalid)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test wire`

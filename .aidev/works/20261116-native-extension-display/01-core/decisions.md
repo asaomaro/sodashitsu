@@ -29,3 +29,8 @@
 - 背景: 想定したcontroller_ports.rsは存在せず、OwnedEventの専用testはports.rs内へ新設した。またregistrationは単一fileでなくmoduleだった。
 - 決定: rootが現物の配置とregistration/mod.rsのScriptHtml定義を直読し、current fixtureの登録allowとModel owner許可を揃えた。
 - 影響: T1の1回と合わせcoding unplanned_lookups=3。機能境界/子分割は変更しない。
+
+## D7: 正式review R1のbidi制御漏れを現在Title検査へ補う
+- 背景: fresh reviewerがU+061C/U+200E/U+200Fの拒否漏れを指摘した。rootが[Unicode 17.0 PropList](https://www.unicode.org/Public/17.0.0/ucd/PropList.txt)のBidi_Control節を直読し、全12文字の集合と照合した（追加一次探索1回、累計unplanned_lookups=4）。
+- 決定: 既存のTitle predicateだけに3文字を補い、全12文字を直接Title/current Commandから拒否する回帰testを追加する。通常のアラビア語/ヘブライ語とjoin controlは許す。
+- 影響: review→codingへ正規に差し戻し、test/coding承認を取り消した。T1の既存2回目の点検枠で修正を点検し、新たな偽taskや上限resetは作らない。coreは36 uniqueへ増え、実host76と合わせた正式uniqueは再確認後112となる。

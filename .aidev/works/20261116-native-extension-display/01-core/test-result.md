@@ -1,4 +1,4 @@
-# 検証記録（producer実装中）
+# テスト結果: 表示coreとhost接点producer
 
 ## T1 開発中の検証
 新pure crateのcurrent command/target/ID/format/name/title/size/TTLとbyte/node/depthを検証した。11契約test＋positive doc1/compile-fail2の14 unique passed / 0 failed / 0 skipped。最終codeのcommand/outputは`t1-positive.txt`。clippy全target -D warnings、root fmt -- --checkも通過。実Model/server/画面はまだ実装/結合しておらず、この結果で受入しない。
@@ -55,3 +55,38 @@ OwnedEventを現在UUIDのdisplayId/version（actionはoperationIdも）必須�
 Ports.send_owned_actionは既定staleで、pumpはRegistry guard内で呼ぶ。providerが実document/Model lock内で現在targetを検査してtransport callbackを呼ぶ契約。pumpはcallbackが誤って複数回呼ばれても実transport受付を一回だけにし、providerが受付せず成功を申告しても受理しない。staleは当該actionだけdiscard、run停止にしない。既存scope回収/closedの通知経路は維持する。
 
 core Modelを使うCurrentPorts fixtureでpositive/Full→更新/version取消/policy off/default拒否/実Closed/最大一回を検証した。新6件、計64 unique（lib44/runtime20）passed / 0 failed / 0 skipped。`t5-positive.txt`は全64・clippy全target -D warnings・registration-only minimal check・root fmtのraw。5負対照（event version、action data budget、current provider検査、transport最大一回、実受付必須）は一箇所除去・実rebuild・指定FAILED/exit101・exact bytes/SHA256復元後に全positiveを実行した（`t5-negative-*.txt`/`t5-negative-restoration.json`）。actual Broker/HTTP/WS/画面への結線は後続02以降であり、fixture成功を実service受入へ代用しない。
+
+## 正式test / T6の単独契約判定
+committed外部worktree `5813541313a5000a92c4abd74bfd19624d180abc` の独立target/releaseでpure display35（unit4/delivery6/model11/wire11/doc3）とhost76（lib44/controller_model12/controller_runtime20）、計111 unique passed / 0 failed / 0 skipped。再実行・負対照・開発中の同一testは重複加算しない。実行コマンド/結果全文は`t6-external-smoke.txt`。全consumerのworkspace/all-target/all-feature compileは`t6-consumers.txt`、registration-only normal依存treeからdisplayが外れることも`t6-minimal-tree.txt`で確認。clippy/fmt/minimal compileは最終productと一致する`t5-positive.txt`。
+
+AC1/AC2/AC5/AC6/AC7のうち本producerに割り当てたstrict current値・所有/有限性/TTL/rate・script既定無効/回収・同期guard/weak link・current event/実受付cutoffの単独契約はpass。これを実Brokerや全親ACの受入へ広げない。家族の全13ACは親が結合検証する。
+
+## 失敗の証跡
+正式testラウンドでは失敗が発生していない。開発中に判明した分類/fixture準備の誤りは上記T1/T4に記録。境界の負対照22件（T1=4/T2=4/T3=5/T4=4/T5=5、合計22件）については各rawとexact復元記録を参照。負対照の指定FAILEDとexit101は成功件数へ加算しない。
+
+## 起動確認（smoke）
+`aidev smoke`で同じcommitted外部worktree/独立targetの上記2test入口に加え、`./scripts/smoke --controller`から実process controllerを起動。GO/exit0。証跡`t6-external-smoke.txt`、環境/HEAD/config exact復元/前後cleanは`t6-external-smoke-env.json`。恒久21smoke設定のexact bytesを復元し、SHA256 `169880a85d393020b5ee6a7139f006a8c6b7481fdb670e2092952d891cc4d71c`一致。子smoke記録はaidevが親に集約する。この子は新しい製品subcommand/HTTP/asset入口をまだ追加しないため、恒久入口の追加はactual consumer/親へ残す。
+
+```text
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+smoke: pass (exit 0, 3 本)
+```
+
+## 未検証の穴（skip / 環境不足）
+- actual Hub同期公開/old watch撤去、Broker/現在grant/Preferences IO/journal、実body permit/prepared frame/WS ACKとlease ActionRateは02-runtime。
+- 固定frame/CSP/無害化/MessageChannelとserved Vue/実SDK結合は03/04と親。
+- 全21smoke/全58既存browserに新表示受入を加える統合検証は親。CLI/TUI/高度配置/その他serviceは全体の後続task。
+- 他OS・実LAN・正式PSS/CPU/latency測定は全体の後続。skip0は本111件のrunnerだけを表し、未提供の機能を検証済みとしない。
+
+## review R1差し戻し: bidi制御拒否の補完
+修正前の新testを実rebuildし、U+061Cが受理されてFAILED/exit101になることを確認した。全文`r1-bidi-before.txt`。
+
+```text
+test title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners ... FAILED
+assertion `left == right` failed: U+061C
+  left: Ok(Title { bytes: 4 })
+ right: Err(Invalid)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+```
+
+3文字を補った後、全12文字拒否/通常RTLとjoiner許可の回帰を含むcore36 uniqueとclippy/fmtが通過した（`r1-bidi-positive.txt`）。同保護だけ除去して指定FAILEDを再確認し、exact bytes/SHA256を復元した（`r1-bidi-negative.txt`/`r1-bidi-restoration.json`）。この修正分を加え負対照は計23件。上記111件/外部HEAD5813541はR1前の証跡で、修正後の正式受入は次の再testで記録する。

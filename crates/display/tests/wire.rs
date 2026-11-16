@@ -166,6 +166,27 @@ fn utf8_content_budget_is_bytes_and_title_budget_is_scalars() {
 }
 
 #[test]
+fn title_rejects_all_bidi_controls_but_allows_normal_rtl_and_joiners() {
+    for control in [
+        0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068,
+        0x2069,
+    ] {
+        let title = format!("a{}b", char::from_u32(control).unwrap());
+        assert_eq!(Title::parse(&title), Err(Error::Invalid), "U+{control:04X}");
+        let mut input = set();
+        input["title"] = json!(title);
+        assert_eq!(
+            Command::from_value("display.set", Some(&input)).unwrap_err(),
+            Error::Invalid,
+            "U+{control:04X}"
+        );
+    }
+    for title in ["العربية", "עברית", "a\u{200c}b", "a\u{200d}b"] {
+        assert_eq!(Title::parse(title).unwrap().as_str(), title);
+    }
+}
+
+#[test]
 fn close_features_and_list_have_unambiguous_current_shapes() {
     assert!(matches!(
         Command::from_value("display.features", None).unwrap(),

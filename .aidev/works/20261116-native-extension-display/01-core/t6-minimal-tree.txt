@@ -1,0 +1,33 @@
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'tree', '--locked', '-p', 'sodashitsu-extension-host', '--no-default-features', '--features', 'registration', '--edges', 'normal']
+sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+├── serde v1.0.229
+│   ├── serde_core v1.0.229
+│   └── serde_derive v1.0.229 (proc-macro)
+│       ├── proc-macro2 v1.0.107
+│       │   └── unicode-ident v1.0.27
+│       ├── quote v1.0.47
+│       │   └── proc-macro2 v1.0.107 (*)
+│       └── syn v3.0.10
+│           ├── proc-macro2 v1.0.107 (*)
+│           ├── quote v1.0.47 (*)
+│           └── unicode-ident v1.0.27
+├── serde_json v1.0.154
+│   ├── itoa v1.0.19
+│   ├── memchr v2.8.3
+│   ├── serde_core v1.0.229
+│   └── zmij v1.0.23
+├── sha2 v0.11.1
+│   ├── cfg-if v1.0.5
+│   ├── cpufeatures v0.3.1
+│   └── digest v0.11.3
+│       ├── block-buffer v0.12.1
+│       │   └── hybrid-array v0.4.15
+│       │       └── typenum v1.20.1
+│       └── crypto-common v0.2.2
+│           └── hybrid-array v0.4.15 (*)
+├── sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+│   ├── serde v1.0.229 (*)
+│   ├── serde_json v1.0.154 (*)
+│   └── uuid v1.29.2
+│       └── serde_core v1.0.229
+└── uuid v1.29.2 (*)
