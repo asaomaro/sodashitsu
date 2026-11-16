@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 18 skipped) 8ms
+   ❯ single child channel ownership (3)
+     × announces metadata only, ignores forged sources/origins/nonces/port counts, then binds once 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > single child channel ownership > announces metadata only, ignores forged sources/origins/nonces/port counts, then binds once
+AssertionError: expected [ { type: 'ready' } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "type": "ready",
++   },
++ ]
+
+ ❯ tests/display-frame-protocol.test.ts:92:25
+     90|     expect(f.announced).toEqual([[{ type: 'soda.display.hello', protoc…
+     91|     for (const override of [{ source: {} }, { origin: 'null' }, { orig…
+     92|     expect(f.port.sent).toEqual([]); expect(f.listeners.size).toBe(1);
+       |                         ^
+     93|     f.emit(); expect(f.port.sent).toEqual([{ type: 'ready' }]); expect…
+     94|     const stale = new Port(); f.emit({ ports: [stale] }); expect(stale…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  21:23:42
+   Duration  206ms (transform 75%, import 15%, tests 7%, worker 3%)
+

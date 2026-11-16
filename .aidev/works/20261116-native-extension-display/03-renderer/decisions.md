@@ -11,3 +11,9 @@
 - 決定: web/src/display-frame/を親architectureどおり使い、通常Vue build後に別の自己完結IIFEを作る。staticは固定JS、script bridgeは固定HTMLのinlineへ埋め、作者本文/nonce/資格情報をbuildへ埋めない。固定public pathは/display/static.html、/display/script.html、/assets/display-static.jsとし、scriptの外部JS入口は公開しない。nonceはfragment、主画面はframe-src selfだけ追加、frameごとの専用CSP/Permissions-Policy/headerを使う。
 - 理由 / 代替案: 作者scriptのためにmain CSPを緩めたり、unsafe-evalやNodeの実行物をbrowserへ持ち込んだりしない。Marked18.2.0/DOMPurify3.4.18はstatic frame側へ限定し、実依存/lock/licenseをrootが照合する。
 - 影響: public whitelist/embedded current web/distをT4で実結線する。03のbrowser testは現物のasset/HTTP header/DOM/MessagePortで判定し、管理資格情報/実API呼出をframeへ与えない。Vueの表示面/設定dialog/PTYのfocus制御は04のconsumerへ残す。
+
+## D3: frame境界はnativeのdepth/node定義に合わせ、source非対応時は全dataを拒否する
+- 背景: Rust protocol::jsonはroot depth1、値node4096で数える。browser標準reviver context.sourceが無い場合、数値のないpayloadでもscript rendererを対応済みと扱えない。
+- 決定: T1はroot depth1/max8とduplicate key/UTF8/node/byteを先に検査し、標準source付きreviverだけでunsafe integerをBigIntへ復元する。bootstrap公開channelは固定mode/nonce/protocolだけ、親window/source/origin/一portを照合し一度で除去する。作者本文はbound portの一回renderだけ。
+- 検証: pure19件とtypecheck成功。source/origin/nonce/一回render/整数精度/source非対応/depthの7保護を個別変異し、再transformした指定testが実FAILEDとなるrawを保存、exact bytes/SHA復元後19件再成功。最初のsource非対応負対照で数値なしpayloadの検査不足が判明したためそのassertを追加して再確認した。T1独立taskcheckは指摘0。実page/DOM/CSPはT4/T5で検証する。
+- 影響: T2〜T4は現在codec/child bridgeを直接使う。旧wire/Number丸めfallbackを持たない。

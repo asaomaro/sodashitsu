@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "source",
+    "exit": 1,
+    "restored_sha256": "817df2000224e2ac21394bb6022bc3c17e54d7fcb8ab6fb706976a4e5d65c0bb"
+  },
+  {
+    "protection": "origin",
+    "exit": 1,
+    "restored_sha256": "817df2000224e2ac21394bb6022bc3c17e54d7fcb8ab6fb706976a4e5d65c0bb"
+  },
+  {
+    "protection": "nonce",
+    "exit": 1,
+    "restored_sha256": "85dfb031ab089e7243aff4e8e5456c319bd7b2c46cb17da425bb9de9922a5059"
+  },
+  {
+    "protection": "render-once",
+    "exit": 1,
+    "restored_sha256": "817df2000224e2ac21394bb6022bc3c17e54d7fcb8ab6fb706976a4e5d65c0bb"
+  },
+  {
+    "protection": "exact-integer",
+    "exit": 1,
+    "restored_sha256": "85dfb031ab089e7243aff4e8e5456c319bd7b2c46cb17da425bb9de9922a5059"
+  },
+  {
+    "protection": "unsupported",
+    "exit": 1,
+    "restored_sha256": "85dfb031ab089e7243aff4e8e5456c319bd7b2c46cb17da425bb9de9922a5059"
+  },
+  {
+    "protection": "depth",
+    "exit": 1,
+    "restored_sha256": "85dfb031ab089e7243aff4e8e5456c319bd7b2c46cb17da425bb9de9922a5059"
+  }
+]

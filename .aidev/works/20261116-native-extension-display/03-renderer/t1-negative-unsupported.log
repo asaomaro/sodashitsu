@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 18 skipped) 8ms
+   ❯ finite current frame protocol (16)
+     × refuses engines without source-aware reviver instead of rounding integers 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > finite current frame protocol > refuses engines without source-aware reviver instead of rounding integers
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/display-frame-protocol.test.ts:79:49
+     77|     expect(oldEngine.exactJSONSupported()).toBe(false);
+     78|     expect(() => oldEngine.exactJSON('18446744073709551615')).toThrow(…
+     79|     expect(() => oldEngine.exactJSON('"text"')).toThrow('invalid curre…
+       |                                                 ^
+     80|     vi.resetModules();
+     81|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  21:23:45
+   Duration  167ms (transform 69%, import 19%, tests 9%, worker 3%)
+

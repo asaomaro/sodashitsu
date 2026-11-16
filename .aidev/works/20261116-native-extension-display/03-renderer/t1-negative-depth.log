@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 8 skipped) 9ms
+   ❯ finite current frame protocol (16)
+     × rejects malformed/duplicate/non-finite or over-budget JSON [[[[[[[[0]]]]]]]] 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > finite current frame protocol > rejects malformed/duplicate/non-finite or over-budget JSON [[[[[[[[0]]]]]]]]
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/display-frame-protocol.test.ts:85:107
+     83|     '['.repeat(8) + '0' + ']'.repeat(8), '[' + Array(4096).fill('0').j…
+     84|     '{"a":1,"\\u0061":2}', '{"x":{"a":1,"a":2}}', '1e9999', '01', '[1,…
+     85|   ])('rejects malformed/duplicate/non-finite or over-budget JSON %s', …
+       |                                                                                                           ^
+     86| });
+     87| describe('single child channel ownership', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 passed | 8 skipped (19)
+   Start at  21:23:45
+   Duration  153ms (transform 68%, import 17%, tests 12%, worker 3%)
+

@@ -1,0 +1,41 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 18 skipped) 8ms
+   ❯ finite current frame protocol (16)
+     × uses standard source-aware reviver for exact signed/unsigned 64bit and ordinary floats 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > finite current frame protocol > uses standard source-aware reviver for exact signed/unsigned 64bit and ordinary floats
+AssertionError: expected { min: -9223372036854776000, …(4) } to deeply equal { min: -9223372036854775808n, …(4) }
+
+- Expected
++ Received
+
+  {
+    "exp": 100,
+    "float": 1.25,
+-   "max": 18446744073709551615n,
+-   "min": -9223372036854775808n,
++   "max": 18446744073709552000,
++   "min": -9223372036854776000,
+    "safe": 9007199254740991,
+  }
+
+ ❯ tests/display-frame-protocol.test.ts:67:8
+     65|     expect(exactJSONSupported()).toBe(true);
+     66|     expect(exactJSON('{"min":-9223372036854775808,"max":18446744073709…
+     67|       .toEqual({ min: -9223372036854775808n, max: 18446744073709551615…
+       |        ^
+     68|     expect(exactJSON('['.repeat(7) + '0' + ']'.repeat(7))).toBeDefined…
+     69|     expect(exactJSON('[' + Array(4095).fill('0').join(',') + ']')).toH…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  21:23:44
+   Duration  170ms (transform 71%, import 16%, tests 9%, worker 3%)
+

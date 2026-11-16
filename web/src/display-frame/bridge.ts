@@ -1,0 +1,65 @@
+import { action, bootstrap, exactJSON, exactJSONSupported, parentMessage, type Action, type Bootstrap, type ChildMessage, type Mode, type ParentMessage } from './protocol';
+import { uuid } from '../protocol';
+
+export interface BridgeHandlers {
+  render(message: Extract<ParentMessage, { type: 'render' }>): void;
+  data(value: unknown): void;
+  close(): void;
+}
+/** Isolated child endpoint. No author body or credentials cross the public window channel. */
+export function connectBridge(window: Window, expectedMode: Mode, handlers: BridgeHandlers) {
+  const nonce = uuid(window.location.hash.slice(1));
+  const origin = new URL(window.location.href).origin;
+  if (!/^https?:$/.test(new URL(origin).protocol) || window.parent === window) throw new Error('invalid frame parent');
+  const parent = window.parent;
+  const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
+  const hello: Bootstrap = { type: 'soda.display.hello', protocol: 1, mode: expectedMode, nonce };
+  let port: MessagePort | null = null, send: ((message: ChildMessage) => void) | null = null;
+  let closed = false, rendered = false;
+  const close = () => {
+    if (closed) return;
+    closed = true; remove('message', bind);
+    if (port) { port.onmessage = null; port.onmessageerror = null; port.close(); }
+    port = null; send = null; handlers.close();
+  };
+  const fail = (reason: 'render_failed' | 'unsupported' = 'render_failed') => {
+    if (closed) return;
+    send?.({ type: 'failed', reason }); close();
+  };
+  const bind = (event: MessageEvent) => {
+    if (closed || port || event.source !== parent || event.origin !== origin) return;
+    try { bootstrap(event.data, 'soda.display.bind', expectedMode, nonce); } catch { return; }
+    if (event.ports.length !== 1) return;
+    port = event.ports[0]!;
+    send = port.postMessage.bind(port);
+    remove('message', bind);
+    if (expectedMode === 'script' && !exactJSONSupported()) { fail('unsupported'); return; }
+    port.onmessageerror = () => fail();
+    port.onmessage = event => {
+      if (closed) return;
+      try {
+        const message = parentMessage(event.data, expectedMode);
+        switch (message.type) {
+          case 'close': close(); break;
+          case 'ping': send?.({ type: 'pong', id: message.id }); break;
+          case 'render':
+            if (rendered) throw new Error('duplicate render');
+            rendered = true; handlers.render(message); break;
+          case 'data':
+            if (!rendered) throw new Error('data before render');
+            handlers.data(exactJSON(message.data_json)); break;
+        }
+      } catch { fail(); }
+    };
+    port.start(); send({ type: 'ready' });
+  };
+  add('message', bind);
+  parent.postMessage(hello, origin);
+  return {
+    action(value: Omit<Action, 'type'>) {
+      if (!closed && rendered) send?.(action({ type: 'action', ...value }));
+    },
+    escape() { if (!closed) send?.({ type: 'escape' }); },
+    fail, close,
+  };
+}

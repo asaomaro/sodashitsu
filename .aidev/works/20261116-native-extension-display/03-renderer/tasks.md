@@ -16,7 +16,7 @@ T1〜T4は公開protocol/安全/所有を変更するのでtaskcheck、T5の確�
 実装済みコードを使うscoped/staticとcommitted外部起動確認を行い、理由のない全58browser/全21smokeの反復を避ける。新入口の恒久smokeは04/親の全結合と一緒に育てる。保護の負対照は一箇所ずつ実rebuild/指定FAILED/raw/exact bytes-SHA復元し、その間は他edit/build/reviewを止める。browserで見える成功はDOM/大きさ/focus/実受信messageで判定し、別の試験クライアントの到着で代用しない。
 
 ## タスク
-- [ ] T1: 現在frame protocolと一回のbridge bootstrap producerを実装する
+- [x] T1: 現在frame protocolと一回のbridge bootstrap producerを実装する
   対象: 親research A6/A7、architecture Vue/frame、02-runtimeの現在limits/DTO、web/src/protocol.tsのuuid/text/object、new web/src/display-frame/{protocol.ts,bridge.ts}とpure tests
   依存: なし
   AC: AC3, AC6, AC7, AC-I3, AC-I4, AC-I5

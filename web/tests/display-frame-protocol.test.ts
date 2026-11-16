@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import { action, bootstrap, childMessage, CONTENT_BYTES, exactJSON, exactJSONSupported, parentMessage } from '../src/display-frame/protocol';
+import { ProtocolError } from '../src/protocol';
+import { connectBridge } from '../src/display-frame/bridge';
+
+const N = '11111111-1111-4111-8111-111111111111';
+const hello = { type: 'soda.display.bind', protocol: 1, mode: 'static', nonce: N };
+class Port {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onmessageerror: (() => void) | null = null;
+  sent: unknown[] = []; closed = false; started = false;
+  postMessage(value: unknown) { this.sent.push(value); }
+  start() { this.started = true; }
+  close() { this.closed = true; }
+  receive(data: unknown) { this.onmessage?.({ data }); }
+}
+function fixture(mode: 'static' | 'script' = 'static') {
+  const listeners = new Set<(event: unknown) => void>(), announced: unknown[] = [];
+  const parent = { postMessage: (...args: unknown[]) => announced.push(args) };
+  const window = {
+    location: { hash: '#' + N, href: 'https://soda.test/display/static.html#' + N }, parent,
+    addEventListener: (_name: string, listener: (event: unknown) => void) => listeners.add(listener),
+    removeEventListener: (_name: string, listener: (event: unknown) => void) => listeners.delete(listener),
+  };
+  const renders: unknown[] = [], data: unknown[] = []; let closes = 0;
+  const bridge = connectBridge(window as unknown as Window, mode, {
+    render: message => renders.push(message), data: value => data.push(value), close: () => closes++,
+  });
+  const emit = (overrides: Record<string, unknown> = {}) => {
+    for (const listener of [...listeners]) listener({ source: parent, origin: 'https://soda.test', data: { ...hello, mode }, ports: [port], ...overrides });
+  };
+  const port = new Port();
+  return { bridge, emit, port, parent, listeners, announced, renders, data, closes: () => closes };
+}
+describe('finite current frame protocol', () => {
+  it('checks exact bootstrap version/mode/nonce/fields', () => {
+    expect(bootstrap(hello, 'soda.display.bind', 'static', N)).toEqual(hello);
+    for (const patch of [{ protocol: 2 }, { mode: 'script' }, { nonce: N.toUpperCase() }, { nonce: 'x' }, { extra: true }, { type: 'soda.display.hello' }]) {
+      // This fixture nonce has digits only; use a different canonical UUID for mismatch.
+      const value = 'nonce' in patch && patch.nonce === N ? { ...hello, nonce: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } : { ...hello, ...patch };
+      expect(() => bootstrap(value, 'soda.display.bind', 'static', N)).toThrow(ProtocolError);
+    }
+  });
+  it('separates render modes, content byte limits and unknown fields', () => {
+    expect(parentMessage({ type: 'render', format: 'text', content: 'x'.repeat(CONTENT_BYTES) }, 'static').type).toBe('render');
+    for (const value of [
+      { type: 'render', format: 'text', content: '界'.repeat(Math.ceil(CONTENT_BYTES / 3)) },
+      { type: 'render', format: 'script-html', content: '' }, { type: 'render', format: 'text', content: '\ud800' },
+      { type: 'close', extra: true }, { type: 'data', data_json: '{}' },
+    ]) expect(() => parentMessage(value, 'static')).toThrow(ProtocolError);
+    expect(() => parentMessage({ type: 'render', format: 'html', content: '' }, 'script')).toThrow(ProtocolError);
+    expect(() => childMessage({ type: 'failed', reason: 'author message' })).toThrow(ProtocolError);
+    expect(() => parentMessage({ type: 'data', data_json: ' '.repeat(65537) }, 'script')).toThrow(ProtocolError);
+  });
+  it('keeps string fields exact and bounds names/scalars/encoded bytes without coercion', () => {
+    const data = JSON.parse('{"__proto__":"value","a":"界"}');
+    expect(action({ type: 'action', action: 'a.b:c-d_e', data }).data?.__proto__).toBe('value');
+    for (const data of [null, { a: 1 }, { '': 'x' }, { ['界'.repeat(65)]: '' }, { a: '界'.repeat(2731) }, Object.fromEntries(Array.from({ length: 65 }, (_, i) => [String(i), '']))]) {
+      expect(() => action({ type: 'action', action: 'go', data })).toThrow(ProtocolError);
+    }
+    for (const name of ['', 'x'.repeat(65), 'a b', '日本語']) expect(() => action({ type: 'action', action: name })).toThrow(ProtocolError);
+    expect(() => action({ type: 'action', action: 'go', extra: true })).toThrow(ProtocolError);
+  });
+  it('uses standard source-aware reviver for exact signed/unsigned 64bit and ordinary floats', () => {
+    expect(exactJSONSupported()).toBe(true);
+    expect(exactJSON('{"min":-9223372036854775808,"max":18446744073709551615,"safe":9007199254740991,"float":1.25,"exp":1e2}'))
+      .toEqual({ min: -9223372036854775808n, max: 18446744073709551615n, safe: 9007199254740991, float: 1.25, exp: 100 });
+    expect(exactJSON('['.repeat(7) + '0' + ']'.repeat(7))).toBeDefined();
+    expect(exactJSON('[' + Array(4095).fill('0').join(',') + ']')).toHaveLength(4095);
+  });
+  it('refuses engines without source-aware reviver instead of rounding integers', async () => {
+    const parse = JSON.parse;
+    vi.resetModules();
+    JSON.parse = (raw, reviver) => parse(raw, reviver ? (key, value) => reviver(key, value) : undefined);
+    let oldEngine: typeof import('../src/display-frame/protocol');
+    try { oldEngine = await import('../src/display-frame/protocol'); } finally { JSON.parse = parse; }
+    expect(oldEngine.exactJSONSupported()).toBe(false);
+    expect(() => oldEngine.exactJSON('18446744073709551615')).toThrow('invalid current protocol');
+    expect(() => oldEngine.exactJSON('"text"')).toThrow('invalid current protocol');
+    vi.resetModules();
+  });
+  it.each([
+    '['.repeat(8) + '0' + ']'.repeat(8), '[' + Array(4096).fill('0').join(',') + ']',
+    '{"a":1,"\\u0061":2}', '{"x":{"a":1,"a":2}}', '1e9999', '01', '[1,]', '"\\ud800"', '"a\nb"', ' ', '{}x',
+  ])('rejects malformed/duplicate/non-finite or over-budget JSON %s', raw => expect(() => exactJSON(raw)).toThrow(ProtocolError));
+});
+describe('single child channel ownership', () => {
+  it('announces metadata only, ignores forged sources/origins/nonces/port counts, then binds once', () => {
+    const f = fixture();
+    expect(f.announced).toEqual([[{ type: 'soda.display.hello', protocol: 1, mode: 'static', nonce: N }, 'https://soda.test']]);
+    for (const override of [{ source: {} }, { origin: 'null' }, { origin: 'https://evil.test' }, { data: { ...hello, nonce: 'x' } }, { ports: [] }, { ports: [f.port, f.port] }]) f.emit(override);
+    expect(f.port.sent).toEqual([]); expect(f.listeners.size).toBe(1);
+    f.emit(); expect(f.port.sent).toEqual([{ type: 'ready' }]); expect(f.listeners.size).toBe(0);
+    const stale = new Port(); f.emit({ ports: [stale] }); expect(stale.sent).toEqual([]);
+    f.port.receive({ type: 'render', format: 'text', content: 'hello' }); expect(f.renders).toHaveLength(1);
+    f.bridge.action({ action: 'go', data: { a: 'b' } }); expect(f.port.sent.at(-1)).toEqual({ type: 'action', action: 'go', data: { a: 'b' } });
+    f.port.receive({ type: 'ping', id: N }); expect(f.port.sent.at(-1)).toEqual({ type: 'pong', id: N });
+    f.bridge.close(); f.bridge.close(); f.port.receive({ type: 'render', format: 'text', content: 'stale' });
+    f.bridge.escape(); expect(f.closes()).toBe(1); expect(f.port.closed).toBe(true); expect(f.renders).toHaveLength(1);
+  });
+  it('requires render before data/action and terminates duplicate render or unknown channel messages', () => {
+    const f = fixture(); f.emit(); f.bridge.action({ action: 'go' }); expect(f.port.sent).toHaveLength(1);
+    f.port.receive({ type: 'render', format: 'text', content: 'first' });
+    f.port.receive({ type: 'render', format: 'text', content: 'second' });
+    expect(f.renders).toHaveLength(1); expect(f.port.sent.at(-1)).toEqual({ type: 'failed', reason: 'render_failed' }); expect(f.port.closed).toBe(true);
+    const g = fixture('script'); g.emit(); g.port.receive({ type: 'data', data_json: '{}' }); expect(g.port.closed).toBe(true); expect(g.data).toEqual([]);
+    const h = fixture(); h.emit(); h.port.receive({ type: 'host.admin' }); expect(h.port.closed).toBe(true);
+  });
+  it('delivers exact script data only through the bound current port and closes before stale delivery', () => {
+    const f = fixture('script'); f.emit(); f.port.receive({ type: 'render', format: 'script-html', content: '<b>author</b>' });
+    f.port.receive({ type: 'data', data_json: '18446744073709551615' }); expect(f.data).toEqual([18446744073709551615n]);
+    f.port.receive({ type: 'close' }); f.port.receive({ type: 'data', data_json: '1' }); expect(f.data).toHaveLength(1); expect(f.closes()).toBe(1);
+  });
+});

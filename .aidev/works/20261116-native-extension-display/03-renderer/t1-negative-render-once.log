@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 18 skipped) 9ms
+   ❯ single child channel ownership (3)
+     × requires render before data/action and terminates duplicate render or unknown channel messages 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > single child channel ownership > requires render before data/action and terminates duplicate render or unknown channel messages
+AssertionError: expected [ { type: 'render', …(2) }, …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/display-frame-protocol.test.ts:105:23
+    103|     f.port.receive({ type: 'render', format: 'text', content: 'first' …
+    104|     f.port.receive({ type: 'render', format: 'text', content: 'second'…
+    105|     expect(f.renders).toHaveLength(1); expect(f.port.sent.at(-1)).toEq…
+       |                       ^
+    106|     const g = fixture('script'); g.emit(); g.port.receive({ type: 'dat…
+    107|     const h = fixture(); h.emit(); h.port.receive({ type: 'host.admin'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  21:23:43
+   Duration  175ms (transform 71%, import 16%, tests 10%, worker 3%)
+

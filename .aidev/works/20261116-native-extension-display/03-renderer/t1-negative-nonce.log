@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-frame-protocol.test.ts (19 tests | 1 failed | 18 skipped) 5ms
+   ❯ finite current frame protocol (16)
+     × checks exact bootstrap version/mode/nonce/fields 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-frame-protocol.test.ts > finite current frame protocol > checks exact bootstrap version/mode/nonce/fields
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/display-frame-protocol.test.ts:41:72
+     39|       // This fixture nonce has digits only; use a different canonical…
+     40|       const value = 'nonce' in patch && patch.nonce === N ? { ...hello…
+     41|       expect(() => bootstrap(value, 'soda.display.bind', 'static', N))…
+       |                                                                        ^
+     42|     }
+     43|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 skipped (19)
+   Start at  21:23:43
+   Duration  205ms (transform 79%, import 14%, tests 5%, worker 3%)
+
