@@ -1,4 +1,7 @@
-use crate::{Close, Content, Error, Format, Id, Kind, Name, Result, Set, Target, Title, limits};
+use crate::{
+    Action, Close, Content, Data, Error, Format, Id, Kind, Name, Result, Send, Set, Target, Title,
+    limits, rate::RunRates,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,6 +131,36 @@ pub struct Snapshot {
     metadata: Metadata,
     content: Content,
 }
+#[derive(Clone, Debug)]
+pub struct PreparedSend {
+    metadata: Metadata,
+    data: Data,
+}
+impl PreparedSend {
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+    pub fn data(&self) -> &Data {
+        &self.data
+    }
+}
+#[derive(Clone, Debug)]
+pub struct PreparedAction {
+    metadata: Metadata,
+    operation_id: Id,
+    action: Action,
+}
+impl PreparedAction {
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+    pub fn operation_id(&self) -> Id {
+        self.operation_id
+    }
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+}
 impl Snapshot {
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
@@ -178,6 +211,10 @@ struct Entry {
     snapshot: Snapshot,
     deadline: Option<u64>,
 }
+struct Run {
+    owner: Owner,
+    rates: RunRates,
+}
 impl Entry {
     fn live(&self, now: Now) -> bool {
         self.deadline.is_none_or(|at| now.mono_ms < at)
@@ -187,7 +224,7 @@ impl Entry {
 /// 製品側ではsnapshot/IOの同時保持数も別途制限する。
 pub struct Model {
     epoch: Id,
-    owners: BTreeMap<Id, Owner>,
+    owners: BTreeMap<Id, Run>,
     entries: BTreeMap<Id, Entry>,
     script_html: bool,
     last_mono: u64,
@@ -229,7 +266,7 @@ impl Model {
     }
     pub fn register_owner(&mut self, owner: Owner) -> Result<bool> {
         if let Some(current) = self.owners.get(&owner.id()) {
-            return if current == &owner {
+            return if current.owner == owner {
                 Ok(false)
             } else {
                 Err(Error::Conflict)
@@ -238,11 +275,17 @@ impl Model {
         if self.owners.len() >= limits::OWNER_SLOTS {
             return Err(Error::Limit);
         }
-        self.owners.insert(owner.id(), owner);
+        self.owners.insert(
+            owner.id(),
+            Run {
+                owner,
+                rates: RunRates::new(),
+            },
+        );
         Ok(true)
     }
     pub fn owner(&self, id: Id) -> Option<&Owner> {
-        self.owners.get(&id)
+        self.owners.get(&id).map(|run| &run.owner)
     }
     fn time(&self, now: Now) -> Result<()> {
         if now.mono_ms < self.last_mono {
@@ -262,7 +305,8 @@ impl Model {
         generate: &mut impl FnMut() -> Result<Id>,
     ) -> Result<Metadata> {
         self.time(now)?;
-        let identity = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        let run = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        let identity = &run.owner;
         if input.format == Format::ScriptHtml {
             if !identity.script_html {
                 return Err(Error::Unsupported);
@@ -344,6 +388,8 @@ impl Model {
             }
             id
         };
+        let mut rates = run.rates;
+        rates.set(input.content.bytes(), now)?;
         let metadata = Metadata {
             target: Target::new(input.pane, id, version),
             name: input.name,
@@ -362,6 +408,7 @@ impl Model {
             },
             deadline,
         };
+        self.owners.get_mut(&owner).expect("checked owner").rates = rates;
         self.entries.insert(id, entry);
         self.last_mono = now.mono_ms;
         Ok(metadata)
@@ -454,6 +501,85 @@ impl Model {
     }
     pub fn next_deadline(&self) -> Option<u64> {
         self.entries.values().filter_map(|e| e.deadline).min()
+    }
+    /// recipient数や配送成功はここでは返さず、現在versionへ固定した値だけを用意する。
+    pub fn prepare_send(&mut self, owner: Id, input: Send, now: Now) -> Result<PreparedSend> {
+        self.time(now)?;
+        let run = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        if !run.owner.script_html {
+            return Err(Error::Unsupported);
+        }
+        if !self.script_html {
+            return Err(Error::ScriptDisabled);
+        }
+        let entry = self
+            .entries
+            .values()
+            .find(|entry| {
+                let meta = &entry.snapshot.metadata;
+                meta.target.pane() == input.pane()
+                    && meta.name == *input.name()
+                    && meta.owner.id() == owner
+                    && entry.live(now)
+            })
+            .ok_or(Error::NotFound)?;
+        if entry.snapshot.metadata.format != Format::ScriptHtml {
+            return Err(Error::Unsupported);
+        }
+        let prepared = PreparedSend {
+            metadata: entry.snapshot.metadata.clone(),
+            data: input.data().clone(),
+        };
+        self.owners
+            .get_mut(&owner)
+            .expect("checked owner")
+            .rates
+            .send(now)?;
+        self.last_mono = now.mono_ms;
+        Ok(prepared)
+    }
+    /// 実queueから取り出すたびに、同じModel lock内でこの検査を行う。
+    pub fn current_send(&self, prepared: &PreparedSend, now: Now) -> Result<()> {
+        let current = self.observe(prepared.metadata.target, now)?;
+        if current.metadata.owner.id() != prepared.metadata.owner.id() {
+            return Err(Error::NotFound);
+        }
+        if current.metadata.format != Format::ScriptHtml {
+            return Err(Error::Unsupported);
+        }
+        Ok(())
+    }
+    /// grant/prepared frameの検査は実接続側が行い、ここでは現在の面へ固定する。
+    pub fn prepare_action(
+        &self,
+        target: Target,
+        operation_id: Id,
+        action: Action,
+        now: Now,
+    ) -> Result<PreparedAction> {
+        let current = self.observe(target, now)?;
+        Ok(PreparedAction {
+            metadata: current.metadata,
+            operation_id,
+            action,
+        })
+    }
+    /// 呼出側がModel lockを保持したまま実transport受付を最大一回行う。
+    pub fn with_current_action<T>(
+        &self,
+        owner: Id,
+        target: Target,
+        now: Now,
+        send: impl FnOnce() -> T,
+    ) -> Result<T> {
+        if !self.owners.contains_key(&owner) {
+            return Err(Error::NotFound);
+        }
+        let current = self.observe(target, now)?;
+        if current.metadata.owner.id() != owner {
+            return Err(Error::NotFound);
+        }
+        Ok(send())
     }
     pub fn close_owner(&mut self, owner: Id, now: Now) -> Result<Vec<Closed>> {
         let closed = self.remove_where(now, ClosedReason::RunStopped, |e| {

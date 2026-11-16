@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "set-rate",
+    "source": "crates/display/src/rate.rs",
+    "test": "set_rate_survives_close_and_registration_refresh_until_run_stops",
+    "exit": 101,
+    "restored_sha256": "f78dc729c2071d92fef41144d97611bb9a933397984a414a014ed084b7d95aff"
+  },
+  {
+    "protection": "byte-rate",
+    "source": "crates/display/src/rate.rs",
+    "test": "byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close",
+    "exit": 101,
+    "restored_sha256": "f78dc729c2071d92fef41144d97611bb9a933397984a414a014ed084b7d95aff"
+  },
+  {
+    "protection": "send-rate",
+    "source": "crates/display/src/rate.rs",
+    "test": "send_is_current_script_only_and_unknown_names_do_not_consume_or_grow_buckets",
+    "exit": 101,
+    "restored_sha256": "f78dc729c2071d92fef41144d97611bb9a933397984a414a014ed084b7d95aff"
+  },
+  {
+    "protection": "version",
+    "source": "crates/display/src/model.rs",
+    "test": "action_delivery_callback_runs_once_only_for_current_owner_and_target",
+    "exit": 101,
+    "restored_sha256": "6449fd828d14cbeab9bbe1742cf6c4979abaff4ae4ea3b169006f9baf338c6af"
+  },
+  {
+    "protection": "action-owner",
+    "source": "crates/display/src/model.rs",
+    "test": "action_delivery_callback_runs_once_only_for_current_owner_and_target",
+    "exit": 101,
+    "restored_sha256": "6449fd828d14cbeab9bbe1742cf6c4979abaff4ae4ea3b169006f9baf338c6af"
+  }
+]

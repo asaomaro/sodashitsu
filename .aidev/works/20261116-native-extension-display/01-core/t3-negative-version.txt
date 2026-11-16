@@ -1,0 +1,24 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running tests/delivery.rs (target/debug/build/sodashitsu-display/247d669930f01acb/out/delivery-247d669930f01acb)
+
+running 1 test
+test action_delivery_callback_runs_once_only_for_current_owner_and_target ... FAILED
+
+failures:
+
+---- action_delivery_callback_runs_once_only_for_current_owner_and_target stdout ----
+
+thread 'action_delivery_callback_runs_once_only_for_current_owner_and_target' (1316547) panicked at crates/display/tests/delivery.rs:203:5:
+assertion `left == right` failed
+  left: Ok("accepted")
+ right: Err(NotFound)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    action_delivery_callback_runs_once_only_for_current_owner_and_target
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test delivery`

@@ -34,3 +34,10 @@ owner・pane・面ID/version・現在本文のModelを追加した。新規ID/�
 Arc snapshotの旧本文は現在容量から外れるが、既に渡した読み手から取り戻す保証ではない。後続Brokerでは実読み手permitを別途制限する。TTL経過時はlist/observeが即非表示にし、expireで現在保持分と通知を回収する。後続Brokerは最短deadlineでsweepを所有する。run枠は最後の面のcloseでは外さず、run停止だけで回収する。T3のrateはまだ追加していない。
 
 所有者照合・owner byte上限・TTL境界・script policyの4保護を一箇所ずつ外し、実rebuildして対応testがFAILED/exit101になることを確認した。各回exact bytes/SHA256復元後にpositive全26と静的検査を実施。生の失敗出力は`t2-negative-owner.txt`・`t2-negative-quota.txt`・`t2-negative-ttl.txt`・`t2-negative-policy.txt`、復元SHAと指定testは`t2-negative-restoration.json`。server/画面の結合や正式資源測定の代わりにはしない。
+
+## T3 開発中の検証
+runの固定32枠へset/byte/sendの整数token bucketを付け、close/新版/同じ登録の再確認でresetしない契約を実装した。ActionRateは接続leaseが所有し、view再登録で作り直さない接点として提供する。任意name/未知ownerの失敗でbucketを増やさない。setの件数とbyteはcopy上でまとめて検査し、拒否によって一方だけtokenを失わせない。既存容量試験はrateを消費し尽くさない仮想時刻へ変更した。
+
+PreparedSend/PreparedActionは検査済みdataと現在metadata/operationを保持するだけで、実recipient数やtransport成功を返さない。current_send/with_current_actionが配送直前のversion/owner/TTL/policyを再確認し、callbackは最大一回。実Registry/document/grant/prepared frame/mailbox/接続leaseへの結線は後続task/子で行う。
+
+rate単独3＋delivery6を追加し、計35 unique passed / 0 failed / 0 skipped。`t3-positive.txt`は全test/clippy全target -D warnings/root fmt -- --checkのraw。5負対照（set token・byte token・send token・current version・action owner）は一箇所だけ除去して実rebuild/指定FAILED/exit101を確認し、exact bytes/SHA256復元後に全positiveを再実行した。生の失敗は`t3-negative-*.txt`、復元情報は`t3-negative-restoration.json`。

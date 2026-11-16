@@ -6,3 +6,4 @@ display_core_tasks_doccheck（別context、子tasksのみ）: CHECK: ok / FINDIN
 ## タスク点検ログ
 - T1 R1 / display_wire_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。private validation/current wire/UUID/UTF8/encoded byte-node-depth/整数/Debugを点検し、14 unique/staticと4負対照のFAILED/exact source SHA復元も確認。
 - T2 R1 / display_model_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。所有権/容量/TTL/policy/Arc保持と非破壊失敗を独立点検。26 unique/staticと4負対照の指定FAILED・exact復元証跡を保存。
+- T3 R1 / display_delivery_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。有限run/connection rateとcurrent send/action、35 unique/static・5負対照の指定FAILED/exact復元を独立点検。

@@ -1,0 +1,35 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+warning: field `bytes` is never read
+  --> crates/display/src/rate.rs:40:5
+   |
+38 | pub(crate) struct RunRates {
+   |                   -------- field in this struct
+39 |     sets: Bucket,
+40 |     bytes: Bucket,
+   |     ^^^^^
+   |
+   = note: `RunRates` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-display` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/delivery.rs (target/debug/build/sodashitsu-display/247d669930f01acb/out/delivery-247d669930f01acb)
+
+running 1 test
+test byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close ... FAILED
+
+failures:
+
+---- byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close stdout ----
+
+thread 'byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close' (1316084) panicked at crates/display/tests/delivery.rs:75:53:
+called `Result::unwrap_err()` on an `Ok` value: Metadata { target: Target { pane_id: Id(0cd629ec-3900-4e57-a5b8-6065ae992791), id: Id(e15acedb-93f2-44fc-a921-c512d0176fb5), version: Id(38c18f59-70bd-4818-95be-526aa98662df) }, name: Name("x"), owner: OwnerInfo { run_id: Id(f5faede2-2b1f-4bda-a8c2-1ec3d11dac19), extension_id: "extension", scope: Project }, kind: Panel, format: Text, title: None, size: 320, collapsed: false, expires_at_ms: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test delivery`

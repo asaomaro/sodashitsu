@@ -22,7 +22,7 @@ T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7
   検証: 新id/更新version/別owner同名拒否・非破壊失敗、owner/pane/global数とbytes、monotonic TTL/UTC metadata、close_owner/pane/policy_offとArc snapshotの限定保持。既定script無効/owner許可、重要taskcheck。
-- [ ] T3: run寿命のrateとcurrent send/actionのpure契約を完成する
+- [x] T3: run寿命のrateとcurrent send/actionのpure契約を完成する
   対象: T1/T2のModel/Command、新src/rate.rsとdata/action/rate単独tests
   依存: T2
   AC: AC1, AC2, AC5, AC6, AC7

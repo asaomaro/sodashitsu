@@ -1,0 +1,22 @@
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/delivery.rs (target/debug/build/sodashitsu-display/247d669930f01acb/out/delivery-247d669930f01acb)
+
+running 1 test
+test set_rate_survives_close_and_registration_refresh_until_run_stops ... FAILED
+
+failures:
+
+---- set_rate_survives_close_and_registration_refresh_until_run_stops stdout ----
+
+thread 'set_rate_survives_close_and_registration_refresh_until_run_stops' (1315880) panicked at crates/display/tests/delivery.rs:53:14:
+called `Result::unwrap_err()` on an `Ok` value: Metadata { target: Target { pane_id: Id(53b16d69-166f-492a-8fcc-6ee46e74d360), id: Id(e1c09cd6-8e35-442c-a9ae-636ac084ebea), version: Id(2bbd7ce7-1964-48a9-a0c5-be89c9fea88d) }, name: Name("x"), owner: OwnerInfo { run_id: Id(4aaadfc2-81fb-4512-9146-551de07efacc), extension_id: "extension", scope: Project }, kind: Panel, format: Text, title: None, size: 320, collapsed: false, expires_at_ms: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    set_rate_survives_close_and_registration_refresh_until_run_stops
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-display --test delivery`

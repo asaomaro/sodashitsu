@@ -1,11 +1,14 @@
 //! Bounded current display values. This crate performs no process or file IO.
 pub mod limits;
 mod model;
+mod rate;
 mod types;
 mod wire;
 pub use model::{
-    Closed, ClosedReason, Metadata, Model, Now, Owner, OwnerInfo, Scope, Snapshot, Usage,
+    Closed, ClosedReason, Metadata, Model, Now, Owner, OwnerInfo, PreparedAction, PreparedSend,
+    Scope, Snapshot, Usage,
 };
+pub use rate::ActionRate;
 pub use types::{Action, ActionName, Content, Data, Format, Id, Kind, Name, Target, Title};
 pub use wire::{Close, Command, Send, Set};
 
@@ -18,6 +21,7 @@ pub enum Error {
     NotFound,
     Conflict,
     ScriptDisabled,
+    RateLimited,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -29,6 +33,7 @@ impl std::fmt::Display for Error {
             Self::NotFound => "display target not found",
             Self::Conflict => "display target conflicts with current state",
             Self::ScriptDisabled => "script display is disabled",
+            Self::RateLimited => "display rate exceeded",
         })
     }
 }

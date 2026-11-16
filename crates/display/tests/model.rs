@@ -198,21 +198,27 @@ fn pane_kind_limits_allow_updates_and_keep_other_kinds_independent() {
 #[test]
 fn global_and_owner_count_caps_reject_without_losing_current_entries() {
     let mut m = Model::new(id());
+    let mut time = 0;
     for _ in 0..4 {
         let run = owner(&mut m, false);
         for n in 0..16 {
-            m.set(run, input(id(), &format!("n{n}"), "x", json!({})), now(0))
-                .unwrap();
+            time += 100;
+            m.set(
+                run,
+                input(id(), &format!("n{n}"), "x", json!({})),
+                now(time),
+            )
+            .unwrap();
         }
         assert_eq!(
-            m.set(run, input(id(), "extra", "x", json!({})), now(0))
+            m.set(run, input(id(), "extra", "x", json!({})), now(time))
                 .unwrap_err(),
             Error::Limit
         );
     }
     let run = owner(&mut m, false);
     assert_eq!(
-        m.set(run, input(id(), "extra", "x", json!({})), now(0))
+        m.set(run, input(id(), "extra", "x", json!({})), now(time))
             .unwrap_err(),
         Error::Limit
     );
@@ -244,16 +250,16 @@ fn owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body() {
     m.set(
         run,
         input(first.target().pane(), "x", &content, json!({})),
-        now(0),
+        now(1000),
     )
     .unwrap();
     m.set(
         run,
         input(first.target().pane(), "x", "", json!({})),
-        now(0),
+        now(1000),
     )
     .unwrap();
-    m.set(run, input(id(), "extra", "a", json!({})), now(0))
+    m.set(run, input(id(), "extra", "a", json!({})), now(1001))
         .unwrap();
     assert_eq!(m.usage().bytes, 3 * limits::CONTENT_BYTES + 1);
 }

@@ -1,0 +1,78 @@
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'test', '--locked', '-p', 'sodashitsu-display']
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-display/19ec0d3289302da9/out/sodashitsu_display-19ec0d3289302da9)
+
+running 4 tests
+test rate::tests::action_bucket_lasts_until_its_connection_owner_drops_it ... ok
+test model::tests::entropy_failure_and_current_id_collisions_are_non_destructive ... ok
+test rate::tests::integer_refill_has_exact_boundary_and_no_overflow_or_clock_rewind ... ok
+test rate::tests::combined_debit_does_not_consume_set_tokens_on_byte_rejection ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/delivery.rs (target/debug/build/sodashitsu-display/247d669930f01acb/out/delivery-247d669930f01acb)
+
+running 6 tests
+test action_delivery_callback_runs_once_only_for_current_owner_and_target ... ok
+test action_delivery_is_blocked_by_policy_scope_and_ttl_before_transport ... ok
+test set_rate_survives_close_and_registration_refresh_until_run_stops ... ok
+test send_rate_survives_new_versions_and_prepared_data_expires_with_target_or_policy ... ok
+test send_is_current_script_only_and_unknown_names_do_not_consume_or_grow_buckets ... ok
+test byte_rate_is_charged_for_updates_and_cannot_be_reset_by_close ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/model.rs (target/debug/build/sodashitsu-display/dd4692aa31a57fff/out/model-dd4692aa31a57fff)
+
+running 11 tests
+test owner_slots_are_immutable_until_run_stops ... ok
+test ownership_conflicts_and_close_are_scoped_without_mutation_on_failure ... ok
+test pane_kind_limits_allow_updates_and_keep_other_kinds_independent ... ok
+test global_and_owner_count_caps_reject_without_losing_current_entries ... ok
+test scope_pane_and_run_cleanup_release_only_the_selected_owners ... ok
+test script_requires_both_permissions_and_policy_off_reclaims_only_scripts ... ok
+test ttl_uses_monotonic_time_and_hides_expired_bodies_before_sweep ... ok
+test time_overflow_and_backwards_mutation_leave_state_untouched ... ok
+test update_keeps_id_rotates_version_and_stale_targets_cannot_read_or_close ... ok
+test owner_byte_cap_counts_utf8_and_replacement_excludes_the_old_body ... ok
+test global_byte_cap_is_independent_of_owner_caps ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests/wire.rs (target/debug/build/sodashitsu-display/bd119989102392c7/out/wire-bd119989102392c7)
+
+running 11 tests
+test action_uses_only_bounded_named_string_fields_and_preserves_absence ... ok
+test action_encoded_data_budget_includes_escaping_and_punctuation ... ok
+test canonical_non_nil_identity_and_target_cannot_adopt_aliases ... ok
+test current_set_owns_bounded_utf8_and_uses_explicit_optional_defaults ... ok
+test debug_and_limits_do_not_leak_content_titles_or_action_data ... ok
+test close_features_and_list_have_unambiguous_current_shapes ... ok
+test strict_fields_unknown_formats_and_null_optionals_have_no_fallback ... ok
+test send_data_node_and_depth_budgets_apply_to_public_values ... ok
+test send_preserves_null_integer_precision_and_escaped_byte_limits ... ok
+test duplicate_keys_invalid_utf8_and_oversized_encoded_requests_are_rejected ... ok
+test utf8_content_budget_is_bytes_and_title_budget_is_scalars ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests sodashitsu_display
+
+running 1 test
+test crates/display/src/types.rs - types::Id (line 9) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test crates/display/src/wire.rs - wire::Set (line 7) - compile fail ... ok
+test crates/display/src/types.rs - types::Id (line 13) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 0.43s; merged doctests compilation took 0.39s
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'clippy', '--locked', '-p', 'sodashitsu-display', '--all-targets', '--', '-D', 'warnings']
+    Checking sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.32s
+COMMAND ['/home/asaomaro/.cargo/bin/cargo', 'fmt', '--', '--check']

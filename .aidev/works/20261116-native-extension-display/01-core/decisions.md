@@ -9,3 +9,8 @@
 - 背景: T1のDataはi64/u64を正確に保持する。追加のconsumer照合が必要になり、rootがNode SDK json.mjs（Node専用util/Bufferを使う）とVue protocol.tsを直読した（unplanned lookup 1）。既存Vueのsafe-integer検査を緩めるとPTY/metadataにも影響する。
 - 決定: coreは正確な標準JSONを維持し、consumer send envelopeはdata_json文字列とする。frameで標準JSON.parseのreviver sourceを使ってunsafe integer lexemeをBigIntへ復元する。floatはNumber、未対応はunsupportedであり精度を落とすfallbackを作らない。
 - 根拠/影響: rootが[ECMAScript InternalizeJSONProperty](https://tc39.es/ecma262/multipage/structured-data.html#sec-internalizejsonproperty)のsource生成とreviver第3引数を直読し、Chromium153でu64::MAX/i64::MIN/f64/-0の小試作を確認した。designへencoded envelope予算と表現を明記、実結合は02〜04/親で検証する。JS quirk互換や旧readerは導入しない。workspace dependencyはhostが実際に使うT5で追加し、T1では未使用の警告を残さない。
+
+## D3: 有効な現在要求だけをrateへ計上し、実配送の結果と分ける
+- 背景: 未知name/ownerでmapを増やすと有限性が崩れる。coreには実renderer/transportが存在しない。
+- 決定: Modelの固定run枠にbucketを保持し、現在owner/format/対象/容量/UUID生成まで通ったsetと現在scriptへのsend準備で計上する。setの件数とbyteは原子的にdebitし、不正・容量・entropyの失敗では消費しない。接続のaction bucketは実Brokerがlease寿命で保持する。
+- 影響: pure準備結果へqueued件数や実配送成功のstubを置かない。後続Brokerが実queue受付数を返し、current guard内でtransportへ渡す。既存容量試験にはrate境界とは独立した有限仮想時刻を使う。
