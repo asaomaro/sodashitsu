@@ -8,13 +8,29 @@ use sodashitsu_extension_host::controller::{
     ControllerLink,
     model::{Pane, SessionSnapshot, Workspace},
 };
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{
+    Arc, Mutex, RwLock,
+    atomic::{AtomicBool, Ordering},
+};
 use tokio::sync::watch;
 
 struct Inner {
     current: RwLock<Arc<SessionDocument>>,
     publisher: Mutex<Option<ControllerLink>>,
     changed: watch::Sender<Arc<SessionDocument>>,
+    publishing: AtomicBool,
+}
+struct Publishing<'a>(&'a AtomicBool);
+impl<'a> Publishing<'a> {
+    fn begin(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::Release);
+        Self(flag)
+    }
+}
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 /// Hubだけが現在documentを更新する。拡張の同期scope公開を先に完了する。
 #[derive(Clone)]
@@ -26,6 +42,7 @@ impl Source {
             current: RwLock::new(document),
             publisher: Mutex::new(None),
             changed,
+            publishing: AtomicBool::new(false),
         }))
     }
     pub(in crate::runtime) fn current(&self) -> Result<Arc<SessionDocument>> {
@@ -45,7 +62,7 @@ impl Source {
         operation: impl FnOnce() -> T,
     ) -> Result<T> {
         let current = self.0.current.read().map_err(|_| Error::Internal)?;
-        if !Arc::ptr_eq(&current, expected) {
+        if self.0.publishing.load(Ordering::Acquire) || !Arc::ptr_eq(&current, expected) {
             return Err(Error::Conflict);
         }
         Ok(operation())
@@ -57,6 +74,7 @@ impl Source {
             return Err(Error::Conflict);
         }
         let current = self.current()?;
+        let _publishing = Publishing::begin(&self.0.publishing);
         // document read lockを保持したままRegistryへ入らない。
         link.publish_snapshot(scope_snapshot(&current))
             .map_err(|_| Error::Unavailable)?;
@@ -80,6 +98,7 @@ impl Source {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;
         self.with_current(expected, || ())?;
         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
+        let publishing = Publishing::begin(&self.0.publishing);
         if link.publish_snapshot(scope_snapshot(&document)).is_err()
             && clients.status() != Status::Stopping
         {
@@ -93,6 +112,7 @@ impl Source {
             }
             *current = document.clone();
         }
+        drop(publishing);
         drop(publisher);
         self.0.changed.send_replace(document);
         Ok(())
@@ -185,6 +205,13 @@ mod tests {
             })
             .unwrap();
         assert!(source.0.current.try_write().is_ok());
+        let publishing = Publishing::begin(&source.0.publishing);
+        assert_eq!(
+            source.with_current(&initial, || panic!("partially published scope")),
+            Err(Error::Conflict)
+        );
+        drop(publishing);
+        assert_eq!(source.with_current(&initial, || 42), Ok(42));
     }
     #[test]
     fn scope_binding_is_once_only_and_never_keeps_controller_alive() {
@@ -277,9 +304,34 @@ mod tests {
         assert_eq!(context.authority.with_pane(&pane, || 42), Ok(42));
         let next = Arc::new(SessionDocument::empty(1));
         source.prepare_publish(&initial).unwrap();
-        source
-            .publish(&initial, next.clone(), &Clients::new())
-            .unwrap();
+        let (entered, held) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let authority = context.authority.clone();
+        let fence = std::thread::spawn(move || {
+            authority.with_run(|| {
+                entered.send(()).unwrap();
+                gate.recv_timeout(Duration::from_secs(5)).unwrap();
+            })
+        });
+        held.recv_timeout(Duration::from_secs(5)).unwrap();
+        let publishing_source = source.clone();
+        let previous = initial.clone();
+        let published = next.clone();
+        let publishing = std::thread::spawn(move || {
+            publishing_source.publish(&previous, published, &Clients::new())
+        });
+        let marked = tokio::time::timeout(Duration::from_secs(2), async {
+            while !source.0.publishing.load(Ordering::Acquire) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .is_ok();
+        let effect_blocked = matches!(source.with_current(&initial, || 42), Err(Error::Conflict));
+        let old_document = Arc::ptr_eq(&source.current().unwrap(), &initial);
+        release.send(()).unwrap();
+        fence.join().unwrap().unwrap();
+        publishing.join().unwrap().unwrap();
         // watchを誰も処理していなくても、実Registryは既に新しいscopeを使う。
         let scope_revoked = context.authority.with_pane(&pane, || ()).is_err();
         assert!(changed.has_changed().unwrap());
@@ -294,6 +346,9 @@ mod tests {
         drop(c);
         drop(source);
         std::fs::remove_dir_all(path).unwrap();
+        assert!(marked, "publication did not reach the blocked Registry");
+        assert!(old_document, "document changed before Registry publication");
+        assert!(effect_blocked, "effect accepted during partial publication");
         assert!(scope_revoked, "old pane after synchronous publication");
     }
 }

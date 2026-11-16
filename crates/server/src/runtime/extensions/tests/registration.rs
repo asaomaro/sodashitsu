@@ -84,12 +84,18 @@ impl Harness {
         if let Some(resolver) = resolver {
             options.resolver = resolver;
         }
-        let controller = Controller::with_ports(
-            options,
-            Arc::new(control::ScreenPorts::new(clients.clone()).unwrap()),
+        let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
+        let displays = crate::runtime::displays::Broker::new(
+            receiver.clone(),
+            clients.clone(),
+            options.clock.clone(),
         )
         .unwrap();
-        let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
+        let controller = Controller::with_ports(
+            options,
+            Arc::new(control::ScreenPorts::new(clients.clone(), displays.clone()).unwrap()),
+        )
+        .unwrap();
         let host = Arc::new(
             Host::own(
                 controller,
@@ -97,6 +103,7 @@ impl Harness {
                 clients.clone(),
                 auth.clone(),
                 receiver,
+                displays,
             )
             .unwrap(),
         );

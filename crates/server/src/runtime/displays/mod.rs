@@ -1,0 +1,509 @@
+mod ports;
+use super::{
+    Error, Result,
+    lifecycle::{Clients, Status},
+    panes::Source,
+};
+use serde_json::{Value, json};
+use sodashitsu_display::{
+    Closed, ClosedReason, Command, Id, Metadata, Model, Now, Owner, Scope, Target,
+};
+use sodashitsu_extension_host::{
+    controller::{
+        ControllerLink,
+        model::{ModelError, Timestamp, Workspace},
+        ports::{ActionDelivery, BusinessError, OwnedEvent, RunContext},
+        runtime::Clock,
+    },
+    registration::{Allow, Scope as RegistrationScope},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, OnceLock, Weak},
+    time::Duration,
+};
+use tokio::{
+    sync::{Notify, watch},
+    task::JoinHandle,
+};
+
+type Business<T> = std::result::Result<T, BusinessError>;
+struct State {
+    model: Model,
+    contexts: BTreeMap<Id, RunContext>,
+    // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
+    targets: BTreeMap<Id, Target>,
+}
+impl State {
+    fn metadata(&self, now: Now) -> Business<Vec<Metadata>> {
+        let mut metadata = Vec::with_capacity(self.targets.len());
+        for target in self.targets.values() {
+            match self.model.observe(*target, now) {
+                Ok(snapshot) => metadata.push(snapshot.metadata().clone()),
+                Err(
+                    sodashitsu_display::Error::NotFound | sodashitsu_display::Error::ScriptDisabled,
+                ) => {}
+                Err(error) => return Err(core_error(error)),
+            }
+        }
+        Ok(metadata)
+    }
+    fn removed(&mut self, closed: Vec<Closed>) -> Vec<(RunContext, Closed)> {
+        closed
+            .into_iter()
+            .filter_map(|closed| {
+                let target = closed.metadata().target();
+                if self.targets.get(&target.id()) == Some(&target) {
+                    self.targets.remove(&target.id());
+                }
+                self.contexts
+                    .get(&closed.metadata().owner().id())
+                    .cloned()
+                    .map(|context| (context, closed))
+            })
+            .collect()
+    }
+}
+pub(super) struct Broker {
+    source: Source,
+    clients: Arc<Clients>,
+    clock: Arc<dyn Clock>,
+    state: Mutex<State>,
+    link: OnceLock<ControllerLink>,
+    changed: watch::Sender<()>,
+    wake: Arc<Notify>,
+    join: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+}
+fn unavailable() -> BusinessError {
+    BusinessError::new("unavailable", "display service is unavailable")
+}
+fn runtime_error(_: Error) -> BusinessError {
+    unavailable()
+}
+fn scope_error(error: ModelError) -> BusinessError {
+    match error {
+        ModelError::OutOfScope => BusinessError::new(
+            "out_of_scope",
+            "pane is outside the current extension scope",
+        ),
+        _ => unavailable(),
+    }
+}
+fn core_error(error: sodashitsu_display::Error) -> BusinessError {
+    use sodashitsu_display::Error as E;
+    let (code, message) = match error {
+        E::Invalid => ("invalid_input", "invalid display input"),
+        E::Limit => ("input_limit", "display budget exceeded"),
+        E::Unsupported => ("unsupported", "display operation is not available"),
+        E::Entropy => ("internal", "display identity generation failed"),
+        E::NotFound => ("not_found", "display target not found"),
+        E::Conflict => ("conflict", "display target conflicts with current state"),
+        E::ScriptDisabled => ("script_disabled", "script display is disabled"),
+        E::RateLimited => ("rate_limit", "display rate exceeded"),
+    };
+    BusinessError::new(code, message)
+}
+fn owner(context: &RunContext) -> Business<Owner> {
+    Owner::new(
+        Id::parse(context.authority.run_id().as_str()).map_err(core_error)?,
+        &context.id,
+        match context.scope {
+            RegistrationScope::User => Scope::User,
+            RegistrationScope::Project => Scope::Project,
+        },
+        context.allow.contains(&Allow::ScriptHtml),
+    )
+    .map_err(core_error)
+}
+fn workspace(document: &sodashitsu_domain::SessionDocument, pane: Id) -> Business<Workspace> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| {
+            workspace
+                .tabs
+                .iter()
+                .any(|tab| tab.panes.iter().any(|p| p.id == pane.as_uuid()))
+        })
+        .map(|workspace| Workspace {
+            id: workspace.id.to_string(),
+            cwd: workspace.cwd.clone(),
+            project_dir: None,
+        })
+        .ok_or_else(|| BusinessError::new("not_found", "pane not found"))
+}
+impl Broker {
+    pub fn new(source: Source, clients: Arc<Clients>, clock: Arc<dyn Clock>) -> Result<Arc<Self>> {
+        let broker = Arc::new(Self {
+            source,
+            clients,
+            clock,
+            state: Mutex::new(State {
+                model: Model::new(Id::new().map_err(|_| Error::Internal)?),
+                contexts: BTreeMap::new(),
+                targets: BTreeMap::new(),
+            }),
+            link: OnceLock::new(),
+            changed: watch::channel(()).0,
+            wake: Arc::new(Notify::new()),
+            join: tokio::sync::Mutex::new(None),
+        });
+        let join = tokio::spawn(Self::run(
+            Arc::downgrade(&broker),
+            broker.source.changed(),
+            broker.clients.subscribe(),
+            broker.wake.clone(),
+        ));
+        *broker.join.try_lock().map_err(|_| Error::Internal)? = Some(join);
+        Ok(broker)
+    }
+    pub fn bind(&self, link: ControllerLink) -> Result<()> {
+        self.link.set(link).map_err(|_| Error::Conflict)
+    }
+    fn now(&self) -> Business<Now> {
+        Now::new(self.clock.monotonic_ms(), self.clock.utc_ms()).map_err(core_error)
+    }
+    fn register(state: &mut State, context: &RunContext) -> Business<Id> {
+        let owner = owner(context)?;
+        let id = owner.id();
+        state.model.register_owner(owner).map_err(core_error)?;
+        state.contexts.entry(id).or_insert_with(|| context.clone());
+        Ok(id)
+    }
+    fn in_run<T>(
+        &self,
+        context: &RunContext,
+        operation: impl FnOnce(&mut State, Id) -> Business<T>,
+    ) -> Business<T> {
+        let expected = self.source.current().map_err(runtime_error)?;
+        context
+            .authority
+            .with_run(|| {
+                self.source.with_current(&expected, || {
+                    if self.clients.status() != Status::Running {
+                        return Err(unavailable());
+                    }
+                    let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
+                    let id = Self::register(&mut state, context)?;
+                    operation(&mut state, id)
+                })
+            })
+            .map_err(scope_error)?
+            .map_err(runtime_error)?
+    }
+    fn in_pane<T>(
+        &self,
+        context: &RunContext,
+        pane: Id,
+        allow: Option<Allow>,
+        operation: impl FnOnce(&mut State, Id, Now) -> Business<T>,
+    ) -> Business<T> {
+        let expected = self.source.current().map_err(runtime_error)?;
+        let binding = workspace(&expected, pane)?;
+        context
+            .authority
+            .with_pane_binding(&pane.to_string(), &binding, allow, || {
+                self.source.with_current(&expected, || {
+                    if self.clients.status() != Status::Running {
+                        return Err(unavailable());
+                    }
+                    let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
+                    let id = Self::register(&mut state, context)?;
+                    let now = self.now()?;
+                    operation(&mut state, id, now)
+                })
+            })
+            .map_err(scope_error)?
+            .map_err(runtime_error)?
+    }
+    fn announce(&self, closed: Vec<(RunContext, Closed)>, changed: bool) {
+        // Registry/document/Modelのguardを抜けてから通知する。
+        for (context, closed) in closed {
+            let metadata = closed.metadata();
+            let target = metadata.target();
+            let at = match Timestamp::from_epoch_millis(closed.at_ms()) {
+                Ok(at) => at.to_iso(),
+                Err(_) => {
+                    self.clients.fault();
+                    continue;
+                }
+            };
+            let event = OwnedEvent::from_value(
+                json!({"type":"display.closed","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":metadata.name(),"reason":closed.reason(),"at":at}),
+            );
+            match (self.link.get(), event) {
+                (Some(link), Ok(event)) => {
+                    let _ = link.owned_event(context.authority.run_id(), event);
+                }
+                _ => self.clients.fault(),
+            }
+        }
+        if changed {
+            self.changed.send_replace(());
+            self.wake.notify_one();
+        }
+    }
+    pub fn display_features(&self, context: &RunContext) -> Business<Value> {
+        self.in_run(context,|state,_| {
+            let mut formats=vec!["panel","band","text","markdown","html","actions","collapse"];
+            if context.allow.contains(&Allow::ScriptHtml) {formats.push("script-html");}
+            Ok(json!({"features":formats,"scriptEnabled":state.model.script_enabled(),"limits":sodashitsu_display::limits::wire(),
+                "renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0},"epoch":state.model.epoch()}))
+        })
+    }
+    pub fn handle(
+        &self,
+        context: &RunContext,
+        request: &sodashitsu_extension_host::request::Request,
+    ) -> Business<Option<Value>> {
+        let command =
+            Command::from_value(request.method(), request.params()).map_err(core_error)?;
+        let pane = match &command {
+            Command::Set(input) => input.pane(),
+            Command::List(pane) => *pane,
+            Command::Close(
+                sodashitsu_display::Close::Named { pane, .. }
+                | sodashitsu_display::Close::All { pane },
+            ) => *pane,
+            Command::Features => return self.display_features(context).map(Some),
+            Command::Send(_) => return Err(BusinessError::unsupported(request.method())),
+        };
+        let allow=matches!(&command,Command::Set(input) if input.format()==sodashitsu_display::Format::ScriptHtml).then_some(Allow::ScriptHtml);
+        let (result,closed,changed)=self.in_pane(context,pane,allow,|state,owner,now| {
+            let expired=state.model.expire(now).map_err(core_error)?;let mut changed=!expired.is_empty();let mut closed=state.removed(expired);
+            let result=match command {
+                Command::Set(input)=>state.model.set(owner,input,now).map(|metadata|{
+                    state.targets.insert(metadata.target().id(),metadata.target());changed=true;
+                    json!({"display":metadata,"renderers":{"panel":0,"band":0,"actions":0,"scriptHtml":0,"collapse":0},"epoch":state.model.epoch()})
+                }).map_err(core_error),
+                Command::List(pane)=>state.model.list(owner,pane,now).map(|list|json!({"displays":list})).map_err(core_error),
+                Command::Close(input)=>state.model.close(owner,input,now).map(|removed|{
+                    let names:Vec<_>=removed.iter().map(|closed|closed.metadata().name().clone()).collect();changed|=!removed.is_empty();closed.extend(state.removed(removed));json!({"closed":names})
+                }).map_err(core_error),
+                _=>Err(BusinessError::internal()),
+            };
+            Ok((result,closed,changed))
+        })?;
+        self.announce(closed, changed);
+        result.map(Some)
+    }
+    pub fn send_owned_action(
+        &self,
+        context: &RunContext,
+        target: Target,
+        send: &mut dyn FnMut() -> ActionDelivery,
+    ) -> ActionDelivery {
+        // pumpは既にRegistry guardを持つ。ここでは再度Authorityをlockしない。
+        let expected = match self.source.current() {
+            Ok(expected) => expected,
+            Err(_) => return ActionDelivery::Stale,
+        };
+        if workspace(&expected, target.pane()).is_err() {
+            return ActionDelivery::Stale;
+        }
+        self.source
+            .with_current(&expected, || {
+                if self.clients.status() != Status::Running {
+                    return ActionDelivery::Stale;
+                }
+                let Ok(state) = self.state.lock() else {
+                    return ActionDelivery::Stale;
+                };
+                let Ok(owner) = owner(context) else {
+                    return ActionDelivery::Stale;
+                };
+                let Ok(now) = self.now() else {
+                    return ActionDelivery::Stale;
+                };
+                state
+                    .model
+                    .with_current_action(owner.id(), target, now, send)
+                    .unwrap_or(ActionDelivery::Stale)
+            })
+            .unwrap_or(ActionDelivery::Stale)
+    }
+    pub fn owned_panes(&self, context: &RunContext) -> Vec<String> {
+        let observed = (|| {
+            let owner = owner(context)?;
+            let state = self.state.lock().map_err(|_| BusinessError::internal())?;
+            let now = self.now()?;
+            Ok::<_, BusinessError>(
+                state
+                    .metadata(now)?
+                    .into_iter()
+                    .filter(|metadata| metadata.owner().id() == owner.id())
+                    .map(|metadata| metadata.target().pane().to_string())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
+            )
+        })();
+        match observed {
+            Ok(panes) => panes,
+            Err(_) => {
+                self.clients.fault();
+                Vec::new()
+            }
+        }
+    }
+    pub fn stopped(&self, context: &RunContext) {
+        let Ok(owner) = owner(context) else {
+            self.clients.fault();
+            return;
+        };
+        let result = (|| {
+            let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
+            let now = self.now()?;
+            let removed = state
+                .model
+                .close_owner(owner.id(), now)
+                .map_err(core_error)?;
+            let events = state.removed(removed);
+            state.contexts.remove(&owner.id());
+            Ok(events)
+        })();
+        match result {
+            Ok(events) => self.announce(events, true),
+            Err::<_, BusinessError>(_) => self.clients.fault(),
+        }
+    }
+    pub fn close_owned(&self, context: &RunContext, pane: &str) {
+        let Ok(pane) = Id::parse(pane) else {
+            return;
+        };
+        let Ok(expected) = self.source.current() else {
+            self.clients.fault();
+            return;
+        };
+        let in_scope = workspace(&expected, pane).ok().is_some_and(|binding| {
+            context
+                .authority
+                .with_pane_binding(&pane.to_string(), &binding, None, || ())
+                .is_ok()
+        });
+        if in_scope {
+            return;
+        }
+        let observed = (|| {
+            let state = self.state.lock().map_err(|_| BusinessError::internal())?;
+            let now = self.now()?;
+            let owner = owner(context)?;
+            Ok::<_, BusinessError>(
+                state
+                    .metadata(now)?
+                    .into_iter()
+                    .filter(|meta| meta.owner().id() == owner.id() && meta.target().pane() == pane)
+                    .map(|meta| meta.target())
+                    .collect::<Vec<_>>(),
+            )
+        })();
+        let targets = match observed {
+            Ok(targets) => targets,
+            Err(_) => {
+                self.clients.fault();
+                return;
+            }
+        };
+        let result = context.authority.with_run(|| {
+            self.source.with_current(&expected, || {
+                let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
+                let now = self.now()?;
+                let mut events = Vec::new();
+                for target in targets {
+                    if let Ok(closed) = state.model.dismiss(target, ClosedReason::OutOfScope, now) {
+                        events.extend(state.removed(vec![closed]));
+                    }
+                }
+                Ok::<_, BusinessError>(events)
+            })
+        });
+        if let Ok(Ok(Ok(events))) = result {
+            let changed = !events.is_empty();
+            self.announce(events, changed);
+        }
+    }
+    fn sweep(&self) -> Business<Option<Duration>> {
+        let expected = self.source.current().map_err(runtime_error)?;
+        let observed = self.source.with_current(&expected, || {
+            let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
+            let now = self.now()?;
+            let expired = state.model.expire(now).map_err(core_error)?;
+            let mut events = state.removed(expired);
+            let panes: BTreeSet<_> = expected
+                .snapshot()
+                .workspaces
+                .iter()
+                .flat_map(|workspace| &workspace.tabs)
+                .flat_map(|tab| &tab.panes)
+                .map(|pane| Id::from_uuid(pane.id))
+                .collect::<sodashitsu_display::Result<_>>()
+                .map_err(core_error)?;
+            let removed = state
+                .model
+                .close_missing_panes(&panes, now)
+                .map_err(core_error)?;
+            events.extend(state.removed(removed));
+            Ok((events, state.contexts.values().cloned().collect::<Vec<_>>()))
+        });
+        let (events, contexts) = match observed {
+            Ok(result) => result?,
+            Err(Error::Conflict) => return Ok(Some(Duration::from_millis(1))),
+            Err(error) => return Err(runtime_error(error)),
+        };
+        let changed = !events.is_empty();
+        self.announce(events, changed);
+        for context in contexts {
+            for pane in self.owned_panes(&context) {
+                self.close_owned(&context, &pane);
+            }
+        }
+        let state = self.state.lock().map_err(|_| BusinessError::internal())?;
+        Ok(state.model.next_deadline().map(|deadline| {
+            Duration::from_millis(deadline.saturating_sub(self.clock.monotonic_ms()))
+        }))
+    }
+    async fn run(
+        weak: Weak<Self>,
+        mut documents: watch::Receiver<Arc<sodashitsu_domain::SessionDocument>>,
+        mut status: watch::Receiver<Status>,
+        wake: Arc<Notify>,
+    ) {
+        loop {
+            let Some(broker) = weak.upgrade() else {
+                return;
+            };
+            if broker.clients.status() != Status::Running {
+                return;
+            }
+            let wait = match broker.sweep() {
+                Ok(wait) => wait,
+                Err(_) => {
+                    broker.clients.fault();
+                    return;
+                }
+            };
+            drop(broker);
+            tokio::select! {
+                _=status.changed()=>{},
+                changed=documents.changed()=>{if changed.is_err() {return;}},
+                _=wake.notified()=>{},
+                _=async {match wait {Some(wait)=>tokio::time::sleep(wait).await,None=>std::future::pending().await}}=>{},
+            }
+        }
+    }
+    pub async fn wait_stopped(&self) -> Result<()> {
+        let mut join = self.join.lock().await;
+        let result = join.as_mut().ok_or(Error::Closed)?.await;
+        join.take();
+        result.map_err(|_| Error::ShutdownIncomplete)
+    }
+}
+impl Drop for Broker {
+    fn drop(&mut self) {
+        self.wake.notify_one();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

@@ -1,4 +1,5 @@
 //! Native screen capability adapter; it does not expose management to NDJSON.
+use super::super::displays::Broker;
 use super::super::{
     Error, Result,
     lifecycle::{Clients, ConnectionGrant},
@@ -34,28 +35,47 @@ pub(in crate::runtime) struct ChangeRequest {
     pub change: Change,
     pub grant: ConnectionGrant,
 }
-pub(super) struct ScreenPorts {
+pub(in crate::runtime) struct ScreenPorts {
     clients: Arc<Clients>,
     base: NoServices,
+    displays: Arc<Broker>,
 }
 impl ScreenPorts {
-    pub fn new(clients: Arc<Clients>) -> Result<Self> {
+    pub fn new(clients: Arc<Clients>, displays: Arc<Broker>) -> Result<Self> {
         Ok(Self {
             clients,
+            displays,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
     }
 }
 impl Ports for ScreenPorts {
     fn features(&self, c: &RunContext) -> std::result::Result<Features, BusinessError> {
-        self.base.features(c)
+        self.displays.features(&self.base, c)
     }
     fn handle<'a>(
         &'a self,
         c: &'a RunContext,
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
-        self.base.handle(c, r)
+        Box::pin(async move { self.displays.handle(c, r) })
+    }
+    fn stopped(&self, c: &RunContext) {
+        self.displays.stopped(c);
+    }
+    fn owned_panes(&self, c: &RunContext) -> Vec<String> {
+        self.displays.owned_panes(c)
+    }
+    fn close_owned(&self, c: &RunContext, pane: &str) {
+        self.displays.close_owned(c, pane);
+    }
+    fn send_owned_action(
+        &self,
+        c: &RunContext,
+        target: sodashitsu_display::Target,
+        send: &mut dyn FnMut() -> sodashitsu_extension_host::controller::ports::ActionDelivery,
+    ) -> sodashitsu_extension_host::controller::ports::ActionDelivery {
+        self.displays.send_owned_action(c, target, send)
     }
     fn is_screen(&self, client: &str) -> bool {
         self.clients.is_live_connection(client)

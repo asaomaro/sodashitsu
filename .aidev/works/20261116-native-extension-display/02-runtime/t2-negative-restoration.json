@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "partial-publication",
+    "source": "crates/server/src/runtime/panes/source.rs",
+    "test": "runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch",
+    "exit": 101,
+    "restored_sha256": "aff4bf02863135386aed07fe5e8b7d3f5c2af0d028c79ce9d0b6990c806e09ae"
+  },
+  {
+    "protection": "current-action",
+    "source": "crates/server/src/runtime/displays/mod.rs",
+    "test": "runtime::displays::tests::actual_authority_and_current_version_guard_the_final_action_callback",
+    "exit": 101,
+    "restored_sha256": "fc2e62a43ae0403cc86e2465788270ff91da79d35bfd231ebf3d497e989e8172"
+  },
+  {
+    "protection": "current-index",
+    "source": "crates/server/src/runtime/displays/mod.rs",
+    "test": "runtime::displays::tests::ttl_and_run_stop_release_model_indices_and_run_owned_contexts",
+    "exit": 101,
+    "restored_sha256": "fc2e62a43ae0403cc86e2465788270ff91da79d35bfd231ebf3d497e989e8172"
+  },
+  {
+    "protection": "idle-wake",
+    "source": "crates/server/src/runtime/displays/mod.rs",
+    "test": "runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops",
+    "exit": 101,
+    "restored_sha256": "fc2e62a43ae0403cc86e2465788270ff91da79d35bfd231ebf3d497e989e8172"
+  },
+  {
+    "protection": "authority",
+    "source": "crates/server/src/runtime/displays/mod.rs",
+    "test": "runtime::displays::tests::ttl_and_run_stop_release_model_indices_and_run_owned_contexts",
+    "exit": 101,
+    "restored_sha256": "fc2e62a43ae0403cc86e2465788270ff91da79d35bfd231ebf3d497e989e8172"
+  }
+]

@@ -19,11 +19,11 @@ T1〜T6は状態/保存/権限/プロトコル/所有の変更なので全てtas
   依存: なし
   AC: AC2, AC5, AC6, AC7
   検証: 実ControllerLinkの初期bindingをlistener前に完了、一度だけbind、保存→同期Registry公開→document write→watch、with_currentのArc同一性/期待Workspace/lock順、古いHost watchと管理前再publish不在。変更中のsource不一致は副作用なし、readLog無副作用、通常Hub/Host起動停止・更新/権限失効を確認。実serviceの成功stubを作らない。
-- [ ] T2: 実Broker/Portsへ現在display CRUDとownerの回収を接続する
-  対象: 親research A1/A3/A4、01-core公開API、新runtime/displays/{mod.rs,ports.rs}、extensions/control.rs::ScreenPorts、runtime/mod.rs/Server ownership、server Cargo.toml、Broker/Ports単独tests
+- [x] T2: 実Broker/Portsへ現在display CRUDとownerの回収を接続する
+  対象: 親research A1/A3/A4、01-core公開API、新runtime/displays/{mod.rs,ports.rs}、extensions/control.rs::ScreenPorts、runtime/mod.rs/Server ownership、server Cargo.toml、panes/source.rsの公開中fence、実Rust/Node fixture、Broker/Ports単独tests
   依存: T1
   AC: AC1, AC2, AC5, AC6, AC7
-  検証: actual Authority/source/binding/登録allowと実runをcore ownerへ変換、current methods/limits/policyを広告、本文/作者dataを通常metadataへ含めない。set/list/close/features/send準備を実Modelへ委譲、現在pane/owner/version/policyの最後のtransport guard、通知はlock外。stopped/scope/pane/TTL sweepで面・rate・contextを回収し、weak link/worker終了で強い循環を作らない。renderer未接続時にqueued/成功数を偽らない。
+  検証: actual Authority/source/binding/登録allowと実runをcore ownerへ変換、current methods/limits/policyを広告、本文/作者dataを通常metadataへ含めない。set/list/close/featuresを実Modelへ委譲し、sendの実recipient受付とmethods追加はT3で完成、現在pane/owner/version/policyの最後のtransport guard、通知はlock外。stopped/scope/pane/TTL sweepで面・rate・contextを回収し、weak link/worker終了で強い循環を作らない。renderer未接続時にqueued/成功数を偽らない。
 - [ ] T3: 接続leaseが所有するview/readiness/送信queueとACKを実装する
   対象: 親research A5、architectureのview/送信境界、新displays/view.rsとBroker、lifecycle.rs::ConnectionGrantの現行接点、view/queue単独tests
   依存: T2

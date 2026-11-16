@@ -19,3 +19,23 @@
 - 背景: Host::ownのfixtureはextensions/tests配下にも存在した。Busyの判別にはrootがControllerのmaintain_once/maintenance_pass/operations admissionを直読した。
 - 決定: 現行Sourceの引数へ全fixtureを直接更新し、既存の正常なBusyをfixtureで明示する。
 - 影響: coding unplanned_lookups=2（本子の現在累計）。scope/上流の割れ目は変えない。
+
+## D5: T2は実CRUD、sendの公開はT3の実recipient queue受付と同時に行う
+- 背景: T2時点では実view/recipient queueがまだ存在せず、send成功をstubで返してはならない。T3が実queue/readiness/件数を所有することは親の凍結境界と同じ。
+- 決定: T2では実Modelへつながるset/list/close/featuresだけを広告し、未実装sendは広告しない。T3で現在allowに従うsend methodと実recipient queueへの受付を一緒に追加する。登録allowとscript policyを分ける最終契約は変えない。
+- 影響: 子の中の実装順を明確化するだけで、親02のscope/APIや01のproducer契約を変更しない。renderer数0は本当に購読がない現在状態を示し、固定assetやJS実行済みの成功を装わない。
+
+## D6: 公開中fenceでRegistryとdocumentの過渡期を拒否する
+- 背景: pumpはRegistry guardを持ってproviderへ入るため、providerからAuthorityを再lockできない。current documentだけを読むと、Registry更新後/document write前の短い間に、user scopeの操作が古いdocumentを使い得る。
+- 決定: Sourceは唯一の同期publisherがRegistryへ入る前からdocument write後までpublishingを立て、with_currentは同じArcでも公開中なら拒否する。RAIIで全return経路を解除する。実Registry guardを別threadで保持し、実公開を止めた状態で旧documentを使うcallbackが拒否されることを確認する。
+- 影響: Registry→document→Modelの順を維持し、providerがRegistryを再lockせず整合したSourceを使える。workerは正常なSource Conflictを1ms後の再観測へ回し、障害と誤認しない。これは現在の生存期間のfenceで、旧reader/互換処理ではない。
+
+## D7: Modelだけを本文/metadataの真実とし、Brokerは有限Target indexを持つ
+- 背景: pure Modelの公開listはextension owner/pane単位。画面とcleanupには現在targetの有限な一覧が必要だが、本文やmetadataを別保存して真実を二重化してはならない。
+- 決定: BrokerはID→検査済みTargetのindexだけをModelと同じlockで更新し、metadataはModel.observeから取得する。closed処理は一致するversionだけindexから外す。内容は複製せず、一時snapshotは同lock内で即解放する。
+- 影響: current64面のindexをTTL/pane/owner/policy回収と同時に取り除く。任意nameのmapを追加しない。index回収の保護を外す負対照で余分なtargetが残ることを実際に検出した。
+
+## D8: T2追加探索はrequest API・過渡期fence・実peerの広告の3回
+- 背景: requestは想定したdirectoryではなくrequest.rsの公開APIだった。provider側の再lock禁止とsourceの過渡期の照合、および既存Rust/Node server fixtureがNoServicesだけを前提としていたため追加読解が必要になった。
+- 決定: rootが現物を直読し、正しい公開Requestを使い、Source fenceを補い、server fixtureだけを現在の実CRUD広告へ更新した。standalone controller NoServices fixtureは変更しない。
+- 影響: 本子coding unplanned_lookups現在累計5（T1=2/T2=3）。追加依存はruntime featureだけでauth-only minimalを保つ。

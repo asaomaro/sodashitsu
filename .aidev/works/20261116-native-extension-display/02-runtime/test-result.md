@@ -26,3 +26,16 @@ current Arc・一度だけのbinding・保存前のunbound拒否・同期Registr
 
 ## 未結合の穴
 actual display Broker/owner/view/Preferences/body/journal/HTTP-WSはT2〜T6。fixed renderer/served Vue/実SDK全display結合は03/04/親。正式外部起動確認とfresh finalはこの子のtest/reviewで行う。正式資源測定/他OSを受入済みとはしない。
+
+## T2 実Broker/Portsと現在CRUD
+実ScreenPortsをBrokerへ接続し、実Authority→期待Workspace→現在Source→Modelの順でownerを登録し、set/list/close/featuresを実Modelへ委譲する。sendのmethods/実recipient受付はT3で追加し、未実装の成功を返さない。現在rendererは登録0なので実数0。固定frame/HTTP/WSはまだ提供していない。script policyはModelの正規初期値falseで、現在設定IOへの接続はT4。script許可テストのpolicy変更は明示的なunit操作である。
+
+Modelだけが本文/metadataを保持し、Brokerは現在Targetの有限indexと実RunContextだけを持つ。停止/scope/pane/TTLの回収とindex削除を同じModel lockで行い、通知は全guardを抜けてから送る。実transport直前のproviderは既に保持されたRegistryを再lockせず、current Source/version/owner/TTL/policyを検査してcallbackへ入る。周期pollは持たず、一つのworkerがSource変更/最短TTL/変更通知/停止だけを待ち、待機中にBrokerを強参照しない。
+
+SourceのRegistry新/document旧の過渡期を公開中fenceで拒否するよう補った。実Registry guardを別threadで保持した公開試験でも、旧documentはまだ見えるがcallbackへは入れないことを確認した。正常なArc競合はworker再観測で扱い、誤って全体Faultへしない。T1の復元SHAはe93f228時点の証跡、今回のSource修正後のexact SHAはt2-negative-restoration.json。
+
+Broker5件を追加し、現在87 unique（lib54/controls7/registrations10/runtime6/panes6/topology4）passed / 0 failed / 0 skipped。`t2-positive.txt`に実Rust fixture build/全87・auth-only minimal check・server clippy all-target/all-feature -D warnings・root fmtのraw。現在serviceがCRUDを提供するため実Rust/Node server peerも現在の広告を確認するよう更新し、NoServices専用controller peerは維持した。
+
+5保護（公開中fence/current action/current index/idle wake/実Authority admission）を一箇所ずつ無効化し、実rebuild・指定FAILED/exit101・exact bytes/SHA256復元後に全positiveを実行した。raw `t2-negative-*.txt`、復元情報`t2-negative-restoration.json`。負対照でも実子を停止してから結果を検査する。idle試験は隔離workerのclock poll/強参照保持がない単独契約で、正式CPU/PSS測定をしたという意味ではない。
+
+開発中はclosureのerror型注釈と試験から実ScreenPortsを使うためのcrate内visibilityを訂正した。実ConnectionGrantのscreen判定は従来のClientsに委譲し、固定trueや文字列screenによる許可は追加しない。未結合のT3以降/親の穴は維持する。

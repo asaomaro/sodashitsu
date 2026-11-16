@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops ... FAILED
+
+failures:
+
+---- runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops stdout ----
+
+thread 'runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops' (1549314) panicked at crates/server/src/runtime/displays/tests.rs:354:5:
+assertion `left == right` failed
+  left: 31011
+ right: 15882
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::tests::idle_worker_does_not_poll_clock_or_retain_the_broker_after_last_owner_drops
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -279,7 +279,29 @@ fn server_peer() {
         hello["extension"]["id"],
         std::env::var("SODA_EXTENSION_ID").unwrap()
     );
-    assert_eq!(hello["methods"], json!(["ext.features", "ext.panes"]));
+    for method in [
+        "ext.features",
+        "ext.panes",
+        "display.set",
+        "display.list",
+        "display.close",
+        "display.features",
+    ] {
+        assert!(
+            hello["methods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == method)
+        );
+    }
+    assert!(
+        !hello["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == "ext.approve")
+    );
     assert!(std::env::var_os("SODACTL_TOKEN").is_none());
     assert!(std::env::var_os("SODA_PANE_ID").is_none());
     eprintln!(
@@ -305,7 +327,19 @@ fn server_peer() {
                 match id {
                     "features" => {
                         assert_eq!(message["result"]["methods"], hello["methods"]);
-                        assert_eq!(message["result"]["display"]["features"], json!([]));
+                        assert_eq!(
+                            message["result"]["display"]["features"],
+                            hello["display"]["features"]
+                        );
+                        for format in ["panel", "band", "text", "markdown", "html"] {
+                            assert!(
+                                message["result"]["display"]["features"]
+                                    .as_array()
+                                    .unwrap()
+                                    .iter()
+                                    .any(|value| value == format)
+                            );
+                        }
                     }
                     "panes" => {
                         assert_eq!(message["ok"], true);

@@ -11,7 +11,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(hello.v, 1);
     assert.equal(hello.runId, process.env.SODA_EXTENSION_RUN_ID);
     assert.equal(hello.extension.id, process.env.SODA_EXTENSION_ID);
-    assert.deepEqual(hello.methods, ['ext.features', 'ext.panes']);
+    for (const method of ['ext.features', 'ext.panes', 'display.set', 'display.list', 'display.close', 'display.features']) assert(hello.methods.includes(method));
+    assert(!hello.methods.includes('ext.approve'));
     assert.equal(process.env.SODACTL_TOKEN, undefined);
     assert.equal(process.env.SODA_PANE_ID, undefined);
     report({ event: 'ready', kind: 'javascript', pid: process.pid, run_id: hello.runId,
@@ -25,7 +26,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(message.type, 'ext.result');
     if (message.id === 'features') {
       assert.deepEqual(message.result.methods, hello.methods);
-      assert.deepEqual(message.result.display.features, []);
+      assert.deepEqual(message.result.display.features, hello.display.features);
+      for (const format of ['panel', 'band', 'text', 'markdown', 'html']) assert(message.result.display.features.includes(format));
     } else if (message.id === 'panes') {
       assert.equal(message.ok, true);
       report({ event: 'panes', panes: message.result });

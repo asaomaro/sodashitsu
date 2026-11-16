@@ -59,12 +59,18 @@ async fn queued_changes_keep_session_binding_and_a_full_queue_does_not_create_a_
         entered: Mutex::new(Some(entered)),
         release: Mutex::new(blocked),
     });
-    let controller = Controller::with_ports(
-        options,
-        Arc::new(control::ScreenPorts::new(clients.clone()).unwrap()),
+    let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
+    let displays = crate::runtime::displays::Broker::new(
+        receiver.clone(),
+        clients.clone(),
+        options.clock.clone(),
     )
     .unwrap();
-    let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
+    let controller = Controller::with_ports(
+        options,
+        Arc::new(control::ScreenPorts::new(clients.clone(), displays.clone()).unwrap()),
+    )
+    .unwrap();
     let host = Arc::new(
         Host::own(
             controller,
@@ -72,6 +78,7 @@ async fn queued_changes_keep_session_binding_and_a_full_queue_does_not_create_a_
             clients.clone(),
             auth.clone(),
             receiver,
+            displays,
         )
         .unwrap(),
     );

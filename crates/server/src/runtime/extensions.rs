@@ -1,8 +1,11 @@
 //! Product ownership of the native extension controller.
 mod control;
+#[cfg(test)]
+pub(in crate::runtime) use control::ScreenPorts;
 mod journal;
 mod package;
 mod registration;
+use super::displays::Broker;
 use super::panes::Source;
 #[cfg(test)]
 use super::panes::scope_snapshot as snapshot;
@@ -68,6 +71,7 @@ struct Startup {
 }
 pub(super) struct Host {
     controller: Controller,
+    displays: Arc<Broker>,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
@@ -174,9 +178,13 @@ impl Host {
             .base_env
             .insert("HOME".into(), directory.into_os_string());
         options.server_url = Some(url.into());
-        let ports = Arc::new(control::ScreenPorts::new(clients.clone())?);
+        let displays = Broker::new(source.clone(), clients.clone(), options.clock.clone())?;
+        let ports = Arc::new(control::ScreenPorts::new(
+            clients.clone(),
+            displays.clone(),
+        )?);
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
-        Self::own(controller, files, clients, auth, source)
+        Self::own(controller, files, clients, auth, source, displays)
     }
     fn own(
         controller: Controller,
@@ -184,7 +192,9 @@ impl Host {
         clients: Arc<Clients>,
         auth: AuthService,
         source: Source,
+        displays: Arc<Broker>,
     ) -> Result<Self> {
+        displays.bind(controller.link())?;
         source.bind_scope(controller.link())?;
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));
@@ -198,11 +208,15 @@ impl Host {
         let join = tokio::spawn(run(guard, auth, receive, startup.clone()));
         Ok(Self {
             controller,
+            displays,
             send,
             startup,
             journal,
             join: tokio::sync::Mutex::new(Some(join)),
         })
+    }
+    pub fn displays(&self) -> Arc<Broker> {
+        self.displays.clone()
     }
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
@@ -504,14 +518,17 @@ mod tests {
             entered: Mutex::new(Some(entered)),
             release: Mutex::new(blocked),
         });
-        let controller = Controller::new(options).unwrap();
         let receive = Source::new(Arc::new(SessionDocument::empty(0)));
+        let displays =
+            Broker::new(receive.clone(), clients.clone(), options.clock.clone()).unwrap();
+        let controller = Controller::new(options).unwrap();
         let host = Host::own(
             controller,
             files.clone(),
             clients.clone(),
             auth.clone(),
             receive,
+            displays,
         )
         .unwrap();
         tokio::time::timeout(Duration::from_secs(3), entry)
@@ -684,8 +701,10 @@ mod tests {
             entered: Mutex::new(Some(entered)),
             release: Mutex::new(blocked),
         });
-        let controller = Controller::new(options).unwrap();
         let receiver = Source::new(Arc::new(SessionDocument::empty(0)));
+        let displays =
+            Broker::new(receiver.clone(), clients.clone(), options.clock.clone()).unwrap();
+        let controller = Controller::new(options).unwrap();
         let host = Arc::new(
             Host::own(
                 controller,
@@ -693,6 +712,7 @@ mod tests {
                 clients.clone(),
                 auth.clone(),
                 receiver,
+                displays,
             )
             .unwrap(),
         );
