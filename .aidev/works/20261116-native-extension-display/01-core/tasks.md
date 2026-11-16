@@ -37,7 +37,7 @@ T1〜T5は公開schema/状態/権限/所有/プロトコルなのでtaskcheck対
   依存: T4
   AC: AC1, AC2, AC5, AC6, AC7
   検証: displayId/version必須の現在eventとsafe閉鎖再構成、action guard既定拒否・実current fixtureの正配送/版/policy/scope失効、transport受付closure最大一回/full/stale/closed。共有limits/未実装機能非広告とregistration-only minimal build。重要taskcheck。
-- [ ] T6: producerのformal test/cross/fresh reviewとconsumerへの引継ぎを記録する
+- [x] T6: producerのformal test/cross/fresh reviewとconsumerへの引継ぎを記録する
   対象: 子test-result/review・T1〜T5のscoped証跡/committed外部producer smoke・親進捗
   依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC5, AC6, AC7

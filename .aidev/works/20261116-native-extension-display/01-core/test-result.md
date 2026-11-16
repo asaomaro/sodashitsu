@@ -90,3 +90,11 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out;
 ```
 
 3文字を補った後、全12文字拒否/通常RTLとjoiner許可の回帰を含むcore36 uniqueとclippy/fmtが通過した（`r1-bidi-positive.txt`）。同保護だけ除去して指定FAILEDを再確認し、exact bytes/SHA256を復元した（`r1-bidi-negative.txt`/`r1-bidi-restoration.json`）。この修正分を加え負対照は計23件。上記111件/外部HEAD5813541はR1前の証跡で、修正後の正式受入は次の再testで記録する。
+
+## 修正後の正式test / 外部smoke再確認
+committed外部worktree `356fd1e0d40221bf2e6ab8c26c449fd602a511a3` /独立target/releaseでcore36＋host76＝112 unique passed / 0 failed / 0 skipped。修正による実rebuildを行い、同じ3入口のaidev smokeはGO/exit0。全rawは`r1-bidi-external-smoke.txt`、実HEAD・config exact復元/同SHA・外部前後cleanは`r1-bidi-external-smoke-env.json`。正式受入の最終件数は112とする。未結合の穴は上記から変わらない。
+
+```text
+controller smoke: 2 explicit runtimes; hello, panes, features, errors, restart, screen-only disable and shutdown passed
+smoke: pass (exit 0, 3 本)
+```

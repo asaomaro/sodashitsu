@@ -20,4 +20,4 @@
 
 パッケージ管理consumer補足: 02-runtime（501103f/1d954e6/8da9f1a）の管理CLIと実server verifierも完了。native-extension-package-install家族は実Rust/Node/current WS grantの親結合2件・served Vue58・独立targetのcommitted外部69ec893全21smoke GO・fresh final R1指摘0件で受入。証拠は同work/test-result.md。業務service routingとT7以降の残機能は未完了のまま継続する。
 
-表示service進行: T7表示serviceは20261116-native-extension-displayでfull/autonomousの要件・事前調査・設計・構造/親tasksを確定した。同期scope/弱いlink・actual grant・固定opaque frameと本文分離/ACK・現在設定の所有を設計し、4子の01-coreから実装する。まだ製品実装・結合受入は未完了。
+表示service進行: T7表示serviceは20261116-native-extension-displayで仕様と4子の段階実装を確定した。01-coreの検査済みwire/owner付き有限Model・TTL/policy/rate・弱いControllerLink/期待Workspace guard・現在event/実transport受付guardをa9d268d/a21702e/59e31ad/e22d7b1/5813541へ実装。最終reviewで見つけた題名のbidi制御漏れも356fd1eへ修正し、独立targetのcommitted外部release112 unique・3入口smoke GO・修正差分の独立再reviewゼロを確認した。現在02-runtimeへ自動前進。actual Hub/Broker/設定保存/HTTP/WSと固定frame/Vueの結合受入は未完了、T7全体も未完了。

@@ -17,3 +17,6 @@ fresh context `display_core_final` が7854706..5813541と全証拠を点検。CH
 
 ### R1の修正
 should1を最小差分で修正。rootが公式Unicode17.0 PropListのBidi_Control全12文字を直読し、欠けた3文字をpredicateへ追加した。T1 R2 / display_bidi_taskcheck: CHECK: ok / FINDINGS: 0。CLI report済み。修正前FAILED、新規回帰、保護除去/実rebuild/FAILED/exact復元、core36 unique/clippy/fmt通過。正式testと修正差分の再reviewを省略しない。
+
+## 正式レビュー R2
+同じ独立reviewer `display_core_final` が5813541..356fd1eの修正差分・回帰/負対照・修正後112 uniqueと外部3入口GOを再点検。CHECK: ok / FINDINGS: 0。R1のshould1は解消。正式review通算はmust0/should1/nit0、未解決0。実consumer未結合の穴を維持する。

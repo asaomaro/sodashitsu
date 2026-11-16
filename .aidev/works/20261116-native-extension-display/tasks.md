@@ -22,7 +22,7 @@ capable subscriptionとprepared frameを区別し、id/version/subscriptionを�
 親は実Rust/Node SDK→実serverのset/現在grant/content/prepared/port/action/send、project/別owner/失効/通常再起動・設定保存、実served assets/偽frame/旧版/たたみ/ナビゲーション/焦点/狭幅/キーボードと既存全smoke/全browserを実行する。新display入口を恒久smokeへ含め、committed外部独立targetで確認する。必要修正は一つの保護を外す実負対照/再build/FAILED/raw/exact復元を記録し、その間に他edit/build/reviewをしない。
 
 ## メタタスク
-- [ ] T1: coreとhost producerを子reviewまで完了する
+- [x] T1: coreとhost producerを子reviewまで完了する
   対象: research A1、architecture「producer」、01-core
   依存: なし
   AC: AC1, AC2, AC5, AC6, AC7
