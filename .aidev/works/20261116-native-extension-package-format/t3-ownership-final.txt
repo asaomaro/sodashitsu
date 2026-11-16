@@ -1,0 +1,17 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+error[E0618]: expected function, found `PendingWrite<std::result::Result<PackReport, error::Error>>`
+   --> crates/extension-package/src/io.rs:412:17
+    |
+330 |     async fn pending(future: impl std::future::Future) -> bool {
+    |     ---------------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+...
+406 |         let pending = match operation.wait().await {
+    |             ------- `pending` has type `PendingWrite<std::result::Result<PackReport, error::Error>>`
+...
+412 |         assert!(pending(monitor.settled()).await);
+    |                 ^^^^^^^-------------------
+    |                 |
+    |                 call expression requires function
+
+For more information about this error, try `rustc --explain E0618`.
+error: could not compile `sodashitsu-extension-package` (lib test) due to 1 previous error

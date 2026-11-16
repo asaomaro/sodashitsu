@@ -1,0 +1,5 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.67s

@@ -18,7 +18,7 @@ fn limits() -> Limits {
         max_nodes: 8192,
     }
 }
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(64);
     for byte in Sha256::digest(bytes) {

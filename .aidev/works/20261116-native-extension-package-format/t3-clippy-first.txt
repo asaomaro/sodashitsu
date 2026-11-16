@@ -1,0 +1,14 @@
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+error: using a non-octal value to set unix file permissions
+  --> crates/extension-package/tests/io.rs:76:75
+   |
+76 |     fs::set_permissions(source.join("secret"), fs::Permissions::from_mode(0)).unwrap();
+   |                                                                           ^ help: consider using an octal literal instead: `0o0`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#non_octal_unix_permissions
+   = note: `#[deny(clippy::non_octal_unix_permissions)]` on by default
+
+error: could not compile `sodashitsu-extension-package` (test "io") due to 1 previous error

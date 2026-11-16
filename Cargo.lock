@@ -1831,11 +1831,14 @@ dependencies = [
 name = "sodashitsu-extension-package"
 version = "0.1.0"
 dependencies = [
+ "nix",
  "serde",
  "serde_json",
  "sha2",
  "sodashitsu-extension-host",
+ "sodashitsu-persist",
  "sodashitsu-protocol",
+ "tokio",
 ]
 
 [[package]]

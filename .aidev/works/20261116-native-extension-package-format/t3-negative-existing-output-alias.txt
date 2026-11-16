@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/io.rs (target/debug/build/sodashitsu-extension-package/bd600ba8ed9df50e/out/io-bd600ba8ed9df50e)
+
+running 1 test
+test nonliteral_output_basename_never_retargets_to_a_child_file ... FAILED
+
+failures:
+
+---- nonliteral_output_basename_never_retargets_to_a_child_file stdout ----
+
+thread 'nonliteral_output_basename_never_retargets_to_a_child_file' (585335) panicked at crates/extension-package/tests/io.rs:182:9:
+assertion `left == right` failed
+  left: ConditionChanged
+ right: InvalidPath
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nonliteral_output_basename_never_retargets_to_a_child_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test io`

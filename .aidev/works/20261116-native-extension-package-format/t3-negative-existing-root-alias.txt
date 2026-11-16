@@ -1,0 +1,24 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.04s
+     Running tests/io.rs (target/debug/build/sodashitsu-extension-package/bd600ba8ed9df50e/out/io-bd600ba8ed9df50e)
+
+running 1 test
+test source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected ... FAILED
+
+failures:
+
+---- source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected stdout ----
+
+thread 'source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected' (585197) panicked at crates/extension-package/tests/io.rs:163:14:
+called `Result::unwrap_err()` on an `Ok` value: Ok(PackReport { files: 2, bytes: 649, .. })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-package --test io`

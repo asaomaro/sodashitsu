@@ -5,9 +5,20 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+io = ["dep:sodashitsu-persist"]
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-extension-host = { workspace = true, features = ["registration"] }
 sha2 = { version = "=0.11.1", default-features = false }
+sodashitsu-persist = { workspace = true, optional = true, features = ["io"] }
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time", "test-util"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "=0.31.3", features = ["fs"] }

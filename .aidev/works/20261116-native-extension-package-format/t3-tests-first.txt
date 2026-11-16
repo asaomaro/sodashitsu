@@ -1,0 +1,61 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.80s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/77c63802c823904c/out/sodashitsu_extension_package-77c63802c823904c)
+
+running 7 tests
+test io::tests::accepted_commit_survives_cancel_and_deadline_and_reports_real_publication ... ok
+test io::tests::deadline_before_commit_retains_prepared_staging_until_actual_cleanup ... ok
+test io::tests::source_root_replacement_before_publication_is_rejected ... ok
+test io::tests::concurrent_target_creation_wins_without_any_overwrite ... ok
+test io::tests::cleanup_failure_preserves_published_effect_and_unknown_staging_entry ... ok
+test io::tests::file_changed_after_open_is_not_packed_as_a_stable_read ... ok
+test io::tests::dropped_caller_keeps_pool_slot_and_actual_file_fd_until_worker_releases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/bundle.rs (target/debug/build/sodashitsu-extension-package/b1422606af78a0ee/out/bundle-b1422606af78a0ee)
+
+running 7 tests
+test current_binary_container_roundtrips_borrowed_payload_and_inert_metadata ... ok
+test failed_push_poison_is_permanent_and_finish_requires_every_declared_file ... ok
+test truncated_wrong_magic_unknown_version_old_json_and_extra_tail_are_rejected ... ok
+test hashes_association_record_order_count_and_lengths_are_validated_before_exposure ... ok
+test all_128_files_including_empty_payloads_retain_their_own_metadata ... ok
+test strict_header_json_shape_depth_nodes_and_exact_header_budget ... ok
+test exact_file_and_global_byte_limits_include_header_and_one_over_is_rejected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+
+     Running tests/io.rs (target/debug/build/sodashitsu-extension-package/bd600ba8ed9df50e/out/io-bd600ba8ed9df50e)
+
+running 8 tests
+test nonliteral_output_basename_never_retargets_to_a_child_file ... ok
+test invalid_paths_and_timeout_are_rejected_before_pool_admission ... ok
+test source_leaf_symlink_with_trailing_slash_or_dot_is_always_rejected ... ok
+test pack_and_inspect_only_declared_data_never_execute_or_collect_unrelated_files ... ok
+test existing_file_symlink_and_directory_outputs_are_preserved ... ok
+test internal_links_fifo_and_unsafe_permissions_never_publish ... ok
+test inspect_refuses_links_special_unsafe_oversized_and_tampered_input ... ok
+test missing_or_oversized_files_and_invalid_manifest_leave_no_output ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/manifest.rs (target/debug/build/sodashitsu-extension-package/1dc6c9f54fcfa26a/out/manifest-1dc6c9f54fcfa26a)
+
+running 7 tests
+test casefold_duplicates_and_casefold_file_ancestors_are_rejected ... ok
+test current_manifest_defaults_roundtrip_and_redacted_debug ... ok
+test binding_is_always_disabled_and_preserves_current_fields_and_scope ... ok
+test native_target_requires_executable_entry_and_exact_matching_binding ... ok
+test portable_paths_reject_escape_reserved_names_depth_and_file_prefix_collisions ... ok
+test metadata_versions_file_count_and_current_registration_limits_are_enforced ... ok
+test unknown_versions_fields_invalid_unicode_json_and_duplicate_keys_are_rejected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_extension_package
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

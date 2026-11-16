@@ -9,3 +9,4 @@
 ## タスク点検ログ
 - T1 R1: package_manifest_taskcheck別context、CHECK: ok / FINDINGS: 0。current manifest/厳密値・portable path・target/disabled Entry bindの正確性/規約を点検。
 - T2 R1: package_bundle_taskcheck別context、CHECK: ok / FINDINGS: 0。小header/borrowed body・有限offset/hash/順/余剰・Builder一Vec/poisonとmetadataを正確性/規約で点検。
+- T3 R1: package_io_taskcheck別context、CHECK: ok / FINDINGS: 0。descriptor/root/read_stable・literal paths・CreateOnly/cleanup/effect・accepted worker/FD/pool所有を正確性/規約で点検。

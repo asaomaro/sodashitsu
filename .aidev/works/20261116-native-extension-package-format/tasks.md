@@ -20,8 +20,8 @@ T1–T4は公開契約/形式/IO/取消所有の重要taskcheck。各taskの追�
   依存: T1
   AC: AC1, AC2, AC3, AC6
   点検: 重要taskcheck。magic/未知版・header JSON・record順/個数/path/hash、rawbinary/空file/切断/余剰/over/checkedoffset、32MiB全体・8MiB/file・128files、Builder poison/不足/一つのpayload Vecと借用解析/metadata非payloadを確認。
-- [ ] T3: source読取と新規出力・検査のIO所有を実装する
-  対象: research A3/A4、architecture Store/FD/worker、crates/extension-package/src/io.rs・tests/io.rs（新規）/lib.rs/Cargo.toml、既存persist API参照
+- [x] T3: source読取と新規出力・検査のIO所有を実装する
+  対象: research A3/A4、architecture Store/FD/worker、crates/extension-package/src/io.rs・tests/io.rs（新規）/lib.rs/Cargo.toml、bundle.rs::hashのcrate内visibility、既存persist API参照
   依存: T1, T2
   AC: AC2, AC3, AC4, AC5, AC6
   点検: 重要taskcheck。root/子NOFOLLOWとidentity・権限・regular・stable/file/総量、宣言外非読取、実CreateOnly衝突・cleanup・private保留でcancel/deadline/commit・effect/settlement/FD解放を確認。既存persistを書き換えず製品env失敗注入無し。

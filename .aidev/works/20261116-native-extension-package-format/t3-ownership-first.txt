@@ -1,0 +1,16 @@
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-package/77c63802c823904c/out/sodashitsu_extension_package-77c63802c823904c)
+
+running 7 tests
+test io::tests::cleanup_failure_preserves_published_effect_and_unknown_staging_entry ... ok
+test io::tests::concurrent_target_creation_wins_without_any_overwrite ... ok
+test io::tests::file_changed_after_open_is_not_packed_as_a_stable_read ... ok
+test io::tests::source_root_replacement_before_publication_is_rejected ... ok
+test io::tests::dropped_caller_keeps_pool_slot_and_actual_file_fd_until_worker_releases ... ok
+test io::tests::accepted_commit_survives_cancel_and_deadline_and_reports_real_publication has been running for over 60 seconds
+test io::tests::deadline_before_commit_retains_prepared_staging_until_actual_cleanup has been running for over 60 seconds
+error: test failed, to rerun pass `-p sodashitsu-extension-package --lib`
+
+Caused by:
+  process didn't exit successfully: `/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-extension-package/77c63802c823904c/out/sodashitsu_extension_package-77c63802c823904c` (signal: 15, SIGTERM: termination signal)

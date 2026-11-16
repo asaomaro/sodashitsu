@@ -15,3 +15,8 @@
 - 背景: manifest/bind・container・IO・CLI driverの各所有を段階検証し、最終committed外部試験とreviewをcode commit後に行う。約18–23product filesで一つの可搬作成/検査slice。
 - 決定: T1–T4を各重要taskcheck/検証後local commit、T5はtest/review/deliverで消化する。coding承認時はtasks_done4でT5未チェックを正とし、実体無しの点検をtaskcheck母数へ足さない。subtask化しない。
 - 理由/影響: 7ACのcoverageを維持し、全体cross/fresh finalと外部21smokeを正式着地条件にする。導入/台帳/管理・servicesへの未完了継続はD1と親T7に残す。
+
+## D4: source/outputのliteral末尾と実IO待機を具体化する
+- 背景: actual回帰試験でsource根のslash/dotによるsymlink判定回避と、存在しないoutput/.の通常file公開を検出。private paused-clock試験2件はblocking ownerの存続中に自動clock進行を待って停止した。
+- 決定: source.componentsでlexical末尾を除いてroot symlink判定し、outputのliteral leafとfile_nameを照合して別名化を拒否する。末尾以外の利用者明示dot表記は維持する。clock原典をroot照合し、gate保持中はfutureを一回pollして未成立を観測する。source/出力回帰は修正前FAILEDを保存。
+- 理由/影響: packageのroot/非置換保証を具体化するだけでcurrent schema/AC/scopeは変えない。文書点検roundはresetせずT3点検と最終reviewへ渡す。hash共有とTokio照合でunplanned_lookups累計2。
