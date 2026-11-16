@@ -14,3 +14,5 @@ plugin_domain_tasks_doccheck: CHECK: ok/FINDINGS: 0。凍結scope・対象/依�
 - T3 R1修正: Replacedのfault責任を実Hubへ転送し、Source公開後に通知。receiver不在はmonitor、受信後Hub喪失はState Guardが担当。実Hub+actual rename/foreign cleanup+実Controller退役interleavingの変更前named FAILEDを保存し、修正後9unique pass。追加2single-policy negativesも指定FAILED/exact SHA復元（T3累計7）。
 
 - T3 R2: plugin_domain_storage_taskcheck CHECK: ok/FINDINGS: 0。前mustのfault責任転送/公開順と実Hub回帰/receiver不在を再確認。9unique storage pass、T3累計7negative指定FAILED/exact復元、workspace alltarget/clippy lib -Dwarnings/fmt成功。追加探索1（子累計1）。
+
+- T4 R1: plugin_domain_hub_taskcheck CHECK: ok/FINDINGS: 0。terminal-only slots/launch、domain総数予算、app閉鎖/reanchorと公開後cleanup失敗反映/未公開rollbackを確認。panes18/storage9/owner4=31unique server pass、新4単独testと4negative指定FAILED/exact復元。clippy lib -Dwarnings/workspacealltarget/fmt成功。追加探索0（子累計1）。実app admission/APIは03へ。

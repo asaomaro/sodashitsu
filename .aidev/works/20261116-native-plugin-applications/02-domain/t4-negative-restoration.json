@@ -1,0 +1,34 @@
+[
+  {
+    "policy": "restore-terminal-only",
+    "source": "hub.rs",
+    "test": "restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids",
+    "exact_restored": true,
+    "before_sha256": "59b18ff648aa9da678318cd7b2ff89894dd218052430049e58abff9bdce8668a",
+    "after_sha256": "59b18ff648aa9da678318cd7b2ff89894dd218052430049e58abff9bdce8668a"
+  },
+  {
+    "policy": "total-domain-budget",
+    "source": "hub.rs",
+    "test": "total_pane_budget_counts_apps_even_with_zero_terminal_slots",
+    "exact_restored": true,
+    "before_sha256": "59b18ff648aa9da678318cd7b2ff89894dd218052430049e58abff9bdce8668a",
+    "after_sha256": "59b18ff648aa9da678318cd7b2ff89894dd218052430049e58abff9bdce8668a"
+  },
+  {
+    "policy": "added-terminal-only",
+    "source": "topology.rs",
+    "test": "trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slot",
+    "exact_restored": true,
+    "before_sha256": "29930538b64e0c391749449c0d86961fe7cea0baa7fa7714087a59c730142e23",
+    "after_sha256": "29930538b64e0c391749449c0d86961fe7cea0baa7fa7714087a59c730142e23"
+  },
+  {
+    "policy": "close-app-no-slot",
+    "source": "topology.rs",
+    "test": "closing_app_reanchors_tab_view_without_retiring_live_terminal",
+    "exact_restored": true,
+    "before_sha256": "29930538b64e0c391749449c0d86961fe7cea0baa7fa7714087a59c730142e23",
+    "after_sha256": "29930538b64e0c391749449c0d86961fe7cea0baa7fa7714087a59c730142e23"
+  }
+]

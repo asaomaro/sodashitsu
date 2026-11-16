@@ -1,6 +1,7 @@
 use super::{Slot, State, now};
 use crate::runtime::{Error, Result};
-use sodashitsu_domain::{Edit, EditError};
+use sodashitsu_domain::{Change, Edit, EditError, SessionDocument};
+use std::sync::Arc;
 use uuid::Uuid;
 
 impl State {
@@ -13,18 +14,26 @@ impl State {
             EditError::Limit => Error::Busy,
             EditError::Entropy => Error::Internal,
         })?;
-        if self.slots.len() + change.added.len() > 64 {
-            return Err(Error::Busy);
-        }
+        self.apply_change(expected, change).await
+    }
+    pub(super) async fn apply_change(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+    ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
         // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
-        let runs = change
+        let terminals: Vec<_> = change
             .added
+            .iter()
+            .filter(|pane| pane.content.terminal().is_some())
+            .collect();
+        let runs = terminals
             .iter()
             .map(|_| sodashitsu_domain::new_id().map_err(|_| Error::Internal))
             .collect::<Result<Vec<_>>>()?;
         let mut launched = Vec::new();
-        for (pane, run) in change.added.iter().zip(runs) {
+        for (pane, run) in terminals.into_iter().zip(runs) {
             match self.launch(pane).await {
                 Ok(handle) => launched.push((pane.clone(), run, handle)),
                 Err(error) => {
@@ -43,17 +52,31 @@ impl State {
         for id in &change.removed {
             match self.slots.get_mut(id) {
                 Some(slot) => incomplete |= slot.retire().await.is_err(),
-                None => incomplete = true,
+                None => {
+                    incomplete |= expected
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|w| &w.tabs)
+                        .flat_map(|t| &t.panes)
+                        .any(|pane| pane.id == *id && pane.content.terminal().is_some())
+                }
             }
         }
         if incomplete {
             rollback(&mut launched).await?;
             return Err(Error::ShutdownIncomplete);
         }
-        if let Err(error) = self.publish(expected, change.document.clone()).await {
-            rollback(&mut launched).await?;
-            return Err(error);
-        }
+        let publication = match self.publish(expected, change.document.clone()).await {
+            Ok(report) if report.published => report,
+            report => {
+                rollback(&mut launched).await?;
+                return Err(match report {
+                    Err(error) => error,
+                    Ok(report) => report.saved.result.err().unwrap_or(Error::Persistence),
+                });
+            }
+        };
         for id in change.removed {
             self.slots.remove(&id);
         }
@@ -72,6 +95,7 @@ impl State {
                 }
             }
         }
+        publication.saved.result?;
         serde_json::to_value(change.outcome).map_err(|_| Error::Internal)
     }
 }

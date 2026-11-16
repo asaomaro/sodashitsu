@@ -24,7 +24,7 @@ pure roundtrip/unknown/missing/ID/予算/plan・anchor再配置、actual owned�
   依存: T2
   AC: AC2, AC5, AC6, AC7
   検証: actual replacementとcleanup failure/timeout/取消を未実行へ丸めず有界owned IOで完了回収。保存前expected比較/lease保持/current通常readを維持。Auth保存等の別契約を不必要に変えず、初回移行/コンバーター無し。
-- [ ] T4: Hubをterminal所有と全domain変更の実効果へ接続する
+- [x] T4: Hubをterminal所有と全domain変更の実効果へ接続する
   対象: research A2/F2/F3、server/runtime/panes/{hub,topology,mod,snapshot}.rs、server/tests/topology.rsとHub unit test
   依存: T3
   AC: AC2, AC3, AC5, AC6, AC7, AC-I5

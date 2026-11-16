@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids ... FAILED
+
+failures:
+
+---- runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids stdout ----
+
+thread 'runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids' (3567886) panicked at crates/server/src/runtime/panes/app_tests.rs:97:5:
+assertion `left == right` failed
+  left: Ok(Object {"error": Null, "exit": Null, "pane_id": String("f9bca9fe-c8da-4326-bd3d-ed221182f8c1"), "pid": Null, "run_id": Null, "status": String("not_running"), "terminal": Null})
+ right: Err(NotFound)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

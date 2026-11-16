@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-server --lib runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal -- --exact
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.40s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/f168fbe1bafe91cc/out/sodashitsu_server-f168fbe1bafe91cc)
+
+running 1 test
+test runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal ... FAILED
+
+failures:
+
+---- runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal stdout ----
+
+thread 'runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal' (3574427) panicked at crates/server/src/runtime/panes/app_tests.rs:209:43:
+called `Result::unwrap()` on an `Err` value: Persistence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

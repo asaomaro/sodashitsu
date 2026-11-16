@@ -127,6 +127,10 @@ pub(super) struct State {
     render_budget: RenderBudget,
     guard: Guard,
 }
+pub(super) struct Publication {
+    pub saved: crate::runtime::storage::DomainSave,
+    pub published: bool,
+}
 struct Guard {
     clients: Arc<Clients>,
     complete: bool,
@@ -149,7 +153,9 @@ impl State {
         for workspace in &source.current()?.snapshot().workspaces {
             for tab in &workspace.tabs {
                 for pane in &tab.panes {
-                    slots.insert(pane.id, Slot::new(pane.clone()));
+                    if pane.content.terminal().is_some() {
+                        slots.insert(pane.id, Slot::new(pane.clone()));
+                    }
                 }
             }
         }
@@ -174,10 +180,10 @@ impl State {
         &self,
         expected: Arc<SessionDocument>,
         document: SessionDocument,
-    ) -> Result<()> {
+    ) -> Result<Publication> {
         let document = Arc::new(document);
         self.source.prepare_publish(&expected)?;
-        let saved = self
+        let mut saved = self
             .files
             .save_domain(expected.clone(), document.clone())
             .await?;
@@ -185,19 +191,40 @@ impl State {
         self.files.before_domain_publish().await;
         if saved.effect != sodashitsu_persist::TargetEffect::Replaced {
             self.clients.fault();
-            return Err(saved.result.err().unwrap_or(Error::Persistence));
+            saved.result = Err(saved.result.err().unwrap_or(Error::Persistence));
+            return Ok(Publication {
+                saved,
+                published: false,
+            });
         }
         if let Err(error) = self.source.publish(&expected, document, &self.clients) {
             // 保存後のscope公開失敗では、古い権限のまま動作を続けない。
             self.clients.fault();
-            return Err(error);
+            saved.result = Err(error);
+            return Ok(Publication {
+                saved,
+                published: false,
+            });
         }
         // Replacement is already public even if temporary cleanup failed.
         // Never leave current authority/document at the old saved value.
         if saved.result.is_err() {
             self.clients.fault();
         }
-        saved.result
+        Ok(Publication {
+            saved,
+            published: true,
+        })
+    }
+    fn pane_count(&self) -> Result<usize> {
+        Ok(self
+            .current()?
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.tabs)
+            .map(|t| t.panes.len())
+            .sum())
     }
     async fn launch(&self, pane: &Pane) -> Result<Handle> {
         let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
@@ -225,7 +252,7 @@ impl State {
                 if !valid_path(&cwd) || !valid_path(&shell) {
                     return Err(Error::InvalidInput);
                 }
-                if self.slots.len() >= 64 {
+                if self.pane_count()? >= sodashitsu_domain::MAX_PANES {
                     return Err(Error::Busy);
                 }
                 let expected = self.current()?;
@@ -244,16 +271,23 @@ impl State {
                 let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
                 let run_id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
                 let mut handle = self.launch(&pane).await?;
-                if let Err(error) = self.publish(expected, candidate).await {
-                    handle.stop();
-                    let _ = handle.finish().await;
-                    return Err(error);
-                }
+                let publication = match self.publish(expected, candidate).await {
+                    Ok(report) if report.published => report,
+                    report => {
+                        handle.stop();
+                        let _ = handle.finish().await;
+                        return Err(match report {
+                            Err(error) => error,
+                            Ok(report) => report.saved.result.err().unwrap_or(Error::Persistence),
+                        });
+                    }
+                };
                 let pane_id = pane.id;
                 let mut slot = Slot::new(pane);
                 slot.run_id = Some(run_id);
                 slot.handle = Some(handle);
                 self.slots.insert(pane_id, slot);
+                publication.saved.result?;
                 Ok(json!({"workspace_id":workspace_id,"tab_id":tab_id,"pane_id":pane_id}))
             }
             Operation::Remove(id) => {
@@ -267,7 +301,12 @@ impl State {
                 let ids: Vec<_> = workspace
                     .tabs
                     .iter()
-                    .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
+                    .flat_map(|tab| {
+                        tab.panes
+                            .iter()
+                            .filter(|pane| pane.content.terminal().is_some())
+                            .map(|pane| pane.id)
+                    })
                     .collect();
                 for id in &ids {
                     if let Some(handle) = self.slots.get(id).and_then(|slot| slot.handle.as_ref()) {
@@ -291,14 +330,18 @@ impl State {
                 {
                     candidate.focus = None;
                 }
-                self.publish(
-                    expected,
-                    SessionDocument::new(candidate).map_err(|_| Error::Internal)?,
-                )
-                .await?;
-                for id in ids {
-                    self.slots.remove(&id);
+                let publication = self
+                    .publish(
+                        expected,
+                        SessionDocument::new(candidate).map_err(|_| Error::Internal)?,
+                    )
+                    .await?;
+                if publication.published {
+                    for id in ids {
+                        self.slots.remove(&id);
+                    }
                 }
+                publication.saved.result?;
                 Ok(json!({"removed":true}))
             }
             Operation::Info(id) => {
@@ -454,3 +497,7 @@ pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> R
         Err(Error::ShutdownIncomplete)
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "app_tests.rs"]
+mod app_tests;

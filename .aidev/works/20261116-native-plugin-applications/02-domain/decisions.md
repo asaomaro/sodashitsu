@@ -16,3 +16,8 @@
 - 検証: actual rename後にprivate temporaryへforeign entryを足してcleanup失敗、caller drop、commit中deadline、expected違い、monitor容量を実検証。testのみTokio test-utilをdev dependencyに有効化（同じ固定version、lock変更無し）。初回deriveClone配置/未有効test-utilのcompile失敗rawを保存し修正。追加探索0。
 
 - D3修正（taskcheck R1 must1）: Replaced+cleanup errorのfaultをreport送信前には行わず、HubはSource公開後にfaultする。reply receiver無しならmonitorがfaultし、受信後Hub workerを失った場合も既存State Guardがfaultする。実Hub/実Controller停止のinterleavingとactual foreign-entry cleanup失敗で変更前named FAILEDを保存（t3-before-fix-publication.log）。実extension lifecycleまでanchorを追加照合1（子累計1）。
+
+## D4: terminalだけを所有し、保存公開後のcleanup errorで状態を巻き戻さない
+- 決定: State slotsとadded launchをterminalだけにし、全pane予算は現在domainの総数を数える。remove/closeでappにslotが無くてもcleanup欠落とみなさず、実terminalの欠落は拒否する。terminal候補は一度filterした有界Vecをrun生成とlaunchで共有する。
+- 実効果: Hub publishはDomainSaveと実Source公開の成否をPublicationへ分ける。公開後cleanup failureならslot/構造を実documentへ反映してからerror、未公開だけrollbackする。新semantic操作/known-IDへの返却は03で接続する。
+- 検証: actual private state restore→app端末API拒否/閉鎖/再起動、64appの予算、live terminal PID/runを保つapp閉鎖とview reanchor、trusted pure AppEdit→実State.apply_changeの無PTYを別々に確認。最後の単独State fixtureは03の公開app admission/APIの代わりではない。追加探索0。
