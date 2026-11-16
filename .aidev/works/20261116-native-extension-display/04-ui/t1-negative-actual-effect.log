@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/displays.test.ts (49 tests | 1 failed | 38 skipped) 7ms
+   ❯ current preferences and actual operation effects (14)
+     × rejects inconsistent/unknown operation records {"status":"succeeded","effect":"applied","result":{"preferences":{"schema_version":1,"version":"33333333-3333-4333-8333-333333333333","script_html_enabled":false},"changed":false}} 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/displays.test.ts > current preferences and actual operation effects > rejects inconsistent/unknown operation records {"status":"succeeded","effect":"applied","result":{"preferences":{"schema_version":1,"version":"33333333-3333-4333-8333-333333333333","script_html_enabled":false},"changed":false}}
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/displays.test.ts:101:138
+     99|     { status: 'succeeded', result: { preferences: preferences(), chang…
+    100|     { status: 'succeeded', result: null }, { intent: { private: 'not e…
+    101|   ])('rejects inconsistent/unknown operation records %j', patch => exp…
+       |                                                                                                                                          ^
+    102| });
+    103|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 passed | 38 skipped (49)
+   Start at  22:10:26
+   Duration  179ms (transform 73%, import 16%, tests 8%, worker 3%)
+

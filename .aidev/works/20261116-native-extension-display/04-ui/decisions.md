@@ -11,3 +11,9 @@
 - 決定: Clientが現在WS/実connection header/HTTP transportを所有し、DisplayClientが現在subscription/visible target/finite fetch2/frame generationを所有する。metadata反映または現portへのhandoff後にだけ即ACK、本文fetch/ready RPC/作者実行はordered receive外へ渡す。各subscription置換/phase/版/たたみ/closeでbody/port/旧callbackを失効させる。
 - 操作: known operation IDを送信前に生成し、完全intentはローカルで固定する。accepted/不明後は結果readだけ、再送しない。設定の累計30回×2秒pollはdialog close/reopen/connection変化でもresetせず、閉じてもownerを保持。手動read/不明表示を用意する。上限32で未完了結果を黙って捨てない。
 - 影響: bodyはraw UTF8/2MiBとid/version/byte headersを検査し、global2はreaderの実消費/取消まで保持する。TerminalPaneのrun key/ref/resize/IME入力所有を替えない。script bridgeの自己申告は認可に使わず、実親DOMのfocusとユーザーgestureを観測する。
+
+## D3: 現在wireと操作結果を別のstrict consumer型として定義する
+- 背景: 02のmetadata/epoch/subscriptionはUUID、data_jsonだけがnative exact integer文字列。settingsの実完了はuncertainでもerror/effect/cleanup/preferences結果を持ち、旧extension管理recordと異なる。
+- 決定: new displays.tsに現在DTO/strict parser/target/intent→REST bodyを定義し、frame action parserの8KiB string fieldsを再利用する。mainの数値型を緩めずdata_jsonは文字列のまま。queued/running/中断unknownと実完了unknownを区別し、caller-known IDと現在kindへ結果を照合できる形にする。
+- 検証: pure49件/typecheck成功、7保護（title scalar/duplicate target/data bytes/epoch UUID/実effect/caller-known ID/完了unknown）を個別変異→現物再transform指定FAILED/raw/exactSHA復元後49件成功。T1 delegated taskcheck指摘0。新DTOはまだClientへ結線せずT2で一度に接続する。
+- 影響: unplanned_lookups=0。sourceは現在Rust model/types/view/delivery/journal/settings/mutationsと照合し、old schema/alias/default rescue無し。

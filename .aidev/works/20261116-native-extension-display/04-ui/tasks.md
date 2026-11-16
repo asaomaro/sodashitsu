@@ -17,7 +17,7 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
 親統合用の実SDK/served Vue E2Eと恒久display smokeを用意し、親が既存全browser/全smokeと共に実行して結合を受入する。子では変更に合うscoped単独試験とcommitted独立worktreeの起動確認を行い、全体testを理由なく二重に流さない。正式資源/他OSや残T7以降を完了扱いしない。
 
 ## タスク
-- [ ] T1: 現在display wire/DTOと厳密parserを定義する
+- [x] T1: 現在display wire/DTOと厳密parserを定義する
   対象: 親research A7/architecture Vue-frame、02 runtime/displays/{view.rs,delivery.rs,journal.rs,settings.rs}、crates/display/src/{types.rs,model.rs}、web/src/protocol.ts helpers、new web/src/displays.ts・wire単独tests
   依存: なし
   AC: AC3, AC4, AC6, AC7, AC-I2

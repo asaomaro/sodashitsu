@@ -1,0 +1,37 @@
+[
+  {
+    "protection": "scalar-title",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "duplicate-target",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "data-bytes",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "epoch-uuid",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "actual-effect",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "caller-known-id",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  },
+  {
+    "protection": "settled-unknown",
+    "exit": 1,
+    "restored_sha256": "aa7a09a04f98154c08b2272461904e28dd4ca390d190f5983058c8fa41ceafee"
+  }
+]
