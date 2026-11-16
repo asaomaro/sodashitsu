@@ -694,3 +694,45 @@ async fn connection_action_rate_is_applied_to_http_and_failed_admission_has_no_e
     assert_eq!(result["status"], "rejected");
     assert_eq!(result["effect"], "none");
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe()
+{
+    for unsubscribe in [false, true] {
+        let screen = Screen::new("text", &"private".repeat(12000)).await;
+        let mut stream = screen
+            .f
+            .broker()
+            .content(screen.f.grant(), screen.target)
+            .unwrap()
+            .into_body()
+            .into_data_stream();
+        let first = stream.next().await.unwrap().unwrap();
+        let caps =
+            json!({"panel":true,"band":true,"actions":true,"script_html":true,"collapse":true});
+        let view = screen.view.as_ref().unwrap();
+        if unsubscribe {
+            view.subscribe(&json!({"pane_ids":[],"capabilities":caps}))
+                .unwrap();
+        }
+        let replacement = view
+            .subscribe(&json!({"pane_ids":[screen.pane],"capabilities":caps}))
+            .unwrap();
+        let rejected = stream.next().await.unwrap().is_err();
+        let held = screen.f.broker().body_readers.available_permits();
+        let fresh = screen
+            .f
+            .broker()
+            .content(screen.f.grant(), screen.target)
+            .unwrap();
+        drop(fresh);
+        drop(stream);
+        let returned = screen.f.broker().body_readers.available_permits();
+        let original = screen.subscription;
+        screen.finish().await;
+        assert_eq!(first.len(), 16 * 1024);
+        assert_ne!(replacement, original);
+        assert!(rejected, "unsubscribe={unsubscribe}");
+        assert_eq!(held, 3);
+        assert_eq!(returned, 4);
+    }
+}

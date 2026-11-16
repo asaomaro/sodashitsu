@@ -330,3 +330,48 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out
 test runtime::displays::ws_tests::raw_nested_duplicate_ws_fields_are_rejected_instead_of_being_normalized ... FAILED
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 5.02s
 ```
+
+## cross R1修正 / R2
+- bodyの受付subscription固定を追加。`cross-before-fix-subscription-body.txt`は実修正前の指定FAILED、`cross-negative-subscription-body.txt`は新guardだけを無効化して実rebuildした指定FAILED。`cross-subscription-body-restoration.json`でexact bytes/SHA復元を記録した。
+- `cross-positive.txt`: current server **156 unique PASS**（lib107/control7/registration10/runtime6/panes6/runtime7/terminal_stream9/topology4）とminimal/clippy/fmt。Host側productは551c1c2から不変更のため、T6のhost46/static証跡を再利用し、最終範囲は**202 unique**（同じtestの再実行を加算しない）。
+- cross R2はCHECK: ok/FINDINGS: 0。T4の即時/期限後panic修正の実結果保管→Ticket→journal/transport終了所有も現在codeで横断点検した。タスク点検で残した独立判断の穴をここで閉じ、正式fresh reviewも別contextで行う。
+
+### cross-before-fix-subscription-body
+```text
+running 1 test
+test runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe stdout ----
+
+thread 'runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe' (1949206) panicked at crates/server/src/runtime/displays/api_tests.rs:734:9:
+unsubscribe=false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 106 filtered out; finished in 2.02s
+```
+
+### cross-negative-subscription-body
+```text
+running 1 test
+test runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe stdout ----
+
+thread 'runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe' (1953258) panicked at crates/server/src/runtime/displays/api_tests.rs:734:9:
+unsubscribe=false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 106 filtered out; finished in 2.02s
+```

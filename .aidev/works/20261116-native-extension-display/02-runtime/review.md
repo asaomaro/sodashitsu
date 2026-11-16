@@ -18,3 +18,7 @@ display_runtime_tasks_doccheck（別context、子tasksだけ）: CHECK: ok / FIN
 - T5 R1 / display_http_taskcheck: CHECK: ok / FINDINGS: 0、CLI report済み。090448dからの現在HTTP/body/journal/actual終端Instant/deferred mailbox seamを独立点検。174 unique/static/minimalと11負対照を保存。T4上限後fixの独立な最終判断はcross/fresh reviewの予定を維持。
 
 - T6 R1 / display_ws_taskcheck: CHECK: ok / FINDINGS: 0、CLI report済み。6eee46bからの実Socket接続/現在JSON・ACK期限/Slot Drop/旧購読/PTY窓を独立点検。201 unique/static/minimalと8負対照を保存。T4上限後fixの最終判断を次cross/正式reviewで確認する。
+
+- [must][conv:-] body.rs:80 / screen.rs:64 / view_api.rs:129 cross R1: Bodyが受付時subscriptionを保持せず、同pane置換または解除→再登録後に新subscriptionで再認可され旧readが継続。対応: 実bodyのbefore-fix指定FAILEDを先に採取し、current guard内のsubscription一致を追加、actual Dropまでpermit保持は維持する。
+
+- cross R1/R2 / display_runtime_cross: R1 CHECK: findings/FINDINGS: 1、R2 CHECK: ok/FINDINGS: 0。両CLI reportを修正前/読取直後に記録。旧bodyの購読再結合を受付UUID fenceで修正し、before-fix/一箇所負対照/156 current server+46 unchanged host/staticを保存。T4上限後の実結果保管と現在ticket/journal/終了所有も横断点検済み。

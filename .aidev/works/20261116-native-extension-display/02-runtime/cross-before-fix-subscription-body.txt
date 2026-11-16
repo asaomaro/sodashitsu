@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.84s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/1e4536336aaa9def/out/sodashitsu_server-1e4536336aaa9def)
+
+running 1 test
+test runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe ... FAILED
+
+failures:
+
+---- runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe stdout ----
+
+thread 'runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe' (1949206) panicked at crates/server/src/runtime/displays/api_tests.rs:734:9:
+unsubscribe=false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::api_tests::old_http_body_never_rebinds_to_a_replacement_subscription_or_unsubscribe_then_resubscribe
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 106 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

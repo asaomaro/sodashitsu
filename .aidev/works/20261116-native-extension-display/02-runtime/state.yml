@@ -1,8 +1,8 @@
 schema: 11
 slug: 02-runtime
 parent: 20261116-native-extension-display
-current: tasks
-approved: [tasks]
+current: coding
+approved: [tasks, coding]
 mode: autonomous
 profile: full
 humanGates: []

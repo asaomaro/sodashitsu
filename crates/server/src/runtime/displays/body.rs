@@ -9,6 +9,7 @@ pub(in crate::runtime) struct ContentBody {
     broker: Weak<Broker>,
     grant: ConnectionGrant,
     target: Target,
+    subscription: super::Id,
     document: Weak<sodashitsu_domain::SessionDocument>,
     snapshot: Snapshot,
     position: usize,
@@ -39,17 +40,27 @@ impl Broker {
                 .clone()
         };
         let connection = readers.try_acquire_owned().map_err(|_| Error::Busy)?;
-        let (snapshot, document) = self.with_view_target(
+        let (snapshot, document, subscription) = self.with_view_target(
             &grant,
             target,
             false,
             false,
-            |_, _, _, snapshot, document| Ok((snapshot, document)),
+            |state, _, _, snapshot, document| {
+                let subscription = state
+                    .views
+                    .slots
+                    .get(&grant.id())
+                    .and_then(|slot| slot.subscription.as_ref())
+                    .ok_or(Error::Unauthorized)?
+                    .id;
+                Ok((snapshot, document, subscription))
+            },
         )?;
         Ok(ContentBody {
             broker: Arc::downgrade(self),
             grant,
             target,
+            subscription,
             document,
             snapshot,
             position: 0,
@@ -77,7 +88,16 @@ impl ContentBody {
                 self.target,
                 false,
                 false,
-                |_, _, _, _, document| {
+                |state, _, _, _, document| {
+                    if !state
+                        .views
+                        .slots
+                        .get(&self.grant.id())
+                        .and_then(|slot| slot.subscription.as_ref())
+                        .is_some_and(|subscription| subscription.id == self.subscription)
+                    {
+                        return Err(Error::Unauthorized);
+                    }
                     if !Weak::ptr_eq(&self.document, &document) {
                         return Err(Error::Conflict);
                     }

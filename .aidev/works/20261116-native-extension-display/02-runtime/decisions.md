@@ -105,3 +105,9 @@ D14件数注記: 「10箇所」は10負対照ケースの意。独立保護は9�
 - 決定: fixtureは実readyと実contextを有限なread-only待機で分け、実WS welcomeのphysical ConnectionGrantを使う。ACK/旧購読/版変更/旧closed/未ACK1013/認証失効/active body/64frame登録rate/idle producer wake/PTY窓独立を実Socketで検証する。T4上限後fixはcross/fresh reviewへ予定どおり残す。
 - 理由 / 代替案: ACKのsubscription fenceは旧subscription＋新message IDを組み合わせた負の入力でも検査し、windowが誤って解放され早いdataを受けた場合はbuffer分も検出する。prepared上限試験は実装定数を参照せず仕様の64を期待し、同じ誤定数でテストも通ることを避ける。受付時deadlineは有限sleep後の実同期callbackで再基準化されることを確認する。
 - 影響: T6新增は実WS9＋pure prepared容量1＋実受付時deadline1。元のPTY/runtime16をfilter無しで実行してPASSを確認。初回0件filterは受入に数えない。HTTP fixtureも既存方針と同じno-proxy/no-retry/no-redirectへ明示し、他経路や暗黙retryを通さない。D18の「240秒/256秒/20秒」の表記はそれぞれ240件/秒・256件/秒・20件/秒の意で、ACK期限は3秒。
+
+## D20: crossで見つかった旧bodyの購読再結合を、受付UUIDのfenceで拒否する
+- 背景: cross R1のmust1件。Bodyはgrant/Target/documentだけを持ち、購読を同pane/capabilityへ置換したり解除→再登録したりすると、新subscriptionで旧bodyが再認可された。before-fixの実body試験はunsubscribe=falseで指定FAILEDした。
+- 決定: 本文受付の現在Source/Model/grant guard内で実subscription UUIDを固定し、各chunkの同じ最終guard内で一致を検査する。rootが制御する新しいHTTP readは新subscriptionで通常受付する。旧bodyのpermit/Arcは実Dropまで保持し、購読解除だけで枠を返したとは扱わない。
+- 理由 / 代替案: 世代をwireの推測値や現在pane集合だけで代用せず、accepted bodyの所有範囲を保持する。HTTP target DTOは現在3項目のままで、alias/旧readerや新しい権限を足さない。
+- 影響: 現在Target/同paneでの置換と解除→再登録を両方通す回帰test1件、before-fix FAILED/一箇所負対照/exact復元を保存し、修正後scoped positiveを再buildする。cross R2へ横断規則として再点検し、taskcheck回数はリセットしない。
