@@ -16,7 +16,7 @@ codec変更はprotocol unit/現在consumer静的検証を一度。各task scoped
   依存: なし
   AC: AC1, AC2, AC5, AC7
   点検: 重要taskcheck。default4MiB exact/overを維持、host producer>4MiB→SDK parseの8MiB境界、hello v1/current shape、UUID/metadata、Some(null)/欠落/error、UTF8分割/CRLF/blank/途中EOF/oversize/duplicate/不正。SDKに別JSON parser/旧adapterを作らず、現在consumer compile/clippy/fmtを確認。
-- [ ] T2: generic async SDKの固定owner・call・event・終了を実装する
+- [x] T2: generic async SDKの固定owner・call・event・終了を実装する
   対象: research A5、design「Public API」「固定owner」「EOF」、architecture call/ownership表/cleanup、新SDK runtime/client/events modulesとunit/duplex試験
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7

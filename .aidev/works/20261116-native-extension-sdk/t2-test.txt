@@ -1,0 +1,47 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-sdk/25e83b6b9b491fa9/out/sodashitsu_extension_sdk-25e83b6b9b491fa9)
+
+running 2 tests
+test runtime::tests::dropped_coordinator_and_cancelled_finish_retain_join_owners_until_actual_end ... ok
+test runtime::tests::closed_writer_is_known_closed_before_send ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/codec.rs (target/debug/build/sodashitsu-extension-sdk/1f861ff84d799a64/out/codec-1f861ff84d799a64)
+
+running 6 tests
+test current_hello_metadata_and_strict_invalid_envelopes ... ok
+test host_producer_roundtrip_preserves_missing_null_and_service_error ... ok
+test framing_handles_split_utf8_crlf_blanks_and_poisoned_partial_eof ... ok
+test structural_limits_apply_inside_events_and_outbound_params ... ok
+test framing_exact_line_budget_and_overflow_release_partial_storage ... ok
+test direction_limits_accept_host_large_reply_but_keep_requests_at_four_mib ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-extension-sdk/f6630a718bb46af7/out/runtime-f6630a718bb46af7)
+
+running 13 tests
+test close_drops_actual_io_and_wakes_pending_event_readers ... ok
+test concurrent_calls_correlate_out_of_order_and_preserve_missing_null ... ok
+test dropped_sent_future_keeps_slot_until_late_reply_or_eof ... ok
+test eof_partial_tail_fault_and_hello_order_are_strict ... ok
+test panicking_io_owner_triggers_cleanup_and_publishes_closed_after_actual_drop ... ok
+test unknown_or_duplicate_response_is_terminal_and_never_matches_another_call ... ok
+test pane_events_coalesce_and_required_events_overflow_explicitly_after_drain ... ok
+test unpolled_ready_responses_keep_all_eight_admission_slots ... ok
+test handshake_timeout_or_cancel_releases_actual_transport ... ok
+test sent_timeouts_keep_tombstones_and_late_replies_do_not_mix_calls ... ok
+test blocked_partial_writer_keeps_read_and_deadlines_live_and_discards_queued_cancel ... ok
+test encoded_bytes_are_bounded_even_when_request_slots_are_available ... ok
+test large_pane_coalescing_releases_reader_budget_but_required_event_bytes_overflow ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+   Doc-tests sodashitsu_extension_sdk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

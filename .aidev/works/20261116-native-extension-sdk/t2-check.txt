@@ -1,0 +1,14 @@
+    Checking sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+error[E0507]: cannot move out of index of `Vec<tokio::task::JoinHandle<()>>`
+   --> crates/extension-sdk/src/runtime.rs:397:16
+    |
+397 |             if self.handles.as_mut().expect("IO owners")[0].await.is_err() {
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ----- value moved due to this await
+    |                |
+    |                move occurs because value has type `tokio::task::JoinHandle<()>`, which does not implement the `Copy` trait
+    |
+note: the `await` is desugared into a call to `std::future::IntoFuture::into_future`, which takes ownership of the receiver `self`, which moves value
+   --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/future/into_future.rs:134:19
+
+For more information about this error, try `rustc --explain E0507`.
+error: could not compile `sodashitsu-extension-sdk` (lib) due to 1 previous error

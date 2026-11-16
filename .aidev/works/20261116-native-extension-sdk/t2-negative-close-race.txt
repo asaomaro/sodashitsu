@@ -1,0 +1,24 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-sdk/25e83b6b9b491fa9/out/sodashitsu_extension_sdk-25e83b6b9b491fa9)
+
+running 1 test
+test runtime::tests::closed_writer_is_known_closed_before_send ... FAILED
+
+failures:
+
+---- runtime::tests::closed_writer_is_known_closed_before_send stdout ----
+
+thread 'runtime::tests::closed_writer_is_known_closed_before_send' (141115) panicked at crates/extension-sdk/src/runtime.rs:654:9:
+assertion `left == right` failed
+  left: Busy
+ right: ClosedBeforeSend
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tests::closed_writer_is_known_closed_before_send
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --lib`

@@ -1835,6 +1835,7 @@ dependencies = [
  "serde_json",
  "sodashitsu-extension-host",
  "sodashitsu-protocol",
+ "tokio",
  "uuid",
 ]
 

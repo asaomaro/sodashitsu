@@ -1,0 +1,30 @@
+   Compiling tokio v1.54.1
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.13s
+     Running tests/runtime.rs (target/debug/build/sodashitsu-extension-sdk/f6630a718bb46af7/out/runtime-f6630a718bb46af7)
+
+running 8 tests
+test concurrent_calls_correlate_out_of_order_and_preserve_missing_null ... ok
+test dropped_sent_future_keeps_slot_until_late_reply_or_eof ... ok
+test eof_partial_tail_fault_and_hello_order_are_strict ... ok
+test unknown_or_duplicate_response_is_terminal_and_never_matches_another_call ... ok
+test unpolled_ready_responses_keep_all_eight_admission_slots ... ok
+test pane_events_coalesce_and_required_events_overflow_explicitly_after_drain ... ok
+test sent_timeouts_keep_tombstones_and_late_replies_do_not_mix_calls ... ok
+test close_drops_actual_io_and_wakes_pending_event_readers ... FAILED
+
+failures:
+
+---- close_drops_actual_io_and_wakes_pending_event_readers stdout ----
+
+thread 'close_drops_actual_io_and_wakes_pending_event_readers' (115310) panicked at crates/extension-sdk/tests/runtime.rs:335:14:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    close_drops_actual_io_and_wakes_pending_event_readers
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test runtime`

@@ -12,3 +12,5 @@ tasks R1: CHECK ok / FINDINGS 0。4task/8AC/依存・重要点検と実pipe/実p
 
 ## タスク点検ログ
 - T1 R1: 別context sdk_codec_taskcheck、CHECK: ok / FINDINGS: 0。workspace/共有JSON/SDK codec・framer/producer往復と規約を点検。
+
+- T2 R1: sdk_runtime_taskcheck別context、CHECK: ok / FINDINGS: 0。固定IO owner/gate/permit/期限/event/実joinを点検。

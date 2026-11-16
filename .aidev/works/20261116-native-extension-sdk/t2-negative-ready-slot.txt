@@ -1,0 +1,36 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+warning: field `slot` is never read
+   --> crates/extension-sdk/src/runtime.rs:180:5
+    |
+178 | struct Pending {
+    |        ------- field in this struct
+179 |     gate: Arc<AtomicU8>,
+180 |     slot: OwnedSemaphorePermit,
+    |     ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-extension-sdk` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.93s
+     Running tests/runtime.rs (target/debug/build/sodashitsu-extension-sdk/f6630a718bb46af7/out/runtime-f6630a718bb46af7)
+
+running 1 test
+test unpolled_ready_responses_keep_all_eight_admission_slots ... FAILED
+
+failures:
+
+---- unpolled_ready_responses_keep_all_eight_admission_slots stdout ----
+
+thread 'unpolled_ready_responses_keep_all_eight_admission_slots' (141683) panicked at crates/extension-sdk/tests/runtime.rs:114:5:
+assertion `left == right` failed
+  left: OutcomeUnknown
+ right: Busy
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    unpolled_ready_responses_keep_all_eight_admission_slots
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 10.01s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test runtime`
