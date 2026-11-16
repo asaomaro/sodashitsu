@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2579329) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+  1) tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '表示設定', exact: true })
+    Expected substring: "接続または確認内容が変わりました。"
+    Received string:    "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 完了操作ID: 1b5e8c87-6524-4c25-a313-12758c03f3cb処理の反映: 反映済み保存したスクリプト表示: 許可 · 変更あり自動照会 0 / 30回結果を確認"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true })
+        20 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+           - unexpected value "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 完了操作ID: 1b5e8c87-6524-4c25-a313-12758c03f3cb処理の反映: 反映済み保存したスクリプト表示: 許可 · 変更あり自動照会 0 / 30回結果を確認"
+
+
+      202 | });
+      203 | test('a changed actual generation rejects an old settings confirmation before accepting an intent',async({page,soda})=>{
+    > 204 |  await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog.getByRole('button',{name:'確認した設定を保存'})).toHaveCount(0);await expect(dialog).toContainText('接続または確認内容が変わりました。');expect(await tape(page,'mutations')).toEqual([]);
+          |                                                                                                                                                                                                                                                                                        ^
+      205 | });
+      206 |
+      207 | for(const outcome of ['rejected','unknown'])test(`settings ${outcome} effects do not label recorded preferences as saved`,async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:204:280
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-a-changed-actua-32991--before-accepting-an-intent/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-a-changed-actua-32991--before-accepting-an-intent/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent 

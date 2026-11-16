@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:2657157) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:225:1 › an actual generation change before confirmation returns focus to the live dialog heading
+  1) tests/display-ui.spec.ts:225:1 › an actual generation change before confirmation returns focus to the live dialog heading 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true })
+        20 × locator resolved to <h2 tabindex="-1" id="display-settings-title">表示設定</h2>
+           - unexpected value "inactive"
+
+
+      224 |
+      225 | test('an actual generation change before confirmation returns focus to the live dialog heading',async({page,soda})=>{
+    > 226 |  await prepare(page,soda);await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await dialog.getByRole('checkbox').check();await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認へ進む'}).click();await expect(dialog).toContainText('接続が変わりました。');await expect(dialog.getByRole('heading',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+          |                                                                                                                                                                                                                                                                                                                                                                          ^
+      227 | });
+      228 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:226:362
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-an-actual-gener-4eb8b--to-the-live-dialog-heading/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-an-actual-gener-4eb8b--to-the-live-dialog-heading/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:225:1 › an actual generation change before confirmation returns focus to the live dialog heading 

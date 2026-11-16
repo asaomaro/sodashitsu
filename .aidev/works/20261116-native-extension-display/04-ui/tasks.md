@@ -42,8 +42,8 @@ T1〜T7はprotocol/state/所有/focus/公開入口を変更するのでtaskcheck
   依存: T4
   AC: AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I3, AC-I4, AC-I5
   検証: 初期overlay/tab-1→明示gestureのみengage、親の実DOM focus観測/元のlive要素へ復帰/同pane60秒3回→閉鎖5分cooldown、trusted Escape→現head、hidden/版/phase/blocked/旧callbackでfocus不変。現在consumer/標準reviver source対応が揃うときだけscript capabilityを登録。03のvisible ping/10秒期限/第二load/report回収へ接続する。
-- [ ] T6: 表示設定dialogとknown IDの完了観測を実装する
-  対象: research A7、new components/DisplaySettings.vue、AppのmanagementOpen/focus世代、T3 display-operations.ts、既存RegistrationEditor.vueを現在UI規範の参照、単独state/DOM tests
+- [x] T6: 表示設定dialogとknown IDの完了観測を実装する
+  対象: research A7、new components/DisplaySettings.vue・DisplayOperationStatus.vue、T4 DisplaySurfaceの共有結果表示接点（D8）、AppのmanagementOpen/focus世代、T3 display-operations.ts、既存RegistrationEditor.vueを現在UI規範の参照、単独state/DOM tests
   依存: T3, T5
   AC: AC3, AC4, AC5, AC6, AC7, AC-I2, AC-I3, AC-I4, AC-I5
   検証: header入口/厳密read/checkbox→current版確認→一確定、取消/Escape/通信対象変更で未確定を破棄。native dialog Tab内閉じ/初期focus/生存opener復帰/PTYへ入力漏れ無し。accepted結果は閉じても保持し累計30回×2秒readだけ、後は手動read、uncertain/effect/cleanupを正確表示しmutation自動再送なし。

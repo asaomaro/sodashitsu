@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:2591885) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:180:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary
+  1) tests/display-ui.spec.ts:180:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+        "keys": 1,
+        "paste": 1,
+    -   "wheel": 1,
+    +   "wheel": 2,
+      }
+
+      183 |  for(let i=0;i<12;i++){await page.keyboard.press(i%3===0?'Shift+Tab':'Tab');expect(await dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);}
+      184 |  // Controlled DOM notifications exercise this component boundary, not OS clipboard or actual PTY input.
+    > 185 |  await dialog.dispatchEvent('paste',{bubbles:true});await dialog.dispatchEvent('wheel',{bubbles:true});expect(await tape(page,'boundary')).toEqual(before);
+          |                                                                                                                                            ^
+      186 | });
+      187 | test('completed display actions remain observable after their face disappears without claiming handler completion',async({page,soda})=>{
+      188 |  await prepare(page,soda);await call(page,'add');await page.frameLocator('iframe').getByRole('button',{name:'保存'}).click();await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);const id=(await tape(page,'mutations'))[0].id;
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:185:140
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-settings-trap-r-b785e-ents-at-the-dialog-boundary/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-settings-trap-r-b785e-ents-at-the-dialog-boundary/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:180:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary 

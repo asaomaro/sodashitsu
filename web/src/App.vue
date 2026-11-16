@@ -10,14 +10,15 @@ import { ResizeScheduler } from './resize';
 import WorkspaceTabs from './components/WorkspaceTabs.vue';
 import ExtensionManager from './components/ExtensionManager.vue';
 import RegistrationEditor from './components/RegistrationEditor.vue';
+import DisplaySettings from './components/DisplaySettings.vue';
 import { DisplayFocus,displayFocusKey } from './display-focus';
 import { exactJSONSupported } from './display-frame/protocol';
 import { DisplayClient, type DisplayView } from './display-client';
 import type { DisplayOperationView } from './display-operations';
 const displayProblem=ref<string|null>(null);
 const displayRows=shallowRef<readonly DisplayView[]>([]),displayOperations=shallowRef<readonly DisplayOperationView[]>([]);
-const extensionOpen=ref(false),registrationOpen=ref(false);
-const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value);
+const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
+const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value);
 type Modal='create'|'delete'|'stop'|'add_tab'|'split_right'|'split_down'|'rename_tab'|'rename_pane'|'close_tab'|'close_pane';
 interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean}
 const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false);
@@ -105,7 +106,7 @@ watch(items,values=>{
  void choose(next,true,false).then(()=>{if(!next)focusUI();});
 });
 watch(phase,value=>{
- if(value==='auth_required'){extensionOpen.value=false;registrationOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
+ if(value==='auth_required'){extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
  if(value==='reconnecting'&&selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
  if(value==='ready'&&reconnectFocus){const intent=reconnectFocus;reconnectFocus=null;if(selected.value===intent.pane&&focusRevision===intent.revision)void choose(intent.pane,true,false);}
 });
@@ -199,7 +200,7 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
 <template>
   <LoginView v-if="phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
@@ -225,6 +226,7 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
       </main>
     </div>
     <ExtensionManager :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
+    <DisplaySettings :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" @close="displaySettingsOpen=false" />
     <RegistrationEditor :client="client" :phase="phase" :open="registrationOpen" :workspaces="workspaces" @close="registrationOpen=false" />
     <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="dialogClosed">
       <form @submit.prevent="confirm">

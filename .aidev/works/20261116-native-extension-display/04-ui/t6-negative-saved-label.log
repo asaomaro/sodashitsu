@@ -1,0 +1,32 @@
+
+Running 1 test using 1 worker
+
+(node:2593019) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:207:45 › settings rejected effects do not label recorded preferences as saved
+  1) tests/display-ui.spec.ts:207:45 › settings rejected effects do not label recorded preferences as saved 
+
+    Error: expect(received).not.toContain(expected) // indexOf
+
+    Expected substring: not "保存したスクリプト表示"
+    Received string:        "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 拒否操作ID: 1c393814-4741-40bf-9b46-2c62553122f5処理の反映: 反映なし保存したスクリプト表示: 禁止 · 変更なし処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 0 / 30回結果を確認"
+
+      207 | for(const outcome of ['rejected','unknown'])test(`settings ${outcome} effects do not label recorded preferences as saved`,async({page,soda})=>{
+      208 |  await prepare(page,soda);await call(page,'outcome',outcome);await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText(outcome==='rejected'?'処理の反映: 反映なし':'処理の反映: 反映されたか不明');
+    > 209 |  expect(await dialog.textContent()).not.toContain('保存したスクリプト表示');await expect(dialog).toContainText('結果に記録されたスクリプト表示');expect(await tape(page,'mutations')).toHaveLength(1);
+          |                                         ^
+      210 | });
+      211 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:209:41
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-settings-reject-ab04c-corded-preferences-as-saved/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-settings-reject-ab04c-corded-preferences-as-saved/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:207:45 › settings rejected effects do not label recorded preferences as saved 

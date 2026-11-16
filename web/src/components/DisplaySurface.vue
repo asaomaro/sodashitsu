@@ -4,6 +4,7 @@ import type { DisplayClient, DisplayView } from '../display-client';
 import type { DisplayOperationView } from '../display-operations';
 import { sameDisplay } from '../displays';
 import DisplayFrame from './DisplayFrame.vue';
+import DisplayOperationStatus from './DisplayOperationStatus.vue';
 const props=defineProps<{entry:DisplayView;manager:DisplayClient;operations:readonly DisplayOperationView[];blocked:boolean}>();
 const head=ref<HTMLButtonElement>(),problem=ref(false);
 const contentId=computed(()=>`display-${props.entry.metadata.id}-content`);
@@ -25,6 +26,6 @@ function escape(){if(!props.blocked&&head.value?.isConnected)head.value.focus();
    </template>
   </div>
   <p v-if="problem" class="display-error" role="alert">操作を受け付けられませんでした。</p>
-  <div v-for="op in operations" :key="op.id" class="display-operation" role="status"><span>操作 {{op.id.slice(0,8)}} · {{op.sending?'送信中':op.error||op.record?.status==='uncertain'?'結果未確認':op.record?.status==='succeeded'?(op.record.effect==='enqueued'?'受け付け済み':'完了'):op.record?.status==='rejected'?'拒否':'確認中'}}</span><button v-if="!op.automatic&&!op.sending" class="quiet" :disabled="blocked||op.reading" @click="manager.operations.read(op.id)">結果を確認</button></div>
+  <DisplayOperationStatus v-for="op in operations" :key="op.id" :operation="op" :owner="manager.operations" :disabled="blocked" />
  </section>
 </template>

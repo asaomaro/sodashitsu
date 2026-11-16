@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2588101) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:153:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening
+  1) tests/display-ui.spec.ts:153:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '表示設定', exact: true })
+    Expected substring: "処理の反映: 反映済み"
+    Received string:    "表示設定閉じるスクリプト表示を許可する許可された拡張機能のスクリプトだけが対象です。拡張機能ごとの許可も必要です。確認へ進む現在の設定を読み直す表示操作の結果表示設定 · 送信中操作ID: 31c6e132-e9bd-41bf-8374-2c3cdf4d63a1自動照会 0 / 30回結果を確認"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true })
+        20 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+           - unexpected value "表示設定閉じるスクリプト表示を許可する許可された拡張機能のスクリプトだけが対象です。拡張機能ごとの許可も必要です。確認へ進む現在の設定を読み直す表示操作の結果表示設定 · 送信中操作ID: 31c6e132-e9bd-41bf-8374-2c3cdf4d63a1自動照会 0 / 30回結果を確認"
+
+
+      155 |  await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);const operation=(await tape(page,'mutations'))[0];await expect(dialog.locator('[data-display-operation]')).toHaveText(operation.id);
+      156 |  await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'releaseSend');await openSettings(page);
+    > 157 |  await expect(dialog.getByRole('checkbox')).toBeChecked();await expect(dialog.locator('[data-display-operation]')).toHaveText(operation.id);await expect(dialog).toContainText('処理の反映: 反映済み');expect(await tape(page,'mutations')).toHaveLength(1);
+          |                                                                                                                                                                  ^
+      158 | });
+      159 | test('a lost settings response is observed by its known ID without resending the mutation',async({page,soda})=>{
+      160 |  await prepare(page,soda);await call(page,'outcome','lost');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:157:162
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-accepted-settin-f1c1c-e-never-resent-on-reopening/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-accepted-settin-f1c1c-e-never-resent-on-reopening/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:153:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening 

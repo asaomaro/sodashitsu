@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:2665756) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings
+  1) tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 681
+    Received:    740.96875
+
+      217 |   await page.setViewportSize({width,height:820});
+      218 |   for(const name of ['再接続','拡張機能','拡張の登録','表示設定','ログアウト']){
+    > 219 |    const button=page.getByRole('button',{name,exact:true});const rect=await button.boundingBox();expect(rect).not.toBeNull();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.x+rect!.width).toBeLessThanOrEqual(width);await expect(button).toBeInViewport();
+          |                                                                                                                                                                                                    ^
+      220 |   }
+      221 |  }
+      222 |  await page.getByRole('button',{name:'表示設定',exact:true}).click();await expect(page.getByRole('dialog',{name:'表示設定',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'表示設定',exact:true}).getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('button',{name:'表示設定',exact:true})).toBeFocused();
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:219:196
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-served-header-a-570f4-ter-adding-display-settings/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-served-header-a-570f4-ter-adding-display-settings/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings 

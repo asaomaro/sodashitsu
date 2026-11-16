@@ -1,0 +1,16 @@
+[
+  {
+    "protection": "ask-focus",
+    "sha256": "b2bfc07fb6306b40925115f4f39dbf52950139cbe3888a53f6f358528add6559",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite compile"
+  },
+  {
+    "protection": "submit-focus",
+    "sha256": "b2bfc07fb6306b40925115f4f39dbf52950139cbe3888a53f6f358528add6559",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite compile"
+  }
+]

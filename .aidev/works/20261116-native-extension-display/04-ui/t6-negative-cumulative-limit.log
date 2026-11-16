@@ -1,0 +1,34 @@
+
+Running 1 test using 1 worker
+
+(node:2592701) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:192:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads
+  1) tests/display-ui.spec.ts:192:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads 
+
+    Error: expect(received).toHaveLength(expected)
+
+    Expected length: 30
+    Received length: 31
+    Received array:  ["3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", "3615f92d-3e9c-47db-8fc4-62444415f233", …]
+
+      193 |  await page.clock.install();await prepare(page,soda);await call(page,'outcome','lost');await call(page,'pendingResults');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText('結果未確認');
+      194 |  await page.clock.runFor(30000);await expect.poll(()=>tape(page,'operationReads')).toHaveLength(15);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await openSettings(page);
+    > 195 |  await page.clock.runFor(30000);await expect.poll(()=>tape(page,'operationReads')).toHaveLength(30);await expect(dialog).toContainText('自動照会 30 / 30回');await page.clock.runFor(10000);expect(await tape(page,'operationReads')).toHaveLength(30);
+          |                                                                                                                                                                                                                                  ^
+      196 |  await dialog.getByRole('button',{name:'結果を確認',exact:true}).click();await expect.poll(()=>tape(page,'operationReads')).toHaveLength(31);expect(await tape(page,'mutations')).toHaveLength(1);
+      197 | });
+      198 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:195:226
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-settings-automa-72f10-n-permits-only-manual-reads/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-settings-automa-72f10-n-permits-only-manual-reads/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:192:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads 

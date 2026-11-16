@@ -1,0 +1,11 @@
+
+Running 3 tests using 1 worker
+
+(node:2667964) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+[2/3] tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings
+[3/3] tests/display-ui.spec.ts:225:1 › an actual generation change before confirmation returns focus to the live dialog heading
+  3 passed (3.0s)

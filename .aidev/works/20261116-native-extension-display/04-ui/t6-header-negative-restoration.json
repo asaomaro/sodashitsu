@@ -1,0 +1,8 @@
+{
+  "protection": "header actions at intermediate widths",
+  "source_sha256": "23d367b2157915018d467d0cc968c28c3b18208c0083dabb508d8c26d49e4477",
+  "source_restored": true,
+  "all_dist_restored": true,
+  "expected_named_failed": true,
+  "compile": "actual main Vue assets and actual release native binary in both states"
+}

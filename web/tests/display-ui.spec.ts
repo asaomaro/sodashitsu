@@ -1,4 +1,4 @@
-import {test,type Harness} from './harness';
+import {test,login,type Harness} from './harness';
 import {expect,type Page} from '@playwright/test';
 import {build} from 'vite';
 import vue from '@vitejs/plugin-vue';
@@ -139,4 +139,89 @@ test('a child window focus attempt returns to the live static frame that previou
  const child=page.frames().find(frame=>frame.url().includes('/display/script.html'))!;
  // Real child Window.focus, with the fixture's inert barrier deliberately removed.
  await child.evaluate(()=>window.focus());await expect(first).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+});
+
+async function openSettings(page:Page){await page.getByRole('button',{name:'表示設定',exact:true}).click();await expect(page.getByRole('dialog',{name:'表示設定',exact:true})).toBeVisible();}
+async function confirmSetting(page:Page){const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await dialog.getByRole('checkbox',{name:'スクリプト表示を許可する'}).check();await dialog.getByRole('button',{name:'確認へ進む'}).click();return dialog;}
+test('display settings require confirmation, support keyboard cancellation, and return to the live opener',async({page,soda})=>{
+ await prepare(page,soda);await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});
+ await expect(dialog.getByRole('checkbox')).not.toBeChecked();await expect(dialog.getByRole('button',{name:'確認へ進む'})).toBeDisabled();
+ await confirmSetting(page);await expect(dialog.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();
+ await dialog.getByRole('button',{name:'取り消し',exact:true}).click();await expect(dialog.getByRole('button',{name:'確認へ進む'})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();await expect(page.getByRole('button',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+});
+test('accepted settings keep the same operation ID when closed before the response and are never resent on reopening',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'holdSend');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+ await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);const operation=(await tape(page,'mutations'))[0];await expect(dialog.locator('[data-display-operation]')).toHaveText(operation.id);
+ await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'releaseSend');await openSettings(page);
+ await expect(dialog.getByRole('checkbox')).toBeChecked();await expect(dialog.locator('[data-display-operation]')).toHaveText(operation.id);await expect(dialog).toContainText('処理の反映: 反映済み');expect(await tape(page,'mutations')).toHaveLength(1);
+});
+test('a lost settings response is observed by its known ID without resending the mutation',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'outcome','lost');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+ await expect(dialog).toContainText('結果未確認');const id=(await tape(page,'mutations'))[0].id;await dialog.getByRole('button',{name:'結果を確認',exact:true}).click();
+ await expect(dialog).toContainText('処理の反映: 反映済み');expect(await tape(page,'operationReads')).toEqual([id]);expect(await tape(page,'mutations')).toHaveLength(1);
+});
+test('actual saved preference and incomplete cleanup remain visible together for an uncertain settings result',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'outcome','uncertain');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+ await expect(dialog).toContainText('結果に未確認の部分があります');await expect(dialog).toContainText('処理の反映: 反映済み');await expect(dialog).toContainText('保存したスクリプト表示: 許可');await expect(dialog).toContainText('処理後の回収を確認できませんでした。');
+ expect(await tape(page,'mutations')).toHaveLength(1);expect(await tape(page,'operationReads')).toEqual([]);
+});
+test('late settings reads cannot overwrite a newer dialog lifetime',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'holdRead');await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(dialog).toContainText('現在の設定を取得中…');
+ await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'preferences',true);await openSettings(page);await expect(dialog.getByRole('checkbox')).toBeChecked();
+ await call(page,'releaseRead');await expect(dialog.getByRole('checkbox')).toBeChecked();expect((await tape(page,'preferenceReads'))[0].cancelled).toBe(true);expect(await tape(page,'mutations')).toEqual([]);
+});
+test('a connection change invalidates unsubmitted settings confirmation and requires a fresh current read',async({page,soda})=>{
+ await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await call(page,'phase','reconnecting');await expect(dialog.getByRole('button',{name:'確認した設定を保存'})).toHaveCount(0);await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+ await call(page,'phase','ready');await expect(dialog.getByRole('checkbox')).toHaveCount(0);await dialog.getByRole('heading',{name:'表示設定',exact:true}).focus();await page.keyboard.press('Enter');expect(await tape(page,'mutations')).toEqual([]);
+ await dialog.getByRole('button',{name:'現在の設定を読み直す'}).click();await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);
+ const reads=await tape(page,'preferenceReads');expect((await tape(page,'mutations'))[0].intent.version).toBe(reads.at(-1).version);
+});
+test('settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary',async({page,soda})=>{
+ await prepare(page,soda);const opener=page.getByRole('button',{name:'表示設定',exact:true});await opener.focus();await page.keyboard.press('x');await opener.dispatchEvent('paste',{bubbles:true});await opener.dispatchEvent('wheel',{bubbles:true});const before=await tape(page,'boundary');expect(before).toEqual({keys:1,paste:1,wheel:1});
+ await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(dialog.getByRole('checkbox')).toBeVisible();
+ for(let i=0;i<12;i++){await page.keyboard.press(i%3===0?'Shift+Tab':'Tab');expect(await dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);}
+ // Controlled DOM notifications exercise this component boundary, not OS clipboard or actual PTY input.
+ await dialog.dispatchEvent('paste',{bubbles:true});await dialog.dispatchEvent('wheel',{bubbles:true});expect(await tape(page,'boundary')).toEqual(before);
+});
+test('completed display actions remain observable after their face disappears without claiming handler completion',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'add');await page.frameLocator('iframe').getByRole('button',{name:'保存'}).click();await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);const id=(await tape(page,'mutations'))[0].id;
+ await call(page,'remove');await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(dialog.locator('[data-display-operation]')).toHaveText(id);await expect(dialog).toContainText('受け付け済み（実行完了は未確認）');
+ await dialog.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(dialog).toContainText('結果不明や見つからない応答は、未実行の証明ではありません。');expect(await tape(page,'mutations')).toHaveLength(1);await expect(dialog).toContainText('受け付け済み（実行完了は未確認）');
+});
+test('settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads',async({page,soda})=>{
+ await page.clock.install();await prepare(page,soda);await call(page,'outcome','lost');await call(page,'pendingResults');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText('結果未確認');
+ await page.clock.runFor(30000);await expect.poll(()=>tape(page,'operationReads')).toHaveLength(15);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await openSettings(page);
+ await page.clock.runFor(30000);await expect.poll(()=>tape(page,'operationReads')).toHaveLength(30);await expect(dialog).toContainText('自動照会 30 / 30回');await page.clock.runFor(10000);expect(await tape(page,'operationReads')).toHaveLength(30);
+ await dialog.getByRole('button',{name:'結果を確認',exact:true}).click();await expect.poll(()=>tape(page,'operationReads')).toHaveLength(31);expect(await tape(page,'mutations')).toHaveLength(1);
+});
+
+test('disabling script settings confirms closure and submits the explicitly chosen false value',async({page,soda})=>{
+ await prepare(page,soda);await call(page,'preferences',true);await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await dialog.getByRole('checkbox').uncheck();await dialog.getByRole('button',{name:'確認へ進む'}).click();await expect(dialog).toContainText('開いているスクリプト表示を閉じます。');
+ await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText('保存したスクリプト表示: 禁止');expect((await tape(page,'mutations'))[0].intent.script_html_enabled).toBe(false);
+});
+test('a changed actual generation rejects an old settings confirmation before accepting an intent',async({page,soda})=>{
+ await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog.getByRole('button',{name:'確認した設定を保存'})).toHaveCount(0);await expect(dialog).toContainText('接続または確認内容が変わりました。');await expect(dialog.getByRole('heading',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+});
+
+for(const outcome of ['rejected','unknown'])test(`settings ${outcome} effects do not label recorded preferences as saved`,async({page,soda})=>{
+ await prepare(page,soda);await call(page,'outcome',outcome);await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText(outcome==='rejected'?'処理の反映: 反映なし':'処理の反映: 反映されたか不明');
+ expect(await dialog.textContent()).not.toContain('保存したスクリプト表示');await expect(dialog).toContainText('結果に記録されたスクリプト表示');expect(await tape(page,'mutations')).toHaveLength(1);
+});
+
+// Actual served App/header layout with an isolated authenticated connection;
+// this is not the native SDK/renderer end-to-end acceptance reserved for the parent.
+test('served header actions remain reachable at intermediate widths after adding display settings',async({page,soda})=>{
+ await login(page,soda);
+ for(const width of [681,700,720,390]){
+  await page.setViewportSize({width,height:820});
+  for(const name of ['再接続','拡張機能','拡張の登録','表示設定','ログアウト']){
+   const button=page.getByRole('button',{name,exact:true});const rect=await button.boundingBox();expect(rect).not.toBeNull();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.x+rect!.width).toBeLessThanOrEqual(width);await expect(button).toBeInViewport();
+  }
+ }
+ await page.getByRole('button',{name:'表示設定',exact:true}).click();await expect(page.getByRole('dialog',{name:'表示設定',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'表示設定',exact:true}).getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('button',{name:'表示設定',exact:true})).toBeFocused();
+});
+
+test('an actual generation change before confirmation returns focus to the live dialog heading',async({page,soda})=>{
+ await prepare(page,soda);await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await dialog.getByRole('checkbox').check();await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認へ進む'}).click();await expect(dialog).toContainText('接続が変わりました。');await expect(dialog.getByRole('heading',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
 });

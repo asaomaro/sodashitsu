@@ -54,3 +54,15 @@
 - 能力: current focus/engage consumerが揃ったのでAppはstandard reviver source対応時だけscript_html能力を広告する。serverの拡張allowと現在preferences既定falseの二条件は維持し、client能力だけではscriptを許可しない。
 - 検証: policy3新unit＋旧manager14/static7=24、現在Vue部品11＋関連旧static frame3=14browser/typecheck/build/native release成功。10個のpolicy/gesture/actual DOM/Escape/viewport/hidden/fallback保護は個別source変異→actual transform/fixture compile→指定FAILED/exact SHA復元。静的child入力位置復帰の1保護はfixed pageとrelease native binaryを実際に両状態でrebuild→指定FAILED→全dist/source exact復元/rebuild。合計11成功負対照。blockedの単独disengage判定を外した試行は他のinert/actual DOM防御により通ったため、rawをt5-redundant-blocked-guard.logへ保存し成功負対照に数えない。復元後14browser/typecheck再成功。
 - 境界: 全て部品契約/現在public frameを使用し、actual SDK/API認可/served App全結合やOS最小化を受入済みにしない。hidden信号はfixture制御、inertを意図的に外した実DOMguard試験はその前提を明記。正式親統合とT6設定は未完了。
+
+## D8: 表示設定と全known IDの結果をnative dialog/共有statusへ接続する
+- 背景: settingsは現在版/値の確認後だけ一度送信する。表示面が消えた後もaccepted IDと結果の観測を失わず、設定の保存と実際のeffect/回収失敗/不明を混同できない。
+- 決定: App header「表示設定」/managementOpenへnative dialogを結線し、現在preferencesのstrict read→checkbox→確認→確定だけを許す。取り消し/Escape/close/phase変更で未確定内容を捨て、read generation/actual client epochで遅い応答を拒否する。submit時にも現在epoch/版/確認値を照合。結果が届くまで待ってから送信を繰り返す方式にはしない。
+- 所有: accepted intentは既存App lifetime DisplayOperationsに任せ、dialog closeでdispose/再送/照会回数resetをしない。全最大32件のface/settings結果をdialogから観測でき、面が消えてもknown ID/actual resultを保持する。累計30回×2秒後はmanual readonly resultだけ。manual read失敗もcatchしてUIへ表示する。
+- 表示: DisplayOperationStatusを共有し、status/effect/記録されたpreferences/変更有無/cleanup/error/known ID/自動照会回数を落とさない。action enqueuedは実行完了と呼ばない。resultにpreferencesがあるだけで保存成功とせず、effect appliedの時だけ「保存した」、none/unknownなら「結果に記録された」とする。新nativeプロファイルのrejected/unknownを使い、修正前2named FAILEDと条件巻戻しnegativeを保存した。
+- 入力: heading初期focus、Tab/Shift+Tabの内部循環、取り消し後の確認入口/close時の生存opener復帰。key/paste/wheelの通知をdialog境界で止め、AppのmanagementOpenでPTY/display入力を止める。source/confirmが消えた時だけlive headingへ戻し、遅いIOで現在のfocusを奪わない。
+- 追加接点: T4 Surfaceの既存inline結果表示を共有statusへ接続し、late readonly readの例外も固定UIへ扱う。当初T6アンカーより広いSurface接点を扱ったためunplanned_lookups1を追加（子累計3）。新source/SDK/wire/認可は増やさない。
+- 検証: 新13＋旧UI11=24 browser、current Vue typecheck/build成功。14保護（確認/epoch/read lifetime/accepted owner/no replay/actual effect/cleanup/enqueued/key/paste/wheel/readonly result/cumulative30/保存label）を個別変異→実Vue/TS/CSS compile→指定FAILED→exact SHA復元し、復元後24成功。単独fixtureの初期errorにnative journalに無いoutcome_unknownを置いた1試行はstrict codecで拒否されたためrawを保存し、fixtureを現在persistence_failedへ訂正した。製品parserのalias/fallbackは作っていない。
+- 境界: controlled contract transport/native public frameを使う。controlled paste/wheel通知の境界試験はactual OS clipboard/PTY漏れの証明ではなく、actual current connection grant/SDK/served App結合と既存全browserは親へ残す。実OS/正式資源/残native全体を完了扱いしない。
+
+- D8追記（T6 R1後）: 独立点検でepoch不一致後のfocusと中間幅header clippingの2shouldを受けた。submit/ask前の確認破棄時だけlive headingへ戻す世代付き処理を加え、headerを常時wrapへ最小修正。元の24にserved headerとask前epochの2回帰を加え26 browser成功。served headerは隔離serverのactual App/login/現在settings read/開閉だけを確認し、SDK/作者renderer全結合を代弁しない。変更前3named FAILED、各保護巻戻し3追加negativeを記録し合計17成功負対照。headerはVue/main assetsとrelease nativeをmutant/restore両方でrebuildし、全dist/source exact復元後、追加3browser成功。既存14のmanifestはR1前の各source、追加3はR1修正後の各sourceのSHAとして区別する。

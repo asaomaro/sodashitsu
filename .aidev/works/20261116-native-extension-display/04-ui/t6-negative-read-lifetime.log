@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2587555) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:169:1 › late settings reads cannot overwrite a newer dialog lifetime
+  1) tests/display-ui.spec.ts:169:1 › late settings reads cannot overwrite a newer dialog lifetime ─
+
+    Error: expect(locator).toBeChecked() failed
+
+    Locator:  getByRole('dialog', { name: '表示設定', exact: true }).getByRole('checkbox')
+    Expected: checked
+    Received: unchecked
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeChecked" getByRole('dialog', { name: '表示設定', exact: true }).getByRole('checkbox') with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true }).getByRole('checkbox')
+        20 × locator resolved to <input type="checkbox"/>
+           - unexpected value "unchecked"
+
+
+      170 |  await prepare(page,soda);await call(page,'holdRead');await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(dialog).toContainText('現在の設定を取得中…');
+      171 |  await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await call(page,'preferences',true);await openSettings(page);await expect(dialog.getByRole('checkbox')).toBeChecked();
+    > 172 |  await call(page,'releaseRead');await expect(dialog.getByRole('checkbox')).toBeChecked();expect((await tape(page,'preferenceReads'))[0].cancelled).toBe(true);expect(await tape(page,'mutations')).toEqual([]);
+          |                                                                            ^
+      173 | });
+      174 | test('a connection change invalidates unsubmitted settings confirmation and requires a fresh current read',async({page,soda})=>{
+      175 |  await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await call(page,'phase','reconnecting');await expect(dialog.getByRole('button',{name:'確認した設定を保存'})).toHaveCount(0);await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:172:76
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-late-settings-r-9f216-ite-a-newer-dialog-lifetime/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-late-settings-r-9f216-ite-a-newer-dialog-lifetime/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:169:1 › late settings reads cannot overwrite a newer dialog lifetime ──

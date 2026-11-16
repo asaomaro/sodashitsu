@@ -1,0 +1,45 @@
+
+Running 1 test using 1 worker
+
+(node:2579028) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:146:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener
+  1) tests/display-ui.spec.ts:146:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 10
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "id": "e162205f-c557-4e28-a085-d18939980f0d",
+    +     "intent": Object {
+    +       "kind": "settings",
+    +       "script_html_enabled": true,
+    +       "version": "3bfd7261-2cf8-49a4-8c54-10e151ed9f15",
+    +     },
+    +   },
+    + ]
+
+      149 |  await confirmSetting(page);await expect(dialog.getByRole('button',{name:'取り消し',exact:true})).toBeFocused();
+      150 |  await dialog.getByRole('button',{name:'取り消し',exact:true}).click();await expect(dialog.getByRole('button',{name:'確認へ進む'})).toBeFocused();
+    > 151 |  await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();await expect(page.getByRole('button',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+          |                                                                                                                                                                                                ^
+      152 | });
+      153 | test('accepted settings keep the same operation ID when closed before the response and are never resent on reopening',async({page,soda})=>{
+      154 |  await prepare(page,soda);await call(page,'holdSend');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:151:192
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-display-setting-0e26f-d-return-to-the-live-opener/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-display-setting-0e26f-d-return-to-the-live-opener/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:146:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener 

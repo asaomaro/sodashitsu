@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:2592178) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:187:1 › completed display actions remain observable after their face disappears without claiming handler completion
+  1) tests/display-ui.spec.ts:187:1 › completed display actions remain observable after their face disappears without claiming handler completion 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '表示設定', exact: true })
+    Expected substring: "結果不明や見つからない応答は、未実行の証明ではありません。"
+    Received string:    "表示設定閉じるスクリプト表示を許可する許可された拡張機能のスクリプトだけが対象です。拡張機能ごとの許可も必要です。確認へ進む現在の設定を読み直す表示操作の結果表示からの操作 · 完了操作ID: f639d27f-4b26-47ea-a163-b82d9b1f52acペイン 11111111 · 表示 a2ad4a04処理の反映: 受け付け済み（実行完了は未確認）自動照会 0 / 30回結果を確認表示を閉じる · 完了操作ID: f6c50f74-eaba-47fe-9a87-4e1e7c645addペイン 11111111 · 表示 a2ad4a04処理の反映: 反映済み自動照会 0 / 30回結果を確認"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true })
+        20 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+           - unexpected value "表示設定閉じるスクリプト表示を許可する許可された拡張機能のスクリプトだけが対象です。拡張機能ごとの許可も必要です。確認へ進む現在の設定を読み直す表示操作の結果表示からの操作 · 完了操作ID: f639d27f-4b26-47ea-a163-b82d9b1f52acペイン 11111111 · 表示 a2ad4a04処理の反映: 受け付け済み（実行完了は未確認）自動照会 0 / 30回結果を確認表示を閉じる · 完了操作ID: f6c50f74-eaba-47fe-9a87-4e1e7c645addペイン 11111111 · 表示 a2ad4a04処理の反映: 反映済み自動照会 0 / 30回結果を確認"
+
+
+      188 |  await prepare(page,soda);await call(page,'add');await page.frameLocator('iframe').getByRole('button',{name:'保存'}).click();await expect.poll(()=>tape(page,'mutations')).toHaveLength(1);const id=(await tape(page,'mutations'))[0].id;
+      189 |  await call(page,'remove');await openSettings(page);const dialog=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(dialog.locator('[data-display-operation]')).toHaveText(id);await expect(dialog).toContainText('受け付け済み（実行完了は未確認）');
+    > 190 |  await dialog.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(dialog).toContainText('結果不明や見つからない応答は、未実行の証明ではありません。');expect(await tape(page,'mutations')).toHaveLength(1);await expect(dialog).toContainText('受け付け済み（実行完了は未確認）');
+          |                                                                                          ^
+      191 | });
+      192 | test('settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads',async({page,soda})=>{
+      193 |  await page.clock.install();await prepare(page,soda);await call(page,'outcome','lost');await call(page,'pendingResults');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog).toContainText('結果未確認');
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:190:90
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-completed-displ-7da10-claiming-handler-completion/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-completed-displ-7da10-claiming-handler-completion/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:187:1 › completed display actions remain observable after their face disappears without claiming handler completion 

@@ -1,0 +1,61 @@
+
+Running 9 tests using 1 worker
+
+(node:2555810) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/9] tests/display-ui.spec.ts:146:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener
+[2/9] tests/display-ui.spec.ts:153:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening
+[3/9] tests/display-ui.spec.ts:159:1 › a lost settings response is observed by its known ID without resending the mutation
+[4/9] tests/display-ui.spec.ts:164:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result
+  1) tests/display-ui.spec.ts:164:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '表示設定', exact: true })
+    Expected substring: "結果に未確認の部分があります"
+    Received string:    "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 結果未確認操作ID: b2c71ec5-dc29-4a8c-ac20-03fba4349c5e処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 3 / 30回結果を確認"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true })
+        8 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+          - unexpected value "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 結果未確認操作ID: b2c71ec5-dc29-4a8c-ac20-03fba4349c5e処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 0 / 30回結果を確認"
+        4 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+          - unexpected value "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 結果未確認操作ID: b2c71ec5-dc29-4a8c-ac20-03fba4349c5e処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 1 / 30回結果を確認"
+        4 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+          - unexpected value "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 結果未確認操作ID: b2c71ec5-dc29-4a8c-ac20-03fba4349c5e処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 2 / 30回結果を確認"
+        4 × locator resolved to <dialog open="" class="display-settings" aria-labelledby="display-settings-title">…</dialog>
+          - unexpected value "表示設定閉じる保存を要求しました。下の操作IDで結果を確認できます。変更は自動再送しません。現在の設定を読み直す表示操作の結果表示設定 · 結果未確認操作ID: b2c71ec5-dc29-4a8c-ac20-03fba4349c5e処理または結果の確認でエラーが報告されました。結果不明や見つからない応答は、未実行の証明ではありません。自動照会 3 / 30回結果を確認"
+
+
+      164 | test('actual saved preference and incomplete cleanup remain visible together for an uncertain settings result',async({page,soda})=>{
+      165 |  await prepare(page,soda);await call(page,'outcome','uncertain');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
+    > 166 |  await expect(dialog).toContainText('結果に未確認の部分があります');await expect(dialog).toContainText('処理の反映: 反映済み');await expect(dialog).toContainText('保存したスクリプト表示: 許可');await expect(dialog).toContainText('処理後の回収を確認できませんでした。');
+          |                       ^
+      167 |  expect(await tape(page,'mutations')).toHaveLength(1);expect(await tape(page,'operationReads')).toEqual([]);
+      168 | });
+      169 | test('late settings reads cannot overwrite a newer dialog lifetime',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:166:23
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-actual-saved-pr-949b8-n-uncertain-settings-result/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-actual-saved-pr-949b8-n-uncertain-settings-result/error-context.md
+
+
+(node:2556812) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[5/9] tests/display-ui.spec.ts:169:1 › late settings reads cannot overwrite a newer dialog lifetime
+[6/9] tests/display-ui.spec.ts:174:1 › a connection change invalidates unsubmitted settings confirmation and requires a fresh current read
+[7/9] tests/display-ui.spec.ts:180:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary
+[8/9] tests/display-ui.spec.ts:187:1 › completed display actions remain observable after their face disappears without claiming handler completion
+[9/9] tests/display-ui.spec.ts:192:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads
+  1 failed
+    tests/display-ui.spec.ts:164:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result 
+  8 passed (17.7s)

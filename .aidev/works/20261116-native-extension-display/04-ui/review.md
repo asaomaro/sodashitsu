@@ -11,3 +11,8 @@
 - T4 R2: 修正差分のdelegated taskcheckはCHECK ok/FINDINGS0。static consumer 6browser/98既存unit/typecheck/current Vue build/native release build、10負対照とexact復元を記録。
 
 - T5 R1: delegated taskcheck CHECK ok/FINDINGS0。14 browser/24 unit/typecheck/build/release、11成功負対照/指定FAILED/exact復元、冗長なblocked単独guard試行は成功数へ含めず記録。static側focus追加探索1（子累計2）。
+
+- T6 R1 [should] actual epoch不一致で確認を破棄した時にfocusがdialog外BODYへ落ちる指摘。submitの破棄と同系統のask前破棄で、live headingへ世代付き復帰を加えた。変更前の両named FAILEDと各巻戻しnegative/exact SHA復元を保存。[conv:-]
+- T6 R1 [should] 表示設定header追加で幅681〜720pxのlogoutが切れる指摘。headerを常時wrap可能にし、actual served Appで681/700/720/390の全header操作の矩形/可視性と設定開閉を回帰確認。変更前FAILED、actual Vue/release nativeの両状態rebuild→巻戻しFAILED→全source/dist exact復元/native rebuildを保存。[conv:-]
+
+- T6 R2: 修正差分のdelegated taskcheck CHECK ok/FINDINGS0。新15＋旧UI11=26browser/typecheck/current Vue build/native release、17成功負対照/exact source・必要箇所の全dist復元とnative再build、R1修正の3browser再成功を記録。T6追加探索1（子累計3）。

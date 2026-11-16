@@ -1,0 +1,71 @@
+
+Running 2 tests using 1 worker
+
+(node:2655420) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+  1) tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '表示設定', exact: true }).getByRole('heading', { name: '表示設定', exact: true })
+        20 × locator resolved to <h2 tabindex="-1" id="display-settings-title">表示設定</h2>
+           - unexpected value "inactive"
+
+
+      202 | });
+      203 | test('a changed actual generation rejects an old settings confirmation before accepting an intent',async({page,soda})=>{
+    > 204 |  await prepare(page,soda);await openSettings(page);const dialog=await confirmSetting(page);await call(page,'advanceEpoch');await dialog.getByRole('button',{name:'確認した設定を保存'}).click();await expect(dialog.getByRole('button',{name:'確認した設定を保存'})).toHaveCount(0);await expect(dialog).toContainText('接続または確認内容が変わりました。');await expect(dialog.getByRole('heading',{name:'表示設定',exact:true})).toBeFocused();expect(await tape(page,'mutations')).toEqual([]);
+          |                                                                                                                                                                                                                                                                                                                                                                                              ^
+      205 | });
+      206 |
+      207 | for(const outcome of ['rejected','unknown'])test(`settings ${outcome} effects do not label recorded preferences as saved`,async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:204:382
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-a-changed-actua-32991--before-accepting-an-intent/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-a-changed-actua-32991--before-accepting-an-intent/error-context.md
+
+
+(node:2656071) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings
+  2) tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 681
+    Received:    740.96875
+
+      217 |   await page.setViewportSize({width,height:820});
+      218 |   for(const name of ['再接続','拡張機能','拡張の登録','表示設定','ログアウト']){
+    > 219 |    const button=page.getByRole('button',{name,exact:true});const rect=await button.boundingBox();expect(rect).not.toBeNull();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.x+rect!.width).toBeLessThanOrEqual(width);await expect(button).toBeInViewport();
+          |                                                                                                                                                                                                    ^
+      220 |   }
+      221 |  }
+      222 |  await page.getByRole('button',{name:'表示設定',exact:true}).click();await expect(page.getByRole('dialog',{name:'表示設定',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'表示設定',exact:true}).getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('button',{name:'表示設定',exact:true})).toBeFocused();
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:219:196
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-served-header-a-570f4-ter-adding-display-settings/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-served-header-a-570f4-ter-adding-display-settings/error-context.md
+
+
+  2 failed
+    tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent 
+    tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings 

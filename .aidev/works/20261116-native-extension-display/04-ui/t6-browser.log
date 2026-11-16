@@ -1,0 +1,34 @@
+
+Running 26 tests using 1 worker
+
+(node:2661226) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/26] tests/display-ui.spec.ts:22:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[2/26] tests/display-ui.spec.ts:36:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+[3/26] tests/display-ui.spec.ts:50:1 › static form Tab and Enter produce one current action and blocked frames accept no interaction
+[4/26] tests/display-ui.spec.ts:60:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable
+[5/26] tests/display-ui.spec.ts:71:1 › minimum-height pane keeps the terminal inside its actual available content height
+[6/26] tests/display-ui.spec.ts:77:1 › narrow terminal without display panels uses the full available pane height
+[7/26] tests/display-ui.spec.ts:83:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head
+[8/26] tests/display-ui.spec.ts:93:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown
+[9/26] tests/display-ui.spec.ts:108:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus
+[10/26] tests/display-ui.spec.ts:123:1 › offscreen script frames cannot engage and scrolling away ends the current engagement
+[11/26] tests/display-ui.spec.ts:130:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+[12/26] tests/display-ui.spec.ts:146:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener
+[13/26] tests/display-ui.spec.ts:153:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening
+[14/26] tests/display-ui.spec.ts:159:1 › a lost settings response is observed by its known ID without resending the mutation
+[15/26] tests/display-ui.spec.ts:164:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result
+[16/26] tests/display-ui.spec.ts:169:1 › late settings reads cannot overwrite a newer dialog lifetime
+[17/26] tests/display-ui.spec.ts:174:1 › a connection change invalidates unsubmitted settings confirmation and requires a fresh current read
+[18/26] tests/display-ui.spec.ts:180:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary
+[19/26] tests/display-ui.spec.ts:187:1 › completed display actions remain observable after their face disappears without claiming handler completion
+[20/26] tests/display-ui.spec.ts:192:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads
+[21/26] tests/display-ui.spec.ts:199:1 › disabling script settings confirms closure and submits the explicitly chosen false value
+[22/26] tests/display-ui.spec.ts:203:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+[23/26] tests/display-ui.spec.ts:207:45 › settings rejected effects do not label recorded preferences as saved
+[24/26] tests/display-ui.spec.ts:207:45 › settings unknown effects do not label recorded preferences as saved
+[25/26] tests/display-ui.spec.ts:214:1 › served header actions remain reachable at intermediate widths after adding display settings
+[26/26] tests/display-ui.spec.ts:225:1 › an actual generation change before confirmation returns focus to the live dialog heading
+  26 passed (13.6s)

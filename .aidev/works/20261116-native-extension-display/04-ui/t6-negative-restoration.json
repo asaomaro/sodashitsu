@@ -1,0 +1,114 @@
+[
+  {
+    "protection": "confirmation",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "generation",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "read-lifetime",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "accepted-owner",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "reopen-no-replay",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "actual-effect",
+    "file": "web/src/components/DisplayOperationStatus.vue",
+    "sha256": "060f6a10df842fd060d042fd5799870a70cb38f800e699323e543c061af8834b",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "cleanup",
+    "file": "web/src/components/DisplayOperationStatus.vue",
+    "sha256": "060f6a10df842fd060d042fd5799870a70cb38f800e699323e543c061af8834b",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "enqueued",
+    "file": "web/src/components/DisplayOperationStatus.vue",
+    "sha256": "060f6a10df842fd060d042fd5799870a70cb38f800e699323e543c061af8834b",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "keyboard-boundary",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "paste-boundary",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "wheel-boundary",
+    "file": "web/src/components/DisplaySettings.vue",
+    "sha256": "99edae73de232c8a8c6081de445fc1cd965904e1e0c93ec58e17233d7d9bede5",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "readonly-result",
+    "file": "web/src/components/DisplayOperationStatus.vue",
+    "sha256": "060f6a10df842fd060d042fd5799870a70cb38f800e699323e543c061af8834b",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "cumulative-limit",
+    "file": "web/src/display-operations.ts",
+    "sha256": "65207908493b50bb613bcfd7c1fc858c59b24d5b2891c3a0a9428e3de697d09f",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  },
+  {
+    "protection": "saved-label",
+    "file": "web/src/components/DisplayOperationStatus.vue",
+    "sha256": "060f6a10df842fd060d042fd5799870a70cb38f800e699323e543c061af8834b",
+    "restored": true,
+    "expected_named_failed": true,
+    "compile": "actual current Vue/TS/CSS fixture Vite build before browser observation; unchanged native public pages"
+  }
+]
