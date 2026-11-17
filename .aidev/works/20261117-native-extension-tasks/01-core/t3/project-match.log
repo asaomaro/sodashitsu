@@ -1,0 +1,22 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 1 test
+test wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation ... FAILED
+
+failures:
+
+---- wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation stdout ----
+
+thread 'wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation' (1534456) panicked at crates/domain/tests/task_operations.rs:178:9:
+assertion failed: doc.plan_task_pane(target, 1).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test task_operations`

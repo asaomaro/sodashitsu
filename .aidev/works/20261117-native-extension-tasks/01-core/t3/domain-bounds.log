@@ -1,0 +1,22 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 1 test
+test pane_limit_rejects_65th_task_and_keeps_existing_topology ... FAILED
+
+failures:
+
+---- pane_limit_rejects_65th_task_and_keeps_existing_topology stdout ----
+
+thread 'pane_limit_rejects_65th_task_and_keeps_existing_topology' (1535002) panicked at crates/domain/tests/task_operations.rs:222:5:
+assertion failed: matches!(doc.plan_task_pane(target, 1), Err(EditError::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pane_limit_rejects_65th_task_and_keeps_existing_topology
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test task_operations`

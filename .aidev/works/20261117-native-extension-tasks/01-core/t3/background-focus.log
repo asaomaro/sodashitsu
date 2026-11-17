@@ -1,0 +1,24 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 1 test
+test background_task_keeps_other_workspace_focus_and_target_tab_focus ... FAILED
+
+failures:
+
+---- background_task_keeps_other_workspace_focus_and_target_tab_focus stdout ----
+
+thread 'background_task_keeps_other_workspace_focus_and_target_tab_focus' (1534161) panicked at crates/domain/tests/task_operations.rs:73:5:
+assertion `left == right` failed
+  left: Some(Focus { workspace_id: ee08f059-1401-4f1b-9f95-0693e6be2f5e, tab_id: 131da362-7ed4-4f4b-8537-b7d3dff27e67, pane_id: 53db771d-9a32-4fa0-bebf-d1653bbae814 })
+ right: Some(Focus { workspace_id: cdb60f1d-ab26-4fe8-9490-9945ae6f875c, tab_id: 7886f959-8a14-4bf7-ba8b-a43d99e99238, pane_id: c08eed36-9cbe-4a02-8346-b8d957be6b19 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    background_task_keeps_other_workspace_focus_and_target_tab_focus
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test task_operations`

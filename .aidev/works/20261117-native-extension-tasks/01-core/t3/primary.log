@@ -1,0 +1,16 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 8 tests
+test app_anchor_can_get_a_terminal_sibling_without_changing_app_binding ... ok
+test background_task_keeps_other_workspace_focus_and_target_tab_focus ... ok
+test background_task_does_not_switch_active_tab_or_sibling_pane_focus ... ok
+test public_edit_does_not_accept_task_intent_or_internal_launch_parameters ... ok
+test wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation ... ok
+test task_pane_is_adjacent_new_uuid_and_original_document_unchanged ... ok
+test pane_limit_rejects_65th_task_and_keeps_existing_topology ... ok
+test layout_depth_limit_rejects_task_without_mutating_deep_valid_document ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

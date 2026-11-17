@@ -1,0 +1,26 @@
+[
+  {
+    "protection": "background-focus",
+    "test": "background_task_keeps_other_workspace_focus_and_target_tab_focus",
+    "exit": 101,
+    "restored_sha256": "51fb0fdf9243605e06b7b35364fd30e4d6ac95641ca571d21aa2c5c468a87a85"
+  },
+  {
+    "protection": "project-match",
+    "test": "wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation",
+    "exit": 101,
+    "restored_sha256": "51fb0fdf9243605e06b7b35364fd30e4d6ac95641ca571d21aa2c5c468a87a85"
+  },
+  {
+    "protection": "zoom",
+    "test": "background_task_does_not_switch_active_tab_or_sibling_pane_focus",
+    "exit": 101,
+    "restored_sha256": "51fb0fdf9243605e06b7b35364fd30e4d6ac95641ca571d21aa2c5c468a87a85"
+  },
+  {
+    "protection": "domain-bounds",
+    "test": "pane_limit_rejects_65th_task_and_keeps_existing_topology",
+    "exit": 101,
+    "restored_sha256": "51fb0fdf9243605e06b7b35364fd30e4d6ac95641ca571d21aa2c5c468a87a85"
+  }
+]

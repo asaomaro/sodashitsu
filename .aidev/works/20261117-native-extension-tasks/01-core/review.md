@@ -18,3 +18,9 @@ CHECK: ok
 FINDINGS: 0
 
 rootのpersist一次照合で、cleanupとTargetEffectを不適切に結合する新DTO制約を発見し、3行の拒否を削除した修正差分を再点検。failedのcleanup=true/effect=noneを正確に表せる。ready/commit/startの制約は維持。初回点検の報告を改変せず追加roundに記録した。
+
+### T3 R1: 独立context task_background_plan_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+対象: typed background TaskPane、pure domain plan、focus/active tab/zoom/layout/UUID/projectとpublic Edit境界。actual Authority/Hub接続は後続。

@@ -145,6 +145,9 @@ pub struct Change {
 #[path = "app_operations.rs"]
 mod apps;
 pub use apps::AppEdit;
+#[path = "task_operations.rs"]
+mod tasks;
+pub use tasks::TaskPane;
 
 type EditResult<T> = std::result::Result<T, EditError>;
 fn pane_at(s: &Snapshot, id: Uuid) -> EditResult<(usize, usize, usize)> {

@@ -1,0 +1,89 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-domain/75feafaa1a3f9f0b/out/sodashitsu_domain-75feafaa1a3f9f0b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/app_operations.rs (target/debug/build/sodashitsu-domain/378cc6d4ae6726cd/out/app_operations-378cc6d4ae6726cd)
+
+running 7 tests
+test closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids ... ok
+test distinct_view_instances_move_and_remove_without_changing_panes_or_identity ... ok
+test project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively ... ok
+test ordinary_wire_edits_cannot_bypass_app_admission ... ok
+test invalid_or_cross_tab_targets_and_invalid_keys_do_not_modify_the_document ... ok
+test app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal ... ok
+test pure_plan_enforces_limits_before_returning_effects ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/app_values.rs (target/debug/build/sodashitsu-domain/50b2048347bf4e32/out/app_values-50b2048347bf4e32)
+
+running 6 tests
+test binding_debug_does_not_disclose_author_key_or_view_name ... ok
+test instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor ... ok
+test current_content_project_and_all_placements_roundtrip_without_reassigning_ids ... ok
+test project_key_and_declaration_bounds_are_validated_without_granting_authority ... ok
+test total_panes_and_per_tab_and_total_views_have_distinct_budgets ... ok
+test app_wire_requires_every_current_field_and_rejects_unknown_or_old_pane_shape ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/operations.rs (target/debug/build/sodashitsu-domain/b069c841292db2bd/out/operations-b069c841292db2bd)
+
+running 7 tests
+test close_wire_requires_explicit_nullable_expectation_and_strict_ids ... ok
+test cascade_closes_exact_process_set_without_recreating_workspace ... ok
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... ok
+test wire_requires_exact_fields_and_canonical_identifiers ... ok
+test nested_close_preserves_sibling_identity_and_background_focus ... ok
+test focus_zoom_names_ratio_and_relative_order_are_current_intents ... ok
+test invalid_edits_never_change_source_or_bypass_domain_budgets ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (target/debug/build/sodashitsu-domain/8067750f383bf243/out/session-8067750f383bf243)
+
+running 10 tests
+test ids_are_globally_unique_and_non_nil ... ok
+test dangling_and_cross_scope_references_are_rejected ... ok
+test layout_requires_exact_pane_set_and_finite_ratio ... ok
+test multiple_workspaces_and_tabs_preserve_local_focus ... ok
+test malformed_json_and_nul_errors_do_not_expose_input ... ok
+test native_creation_uuid_and_roundtrip_preserve_state ... ok
+test nullable_current_fields_are_required_even_when_empty ... ok
+test layout_depth_boundary ... ok
+test required_fields_unknown_fields_and_types_are_rejected ... ok
+test byte_text_entity_and_json_depth_limits ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 8 tests
+test app_anchor_can_get_a_terminal_sibling_without_changing_app_binding ... ok
+test background_task_does_not_switch_active_tab_or_sibling_pane_focus ... ok
+test background_task_keeps_other_workspace_focus_and_target_tab_focus ... ok
+test public_edit_does_not_accept_task_intent_or_internal_launch_parameters ... ok
+test task_pane_is_adjacent_new_uuid_and_original_document_unchanged ... ok
+test layout_depth_limit_rejects_task_without_mutating_deep_valid_document ... FAILED
+test wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation ... ok
+test pane_limit_rejects_65th_task_and_keeps_existing_topology ... ok
+
+failures:
+
+---- layout_depth_limit_rejects_task_without_mutating_deep_valid_document stdout ----
+
+thread 'layout_depth_limit_rejects_task_without_mutating_deep_valid_document' (1535840) panicked at crates/domain/tests/task_operations.rs:251:14:
+called `Result::unwrap()` on an `Err` value: Limit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    layout_depth_limit_rejects_task_without_mutating_deep_valid_document
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test task_operations`

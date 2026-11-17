@@ -1,0 +1,24 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.64s
+     Running tests/task_operations.rs (target/debug/build/sodashitsu-domain/3d31aee7f7ab4b96/out/task_operations-3d31aee7f7ab4b96)
+
+running 1 test
+test background_task_does_not_switch_active_tab_or_sibling_pane_focus ... FAILED
+
+failures:
+
+---- background_task_does_not_switch_active_tab_or_sibling_pane_focus stdout ----
+
+thread 'background_task_does_not_switch_active_tab_or_sibling_pane_focus' (1534737) panicked at crates/domain/tests/task_operations.rs:130:5:
+assertion `left == right` failed
+  left: Some(cd4dc7de-e399-4f55-b6ee-d48395ddce80)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    background_task_does_not_switch_active_tab_or_sibling_pane_focus
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-domain --test task_operations`

@@ -23,7 +23,7 @@ strict current JSON、5kind direct argv、限界値、metadata/read前後とFS�
   依存: T1
   AC: AC2, AC3, AC5, AC7
   検証: real regular file/64KiB/invalidUTF8/NUL/empty/symlink/FIFO/置換/root identity、snapshot一致、pinned cwd lease、IO active2/queue8/caller Drop/deadline/started shutdown join。taskcheck対象。
-- [ ] T3: 同tabの背景task paneをpure planで作る
+- [x] T3: 同tabの背景task paneをpure planで作る
   対象: 親research A2/F9、architecture domain、crates/domain/src/operations.rs／task_operations.rs（新規）、同tests
   依存: T1
   AC: AC3, AC5, AC7, AC-I4
