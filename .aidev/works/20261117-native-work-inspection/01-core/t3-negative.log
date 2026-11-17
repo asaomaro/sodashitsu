@@ -1,0 +1,140 @@
+
+CASE final-physical-currentness
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3431555) panicked at crates/work-inspection/src/read/tests.rs:206:14:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: 34595e0a-d99e-43c3-8f35-895a1d2df7f5, path: Some(FilePath { bytes: 8 }), version: Version { bytes: 64 }, text: Text { bytes: 8 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::global_resource_still_checks_physical_pj_after_the_actual_read' (3431554) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test read::tests::global_resource_still_checks_physical_pj_after_the_actual_read ... FAILED
+
+failures:
+
+failures:
+    read::tests::global_resource_still_checks_physical_pj_after_the_actual_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357
+
+CASE actual-listed-skill-hash
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3431867) panicked at crates/work-inspection/src/read/tests.rs:279:48:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: 2bbc99fd-336a-4ce0-8059-38fc44d256e6, path: None, version: Version { bytes: 64 }, text: Text { bytes: 39 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::stored_skill_hash_is_checked_against_actual_bytes_before_resource_use' (3431866) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test read::tests::stored_skill_hash_is_checked_against_actual_bytes_before_resource_use ... FAILED
+
+failures:
+
+failures:
+    read::tests::stored_skill_hash_is_checked_against_actual_bytes_before_resource_use
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357
+
+CASE rules-have-no-resource-root
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3432171) panicked at crates/work-inspection/src/read/tests.rs:44:71:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: 6072741b-7646-48a0-870b-73fa9d14bc89, path: Some(FilePath { bytes: 19 }), version: Version { bytes: 64 }, text: Text { bytes: 13 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::listed_skill_rule_and_literal_resource_return_actual_text_hashes' (3432170) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test read::tests::listed_skill_rule_and_literal_resource_return_actual_text_hashes ... FAILED
+
+failures:
+
+failures:
+    read::tests::listed_skill_rule_and_literal_resource_return_actual_text_hashes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357
+
+CASE resource-skill-directory-boundary
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.90s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3432477) panicked at crates/work-inspection/src/read/tests.rs:88:62:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: 5b6f17f0-ad49-421d-9dcd-97bbb78a17df, path: Some(FilePath { bytes: 10 }), version: Version { bytes: 64 }, text: Text { bytes: 7 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read' (3432471) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read ... FAILED
+
+failures:
+
+failures:
+    read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357
+
+CASE listed-item-uuid-only
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.94s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3432794) panicked at crates/work-inspection/src/read/tests.rs:66:52:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: 0dc9cbba-bb60-4545-80eb-c9f86b7f8b31, path: None, version: Version { bytes: 64 }, text: Text { bytes: 39 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read' (3432793) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read ... FAILED
+
+failures:
+
+failures:
+    read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357
+
+ALL 5 GUARD NEGATIVES: compiled, named FAILED, exact restored
+c2df72f15c97eb78664e39798ed5e15490d06a02cd272e227cb8547c2410c45b crates/work-inspection/src/limits.rs
+528414043f0e51c939d3a87db6a19e34b6129b7c2a53ed8b767db5e9c2f1cf1a crates/work-inspection/src/catalogue.rs
+ca8790a8aa3e2152732260dd1d608d4b5347f527f246e7f63154460c5c8a9c03 crates/work-inspection/src/lib.rs
+ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21 crates/work-inspection/src/io.rs
+c198ed437d925e6f7f81b9dfa7d7e3383b562fadcebcb0bb86e59598d102ee65 crates/work-inspection/src/metadata.rs
+f4584e099dfa17ade57490874ac65b0f99b42fe1762e4a14b1ff347a2e93c357 crates/work-inspection/src/read.rs
+36ef20fa170d5d5328f90ef020dea7fef5a6f443629df041a25792207b7642fd crates/work-inspection/src/contract.rs
+f034d3186dbfc300b24ff42a0a4ef023f5fffde313a667606f96ba08379c2c48 crates/work-inspection/src/sources.rs
+53f138611954ea30b510dfd06ba2c311f7f0c7b687ed0e3e663da663fbef7b16 crates/work-inspection/src/codec.rs
+e99801f90c0a78ba79f7c9ef679f6085bf364ef9a81fd7e469e3a79403c02987 crates/work-inspection/src/contract/tests.rs
+a19a1a606f427ff9cfabd30b616dbc1da5c4d2aa750df1ec80e7dbcc2c572f09 crates/work-inspection/src/catalogue/tests.rs
+690e76c79e06200ad1c2ad3d49803dd7833e62ab4ecc35aa8a9f96a8cdd22f07 crates/work-inspection/src/read/tests.rs
+5a2f03af8a655347b543d24d3be9ee20ec1658996f08e16bc30ab4a985bc87c3 crates/work-inspection/src/metadata/tests.rs

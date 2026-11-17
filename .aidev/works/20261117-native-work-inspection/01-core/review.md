@@ -15,3 +15,4 @@ scope/依存/AC入力/アンカー/重要taskcheckの内部整合を確認。cov
 - T1 R2: CHECK ok / FINDINGS 0。taskの独立再点検を通過。
 - T2 R1 / work_inspection_core_t2_taskcheck: CHECK findings / FINDINGS 1、should1。単純なdirectory名DFSではa/zがa-bより先になり、quota時の採用候補も辞書順と食い違う（conv:-）。保持上限に達する実fixtureでcompiled failureをt2-order-before.logに保持。directory prefixにslashを含めて比較し、下降/採用の前からfull relative path順にする。guard-only再build/named FAILED/exact SHA復元はt2-order-negative.log。通常33件pass。
 - T2 R2: CHECK ok / FINDINGS 0。並びの規則全体とtask差分の再点検を通過。
+- T3 R1 / work_inspection_core_t3_taskcheck: CHECK ok / FINDINGS 0。selected body/resource/currentness/guard/関連test差分を独立点検。

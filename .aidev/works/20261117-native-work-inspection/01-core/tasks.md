@@ -23,7 +23,7 @@ strict JSON/type/UUID/ID重複/shape/byte/depth、YAML型/duplicate/tag/alias/un
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7
   検証: fixed roots/nearest Git/祖先16/source64/visits2000/depth4/items256/rules64/retained bytes、Claude/Codex規約、same physical dedupe/同名併存、partial diagnostics、configured symlink/child拒否、noexec、actual PJ/root再検査。FS/保持/安全なのでtaskcheck対象。
-- [ ] T3: 選択した本体/資料のreadonly再検査と非認可ticketを実装する
+- [x] T3: 選択した本体/資料のreadonly再検査と非認可ticketを実装する
   対象: research A1,A2,A7、architecture read/Catalogue、crates/work-inspection/src/read.rsと専用tests（新）、workspace-files::ReadTicket/Context
   依存: T2
   AC: AC2, AC3, AC4, AC5, AC7
