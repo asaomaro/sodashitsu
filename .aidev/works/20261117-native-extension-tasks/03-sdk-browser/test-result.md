@@ -45,3 +45,23 @@ R1独立点検must1の取消未確定Startは、追加cancel-lossで両言語の
 実装中のcompile試行はstring pattern直後に空白無しのifと、apps/artifactsの別Id型比較を直した。どちらも機能testの合格数へ混ぜない。clippy-initial.logのValue/String比較は、Stringの世代を数値へ変える誤修正を避け、as_strで厳密に照合する形へ修正した。raw compile失敗の完全logは残っていないため、再現済みのunit/negative証拠だとは扱わない。
 
 作者例は現在own mainまたはnon-band viewの先頭一面を選ぶ。複数を同時に表示する例ではない。面/明示project変更は別local generationになり、古いTask IDは最大8件の最後に確認した結果として保持する。開始/cancelのunknownを受付取消/rollbackと断定せず、自動retry/自動poll/既存PTY入力を行わない。外部provider/servedbrowserの結合はまだT4/親の未検証穴。
+
+## T4: actual provider / native PTY / served Vue
+current web308 unique passed（t4/web-unit.log）、actual Rust/Node task matrix4 passed（browser-current.log）、共通frame13 passed（browser-frames-current.log）、既存Rust/Node app2＋artifact2 passed（browser-apps-current.log/browser-artifacts-current.log）。Browser合計21は各case一回だけ数え、修正確認のfiltered実行や旧version/初回failureを足さない。現03のuniqueはSDK113＋作者10＋web308＋browser21＝452。Runner skip/ignored無し、前段のdid not run/No tests foundを成功へ数えない。
+
+実current Entry/Controller/Authority/WS同session grant/served Vueからmainと追加viewのformを操作し、prepare前非起動→取消非起動→新規確認→start→actual private fake CLI/native PTY→手動statusを確認。kindはcodex/agyを明示選択し、5候補はprivate PATHのfake実行体だけ。server子processにはprivate HOME/PATH/LANGだけを渡して実env/実モデル/実資格情報へ接続しない。Node実行体は絶対パスで指定した。
+
+画面の判定はDOM/ブラウザ自身の送信frames。native selectの矢印とEnter確定、Tab/Enter/Space、clipboard/paste/wheel、Escapeでcurrent見出し復帰と既存PTY非漏洩を確認。実CLIは初期argv/snapshot/project cwd/TTY/private HOME/秘密env無しをboolだけ記録し、TTY DOMに検証markerを出す。prepare後に同fileを書き替えても旧snapshotを渡し、shell metacharがlauncherで実行されないこともprivate sentinel不在で確認。
+
+遅い表示はactual HTTP応答をroute.fetchで取得して一時保持し、外の端末へfocusを移してから同じ実応答を解放した。JSON成功/GUI grant/frame-readyを捏造しない。DOM反映後もfocus不変、collapse/expandでも依頼を再実行せず、view削除後のmainも別の現在instanceとして動作。通常server再起動で保存済みpane UUIDを維持し、agentを再実行しない。無許可の両実作者はmethod未告知のままdisabled/ペイン1/process無し。
+
+Web build/vue-tsc、現在bundleをembedしたrelease server、shell syntax pass。Source API/SDK/Backend不変更のsuiteはT1〜T3/02の成功を再利用し全体を二重実行しない。共有keyboard producerの変更を理由としてweb全308と関連browser21を実行した。
+
+### 失敗・負対照と完全復元
+- browser-initial.logはnative select popupをEnterで確定する前に値を読んだtest前提の失敗。実screenshot/DOMで開いたpopupのcodex highlightと未確定valueを確認し、testへEnterを足した。product修正の負対照にしない。browser-rust-r2.logのNo tests foundも件数に含めない。
+- browser-rust-r3.logの実form Escape失敗から、entry-staticにproducerが無いことを一次source確認。追加static回帰も修正前にnamed FAILED（browser-static-before.log）を保持し、その後trusted Escape→既存Bridge/Hostを実装。
+- .isTrustedを一箇所外してweb bundleと実serverを再buildし、synthetic Escapeがnative入力からfocusを奪ってnamed FAILED（browser-static-untrusted-negative.log）。負対照はこの2論理保護とし、現03はT1 6＋T2 9＋T3 14＋T4 2＝31。
+- 変異中の他edit/build/review無し。finallyでsourceとtracked bundleのbyte/SHA完全復元（static-negative.json）。その後build-web-restored.log/build-server-restored.logでgenerated serverも正常sourceから再buildし、全matrix/frameを確認した。初回失敗/変異logは成功で上書きしていない。
+- Playwrightログはまず/tmpのmode600へ保存し、fixture auth43文字とartifact bearerを検出した場合だけ伏せるwrapperでRepoへ写した。今回の各jsonはredactions=0。Cookie/URLを含む原失敗をそのまま公開する運用にはしない。
+
+他OS/正式資源比較/operator/task.prompt/desktopと上位T8〜T13は未完了。子の外部committed恒久smoke/cross/fresh final、親全結合受入は後工程へ残す。

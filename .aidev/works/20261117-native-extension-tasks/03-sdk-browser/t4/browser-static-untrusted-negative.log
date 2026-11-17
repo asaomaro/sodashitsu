@@ -1,0 +1,45 @@
+
+Running 1 test using 1 worker
+
+(node:2093646) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:231:1 › static trusted Escape returns to its current head while synthetic Escape stays inside
+  1) tests/display-frame.spec.ts:231:1 › static trusted Escape returns to its current head while synthetic Escape stays inside 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('iframe').contentFrame().getByRole('textbox', { name: '静的な入力', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('iframe').contentFrame().getByRole('textbox', { name: '静的な入力', exact: true }) with timeout 8000ms
+      - waiting for locator('iframe').contentFrame().getByRole('textbox', { name: '静的な入力', exact: true })
+        20 × locator resolved to <input aria-label="静的な入力"/>
+           - unexpected value "inactive"
+
+
+      231 | test('static trusted Escape returns to its current head while synthetic Escape stays inside',async({page,soda})=>{
+      232 |  await prepare(page,soda,'static');expect(await render(page,'<label>静的な入力<input aria-label="静的な入力"></label><button>操作</button>','html')).toBe(true);
+    > 233 |  const field=page.frameLocator('iframe').getByRole('textbox',{name:'静的な入力',exact:true});await field.click();await field.dispatchEvent('keydown',{key:'Escape',bubbles:true});await expect(field).toBeFocused();expect(await events(page)).toEqual(['ready']);
+          |                                                                                                                                                                                                  ^
+      234 |  await field.press('Escape');await expect(page.locator('#head')).toBeFocused();await expect.poll(()=>events(page)).toEqual(['ready','escape']);await page.evaluate(()=>(window as unknown as Fixture).host.close());await expect(page.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
+      235 | });
+      236 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:233:194
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-static-trust-7b5c6-nthetic-Escape-stays-inside/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-static-trust-7b5c6-nthetic-Escape-stays-inside/error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests/display-frame.spec.ts:231:1 › static trusted Escape returns to its current head while synthetic Escape stays inside 
+  1 error was not a part of any test, see above for details

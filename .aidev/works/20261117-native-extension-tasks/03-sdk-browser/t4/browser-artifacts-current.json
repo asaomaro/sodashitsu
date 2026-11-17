@@ -1,0 +1,7 @@
+{
+  "exit": 0,
+  "private_raw": "/tmp/soda-task-browser-artifacts-current-private.log",
+  "private_raw_sha256": "7b6f37427c82fa6c0b5ff85d8a125ff2b5d14aea00524cd2d371a6bd530e290e",
+  "fixture_auth_redactions": 0,
+  "log": "browser-artifacts-current.log"
+}

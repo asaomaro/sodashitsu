@@ -96,3 +96,7 @@ Node24／26の単独契約と実stdio例を確認します。サーバ権限・S
 [artifact.mjs](../packages/extension-sdk/examples/artifact.mjs)は通常のNode.js>=24と同じSDKを使います。隣の `artifact.html` も同梱してください。execution.scriptへ絶対パスを指定し、宣言と許可は[Rust例](extension-sdk.md#成果物を表示する例)と同じです。
 
 `artifactStamp(await stat(path,{bigint:true}))`、`artifactOpen(session,params)`、`artifactClose(session,reference)` を使います。FS値をNumberへ変換せず、負のmtimeも秒と非負nanosecondへ正確に分割します。成果物のDTOは現在のsnake_caseであり、以前のfield別名を受け付けません。返された `reference.path` は秘密で、通常inspect／JSON出力はredactされます。通常の `session.call` と同じ取消／結果不明の扱いで、自動再送しません。
+
+## 新しい作業ペインへの依頼
+
+`taskKinds`／`taskPrepare`／`taskStart`／`taskStatus`／`taskCancel` とTypeScriptの現在型、static formの実例は[拡張タスク](extension-tasks.md)を参照してください。通常のNode.jsを使い、未知の起動を自動再送しません。

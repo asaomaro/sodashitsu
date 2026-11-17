@@ -1,0 +1,21 @@
+
+Running 13 tests using 1 worker
+
+(node:2124399) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/13] tests/display-frame.spec.ts:53:1 › fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry
+[2/13] tests/display-frame.spec.ts:72:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[3/13] tests/display-frame.spec.ts:87:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+[4/13] tests/display-frame.spec.ts:111:1 › actual script frame preserves 64bit data, blocks parent/auth networking/eval, and ignores public-window action forgeries
+[5/13] tests/display-frame.spec.ts:127:1 › static form is reachable from the parent head with Tab and submits with Enter
+[6/13] tests/display-frame.spec.ts:140:1 › actual trusted Escape is captured before author code and returns focus to the live parent head
+[7/13] tests/display-frame.spec.ts:148:1 › second iframe load closes the current realm and rejects old renderer/data observations
+[8/13] tests/display-frame.spec.ts:157:1 › queued old port actions are discarded on close and cannot affect a replacement frame
+[9/13] tests/display-frame.spec.ts:166:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[10/13] tests/display-frame.spec.ts:172:1 › visible frame ping has one pending ID, exact pong progress, and cleanup on close
+[11/13] tests/display-frame.spec.ts:182:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+[12/13] tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus
+[13/13] tests/display-frame.spec.ts:231:1 › static trusted Escape returns to its current head while synthetic Escape stays inside
+  13 passed (39.1s)

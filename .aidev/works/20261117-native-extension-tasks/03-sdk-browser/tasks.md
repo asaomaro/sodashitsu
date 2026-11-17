@@ -31,8 +31,8 @@ browserは実Rust/Node作者→native Server/Controller→同session WebSocket g
   依存: T1, T2
   AC: AC1, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: own main/view/明示project、選択kind/pathと起動先確認、未確定取消非起動、開始単送信/手動status、known ID維持、busy/unknown/失効を成功にしない、display/version/generationとlate reply、native labels/controls/no autofocus。実SDK例processのstdio harnessは検証境界を明記。外部に見える状態/処理なのでtaskcheck対象。
-- [ ] T4: 実browser結合・関連回帰と恒久smoke/docsを整える
-  対象: research A6、web/tests/harness.ts::Harness/start（private child env接点）／apps-integration.spec.ts／artifacts-integration.spec.ts、新規tasks-integration.spec.ts／tasks-integration.config.ts、scripts/smoke --tasks拡充、.aidev/config.yml、docs/extensions.md／docs/migration/progress.md
+- [x] T4: 実browser結合・関連回帰と恒久smoke/docsを整える
+  対象: research A6、web/tests/harness.ts::Harness/start（private child env接点）／apps-integration.spec.ts／artifacts-integration.spec.ts、新規tasks-integration.spec.ts／tasks-integration.config.ts、web/src/display-frame/entry-static.ts／tests/display-frame.spec.ts（D6）、scripts/smoke --tasks拡充、.aidev/config.yml、docs/extension-tasks.md（新規）／extensions-host.md／extension-sdk.md／node-extension-sdk.md／docs/migration/progress.md（D5）
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 両actual作者/served Vue/real same-session GUI/privatePATH 5kind fakeCLI、prepare非起動→確認→開始→保存/actual argv/cwd/PTY、明示cancel/status/no replay/late reply、native keyboard/focus/退出/PTY非漏洩、通常app/view/artifact回帰。独立committed targetの--tasks恒久smoke、親未結合穴の一覧と操作手順。test/docsのみなら独立点検はcrossへ集約し、productの権限/状態sourceを直す必要が出たらタスク単位の点検を追加する。

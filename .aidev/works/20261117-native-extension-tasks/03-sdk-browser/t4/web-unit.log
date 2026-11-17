@@ -1,0 +1,13 @@
+$ vitest run --maxWorkers=4
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  20 passed (20)
+      Tests  308 passed (308)
+   Start at  19:24:19
+   Duration  2.82s (tests 62%, import 22%, transform 15%, worker 2%)
+
+    Isolate  20 workers spawned · ~105ms startup each (spawn + environment, per file)
+             at least ~420ms faster with isolate: false — reuses workers across files instead of one per file
+

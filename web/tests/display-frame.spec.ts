@@ -227,3 +227,9 @@ test('artifact example discards late closed epochs and old frame replies without
  await page.evaluate(()=>(window as unknown as Fixture).host.close());
  expect(await deliver(valid)).toBe(false);await expect(page.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
 });
+
+test('static trusted Escape returns to its current head while synthetic Escape stays inside',async({page,soda})=>{
+ await prepare(page,soda,'static');expect(await render(page,'<label>静的な入力<input aria-label="静的な入力"></label><button>操作</button>','html')).toBe(true);
+ const field=page.frameLocator('iframe').getByRole('textbox',{name:'静的な入力',exact:true});await field.click();await field.dispatchEvent('keydown',{key:'Escape',bubbles:true});await expect(field).toBeFocused();expect(await events(page)).toEqual(['ready']);
+ await field.press('Escape');await expect(page.locator('#head')).toBeFocused();await expect.poll(()=>events(page)).toEqual(['ready','escape']);await page.evaluate(()=>(window as unknown as Fixture).host.close());await expect(page.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
+});

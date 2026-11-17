@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "private_raw": "/tmp/soda-task-browser-rust-r2-private.log",
+  "private_raw_sha256": "bef44b71926303f638fcf3917875642de7e01f8828d85d994561945390fde863",
+  "fixture_auth_redactions": 0,
+  "log": "browser-rust-r2.log"
+}

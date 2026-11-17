@@ -1,0 +1,47 @@
+
+Running 4 tests using 1 worker
+
+(node:2046812) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus
+  1) tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('region', { name: 'Rust task view', exact: true }).locator('iframe').contentFrame().getByLabel('エージェントの種類', { exact: true })
+    Expected: "codex"
+    Received: ""
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveValue" getByRole('region', { name: 'Rust task view', exact: true }).locator('iframe').contentFrame().getByLabel('エージェントの種類', { exact: true }) with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust task view', exact: true }).locator('iframe').contentFrame().getByLabel('エージェントの種類', { exact: true })
+        24 × locator resolved to <select required="" name="kind" id="task-kind">…</select>
+           - unexpected value ""
+
+
+      44 |  const form=region.frameLocator('iframe'),select=form.getByLabel('エージェントの種類',{exact:true}),file=form.getByLabel('指示ファイル（プロジェクト相対）',{exact:true});
+      45 |  await expect(form.getByRole('button',{name:'指示を準備',exact:true})).toBeEnabled();
+    > 46 |  if(keyboard){await select.click();await select.press('Home');await select.press('ArrowDown');await select.press('ArrowDown');await expect(select).toHaveValue('codex');await page.keyboard.press('Tab');await expect(file).toBeFocused();await file.pressSequentially('task');await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.evaluate(()=>navigator.clipboard.writeText('.md'));await page.keyboard.press('Control+v');await expect(file).toHaveValue('task.md');await file.hover();await page.mouse.wheel(0,120);await page.keyboard.press('Tab');await expect(form.getByRole('button',{name:'指示を準備',exact:true})).toBeFocused();await page.keyboard.press('Enter');}
+         |                                                                                                                                                    ^
+      47 |  else{await select.selectOption(kind);await file.fill('task.md');await form.getByRole('button',{name:'指示を準備',exact:true}).click();}
+      48 |  await expect(form.getByRole('status')).toContainText('準備完了');await expect(form.getByRole('button',{name:'新しい作業ペインで開始',exact:true})).toBeEnabled();return form;
+      49 | }
+        at prepare (/workspaces/sodashiitsu-rust/web/tests/tasks-integration.spec.ts:46:148)
+        at /workspaces/sodashiitsu-rust/web/tests/tasks-integration.spec.ts:63:2
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/tasks-integration-actual-R-f870e-and-preserve-terminal-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/tasks-integration-actual-R-f870e-and-preserve-terminal-focus/error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus 
+  3 did not run
+  1 error was not a part of any test, see above for details

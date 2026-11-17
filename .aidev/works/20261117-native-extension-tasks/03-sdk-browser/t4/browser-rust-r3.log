@@ -1,0 +1,45 @@
+
+Running 1 test using 1 worker
+
+(node:2052133) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus
+  1) tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('region', { name: 'Rust task view', exact: true }).getByRole('button', { name: 'Rust task view', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('region', { name: 'Rust task view', exact: true }).getByRole('button', { name: 'Rust task view', exact: true }) with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust task view', exact: true }).getByRole('button', { name: 'Rust task view', exact: true })
+        24 × locator resolved to <button class="quiet" aria-expanded="true">Rust task view</button>
+           - unexpected value "inactive"
+
+
+      71 |  expect(wire.bytes().length).toBe(bytes);expect(await runs(soda)).toEqual([{kind:'codex',flag:true,snapshot:true,cwd:true,tty:true,home:true,no_secret:true}]);await expect(form.getByRole('button',{name:'新しい作業ペインで開始',exact:true})).toBeDisabled();
+      72 |  await region.getByRole('button',{name:`${kind} task view`,exact:true}).click();await expect(region.locator('iframe')).toHaveCount(0);await region.getByRole('button',{name:`${kind} task view`,exact:true}).click();await expect(form.getByRole('status')).toContainText('起動指示済み');expect(await runs(soda)).toHaveLength(1);
+    > 73 |  await form.getByRole('button',{name:'状態を確認',exact:true}).press('Escape');await expect(region.getByRole('button',{name:`${kind} task view`,exact:true})).toBeFocused();expect(wire.bytes().length).toBe(bytes);await input(page).click();await command(page,'printf "TASK_AFTER\\n"','TASK_AFTER');
+         |                                                                                                                                                          ^
+      74 |  // Removing a view retains the created terminal. A new main is a different instance.
+      75 |  let dialog=await open(page);await dialog.getByRole('heading',{name:/^追加ビュー task · /}).locator('..').getByRole('button',{name:/^ビューを削除 /}).click();await submit(page);await expect(region).toHaveCount(0);await dialog.getByRole('button',{name:`アプリを開く: ${kind} task`,exact:true}).click();await submit(page);await close(page);await page.getByRole('tab').last().click();
+      76 |  await writeFile(join(soda.project,'task.md'),body,{mode:0o600});const main=page.getByRole('region',{name:`${kind} task`,exact:true}),mainForm=await prepare(page,main,'agy');await mainForm.getByRole('button',{name:'新しい作業ペインで開始',exact:true}).click();await expect(page.locator('.xterm-accessibility-tree').filter({hasText:'TASK_AGENT_READY agy'})).toContainText('TASK_SNAPSHOT_OK');await mainForm.getByRole('button',{name:'状態を確認',exact:true}).click();await expect(mainForm.getByRole('status')).toContainText('起動指示済み');expect(await runs(soda)).toHaveLength(2);expect((await runs(soda)).every(r=>r.flag&&r.snapshot&&r.cwd&&r.tty&&r.home&&r.no_secret)).toBe(true);expect(await access(join(soda.project,'NEVER')).then(()=>true,()=>false)).toBe(false);
+        at /workspaces/sodashiitsu-rust/web/tests/tasks-integration.spec.ts:73:154
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/tasks-integration-actual-R-f870e-and-preserve-terminal-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/tasks-integration-actual-R-f870e-and-preserve-terminal-focus/error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus 
+  1 error was not a part of any test, see above for details

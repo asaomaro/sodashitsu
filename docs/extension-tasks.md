@@ -1,0 +1,67 @@
+# 拡張から新しい作業ペインへ依頼する
+
+Rust／Node 拡張から、プロジェクト内の指示ファイルを確認し、同じタブの新しい作業ペインへ担当エージェントを起動できます。既存端末へ文字列を入力する API ではありません。現在の実装は Linux のサーバ側起動です。operator／別PC／desktop-agent／`task.prompt` はまだ提供しません。
+
+現在の実行中拡張に `agent-start` が許可され、起動基盤が接続されている場合だけ、hello／`ext.features` に次の5操作が出ます。呼出時にも実行中の権限、現在の自分の main／追加view、そのインスタンスの明示プロジェクトを検査します。アプリ／ビューの設定方法は[アプリ](app-runtime.md)、実行基盤は[ホスト](extensions-host.md)を参照してください。
+
+|操作|params|結果|
+|---|---|---|
+|`task.kinds`|`{pane_id,instance_id}`|`{kinds:[{kind,available}]}`|
+|`task.prepare`|`{pane_id,instance_id,kind,task_file}`|既知の `task_id` と現在状態|
+|`task.start`|`{task_id}`|同じ依頼の現在状態|
+|`task.status`|`{task_id}`|同じ依頼の現在状態。新規起動無し|
+|`task.cancel`|`{task_id}`|未確定の取消要求と現在状態|
+
+ID は完全な非nil UUID、field は表の snake_case のみです。未知のfield、旧名、任意program／args／ownerは受け付けません。params は16KiB・depth4・128nodes以内、状態の返信は32KiB以内です。
+
+`task_file` はプロジェクト内の相対パスです。絶対パス、空要素、`.`／`..`、バックスラッシュ、コロン、NULを拒否します。4096 UTF8 bytes・64要素以内、対象は64KiB以下・空でないUTF8/NUL無しの通常ファイルだけです。symlink、特殊ファイル、読出し中の置換やプロジェクトの入替えを検査します。
+
+`prepare` は内容の snapshot を保持し、ペインもプロセスも作りません。`start` はその確認済み内容を初期指示として渡します。後で同名ファイルを書き替えても、古い依頼が別内容を読み直して起動することはありません。変えた内容で依頼する場合は、準備の取消と新しい依頼を明示してください。
+
+種類は順に `claude`／`codex`／`muse`／`agy`／`copilot`。available はサーバ PATH に実行体があることだけを示します。依存、ログイン、モデルの準備や作業完了は保証しません。初期指示は direct argv で、前3種類は位置引数、agy は `--prompt-interactive`、copilot は `-i` へ渡します。シェル文字列や承認を省く追加flagへ変換しません。プロセスはサーバのOS利用者として動作し、拡張やCLIをOS sandboxへ隔離する機能ではありません。初期指示は同じOS利用者からコマンドラインで見える場合があります。
+
+## 状態と、結果が分からない場合
+
+結果は次の10fieldをすべて持ちます。`pane_id`／`run_id`／`error` は値無しのときも明示nullです。
+
+```json
+{"task_id":"11111111-1111-4111-8111-111111111111","kind":"codex","task_file":"tasks/request.md","state":"ready","pane_id":null,"run_id":null,"error":null,"save_effect":"none","cleanup_incomplete":false,"cancel_allowed":true}
+```
+
+|state|意味|
+|---|---|
+|`preparing`／`ready`|準備中／準備完了。起動していません|
+|`queued`／`creating`|受付済み／未起動ペインの保存・公開を処理中|
+|`committed`|起動を確定済み。まだプロセスが存在する証拠にはなりません|
+|`started`|OSの起動指示が成功。CLI／モデルの準備や作業完了ではありません|
+|`failed`／`cancelled`／`unknown`|失敗／取消済み／結果不明|
+
+`save_effect` は `none`／`replaced`／`unknown` で、起動結果とは別です。`cleanup_incomplete` は一時資源の回収結果です。作成中の `pane_id` は保存予定のIDで、保存が無かったと確定した最終結果ではnullへ戻ります。保存済みや結果不明の場合は既知の生成IDを残します。失敗や取消で生成済みペインを勝手に削除しません。
+
+未起動ペインを先に保存してから現在の許可・対象・取消・期限を再確認し、起動を確定します。取消要求が保存中なら、保存結果が確定するまで作成中のまま残る場合があります。起動確定後の `cancel` は状態を巻き戻さず、`cancel_allowed:false` です。動いている担当の停止は通常のペイン操作を使います。
+
+同じ現在対象・kind・ファイルの非terminalな `prepare` は同じIDへまとめます。別kindとの競合は `task_conflict`、上限や一時的な更新競合は `task_busy`。他ownerや失効した対象、未知・期限切れのIDは利用できません。`task.start` の既知ID再送は同じ結果で、lookupだけから新しい担当を作り直しません。
+
+SDKも作者例も自動retry／自動pollをしません。開始の返信が失われたら、保持したIDで明示 `status` を呼んでください。準備の返信が失われた場合、開始は要求していません。取消の返答が不明なら取消済みとは表示せず、開始を抑止して状態を確認します。確認結果がまだReadyなら、取消の明示再要求ができます。
+
+records は全体64／runごと8、準備IOは同時2／待ち8、Hub受付は通常操作と共有32です。準備IOの返信期限5秒、開始受付から確定まで15秒、recordの期限15分。長いOS処理の所有は呼出取消や公開待ち時間の終了だけで失わず、終了・不明を区別します。状態確認で期限を延長しません。
+
+## SDKと作者例
+
+Rust は `sodashitsu_extension_sdk::task` の現在DTOと `Client::task_kinds/task_prepare/task_start/task_status/task_cancel` を使います。Node は `taskKinds/taskPrepare/taskStart/taskStatus/taskCancel(session, params, options)`、型は `TaskTarget`／`TaskPrepare`／`TaskRef`／`TaskStatus` です。[Rust SDK](extension-sdk.md)と[Node SDK](node-extension-sdk.md)も参照してください。選択したkind／ファイルや既知IDと一致しない返信はProtocolエラーになります。
+
+[実Rust例](../crates/extension-sdk/examples/task.rs)は `cargo build --release -p sodashitsu-extension-sdk --example task`、[実Node例](../packages/extension-sdk/examples/task.mjs)は通常のNode.jsで動かします。Node例の隣には共通の `task.html` も置いてください。Rust例はビルド時に同じHTMLを埋め込みます。
+
+登録例です。programはビルドした実行体の絶対パスへ置き替えます。
+
+```json
+{"schema_version":1,"extensions":[{"id":"task-example","execution":{"kind":"native","program":"/absolute/path/task","args":[]},"allow":["agent-start"],"main_view":{"title":"タスク依頼","display":"sdk-task","mobile_display":null,"terminal_display":null,"requires_project":true},"views":[{"id":"task","title":"タスク依頼ビュー","placements":["right"],"targets":["pane"],"assistant":false,"requires_project":true,"terminal":null}]}]}
+```
+
+Node例の execution は `{"kind":"javascript","script":"/absolute/path/task.mjs","args":[],"node":"/absolute/path/node"}` です。`script-html` は不要です。例は、現在の自分のmainまたはnon-band viewの先頭一面を表示対象にします。複数面を同時に表示する例ではありません。
+
+「エージェントの種類」と「指示ファイル」を選んで「指示を準備」し、起動先・担当・ファイルを確認して「新しい作業ペインで開始」を選びます。種類を暗黙に選び直しません。Tabとnative controlのEnter／Spaceで操作でき、Escapeで面の見出しへ戻ります。受理後は「状態を確認」で更新します。面をたたんでも受付済みの仕事は消えません。最近のIDはrunのメモリ内に最大8件残し、古い面の遅い結果を新しい対象へ適用しません。
+
+拡張の再起動で表示用のメモリは初期化されます。サーバの通常保存には新しいペインのcwdと `/bin/sh` を記録し、一回分の初期指示やCLI argvは記録しません。通常復元／ペインの開始から元のタスクを自動再実行しません。
+
+`./scripts/smoke --tasks` は隔離fixtureのCLIを使います。実モデルやユーザー設定を使って性能やモデル処理を保証するテストではありません。他OSと正式な資源比較は未検証です。

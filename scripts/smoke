@@ -14,9 +14,18 @@ case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
   --tasks)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'tasks: Node must be an absolute path' >&2; exit 1 ;; esac
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-tasks
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::tasks -- --test-threads=4
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::panes::owner::task_tests -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-extension-sdk --test tasks
+    "$soda_node" --test packages/extension-sdk/tests/tasks.test.mjs
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example task
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    python3 scripts/check_task_examples.py "$soda_target/release/examples/task" "$soda_node" "$PWD/packages/extension-sdk/examples/task.mjs"
+    SODA_TEST_TASK_BIN="$soda_target/release/examples/task" SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_NODE="$soda_node" pnpm --dir web exec playwright test --config tasks-integration.config.ts
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.config.ts display-frame.spec.ts --grep 'static trusted Escape'
     exit 0
     ;;
   --package-format)

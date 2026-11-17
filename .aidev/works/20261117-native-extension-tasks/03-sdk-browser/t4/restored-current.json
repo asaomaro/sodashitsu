@@ -1,0 +1,10 @@
+{
+  "source_sha256": "a61ca89a74d856021fa6cfa58335a3b4dd3405bcd273a94ba58f6234f2ed4acc",
+  "bundle_sha256": "b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8",
+  "exact_original_bytes_confirmed": true,
+  "normal_server_rebuilt": "build-server-restored.log",
+  "current_task_matrix": 4,
+  "current_frame_matrix": 13,
+  "web_unit": 308,
+  "current_app_artifact_regression": 4
+}

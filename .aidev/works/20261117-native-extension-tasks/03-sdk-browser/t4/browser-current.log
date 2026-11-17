@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:2109535) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus
+[2/4] tests/tasks-integration.spec.ts:59:44 › actual Node task view and main prepare confirm cancel spawn and preserve terminal focus
+[3/4] tests/tasks-integration.spec.ts:79:44 › actual Rust task author without permission stays unavailable and creates no work
+[4/4] tests/tasks-integration.spec.ts:79:44 › actual Node task author without permission stays unavailable and creates no work
+  4 passed (54.8s)

@@ -30,3 +30,9 @@ CHECK: ok
 FINDINGS: 0
 
 sticky取消intent/応答待ち、render/実送信/手動status/再取消/文言/new resetの全規則を再点検。親design UI明確化も含む。must1は修正済みで最終reviewの件数へ混ぜない。
+
+### T4 R1: task_browser_integration_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+静的Escape producer/current Host/close cleanupとbundle、private child環境のharness、actual SDK/Authority/Hub/PTY/served Vue matrix、恒久smoke/docsの差分を独立点検。test/docs-only想定から公開keyboard sourceを修正したためtaskcheck対象へ昇格した。

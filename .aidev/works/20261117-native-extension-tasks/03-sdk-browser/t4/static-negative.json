@@ -1,0 +1,9 @@
+{
+  "exit": 1,
+  "named_failed": true,
+  "source_sha256": "a61ca89a74d856021fa6cfa58335a3b4dd3405bcd273a94ba58f6234f2ed4acc",
+  "source_exact_restored": true,
+  "bundle_sha256": "b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8",
+  "bundle_exact_restored": true,
+  "generated_server_requires_restored_rebuild": true
+}

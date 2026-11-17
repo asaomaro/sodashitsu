@@ -11,3 +11,9 @@ RustはCore DTOを再exportし、private IO/AuthorityをSDKへ公開しない。
 
 ## D4: 取消intentと応答待ちを分離し、取消後ReadyからStartへ戻さない
 T3独立点検must1で、Cancel timeout後のcached ReadyからStartを許せると判明。両言語でbefore-fix actual process失敗を保持して修正。cancelRequestedは新しい依頼を明示入力するまでStartを抑止し、cancelAwaitingはstatus成功時にだけ外す。statusがReadyでも取消intentは維持し、利用者の明示再取消を許して行き止まりを作らない。自動retry/自動pollやserver契約の変更ではない。UIのボタン状態/実送信/メッセージ/新規入力時reset全てへ同じ規則を当てる。親design UI節を明確化し、上流doccheck上限はリセットせずtaskcheck/cross/fresh finalで照合する。
+
+## D5: nativeの実文書位置へ案内を置く
+T4の予定anchor docs/extensions.mdはnative repoには無く、実際はextensions-host.md/extension-sdk.md/node-extension-sdk.mdでcurrent案内を分けている。新しいextension-tasks.mdを正典にし既存3文書からリンクする。不存在anchorを探索し直した1件をunplanned_lookupsに数える。旧名への別名reader/互換文書は作らない。
+
+## D6: 静的な面のtrusted Escape producerを固定bridgeへ追加する
+実browserのRust taskでEscape退出が失敗し、entry-static.tsにはescape送信が無いことを一次source確認した。追加したstatic trusted Escape回帰も修正前named FAILED（browser-static-before.log）を保存。既存ChildMessage.escape/current Hostのlive headを再利用し、static固定entryだけにtrustedかつ非compositionのEscapeを追加、closeでlistenerを外す。author JSや別port/new protocolを足さない。T4の当初test/docs-only想定を超える公開keyboard producer修正なのでtaskcheck対象へ昇格。探索追加1件、D5と合わせunplanned_lookups=2。共通webをbuildし実serverへembedし直して関連全web/実browserを検証する。最初のselect失敗はnative popupの選択をEnterで確定する前に値を読んだtest前提であり、screenshot/DOMで確認後にtestだけを修正した。

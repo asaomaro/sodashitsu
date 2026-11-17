@@ -110,3 +110,7 @@ SDK unit/duplex/実pipe、開いたstdinを保ったままの実例終了、実�
 [artifact.rs](../crates/extension-sdk/examples/artifact.rs)を `cargo build --release --locked -p sodashitsu-extension-sdk --example artifact` でbuildします。現在Entryの `execution.program` に実行ファイルの絶対パス、`allow:["script-html"]`、`main_view:{"title":"成果物","display":"sdk-artifact","requires_project":true}` を指定します。追加ビューは非bandの配置と `requires_project:true` を宣言できます。設定は内容を確認して有効化し、全体の表示設定でもスクリプト表示を許可します。
 
 例は現在の `ext.panes` から一つのmainまたは非band viewと明示projectを選び、project内の `report.html` を開閉します。複数の例の面を同時に出す用途ではありません。APIは `artifact::Open`／`Stamp` と `Client::artifact_open`／`artifact_close`。Linuxの `artifact::stamp(&Metadata)` はFS値を正確に取得します。`Reference::path()` は秘密です。SDKはunknown結果を再送しません。期限、配信、隔離の限界は[成果物の契約](display.md#プロジェクトの成果物)を確認してください。
+
+## 新しい作業ペインへの依頼
+
+現在のtask DTOと5つの `Client::task_*` helper、確認・取消を備えるstatic formの実例は[拡張タスク](extension-tasks.md)を参照してください。準備は非起動、開始は既知IDだけで、自動retry／自動pollは行いません。

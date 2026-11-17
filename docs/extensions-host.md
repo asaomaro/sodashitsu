@@ -229,3 +229,7 @@ rootはworkspace.cwdから探索し、canonical UTF8/現在OS absolute/4096bytes
 追加上限は実子active+closing32、workspace1024/pane8192/snapshot4MiB、IO worker2/要求worker2、run mailbox32/全体8MiB、終了log32件/全体8MiB、各log200行×4096 UTF8 bytesです。上限やdeadlineに達した処理は拒否/待機/失効し、部分JSONを応答しません。完全なOS sandboxや全RSSの保証ではありません。単一controller/session writerが前提です。
 
 `./scripts/smoke --controller`は独立tempで実Node/nativeを同時起動し、hello/filtered panes/features/error、UUID/runIdと環境、再起動、screen限定の無効化と保存、終了を通します。製品server/Vue/TUIや実サービスrouting、配布package、Linux以外、formal資源比較はこの確認の対象外であり、親移行タスクは未完了です。
+
+## タスクの起動provider
+
+実runの `agent-start` と現在main／viewの明示projectに限定する、準備・保存・起動・取消と結果確認は[拡張タスク](extension-tasks.md)を参照してください。未提供providerのmethodは告知しません。作成済みペインは通常のPTY所有・停止・保存へ接続し、一回分の指示を通常復元から再実行しません。
