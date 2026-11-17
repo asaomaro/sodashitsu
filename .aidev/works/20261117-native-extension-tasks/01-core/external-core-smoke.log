@@ -1,0 +1,191 @@
+smoke: 20261117-native-extension-tasks/01-core
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-tasks に刻みます
+$ /home/asaomaro/.cargo/bin/cargo test --release --locked --manifest-path /tmp/soda-native-live-external-omw5fkrr/worktree/Cargo.toml --target-dir /tmp/soda-native-live-external-omw5fkrr/worktree/target -p sodashitsu-tasks -p sodashitsu-domain -p sodashitsu-artifacts
+   Compiling nix v0.31.3
+   Compiling sodashitsu-domain v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/domain)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/artifacts)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/tasks)
+    Finished `release` profile [optimized] target(s) in 16.99s
+     Running unittests src/lib.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-artifacts/0ea5b99165b436e6/out/sodashitsu_artifacts-0ea5b99165b436e6)
+
+running 23 tests
+test file::linux::tests::cancellation_and_deadline_are_checked_before_and_after_selection ... ok
+test file::linux::tests::rejects_file_or_parent_replacement_after_selection ... ok
+test file::linux::tests::rejects_project_root_replacement_after_selection ... ok
+test file::linux::tests::exact_maximum_size_can_be_selected_without_reading_the_whole_file ... ok
+test file::linux::tests::rejects_selected_directory_and_an_oversized_sparse_file ... ok
+test file::linux::tests::selected_debug_and_failures_redact_private_paths ... ok
+test file::linux::tests::empty_files_are_regular_and_do_not_underflow_the_last_byte ... ok
+test file::linux::tests::rejects_stale_stamps_and_same_size_content_changes ... ok
+test file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek ... ok
+test file::linux::tests::rejects_parent_moved_outside_project_during_open ... ok
+test file::linux::tests::rejects_external_and_internal_symlinks_in_every_relative_component ... ok
+test io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled ... ok
+test io::tests::active_four_queue_eight_and_busy_does_not_start_an_extra_job ... ok
+test io::tests::cancelled_shutdown_waiter_does_not_detach_the_manager_or_lose_join ... ok
+test io::tests::actual_open_stat_and_independent_reads_use_the_owned_worker ... ok
+test file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored ... ok
+test io::tests::dropped_queued_caller_is_never_executed_and_releases_its_slot ... ok
+test io::tests::late_opened_file_is_dropped_when_its_caller_has_gone ... ok
+test io::tests::worker_panic_faults_owner_and_joins_other_started_jobs ... ok
+test io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls ... ok
+test file::linux::tests::deep_paths_retain_only_root_and_file_descriptors ... ok
+test file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer ... ok
+test io::tests::deadline_returns_to_caller_without_claiming_started_work_has_finished ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+     Running tests/values.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-artifacts/20af81da6a15eb54/out/values-20af81da6a15eb54)
+
+running 13 tests
+test current_open_has_exact_required_fields_and_no_old_aliases ... ok
+test duplicate_decoded_keys_bad_utf8_and_deep_values_are_rejected ... ok
+test close_is_strict_and_unknown_token_ownership_is_left_to_the_runtime ... ok
+test errors_and_debug_do_not_expose_paths_tokens_or_author_content ... ok
+test exact_stamp_roundtrips_large_integers_and_signed_time ... ok
+test filesystem_signed_seconds_and_nanos_have_exact_ranges ... ok
+test file_size_budget_is_inclusive_and_independent_from_integer_range ... ok
+test filesystem_unsigned_integers_require_canonical_exact_decimal_strings ... ok
+test kind_is_fixed_and_not_a_caller_controlled_mime_header ... ok
+test pane_and_instance_ids_are_canonical_nonnil_full_uuids ... ok
+test paths_use_utf8_byte_and_literal_component_budgets ... ok
+test relative_paths_reject_normalization_traversal_and_platform_prefixes ... ok
+test token_is_csprng_256_bits_and_has_strict_url_shape ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/3842cb32b664aa5c/out/sodashitsu_domain-3842cb32b664aa5c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/app_operations.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/478659a81f162f69/out/app_operations-478659a81f162f69)
+
+running 7 tests
+test app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal ... ok
+test distinct_view_instances_move_and_remove_without_changing_panes_or_identity ... ok
+test closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids ... ok
+test ordinary_wire_edits_cannot_bypass_app_admission ... ok
+test project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively ... ok
+test invalid_or_cross_tab_targets_and_invalid_keys_do_not_modify_the_document ... ok
+test pure_plan_enforces_limits_before_returning_effects ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/app_values.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/eaa56b0655f1e3ae/out/app_values-eaa56b0655f1e3ae)
+
+running 6 tests
+test instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor ... ok
+test project_key_and_declaration_bounds_are_validated_without_granting_authority ... ok
+test binding_debug_does_not_disclose_author_key_or_view_name ... ok
+test app_wire_requires_every_current_field_and_rejects_unknown_or_old_pane_shape ... ok
+test current_content_project_and_all_placements_roundtrip_without_reassigning_ids ... ok
+test total_panes_and_per_tab_and_total_views_have_distinct_budgets ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/operations.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/1c598af7c47189bb/out/operations-1c598af7c47189bb)
+
+running 7 tests
+test cascade_closes_exact_process_set_without_recreating_workspace ... ok
+test close_wire_requires_explicit_nullable_expectation_and_strict_ids ... ok
+test invalid_edits_never_change_source_or_bypass_domain_budgets ... ok
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... ok
+test focus_zoom_names_ratio_and_relative_order_are_current_intents ... ok
+test wire_requires_exact_fields_and_canonical_identifiers ... ok
+test nested_close_preserves_sibling_identity_and_background_focus ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/f7731cf477ec9c74/out/session-f7731cf477ec9c74)
+
+running 10 tests
+test dangling_and_cross_scope_references_are_rejected ... ok
+test ids_are_globally_unique_and_non_nil ... ok
+test layout_requires_exact_pane_set_and_finite_ratio ... ok
+test layout_depth_boundary ... ok
+test malformed_json_and_nul_errors_do_not_expose_input ... ok
+test multiple_workspaces_and_tabs_preserve_local_focus ... ok
+test native_creation_uuid_and_roundtrip_preserve_state ... ok
+test nullable_current_fields_are_required_even_when_empty ... ok
+test required_fields_unknown_fields_and_types_are_rejected ... ok
+test byte_text_entity_and_json_depth_limits ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/task_operations.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-domain/0ca624029802410f/out/task_operations-0ca624029802410f)
+
+running 8 tests
+test app_anchor_can_get_a_terminal_sibling_without_changing_app_binding ... ok
+test background_task_keeps_other_workspace_focus_and_target_tab_focus ... ok
+test background_task_does_not_switch_active_tab_or_sibling_pane_focus ... ok
+test layout_depth_limit_rejects_task_without_mutating_deep_valid_document ... ok
+test public_edit_does_not_accept_task_intent_or_internal_launch_parameters ... ok
+test wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation ... ok
+test task_pane_is_adjacent_new_uuid_and_original_document_unchanged ... ok
+test pane_limit_rejects_65th_task_and_keeps_existing_topology ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-tasks/0710716b44e61226/out/sodashitsu_tasks-0710716b44e61226)
+
+running 17 tests
+test file::linux::tests::cancellation_prevents_selection_and_root_relative_input_is_invalid ... ok
+test file::linux::tests::kind_presence_is_fixed_bounded_and_never_searches_current_directory ... ok
+test file::linux::tests::captures_checked_utf8_once_and_does_not_reread_mutable_task_path ... ok
+test file::linux::tests::rejects_symlink_parent_leaf_and_fifo_without_reading_outside_or_hanging ... ok
+test file::linux::tests::revalidation_rejects_project_replacement_and_kind_resolution_changes ... ok
+test file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch ... ok
+test file::linux::tests::snapshot_project_identity_is_bound_to_the_pinned_cwd_even_with_root_aba ... ok
+test io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter ... ok
+test file::linux::tests::root_replacement_between_pin_and_selected_file_is_rejected ... ok
+test io::tests::active_two_queue_eight_and_busy_never_runs_extra_work ... ok
+test io::tests::actual_prepare_revalidate_and_kinds_flow_through_owned_io ... ok
+test io::tests::queued_caller_drop_cancels_before_side_effect ... ok
+test io::tests::late_owned_directory_is_retained_until_actual_work_finishes_then_dropped ... ok
+test io::tests::worker_panic_closes_owner_and_joins_other_actual_work ... ok
+test io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs ... ok
+test file::linux::tests::held_launch_cwd_cannot_follow_replacement_and_closes_descriptor_on_exec ... ok
+test io::tests::deadline_does_not_claim_started_syscall_has_ended ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+     Running tests/values.rs (/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/build/sodashitsu-tasks/4f3631f00362fd20/out/values-4f3631f00362fd20)
+
+running 11 tests
+test current_requests_have_exact_keys_and_no_owner_program_or_alias ... ok
+test diagnostics_redact_path_and_only_fixed_errors_exist ... ok
+test failed_cancelled_unknown_remain_distinct_with_actual_save_effect ... ok
+test ids_are_full_canonical_nonnil_and_not_request_numbers ... ok
+test kinds_response_has_exact_order_boolean_and_no_paths ... ok
+test kinds_use_documented_interactive_flags_and_literal_prompt ... ok
+test parser_rejects_duplicate_keys_and_oversized_input ... ok
+test paths_are_relative_bounded_and_not_legacy_shell_strings ... ok
+test prompt_bytes_are_task_bounded_and_empty_nul_rejected ... ok
+test precommit_cleanup_failure_is_reportable_without_target_replacement ... ok
+test status_is_exact_nullable_and_never_fabricates_success ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_artifacts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_domain
+
+running 2 tests
+test crates/domain/src/task_operations.rs - operations::tasks::TaskPane (line 6) - compile fail ... ok
+test crates/domain/src/app_operations.rs - operations::apps::AppEdit (line 7) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests sodashitsu_tasks
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+smoke: pass (exit 0)

@@ -24,3 +24,15 @@ CHECK: ok
 FINDINGS: 0
 
 対象: typed background TaskPane、pure domain plan、focus/active tab/zoom/layout/UUID/projectとpublic Edit境界。actual Authority/Hub接続は後続。
+
+## Cross R1: task_core_cross
+CHECK: ok
+FINDINGS: 0
+
+対象source3984f5d..f0d5592。DTO/limit/argv→snapshot/root pin/IO→background plan間の不変条件。actual Controller/Hub/作者UIは後続のため未受入。rootが既存Core/PTY/persist/CLIの一次照合、独立contextは差分を横断点検。
+
+## 最終独立レビュー R1: task_core_final_review
+CHECK: ok
+FINDINGS: 0
+
+まっさらなcontextがproduct差分3984f5d..f0d5592を要件/仕様（01-core範囲）・価値・規約・保守性で点検。新規37＋回帰67のunique104、14負対照/修正前失敗、外部committed source/独立release targetと未結合穴を照合。must0/should0/nit0。人間reviewは未実施。rootもcurrent source/CLI/FS/persist/PTYの一次照合、secret/旧互換無し、負対照と現testの対応を確認した。

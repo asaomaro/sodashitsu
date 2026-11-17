@@ -16,7 +16,7 @@ architectureの3境界を高結合な単層subtaskへ分割する。pure current
 重要な状態/安全/所有/protocol taskにtaskcheck、doc/test追加のみはcross。各子と親cross/fresh finalを省かない。各保護の一箇所変異→実build→指定named failure→exact復元を記録し、変異中の別edit/build/reviewを重ねない。unique数だけを記録し、skip/filter/再実行/Node別versionを加算しない。committed外部worktree/独立targetで恒久smoke、変更無関係な全suite再実行は省く。
 
 ## タスク
-- [ ] T1: current core／pinned指示／背景plan producerを子reviewまで実装する
+- [x] T1: current core／pinned指示／背景plan producerを子reviewまで実装する
   対象: research A1,A2、architecture Core、crates/tasks、artifacts::SelectedFile、domain::SessionDocument、Cargo.toml/lock、01-core
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7, AC-I4
