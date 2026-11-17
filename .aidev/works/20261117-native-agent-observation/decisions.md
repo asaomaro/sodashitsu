@@ -15,3 +15,7 @@
 
 ## D3: 単層3子と親統合
 - 大規模/高結合のため01-core、02-runtime、03-uiへ分割し、親T4はcodingを行わず統合test/review/deliverで消化する。子単独の合格で全ACを完了にしない。途中push/PR無し、review済みtask local commitを積み、family完了後も上位全taskを続ける。
+
+## D4: 未実装runtimeの観測頻度を明確化する
+- HTTP全般の入場は同時数/認証の境界で、agent観測の開始回数を制限しないことをRootが`runtime/http.rs`/`lifecycle.rs`で確認した。consumerの明示操作だけに依存せず、AC4の頻度境界をserverにも置く。
+- runtime受理は全体8回/秒、同一runは250ms間隔以上。上限時は既定のBusyで追加IO/queue無し。既存Windowを再利用し、常時timer/pollを作らない。scope/DTO/owned Core契約/兄弟分割は変えず、未実装runtimeのbudgetを固定する。designの追加を独立R2で点検する。

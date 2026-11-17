@@ -11,7 +11,7 @@ actual認証sessionからworkspace/pane/runを指定し、owned PTYの実前面�
 - research F10/UI: actual CallerGrant/current HTTP固定error、WorkInspection/WorkspaceFilesのnative modal、APG/HTMLのfocus規範。
 
 ## 設計方針
-D2に従いdemand-driven。開く/更新だけIO、1 runにつき1 worker、全体2 worker、待機queue無し（満杯Busy）。browser hiddenやcloseで新規観測しない。5秒の鮮度期限は表示を失効させるだけでIOを起動しない。TTL以内でも現在の実状態を保証せず「確認時点の推定」と表示する。将来のcontrolは別の実権限/直前照合を必要とする。
+D2に従いdemand-driven。開く/更新だけIO、1 runにつき1 worker、全体2 worker、待機queue無し（満杯Busy）。runtimeの受理開始は全体8回/秒、同一runは250ms以上空け、超過はBusyで新規IO無し。browser hiddenやcloseで新規観測しない。5秒の鮮度期限は表示を失効させるだけでIOを起動しない。TTL以内でも現在の実状態を保証せず「確認時点の推定」と表示する。将来のcontrolは別の実権限/直前照合を必要とする。
 
 ## インターフェース / データ構造
 ### strict current HTTP
