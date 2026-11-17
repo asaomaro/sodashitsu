@@ -25,3 +25,17 @@ CHECK: ok
 FINDINGS: 0
 
 新しい失効通知規則全体とshared Clients接点を含め再点検。files15/lifecycle1 pass、clippy all-targets -D warnings/fmt pass。T2受理。T3以降は未完了。
+
+### T3 R1: workspace_write_taskcheck
+CHECK: findings
+FINDINGS: 2
+- [should] 失効通知でpending/まだchannel内の未実行jobも取消し、本文/queue枠を保持し続けない — 根拠: runtime/files/owner.rsのactive-only監視、architecture並行性/shutdown [conv:-]
+- [should] writable=false ticketはqueue受理前に拒否しidleを消費しない — 根拠: runtime/files/write.rsの受付、design save API [conv:-]
+
+修正: 同一queue許可を持つchannel/pendingをowner loopで回収し、現在のcaller/PJ失効を全pendingに適用。Busyは失効とせず保留する。idle ticketのwritableは予約前に検査。新test3件で実committed writerを止めたままPJ喪失/logoutを発生させ、有効な別workspace scope IO完了を順序境界としてpending Cancelled/枠解放を直接判定する。書込み不可はUnsupported/idle/枠非消費を確認。二つの修正を外して新testがnamed FAILEDになることも確認しexact復元。
+
+### T3 R2: workspace_write_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+新しいpending失効規則全体とwritable非消費受付を再点検。files36pass、clippy/fmtpass。T3受理、HTTP/Shared/transportはT4へ。

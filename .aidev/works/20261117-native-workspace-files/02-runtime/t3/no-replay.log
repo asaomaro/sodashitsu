@@ -1,0 +1,20 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::writes::one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay' (2674947) panicked at crates/server/src/runtime/files/tests/writes.rs:19:14:
+called `Result::unwrap()` on an `Err` value: Invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::writes::one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::writes::one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

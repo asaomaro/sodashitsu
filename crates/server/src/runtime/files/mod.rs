@@ -2,6 +2,7 @@
 mod owner;
 mod records;
 mod scope;
+mod write;
 use super::{
     caller::CallerGrant,
     lifecycle::{Clients, Status},
@@ -71,9 +72,14 @@ pub(super) struct Broker {
     clock: Arc<dyn Clock>,
     records: Mutex<Records>,
     send: mpsc::Sender<Job>,
+    queue: Arc<tokio::sync::Semaphore>,
     owner: OnceLock<owner::Owner>,
     #[cfg(all(test, target_os = "linux"))]
     gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    before_current: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    after_current: Mutex<Option<Arc<tests::Gate>>>,
 }
 #[derive(Clone)]
 enum Input {
@@ -81,12 +87,18 @@ enum Input {
     List(ListRequest),
     Read(ReadRequest),
     Search(SearchRequest),
+    Save {
+        document: Id,
+        ticket: core::ReadTicket,
+        text: core::Text,
+    },
 }
 enum Produced {
     Scope(core::ProjectSpec),
     List(ListReply),
     Read(core::ReadData),
     Search(SearchReply),
+    Saved(core::Version),
 }
 enum Reply {
     Scope(ScopeReply),
@@ -103,6 +115,7 @@ struct Job {
     expires: u64,
     expires_utc: Expiry,
     reply: oneshot::Sender<Result<Reply>>,
+    queue: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 impl Broker {
     pub fn new(
@@ -121,9 +134,14 @@ impl Broker {
             clock,
             records: Mutex::new(Records::default()),
             send,
+            queue: Arc::new(tokio::sync::Semaphore::new(limits::IO_QUEUE)),
             owner: OnceLock::new(),
             #[cfg(all(test, target_os = "linux"))]
             gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            before_current: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            after_current: Mutex::new(None),
         });
         broker
             .owner
@@ -161,6 +179,7 @@ impl Broker {
         self.check(&caller)?;
         self.prune()?;
         let bound = match &input {
+            Input::Save { .. } => return Err(Failure::Invalid),
             Input::Scope(request) => {
                 Bound::Project(self.binding(&caller, request.workspace_id().as_uuid())?)
             }
@@ -190,6 +209,11 @@ impl Broker {
         let deadline = Instant::now()
             .checked_add(Duration::from_millis(limits::READ_TIMEOUT_MS))
             .ok_or(Failure::Internal)?;
+        let queue = self
+            .queue
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
         let (reply, receive) = oneshot::channel();
         let permit = self
             .send
@@ -211,6 +235,7 @@ impl Broker {
             expires,
             expires_utc,
             reply,
+            queue: Some(queue),
         });
         // Only this observer expires. The owner still joins the actual worker.
         tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), receive)
@@ -369,6 +394,9 @@ impl Job {
         bound: &Bound,
         context: &sodashitsu_persist::operation::Context,
         cutoff: Instant,
+        broker: &Broker,
+        caller: &CallerGrant,
+        deadline: Instant,
     ) -> core::Result<Produced> {
         match (input, bound) {
             (Input::Scope(_), Bound::Project(binding)) => {
@@ -390,6 +418,17 @@ impl Job {
                 cutoff,
             )
             .map(Produced::Search),
+            (
+                Input::Save {
+                    document,
+                    ticket,
+                    text,
+                },
+                Bound::Scope(scope),
+            ) => core::save(context, ticket, text, || {
+                broker.commit_current(context, caller, *document, scope, deadline)
+            })
+            .map(Produced::Saved),
             _ => Err(core::Error::Invalid),
         }
     }

@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib commit_in_progress_outlives_precommit_deadline_and_settles_actual_success -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::writes::commit_in_progress_outlives_precommit_deadline_and_settles_actual_success' (2678354) panicked at crates/server/src/runtime/files/tests/writes.rs:546:5:
+assertion `left == right` failed
+  left: Failed
+ right: Saved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::writes::commit_in_progress_outlives_precommit_deadline_and_settles_actual_success ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::writes::commit_in_progress_outlives_precommit_deadline_and_settles_actual_success
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

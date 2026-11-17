@@ -1,0 +1,81 @@
+{
+  "cases": [
+    {
+      "case": "no-replay",
+      "test": "one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 2
+    },
+    {
+      "case": "queue-admission",
+      "test": "queue_reservation_failure_does_not_consume_a_known_idle_document",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "write-lane",
+      "test": "an_active_write_does_not_block_readonly_or_start_a_second_write",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "current-project",
+      "test": "final_current_predicate_rejects_project_aba_after_file_validation",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "precommit-deadline",
+      "test": "precommit_deadline_is_checked_after_final_file_validation",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "actual-replaced",
+      "test": "one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "cleanup-truth",
+      "test": "actual_cleanup_error_retains_replaced_effect_and_failed_receipt",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "uncertain-effect",
+      "test": "rename_error_with_uncertain_effect_is_unknown_and_cannot_retry",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "pending-write",
+      "test": "commit_in_progress_outlives_precommit_deadline_and_settles_actual_success",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    },
+    {
+      "case": "nonterminal-ttl",
+      "test": "accepted_nonterminal_receipt_survives_ttl_without_extending_or_replaying",
+      "exit": 101,
+      "named_failure": true,
+      "guard_sites": 1
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/server/src/runtime/files/write.rs": "3d133900f1e83b7c8fc08fe732421c348459b3a9642afa13516ad13af06bc440",
+    "crates/server/src/runtime/files/owner.rs": "9b8974c310de8219a46a8db3fed282118eb7feabbd7617c6496e87a4a4d5a0fa",
+    "crates/server/src/runtime/files/scope.rs": "6bf3880237dc694014419a0cd2a7aed22a4bd4e0d348c102af9193c13eed2d98",
+    "crates/server/src/runtime/files/records.rs": "10f48ffd15d524269b6174dcdb76f3272e72291f244e862601b885954b738c5e"
+  }
+}

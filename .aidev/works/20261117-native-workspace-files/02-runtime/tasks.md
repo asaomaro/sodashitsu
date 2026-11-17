@@ -21,7 +21,7 @@ actual AuthService/Clients/current Source/StateFilesをprivate HOME/state/PJ/por
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7
   検証: 実caller/current PJ→owned root検査→再認可後scope、同owner/epoch/identity scope再利用、8/64scope・32/128docs・TTL、queue8/active2、受付から5秒/soft partial/504、late read/失効/busy/no wrongscope、accepted readonly actual joinとStateFiles lease。HTTP公開/作用writeは後続。所有/権限/状態なのでtaskcheck対象。
-- [ ] T3: known document一回保存/current commit/結果追跡とshutdownを実装する
+- [x] T3: known document一回保存/current commit/結果追跡とshutdownを実装する
   対象: research A3/A7、architecture Files journal/owned worker、runtime/files/write.rs/records.rs/owner.rs（新）、Core.save/Context monitor/StateFiles、runtime/transport.rs shutdown
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC7

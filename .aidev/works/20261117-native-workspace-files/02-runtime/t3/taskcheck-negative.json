@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "case": "pending-project",
+      "test": "project_loss_cancels_pending_write_and_frees_queue_while_commit_is_blocked",
+      "exit": 101
+    },
+    {
+      "case": "pending-logout",
+      "test": "logout_cancels_pending_write_and_frees_queue_before_active_commit_settles",
+      "exit": 101
+    },
+    {
+      "case": "writable-admission",
+      "test": "nonwritable_ticket_is_rejected_before_queue_admission_and_stays_idle",
+      "exit": 101
+    }
+  ],
+  "logical_guards": 2,
+  "exact_bytes_restored": true,
+  "sha256": {
+    "owner.rs": "b408b95efbb70c7b9646d6c9484b3c3e8b461499e46cb234696edf7a418ac9ac",
+    "write.rs": "74e5d5958bc03a02aa8a5138db95b95c7c52feb38ae469c44a12baf71dbab42b"
+  }
+}

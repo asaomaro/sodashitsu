@@ -16,3 +16,9 @@ private files moduleは実HTTP/startupに配線するT4までdead_code lint expe
 - 決定: 既存ClientsのRevocationSinkからwatch<()>で集約通知し、Files ownerがactive callerのactual authを検査する。
 - 理由 / 代替案: 架空WS leaseやsession別の無制限listener台帳を作らず、低頻度pollingも不要。通知にsession識別子を含めない。
 - 影響: lifecycle.rsをT2対象に追加。shared接点追加探索1でT2 unplanned lookup計3。既存WSキャンセル/Clients status意味は維持し、関連回帰を追加実行。新規取消規則全体をR2で再点検する。
+
+## D4: 保存待ちは同じqueue枠を保持し、readonlyのactive枠を使わない
+- 背景: T3でwrite lane1を加えると、二つ目のwriteをactive IOとして待たせる実装はreadonlyを塞ぐ。
+- 決定: channelとowner pendingを共通の8許可で制限し、dispatchまでqueue permitを保持する。pendingから実行可能なreadonly/最初のwriteだけ選び、actual OperationPool2を共用する。
+- 理由 / 代替案: 上限の無い内部queueやwrite待ち用active workerを増やさず、architectureのqueue8/active2/write1を維持する。queue期限は最も近いdeadlineのtimer、idle polling無し。
+- 影響: T2 overload testの観測点はchannel空きから共通queue許可に更新。save_beforeはprivate service内のdeadline注入helperでpublic saveは常に固定10秒を渡す。testで短い期限を使い、実10秒の性能測定を主張しない。HTTP/Shared/transport接続はT4、T3はprivate owner自身のshutdownまで。

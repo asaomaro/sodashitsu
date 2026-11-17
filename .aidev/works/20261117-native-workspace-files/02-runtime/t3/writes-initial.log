@@ -1,0 +1,20 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0659]: `core` is ambiguous
+ --> crates/server/src/runtime/files/tests/writes.rs:2:5
+  |
+2 | use core::{Effect, ErrorCode, SaveRequest, State, Text};
+  |     ^^^^ ambiguous name
+  |
+  = note: ambiguous because of a conflict between a name from a glob import and an outer scope during import or macro resolution
+  = note: `core` could refer to a built-in crate
+  = help: use `::core` to refer to this crate unambiguously
+note: `core` could also refer to the crate imported here
+ --> crates/server/src/runtime/files/tests/writes.rs:1:5
+  |
+1 | use super::*;
+  |     ^^^^^^^^
+  = help: consider adding an explicit import of `core` to disambiguate
+  = help: or use `self::core` to refer to this crate unambiguously
+
+For more information about this error, try `rustc --explain E0659`.
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error

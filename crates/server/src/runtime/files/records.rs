@@ -29,6 +29,7 @@ pub(super) struct Document {
     pub cleanup: bool,
     pub error: Option<core::ErrorCode>,
     pub version: Option<core::Version>,
+    pub monitor: Option<sodashitsu_persist::operation::Cancellation>,
 }
 impl Document {
     pub fn new(id: Id, scope: Arc<Scope>, ticket: core::ReadTicket, expires: u64) -> Self {
@@ -42,6 +43,7 @@ impl Document {
             cleanup: false,
             error: None,
             version: None,
+            monitor: None,
         }
     }
     pub fn status(&self) -> Result<WriteStatus> {

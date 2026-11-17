@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib queue_reservation_failure_does_not_consume_a_known_idle_document -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.68s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::writes::queue_reservation_failure_does_not_consume_a_known_idle_document' (2675427) panicked at crates/server/src/runtime/files/tests/writes.rs:114:5:
+assertion failed: matches!(f.broker.save(f.caller(),
+    SaveRequest::new(id, Text::parse("later").unwrap()).unwrap()),
+    Err(Failure::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::writes::queue_reservation_failure_does_not_consume_a_known_idle_document ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::writes::queue_reservation_failure_does_not_consume_a_known_idle_document
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

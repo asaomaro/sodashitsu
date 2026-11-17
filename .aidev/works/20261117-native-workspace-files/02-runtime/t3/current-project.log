@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib final_current_predicate_rejects_project_aba_after_file_validation -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.98s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::writes::final_current_predicate_rejects_project_aba_after_file_validation' (2676331) panicked at crates/server/src/runtime/files/tests/writes.rs:161:5:
+assertion `left == right` failed
+  left: Saved
+ right: Failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::writes::final_current_predicate_rejects_project_aba_after_file_validation ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::writes::final_current_predicate_rejects_project_aba_after_file_validation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

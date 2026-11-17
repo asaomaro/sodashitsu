@@ -1,0 +1,42 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0659]: `core` is ambiguous
+  --> crates/server/src/runtime/files/write.rs:13:9
+   |
+13 |     use core::ErrorCode as C;
+   |         ^^^^ ambiguous name
+   |
+   = note: ambiguous because of a conflict between a name from a glob import and an outer scope during import or macro resolution
+   = note: `core` could refer to a built-in crate
+   = help: use `::core` to refer to this crate unambiguously
+note: `core` could also refer to the crate imported here
+  --> crates/server/src/runtime/files/write.rs:1:5
+   |
+ 1 | use super::*;
+   |     ^^^^^^^^
+   = help: consider adding an explicit import of `core` to disambiguate
+   = help: or use `self::core` to refer to this crate unambiguously
+
+error[E0004]: non-exhaustive patterns: `&files::Input::Save { .. }` not covered
+   --> crates/server/src/runtime/files/mod.rs:173:27
+    |
+173 |         let bound = match &input {
+    |                           ^^^^^^ pattern `&files::Input::Save { .. }` not covered
+    |
+note: `files::Input` defined here
+   --> crates/server/src/runtime/files/mod.rs:81:6
+    |
+ 81 | enum Input {
+    |      ^^^^^
+...
+ 86 |     Save {
+    |     ---- not covered
+    = note: the matched value is of type `&files::Input`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
+    |
+181 ~             },
+182 +             &files::Input::Save { .. } => todo!()
+    |
+
+Some errors have detailed explanations: E0004, E0659.
+For more information about an error, try `rustc --explain E0004`.
+error: could not compile `sodashitsu-server` (lib test) due to 2 previous errors

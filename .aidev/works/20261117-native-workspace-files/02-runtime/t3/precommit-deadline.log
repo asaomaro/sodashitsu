@@ -1,0 +1,31 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib precommit_deadline_is_checked_after_final_file_validation -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `deadline`
+   --> crates/server/src/runtime/files/write.rs:130:9
+    |
+130 |         deadline: Instant,
+    |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_deadline`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::writes::precommit_deadline_is_checked_after_final_file_validation' (2676745) panicked at crates/server/src/runtime/files/tests/writes.rs:343:5:
+assertion `left == right` failed
+  left: Saved
+ right: Failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::writes::precommit_deadline_is_checked_after_final_file_validation ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::writes::precommit_deadline_is_checked_after_final_file_validation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

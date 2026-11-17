@@ -16,6 +16,7 @@ pub(super) struct Gate {
     entered: tokio::sync::Notify,
     cancelled: AtomicBool,
     cancellation: tokio::sync::Notify,
+    panic_after: AtomicBool,
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 impl Gate {
@@ -27,6 +28,7 @@ impl Gate {
                 entered: tokio::sync::Notify::new(),
                 cancelled: AtomicBool::new(false),
                 cancellation: tokio::sync::Notify::new(),
+                panic_after: AtomicBool::new(false),
                 release: Mutex::new(Some(receive)),
             }),
             send,
@@ -46,6 +48,10 @@ impl Gate {
                 _ => break,
             }
         }
+        assert!(
+            !self.panic_after.load(Ordering::Acquire),
+            "fixture worker panic"
+        );
     }
     async fn wait_cancelled(&self) {
         while !self.cancelled.load(Ordering::Acquire) {
@@ -577,7 +583,7 @@ async fn queue_and_actual_io_are_bounded_and_overload_does_not_create_documents(
         }));
     }
     tokio::time::timeout(Duration::from_secs(2), async {
-        while f.broker.send.capacity() != 0 {
+        while f.broker.queue.available_permits() != 0 {
             tokio::task::yield_now().await;
         }
     })
@@ -654,3 +660,5 @@ async fn actual_logout_during_blocking_read_never_publishes_private_data_or_tick
     assert!(f.broker.records.lock().unwrap().documents.is_empty());
     f.finish().await;
 }
+
+mod writes;
