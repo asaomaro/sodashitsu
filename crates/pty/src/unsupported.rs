@@ -9,6 +9,9 @@ pub struct ExitObserver {
     _private: (),
 }
 impl Pty {
+    pub fn observation_probe(&self) -> ObservationProbe {
+        ObservationProbe { _private: () }
+    }
     pub fn spawn(_spec: SpawnSpec, _limits: Limits) -> Result<Self, StartError> {
         Err(StartError::Unsupported)
     }
@@ -40,6 +43,65 @@ impl Pty {
         ExitObserver { _private: () }
     }
 }
+
+#[derive(Clone)]
+pub struct ObservationProbe {
+    _private: (),
+}
+pub struct ObservationSample {
+    _private: (),
+}
+pub struct ProcessObservation {
+    _private: (),
+}
+impl ObservationProbe {
+    pub fn foreground(&self) -> Result<ForegroundStamp, ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
+    pub fn sample(
+        &self,
+        _deadline: std::time::Instant,
+    ) -> Result<ObservationSample, ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
+}
+impl ObservationSample {
+    pub fn foreground(&self) -> ForegroundStamp {
+        unreachable!("unsupported sample cannot be constructed")
+    }
+    pub fn captured_at(&self) -> std::time::Instant {
+        unreachable!("unsupported sample cannot be constructed")
+    }
+    pub fn processes(&self) -> &[ProcessObservation] {
+        &[]
+    }
+    pub fn into_processes(self) -> Vec<ProcessObservation> {
+        Vec::new()
+    }
+    pub fn same_run_root(&self, _other: &Self) -> bool {
+        false
+    }
+}
+impl ProcessObservation {
+    pub fn executable_name(&self) -> Option<&str> {
+        None
+    }
+    pub fn argv0_name(&self) -> Option<&str> {
+        None
+    }
+    pub fn command_name(&self) -> Option<&str> {
+        None
+    }
+    pub fn pid(&self) -> u32 {
+        unreachable!("unsupported sample cannot be constructed")
+    }
+    pub fn parent_pid(&self) -> u32 {
+        unreachable!("unsupported sample cannot be constructed")
+    }
+    pub fn same_process(&self, _other: &Self) -> bool {
+        false
+    }
+}
 impl ExitObserver {
     pub async fn wait(&mut self) -> Result<ExitReport, WaitError> {
         Err(WaitError::Unsupported)
@@ -49,6 +111,15 @@ impl ExitObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_observation_never_reports_a_successful_empty_sample() {
+        let probe = ObservationProbe { _private: () };
+        assert_eq!(probe.foreground(), Err(ObservationError::Unsupported));
+        assert!(matches!(
+            probe.sample(std::time::Instant::now()),
+            Err(ObservationError::Unsupported)
+        ));
+    }
     #[test]
     fn unavailable_process_capabilities_never_create_a_successful_handle() {
         assert_eq!(

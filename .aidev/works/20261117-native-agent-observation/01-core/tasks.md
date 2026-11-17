@@ -10,7 +10,7 @@
   依存: なし
   AC: AC3, AC4, AC5, AC7
   検証: strict fields/duplicate/UUID/version/enum/state-evidence/相関/期限/byte、actual LiveSession VT・Claude/Codex正負/引用/履歴/prompt/中断/auth/幅/combining/予算。規則表を残す。根拠不足unknownをmutation確認。
-- [ ] T2: owned PTYの有限前面proc観測を実装する
+- [x] T2: owned PTYの有限前面proc観測を実装する
   点検: OS所有/IO/世代/安全のためtaskcheck。
   対象: 親research A1、architecture PTY、crates/pty/src/{lib,model,unsupported,linux/mod}.rs、linux/observation{.rs,/proc.rs,/tests.rs}（新）
   依存: T1

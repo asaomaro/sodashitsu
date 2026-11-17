@@ -1,0 +1,201 @@
+//! Owned read-only OS evidence. No arbitrary-PID constructor or signal capability.
+pub(super) mod proc;
+use super::{Pty, SharedMaster};
+use crate::{ForegroundStamp, ObservationError as E};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+type Result<T> = std::result::Result<T, E>;
+
+#[derive(Clone)]
+pub struct ObservationProbe {
+    pid: u32,
+    master: SharedMaster,
+    closed: Arc<AtomicBool>,
+    root: Arc<OnceLock<Arc<proc::Root>>>,
+}
+impl ObservationProbe {
+    pub(super) fn new(pty: &Pty) -> Self {
+        Self {
+            pid: pty.pid,
+            master: pty.master.clone(),
+            closed: pty.closed.clone(),
+            root: pty.observation_root.clone(),
+        }
+    }
+    pub fn foreground(&self) -> Result<ForegroundStamp> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(E::Closed);
+        }
+        let master = self
+            .master
+            .lock()
+            .map_err(|_| E::Unavailable)?
+            .clone()
+            .ok_or(E::Closed)?;
+        let pid = rustix::termios::tcgetpgrp(master.get_ref())
+            .map_err(|_| E::Unavailable)?
+            .as_raw_pid();
+        if self.closed.load(Ordering::Acquire) {
+            return Err(E::Closed);
+        }
+        Ok(ForegroundStamp(pid as u32))
+    }
+    /// Blocking: run in the caller's owned worker and retain its lease until actual settlement.
+    /// The supplied deadline cannot extend the one-second cooperative budget.
+    pub fn sample(&self, deadline: Instant) -> Result<ObservationSample> {
+        let mut budget = proc::Budget::new(deadline, &self.closed);
+        budget.check()?;
+        let root = match self.root.get() {
+            Some(root) => root.clone(),
+            None => {
+                let root = Arc::new(proc::Root::capture(self.pid, &mut budget)?);
+                budget.check()?;
+                let _ = self.root.set(root);
+                self.root.get().ok_or(E::Unavailable)?.clone()
+            }
+        };
+        root.check(&mut budget)?;
+        let foreground = self.foreground()?;
+        let mut found = BTreeMap::new();
+        found.insert(self.pid, root.current(&mut budget)?);
+        let leader = proc::Process::open(foreground.0, &mut budget)?;
+        if !leader.stat.same_terminal(root.stat()) || leader.stat.pgrp != foreground.0 {
+            return Err(E::Changed);
+        }
+        let leader = Arc::new(leader);
+        found.insert(foreground.0, leader.clone());
+        // Verify ancestry without inspecting unrelated /proc entries.
+        let mut current = leader.clone();
+        let mut ancestors = BTreeSet::new();
+        while current.stat.pid != self.pid {
+            if !ancestors.insert(current.stat.pid)
+                || current.stat.ppid == 0
+                || ancestors.len() > proc::PROCESS_LIMIT
+            {
+                return Err(E::Changed);
+            }
+            let parent = if let Some(p) = found.get(&current.stat.ppid) {
+                p.clone()
+            } else {
+                let p = Arc::new(proc::Process::open(current.stat.ppid, &mut budget)?);
+                if found.len() >= proc::PROCESS_LIMIT {
+                    return Err(E::Limit);
+                }
+                found.insert(p.stat.pid, p.clone());
+                p
+            };
+            if !parent.stat.same_terminal(root.stat()) {
+                return Err(E::Changed);
+            }
+            current = parent;
+        }
+        let mut queue = VecDeque::from([(leader.clone(), 0)]);
+        let mut members = Vec::new();
+        let mut visited = BTreeSet::new();
+        while let Some((process, depth)) = queue.pop_front() {
+            budget.check()?;
+            if !visited.insert(process.stat.pid) {
+                return Err(E::Changed);
+            }
+            if !process.stat.same_terminal(root.stat()) || process.stat.pgrp != foreground.0 {
+                continue;
+            }
+            process.check(&mut budget)?;
+            let children = process.children(&mut budget)?;
+            if !children.is_empty() && depth >= proc::DEPTH_LIMIT {
+                return Err(E::Limit);
+            }
+            for pid in children {
+                let child = if let Some(p) = found.get(&pid) {
+                    p.clone()
+                } else {
+                    if found.len() >= proc::PROCESS_LIMIT {
+                        return Err(E::Limit);
+                    }
+                    let p = Arc::new(proc::Process::open(pid, &mut budget)?);
+                    found.insert(pid, p.clone());
+                    p
+                };
+                if child.stat.ppid != process.stat.pid {
+                    return Err(E::Changed);
+                }
+                queue.push_back((child, depth + 1));
+            }
+            let names = process.names(&mut budget)?;
+            members.push(ProcessObservation { process, names });
+        }
+        // Revalidate every admitted identity; process names are never proof of current ownership.
+        for p in found.values() {
+            p.check(&mut budget)?;
+        }
+        root.check(&mut budget)?;
+        if self.foreground()? != foreground {
+            return Err(E::Changed);
+        }
+        budget.check()?;
+        Ok(ObservationSample {
+            foreground,
+            root,
+            processes: members,
+            captured_at: Instant::now(),
+        })
+    }
+}
+pub struct ObservationSample {
+    foreground: ForegroundStamp,
+    root: Arc<proc::Root>,
+    processes: Vec<ProcessObservation>,
+    captured_at: Instant,
+}
+impl ObservationSample {
+    pub fn foreground(&self) -> ForegroundStamp {
+        self.foreground
+    }
+    pub fn captured_at(&self) -> Instant {
+        self.captured_at
+    }
+    pub fn processes(&self) -> &[ProcessObservation] {
+        &self.processes
+    }
+    pub fn into_processes(self) -> Vec<ProcessObservation> {
+        self.processes
+    }
+    /// Root/foreground pins cannot become a grant or reconnect a new external PID.
+    pub fn same_run_root(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.root, &other.root)
+    }
+}
+pub struct ProcessObservation {
+    process: Arc<proc::Process>,
+    names: proc::Names,
+}
+impl ProcessObservation {
+    pub fn executable_name(&self) -> Option<&str> {
+        self.names.executable.as_deref()
+    }
+    pub fn argv0_name(&self) -> Option<&str> {
+        self.names.argv0.as_deref()
+    }
+    pub fn command_name(&self) -> Option<&str> {
+        self.names.comm.as_deref()
+    }
+    /// Numeric identifiers are internal diagnostic relationships, never public product IDs.
+    pub fn pid(&self) -> u32 {
+        self.process.stat.pid
+    }
+    pub fn parent_pid(&self) -> u32 {
+        self.process.stat.ppid
+    }
+    pub fn same_process(&self, other: &Self) -> bool {
+        self.process.identity == other.process.identity && self.process.stat == other.process.stat
+    }
+}
+
+#[cfg(test)]
+mod tests;

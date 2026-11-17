@@ -1,0 +1,343 @@
+use super::*;
+use crate::{Geometry, Limits, SpawnSpec};
+use std::{
+    collections::BTreeMap,
+    os::unix::fs::DirBuilderExt,
+    path::PathBuf,
+    sync::atomic::AtomicU64,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+static NEXT: AtomicU64 = AtomicU64::new(0);
+struct Home(PathBuf);
+impl Home {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "soda-owned-observation-{}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
+        Self(path)
+    }
+    fn spec(&self, program: &str, args: &[&str]) -> SpawnSpec {
+        SpawnSpec {
+            program: program.into(),
+            args: args.iter().map(|s| (*s).into()).collect(),
+            cwd: self.0.clone(),
+            env: BTreeMap::from([
+                ("HOME".into(), self.0.clone().into_os_string()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("PS1".into(), "T2_READY> ".into()),
+                ("ENV".into(), "".into()),
+            ]),
+            geometry: Geometry {
+                cols: 100,
+                rows: 24,
+                ..Geometry::default()
+            },
+        }
+    }
+}
+impl Drop for Home {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+fn limits() -> Limits {
+    Limits {
+        grace: Duration::from_millis(10),
+        ..Limits::default()
+    }
+}
+async fn until(pty: &mut Pty, text: &str) {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        let mut output = Vec::new();
+        loop {
+            let chunk = pty.read().await.expect("owned fixture output");
+            output.extend(chunk);
+            if output.windows(text.len()).any(|w| w == text.as_bytes()) {
+                break;
+            }
+            assert!(output.len() < 65536);
+        }
+    })
+    .await
+    .expect("owned fixture output deadline");
+}
+async fn finish(pty: &mut Pty) {
+    pty.stop();
+    let mut observer = pty.exit_observer();
+    let report = tokio::time::timeout(Duration::from_secs(4), observer.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(report.leader_reaped);
+    assert!(!report.timed_out);
+}
+fn sample(probe: &ObservationProbe) -> ObservationSample {
+    probe
+        .sample(Instant::now() + Duration::from_secs(1))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn actual_owned_shell_has_pinned_stable_identity_without_caller_pid_or_arguments() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let first = sample(&probe);
+    let second = sample(&probe);
+    assert_eq!(first.foreground(), second.foreground());
+    assert!(first.same_run_root(&second));
+    assert_eq!(first.processes().len(), 1);
+    assert_eq!(first.processes()[0].pid(), pty.pid());
+    assert!(first.processes()[0].same_process(&second.processes()[0]));
+    assert_eq!(first.processes()[0].argv0_name(), Some("sh"));
+    assert!(first.captured_at() <= Instant::now());
+    finish(&mut pty).await;
+    assert_eq!(probe.foreground(), Err(E::Closed));
+    assert!(matches!(
+        probe.sample(Instant::now() + Duration::from_secs(1)),
+        Err(E::Closed)
+    ));
+}
+#[tokio::test]
+async fn actual_foreground_job_is_bound_to_owned_root_and_returns_to_shell() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let shell = sample(&probe);
+    pty.try_write(b"/bin/sleep 0.3\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while probe.foreground().unwrap() == shell.foreground() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let child = sample(&probe);
+    assert_ne!(child.foreground(), shell.foreground());
+    assert!(child.same_run_root(&shell));
+    assert_eq!(child.processes().len(), 1);
+    assert_eq!(child.processes()[0].executable_name(), Some("sleep"));
+    assert_eq!(child.processes()[0].parent_pid(), pty.pid());
+    assert!(!child.processes()[0].same_process(&shell.processes()[0]));
+    until(&mut pty, "T2_READY> ").await;
+    let returned = sample(&probe);
+    assert_eq!(returned.foreground(), shell.foreground());
+    assert!(returned.processes()[0].same_process(&shell.processes()[0]));
+    finish(&mut pty).await;
+}
+#[tokio::test]
+async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let before = sample(&probe);
+    pty.try_write(b"exec /bin/cat\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while std::fs::read_link(format!("/proc/{}/exe", pty.pid()))
+            .unwrap()
+            .file_name()
+            .unwrap()
+            != "cat"
+        {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let after = sample(&probe);
+    let closed = AtomicBool::new(false);
+    let mut budget = proc::Budget::new(Instant::now() + Duration::from_secs(1), &closed);
+    assert!(matches!(
+        before.processes()[0].process.check(&mut budget),
+        Err(E::Changed)
+    ));
+    assert!(before.same_run_root(&after));
+    assert_eq!(before.foreground(), after.foreground());
+    assert_eq!(before.processes()[0].pid(), after.processes()[0].pid());
+    assert!(!before.processes()[0].same_process(&after.processes()[0]));
+    finish(&mut pty).await;
+}
+#[tokio::test]
+async fn root_exec_then_foreground_child_uses_current_root_executable_evidence() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let initial = sample(&probe);
+    pty.try_write(b"exec /bin/bash --noprofile --norc -i\n")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while std::fs::read_link(format!("/proc/{}/exe", pty.pid()))
+            .unwrap()
+            .file_name()
+            .unwrap()
+            != "bash"
+        {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    pty.try_write(b"/bin/sleep 0.3\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while probe.foreground().unwrap() == initial.foreground() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let child = sample(&probe);
+    assert!(child.same_run_root(&initial));
+    assert_ne!(child.foreground(), initial.foreground());
+    assert_eq!(child.processes()[0].executable_name(), Some("sleep"));
+    until(&mut pty, "T2_READY> ").await;
+    assert_eq!(
+        sample(&probe).processes()[0].executable_name(),
+        Some("bash")
+    );
+    finish(&mut pty).await;
+}
+#[tokio::test]
+async fn closed_probe_cannot_adopt_a_later_unrelated_pty_or_extend_deadline() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut first = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut first, "T2_READY> ").await;
+    let old = first.observation_probe();
+    let old_sample = sample(&old);
+    finish(&mut first).await;
+    let mut next = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut next, "T2_READY> ").await;
+    let probe = next.observation_probe();
+    let current = sample(&probe);
+    assert!(!old_sample.same_run_root(&current));
+    assert!(!old_sample.processes()[0].same_process(&current.processes()[0]));
+    assert!(matches!(
+        old.sample(Instant::now() + Duration::from_secs(60)),
+        Err(E::Closed)
+    ));
+    assert!(matches!(
+        probe.sample(Instant::now() - Duration::from_millis(1)),
+        Err(E::Deadline)
+    ));
+    finish(&mut next).await;
+}
+#[tokio::test]
+async fn finite_process_tree_rejects_excess_candidates_and_owned_fixture_finishes() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let script =
+        "for n in $(seq 1 40); do /bin/sleep 0.4 & done; printf 'TREE_READY\\n'; wait; read line";
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-c", script]), limits()).unwrap();
+    until(&mut pty, "TREE_READY").await;
+    assert!(matches!(
+        pty.observation_probe()
+            .sample(Instant::now() + Duration::from_secs(1)),
+        Err(E::Limit)
+    ));
+    // All descendants are in this owned leader group; stop/reap owns their actual lifetime.
+    finish(&mut pty).await;
+}
+#[tokio::test]
+async fn finite_thread_enumeration_rejects_excess_without_a_global_proc_scan() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let script = "import threading,sys,time\nthreads=[threading.Thread(target=lambda: time.sleep(30),daemon=True) for _ in range(70)]\nfor t in threads:t.start()\nprint('THREADS_READY',flush=True)\nsys.stdin.readline()";
+    let mut pty = Pty::spawn(home.spec("/usr/bin/python3", &["-c", script]), limits()).unwrap();
+    until(&mut pty, "THREADS_READY").await;
+    assert!(matches!(
+        pty.observation_probe()
+            .sample(Instant::now() + Duration::from_secs(1)),
+        Err(E::Limit)
+    ));
+    finish(&mut pty).await;
+}
+#[tokio::test]
+async fn repeated_samples_keep_only_the_root_pin_after_results_are_dropped() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let before = count();
+    let probe = pty.observation_probe();
+    for _ in 0..40 {
+        drop(sample(&probe));
+    }
+    assert!(count() <= before + 2, "sample result descriptors leaked");
+    finish(&mut pty).await;
+}
+
+#[tokio::test]
+async fn finite_actual_descendant_depth_rejects_an_overlong_owned_chain() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let script = home.0.join("chain.py");
+    std::fs::write(&script,"import subprocess,sys\nlevel=int(sys.argv[1])\nif level: subprocess.run(['/usr/bin/python3',__file__,str(level-1)])\nelse:\n print('DEPTH_READY',flush=True)\n sys.stdin.readline()\n").unwrap();
+    let mut pty = Pty::spawn(
+        home.spec("/usr/bin/python3", &[script.to_str().unwrap(), "11"]),
+        limits(),
+    )
+    .unwrap();
+    until(&mut pty, "DEPTH_READY").await;
+    assert!(matches!(
+        pty.observation_probe()
+            .sample(Instant::now() + Duration::from_secs(1)),
+        Err(E::Limit)
+    ));
+    finish(&mut pty).await;
+}
+
+#[tokio::test]
+async fn finite_actual_argument_prefix_reads_share_one_global_byte_budget() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let script = home.0.join("bytes.py");
+    std::fs::write(&script,"import subprocess,sys\nchildren=[subprocess.Popen(['/usr/bin/python3','-c','import time; time.sleep(30)','x'*4000]) for _ in range(28)]\nprint('BYTES_READY',flush=True)\nsys.stdin.readline()\n").unwrap();
+    let mut pty = Pty::spawn(
+        home.spec("/usr/bin/python3", &[script.to_str().unwrap()]),
+        limits(),
+    )
+    .unwrap();
+    until(&mut pty, "BYTES_READY").await;
+    assert!(matches!(
+        pty.observation_probe()
+            .sample(Instant::now() + Duration::from_secs(1)),
+        Err(E::Limit)
+    ));
+    finish(&mut pty).await;
+}
+
+#[test]
+fn proc_stat_handles_parentheses_and_spaces_without_exposing_comm() {
+    let text = format!(
+        "42 (a ) b ( c) S 12 42 42 34816 42 {} 12345 0\n",
+        ["0"; 13].join(" ")
+    );
+    let parsed = proc::Stat::parse(text.as_bytes()).unwrap();
+    assert_eq!(parsed.pid, 42);
+    assert_eq!(parsed.ppid, 12);
+    assert_eq!(parsed.start, 12345);
+    let changed = proc::Stat::parse(text.replace("12345", "12346").as_bytes()).unwrap();
+    assert!(parsed != changed);
+    assert!(proc::Stat::parse(b"42 (bad) Z 1 1 1 1 1").is_err());
+    assert!(proc::Stat::parse(b"not a proc stat").is_err());
+}

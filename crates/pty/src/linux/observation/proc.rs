@@ -1,0 +1,366 @@
+use super::{E, Result};
+use rustix::{
+    fd::OwnedFd,
+    fs::{self, AtFlags, Mode, OFlags},
+};
+use std::{
+    collections::BTreeSet,
+    io::Read,
+    os::fd::AsFd,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+const FILE_BYTES: usize = 4096;
+pub(super) const PROCESS_LIMIT: usize = 32;
+pub(super) const THREAD_LIMIT: usize = 64;
+pub(super) const DEPTH_LIMIT: usize = 8;
+pub(super) struct Budget<'a> {
+    deadline: Instant,
+    closed: &'a AtomicBool,
+    bytes: usize,
+    processes: usize,
+    threads: usize,
+}
+impl<'a> Budget<'a> {
+    pub fn new(deadline: Instant, closed: &'a AtomicBool) -> Self {
+        Self {
+            deadline: deadline.min(Instant::now() + Duration::from_secs(1)),
+            closed,
+            bytes: 0,
+            processes: 0,
+            threads: 0,
+        }
+    }
+    pub fn check(&self) -> Result<()> {
+        if self.closed.load(Ordering::Acquire) {
+            Err(E::Closed)
+        } else if Instant::now() >= self.deadline {
+            Err(E::Deadline)
+        } else {
+            Ok(())
+        }
+    }
+    fn charge(&mut self, n: usize) -> Result<()> {
+        self.check()?;
+        self.bytes = self.bytes.checked_add(n).ok_or(E::Limit)?;
+        if self.bytes > 128 * 1024 {
+            Err(E::Limit)
+        } else {
+            Ok(())
+        }
+    }
+}
+fn openat(fd: impl AsFd, path: &str, directory: bool) -> Result<OwnedFd> {
+    fs::openat(
+        fd,
+        path,
+        OFlags::RDONLY
+            | OFlags::CLOEXEC
+            | OFlags::NOFOLLOW
+            | OFlags::NONBLOCK
+            | if directory {
+                OFlags::DIRECTORY
+            } else {
+                OFlags::empty()
+            },
+        Mode::empty(),
+    )
+    .map_err(|_| E::Unavailable)
+}
+fn content(dir: impl AsFd, name: &str, budget: &mut Budget<'_>) -> Result<Vec<u8>> {
+    budget.check()?;
+    let fd = openat(dir, name, false)?;
+    let mut output = Vec::new();
+    std::fs::File::from(fd)
+        .take((FILE_BYTES + 1) as u64)
+        .read_to_end(&mut output)
+        .map_err(|_| E::Unavailable)?;
+    budget.charge(output.len())?;
+    if output.len() > FILE_BYTES {
+        return Err(E::Limit);
+    }
+    Ok(output)
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Stat {
+    pub pid: u32,
+    pub ppid: u32,
+    pub pgrp: u32,
+    pub session: u32,
+    tty: i32,
+    pub start: u64,
+}
+impl Stat {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let left = bytes
+            .iter()
+            .position(|b| *b == b'(')
+            .ok_or(E::Unavailable)?;
+        let right = bytes
+            .iter()
+            .rposition(|b| *b == b')')
+            .ok_or(E::Unavailable)?;
+        if left == 0 || right <= left {
+            return Err(E::Unavailable);
+        }
+        let pid = std::str::from_utf8(&bytes[..left])
+            .map_err(|_| E::Unavailable)?
+            .trim()
+            .parse()
+            .map_err(|_| E::Unavailable)?;
+        let rest = std::str::from_utf8(&bytes[right + 1..]).map_err(|_| E::Unavailable)?;
+        let f: Vec<_> = rest.split_ascii_whitespace().take(21).collect();
+        if f.len() < 20 || ["Z", "X", "x", "T", "t"].contains(&f[0]) {
+            return Err(E::Unavailable);
+        }
+        let number = |n: usize| f[n].parse::<u32>().map_err(|_| E::Unavailable);
+        let result = Self {
+            pid,
+            ppid: number(1)?,
+            pgrp: number(2)?,
+            session: number(3)?,
+            tty: f[4].parse().map_err(|_| E::Unavailable)?,
+            start: f[19].parse().map_err(|_| E::Unavailable)?,
+        };
+        if result.pid == 0 || result.session == 0 || result.pgrp == 0 {
+            return Err(E::Unavailable);
+        }
+        Ok(result)
+    }
+    pub fn same_terminal(&self, other: &Self) -> bool {
+        self.session == other.session && self.tty != 0 && self.tty == other.tty
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Identity {
+    directory_dev: u64,
+    directory_ino: u64,
+    exe_dev: u64,
+    exe_ino: u64,
+}
+pub(crate) struct Root {
+    process: Arc<Process>,
+}
+impl Root {
+    pub(super) fn capture(pid: u32, budget: &mut Budget<'_>) -> Result<Self> {
+        let process = Process::open(pid, budget)?;
+        if process.stat.session != pid || process.stat.tty == 0 {
+            return Err(E::Unavailable);
+        }
+        Ok(Self {
+            process: Arc::new(process),
+        })
+    }
+    pub(super) fn check(&self, budget: &mut Budget<'_>) -> Result<()> {
+        // A session leader may exec another program without losing ownership of this PTY.
+        // Its birth/directory remain pinned; executable changes belong to the sampled agent.
+        let now = Stat::parse(&content(&self.process.dir, "stat", budget)?)?;
+        if now != self.process.stat {
+            return Err(E::Changed);
+        }
+        budget.check()
+    }
+    pub(super) fn stat(&self) -> &Stat {
+        &self.process.stat
+    }
+    pub(super) fn current(&self, budget: &mut Budget<'_>) -> Result<Arc<Process>> {
+        self.check(budget)?;
+        let dir = self.process.dir.try_clone().map_err(|_| E::Unavailable)?;
+        let current = Process::from_directory(dir, self.process.stat.pid, budget)?;
+        if current.stat != self.process.stat {
+            return Err(E::Changed);
+        }
+        Ok(Arc::new(current))
+    }
+}
+pub(super) struct Process {
+    dir: OwnedFd,
+    pub stat: Stat,
+    pub identity: Identity,
+}
+impl Process {
+    pub fn open(pid: u32, budget: &mut Budget<'_>) -> Result<Self> {
+        budget.check()?;
+        let dir = fs::open(
+            format!("/proc/{pid}"),
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| E::Unavailable)?;
+        Self::from_directory(dir, pid, budget)
+    }
+    fn from_directory(dir: OwnedFd, pid: u32, budget: &mut Budget<'_>) -> Result<Self> {
+        budget.check()?;
+        budget.processes += 1;
+        if budget.processes > PROCESS_LIMIT {
+            return Err(E::Limit);
+        }
+        let stat = Stat::parse(&content(&dir, "stat", budget)?)?;
+        if stat.pid != pid {
+            return Err(E::Changed);
+        }
+        let metadata = fs::fstat(&dir).map_err(|_| E::Unavailable)?;
+        let exe = fs::statat(&dir, "exe", AtFlags::empty()).map_err(|_| E::Unavailable)?;
+        budget.check()?;
+        Ok(Self {
+            dir,
+            stat,
+            identity: Identity {
+                directory_dev: metadata.st_dev,
+                directory_ino: metadata.st_ino,
+                exe_dev: exe.st_dev,
+                exe_ino: exe.st_ino,
+            },
+        })
+    }
+    pub fn check(&self, budget: &mut Budget<'_>) -> Result<()> {
+        let now = Stat::parse(&content(&self.dir, "stat", budget)?)?;
+        let exe = fs::statat(&self.dir, "exe", AtFlags::empty()).map_err(|_| E::Unavailable)?;
+        budget.check()?;
+        if now != self.stat
+            || exe.st_dev != self.identity.exe_dev
+            || exe.st_ino != self.identity.exe_ino
+        {
+            return Err(E::Changed);
+        }
+        Ok(())
+    }
+    pub fn children(&self, budget: &mut Budget<'_>) -> Result<Vec<u32>> {
+        budget.check()?;
+        let task = openat(&self.dir, "task", true)?;
+        let mut entries = fs::Dir::new(task).map_err(|_| E::Unavailable)?;
+        let mut children = BTreeSet::new();
+        let mut seen = false;
+        while let Some(entry) = entries.read() {
+            budget.check()?;
+            let entry = entry.map_err(|_| E::Unavailable)?;
+            let name = entry.file_name().to_bytes();
+            if name == b"." || name == b".." {
+                continue;
+            }
+            seen = true;
+            budget.threads += 1;
+            if budget.threads > THREAD_LIMIT {
+                return Err(E::Limit);
+            }
+            budget.charge(name.len() + 24)?;
+            let tid = std::str::from_utf8(name).map_err(|_| E::Unavailable)?;
+            if tid.is_empty() || !tid.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(E::Changed);
+            }
+            let bytes = content(&self.dir, &format!("task/{tid}/children"), budget)?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| E::Unavailable)?;
+            for value in text.split_ascii_whitespace() {
+                let pid: u32 = value.parse().map_err(|_| E::Unavailable)?;
+                if pid == 0 {
+                    return Err(E::Changed);
+                }
+                children.insert(pid);
+                if children.len() > PROCESS_LIMIT {
+                    return Err(E::Limit);
+                }
+            }
+        }
+        if !seen {
+            return Err(E::Unavailable);
+        }
+        Ok(children.into_iter().collect())
+    }
+    pub fn names(&self, budget: &mut Budget<'_>) -> Result<Names> {
+        budget.check()?;
+        let mut link = [0u8; FILE_BYTES + 1];
+        let len =
+            fs::readlinkat_raw(&self.dir, "exe", &mut link[..]).map_err(|_| E::Unavailable)?;
+        budget.charge(len)?;
+        if len > FILE_BYTES {
+            return Err(E::Limit);
+        }
+        let exe = &link[..len];
+        if exe.ends_with(b" (deleted)") {
+            return Err(E::Unavailable);
+        }
+        let executable = basename(exe);
+        // Read a finite prefix; keep only argv0 and never parse/store user arguments.
+        let fd = openat(&self.dir, "cmdline", false)?;
+        let mut prefix = [0u8; FILE_BYTES + 1];
+        let len = rustix::io::read(&fd, &mut prefix[..]).map_err(|_| E::Unavailable)?;
+        budget.charge(len)?;
+        let end = prefix[..len].iter().position(|b| *b == 0).ok_or(E::Limit)?;
+        if end > FILE_BYTES {
+            return Err(E::Limit);
+        }
+        let argv0 = basename(&prefix[..end]);
+        let raw = content(&self.dir, "stat", budget)?;
+        let left = raw.iter().position(|b| *b == b'(').ok_or(E::Unavailable)?;
+        let right = raw.iter().rposition(|b| *b == b')').ok_or(E::Unavailable)?;
+        let comm = if right > left {
+            std::str::from_utf8(&raw[left + 1..right])
+                .ok()
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        self.check(budget)?;
+        Ok(Names {
+            executable,
+            argv0,
+            comm,
+        })
+    }
+}
+fn basename(bytes: &[u8]) -> Option<String> {
+    let name = bytes.rsplit(|b| *b == b'/').next()?;
+    let text = std::str::from_utf8(name).ok()?;
+    (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_owned())
+}
+#[derive(PartialEq, Eq)]
+pub(super) struct Names {
+    pub executable: Option<String>,
+    pub argv0: Option<String>,
+    pub comm: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cooperative_budget_is_global_capped_and_checks_actual_close() {
+        let closed = AtomicBool::new(false);
+        let mut budget = Budget::new(Instant::now() + Duration::from_secs(600), &closed);
+        assert!(budget.deadline <= Instant::now() + Duration::from_secs(1));
+        budget.charge(64 * 1024).unwrap();
+        budget.charge(64 * 1024).unwrap();
+        assert_eq!(budget.charge(1), Err(E::Limit));
+        let budget = Budget::new(Instant::now() - Duration::from_millis(1), &closed);
+        assert_eq!(budget.check(), Err(E::Deadline));
+        let budget = Budget::new(Instant::now() + Duration::from_secs(1), &closed);
+        closed.store(true, Ordering::Release);
+        assert_eq!(budget.check(), Err(E::Closed));
+    }
+    #[test]
+    fn session_tty_and_birth_are_distinct_identity_materials() {
+        let value = Stat {
+            pid: 42,
+            ppid: 12,
+            pgrp: 42,
+            session: 42,
+            tty: 34816,
+            start: 10,
+        };
+        assert!(value.same_terminal(&value));
+        assert!(!value.same_terminal(&Stat {
+            session: 43,
+            ..value
+        }));
+        assert!(!value.same_terminal(&Stat {
+            tty: 34817,
+            ..value
+        }));
+        assert!(!Stat { tty: 0, ..value }.same_terminal(&Stat { tty: 0, ..value }));
+        assert!(value != Stat { start: 11, ..value });
+    }
+}

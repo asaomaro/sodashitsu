@@ -1,0 +1,21 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.78s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/183021a808c5b2ed/out/sodashitsu_pty-183021a808c5b2ed)
+
+running 1 test
+
+thread 'linux::observation::tests::proc_stat_handles_parentheses_and_spaces_without_exposing_comm' (4172493) panicked at crates/pty/src/linux/observation/tests.rs:335:53:
+called `Result::unwrap()` on an `Err` value: Unavailable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::observation::tests::proc_stat_handles_parentheses_and_spaces_without_exposing_comm ... FAILED
+
+failures:
+
+failures:
+    linux::observation::tests::proc_stat_handles_parentheses_and_spaces_without_exposing_comm
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+
+exact-source-sha256: 58937d92bb50f8a42556eaa34ceae70ed3d9e87796b5c29028137e7dd2cb2d5e

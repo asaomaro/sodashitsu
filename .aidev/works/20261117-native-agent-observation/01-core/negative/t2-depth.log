@@ -1,0 +1,22 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/183021a808c5b2ed/out/sodashitsu_pty-183021a808c5b2ed)
+
+running 1 test
+
+thread 'linux::observation::tests::finite_actual_descendant_depth_rejects_an_overlong_owned_chain' (4168399) panicked at crates/pty/src/linux/observation/tests.rs:301:5:
+assertion failed: matches!(pty.observation_probe().sample(Instant::now() +
+    Duration::from_secs(1)), Err(E::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::observation::tests::finite_actual_descendant_depth_rejects_an_overlong_owned_chain ... FAILED
+
+failures:
+
+failures:
+    linux::observation::tests::finite_actual_descendant_depth_rejects_an_overlong_owned_chain
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+
+exact-source-sha256: 58937d92bb50f8a42556eaa34ceae70ed3d9e87796b5c29028137e7dd2cb2d5e

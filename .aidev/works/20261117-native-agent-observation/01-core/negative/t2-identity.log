@@ -1,0 +1,21 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.80s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/183021a808c5b2ed/out/sodashitsu_pty-183021a808c5b2ed)
+
+running 1 test
+
+thread 'linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin' (4171815) panicked at crates/pty/src/linux/observation/tests.rs:173:5:
+assertion failed: !before.processes()[0].same_process(&after.processes()[0])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin ... FAILED
+
+failures:
+
+failures:
+    linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+
+exact-source-sha256: 7f4389d6db8568d243f38994da160acc63570d30fe7d166bc63b9a081098f340

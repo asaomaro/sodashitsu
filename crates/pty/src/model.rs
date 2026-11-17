@@ -1,5 +1,18 @@
 use std::{collections::BTreeMap, ffi::OsString, io, path::PathBuf, time::Duration};
 
+/// Fixed observation failures. Neither OS error text nor process arguments escape here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservationError {
+    Closed,
+    Unavailable,
+    Changed,
+    Limit,
+    Deadline,
+    Unsupported,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForegroundStamp(pub(crate) u32);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
     pub cols: u16,

@@ -1,0 +1,44 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+warning: unused import: `Ordering`
+  --> crates/pty/src/linux/observation/proc.rs:12:30
+   |
+12 |         atomic::{AtomicBool, Ordering},
+   |                              ^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `closed` is never read
+  --> crates/pty/src/linux/observation/proc.rs:23:5
+   |
+21 | pub(super) struct Budget<'a> {
+   |                   ------ field in this struct
+22 |     deadline: Instant,
+23 |     closed: &'a AtomicBool,
+   |     ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-pty` (lib) generated 2 warnings (run `cargo fix --lib -p sodashitsu-pty` to apply 1 suggestion)
+warning: `sodashitsu-pty` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/183021a808c5b2ed/out/sodashitsu_pty-183021a808c5b2ed)
+
+running 1 test
+
+thread 'linux::observation::proc::tests::cooperative_budget_is_global_capped_and_checks_actual_close' (4169786) panicked at crates/pty/src/linux/observation/proc.rs:342:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Closed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::observation::proc::tests::cooperative_budget_is_global_capped_and_checks_actual_close ... FAILED
+
+failures:
+
+failures:
+    linux::observation::proc::tests::cooperative_budget_is_global_capped_and_checks_actual_close
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+
+exact-source-sha256: 58937d92bb50f8a42556eaa34ceae70ed3d9e87796b5c29028137e7dd2cb2d5e

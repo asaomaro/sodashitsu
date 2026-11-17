@@ -1,0 +1,22 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.71s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/183021a808c5b2ed/out/sodashitsu_pty-183021a808c5b2ed)
+
+running 1 test
+
+thread 'linux::observation::tests::finite_actual_argument_prefix_reads_share_one_global_byte_budget' (4166245) panicked at crates/pty/src/linux/observation/tests.rs:321:5:
+assertion failed: matches!(pty.observation_probe().sample(Instant::now() +
+    Duration::from_secs(1)), Err(E::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::observation::tests::finite_actual_argument_prefix_reads_share_one_global_byte_budget ... FAILED
+
+failures:
+
+failures:
+    linux::observation::tests::finite_actual_argument_prefix_reads_share_one_global_byte_budget
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+
+exact-source-sha256: 58937d92bb50f8a42556eaa34ceae70ed3d9e87796b5c29028137e7dd2cb2d5e

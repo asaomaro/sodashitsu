@@ -1,4 +1,5 @@
 mod io;
+pub(crate) mod observation;
 mod owned;
 mod supervisor;
 
@@ -28,6 +29,7 @@ pub struct Pty {
     counters: Arc<Counters>,
     closed: Arc<AtomicBool>,
     chunk_bytes: usize,
+    observation_root: Arc<std::sync::OnceLock<Arc<observation::proc::Root>>>,
 }
 #[derive(Clone)]
 pub struct ExitObserver {
@@ -111,10 +113,15 @@ impl Pty {
             counters,
             closed,
             chunk_bytes: limits.chunk_bytes,
+            observation_root: Arc::new(std::sync::OnceLock::new()),
         }
     }
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+    /// No IO, PID choice or process control. The first bounded sample pins the owned root.
+    pub fn observation_probe(&self) -> observation::ObservationProbe {
+        observation::ObservationProbe::new(self)
     }
     pub fn try_write(&self, bytes: &[u8]) -> Result<(), InputError> {
         if self.closed.load(Ordering::Acquire) {

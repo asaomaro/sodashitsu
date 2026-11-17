@@ -22,3 +22,25 @@
 | busy/permission矛盾 | [contradiction.log](negative/contradiction.log) |
 
 初期check時のjson feature未指定によるcompile errorと、tests file作成前のfmt errorは開発途中の失敗でありnegative件数に含めない。実PTY/proc/Tracker、actual認証/HTTP/DOM、外部target恒久smoke、最終reviewは未実施で、T1の合格だけではこの子/親ACを完了にしない。
+
+## T2: owned PTY / pinned proc / finite IO
+- native positive: 31 unit + 6 Linux integration、[t2-positive.log](t2-positive.log)。unsupported/default-disabled: 5 unit（共通model 3重複）、[t2-unsupported.log](t2-unsupported.log)。T2の異なるtestは39。観測の新規13、既存PTY回帰とunsupported観測の新規1を含む。server checkは[t2-server-check.log](t2-server-check.log)。
+- private実PTYでshell/job/復帰、同一PID exec、exec後の子前面、old run/別PTY/stop/deadline、FDの反復解放、process/thread/depth/global byteの実上限を確認した。Pythonは専用fixtureのstdlib process/threadだけ、bashは--noprofile --norcで実設定を読ませない。実アカウント/モデル/稼働PTYは使っていない。
+- T2 compiled negative 12 logical/12 variants。Root R1修正後に全12を再build/再確認し、source完全復元。T1と合わせ24 logical/24 variants。重ねた実行を件数へ足さない。原文logは下表。compile error/全test timeoutを負の証拠にしない。
+
+| Guard | 生出力 |
+|---|---|
+| root初回exeとcurrent candidateの分離（R1回帰） | [t2-root-current.log](negative/t2-root-current.log) |
+| 実argument prefixのglobal byte | [t2-bytes.log](negative/t2-bytes.log) |
+| 実process数 | [t2-processes.log](negative/t2-processes.log) |
+| 実thread数 | [t2-threads.log](negative/t2-threads.log) |
+| 実descendant深さ | [t2-depth.log](negative/t2-depth.log) |
+| cooperative期限の上限 | [t2-deadline.log](negative/t2-deadline.log) |
+| 実closeの観測 | [t2-close.log](negative/t2-close.log) |
+| candidate exe再照合 | [t2-exe.log](negative/t2-exe.log) |
+| root所有とexecの分離 | [t2-root-exec.log](negative/t2-root-exec.log) |
+| exeを含むprocess identity | [t2-identity.log](negative/t2-identity.log) |
+| comm括弧/spaceを跨ぐstat parse | [t2-stat-comm.log](negative/t2-stat-comm.log) |
+| session/tty照合 | [t2-session.log](negative/t2-session.log) |
+
+開発途中にsynthetic stat fixtureのfield数が不足し失敗したが、fixtureのstandard field配置を直した。これはnegative件数に含めない。T2 taskcheck R1のmustはproductのroot cached exeの誤用で、新しいactual regressionを追加し、修正前のcached candidate再利用でtest名付きFAILEDになることを確認した。actual runtime/HTTP/DOM/Tracker/正式性能/他OSの受入と最終reviewはまだ未完了。
