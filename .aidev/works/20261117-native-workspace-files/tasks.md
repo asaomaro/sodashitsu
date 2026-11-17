@@ -23,7 +23,7 @@ primitive policy拡張は既存private UID/mode/0600を緩めない。sourceはP
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: 実AuthService/current Source/ABA・失効、read ticket一回/競合/lost reply、有限owner/readonly deadline/soft部分結果/write commit/effect/cleanup/StateFiles lease、実HTTP通常restart。served UIの穴は親へ残す。
-- [ ] T3: current typed client/modal/実browser/恒久smokeを子reviewまで実装する
+- [x] T3: current typed client/modal/実browser/恒久smokeを子reviewまで実装する
   対象: research A6、architecture web/test、03-ui、web/src/files/client/components/WorkspaceFiles.vue（新）/App.vue/関連CSSとtests、scripts/smoke、docs
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

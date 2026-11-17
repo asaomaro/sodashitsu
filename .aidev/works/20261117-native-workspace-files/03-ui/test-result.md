@@ -47,3 +47,58 @@ T5正常版の実結合7case pass（browser-build-settled.log）、新aria-disab
 T5独立点検R1 should1: unavailable時のrefreshでdirty確認を開く抜け。開始時available guardを追加し、新DOM1caseの修正前guard除去でfresh Vite fixture compile/1 named FAILED/nonzero/exact復元（unavailable-refresh-negative.log/json）。T5 logical negativeは計5、03-ui全体は50。復元後の全browser22とtypecheckはreview-fixedのrawへ記録する。関連App/native terminal+Unicode/IME/clipboard/narrow/display identity/focusの3caseはprivate HOME/PATH/cwd/Chrome toolcacheでpass（related-browser.log）。重複除外で03-uiはunit358＋browser25（新22＋関連3）=383 uniqueを予定し、実行完了まで確定しない。
 
 T5修正後は正常bundle/server build完了後の全22 browserがpass（browser-review-fixed.log）。buildのvue-tscもpass。全UI重複除外はunit358＋browser25=383 unique（ignored/failed0、前述の履歴failと変異は別単位）。server/Coreの再利用suiteをこの分母へ重ねない。
+
+## 子単独testの確定範囲
+- Unit358 unique: t4/unit-all.log（T1〜T3追加は最後のT3修正後まで含む、T4/T5はowner変更無し）。
+- Browser25 unique: T5最終22（UI単独15＋actualprivateFS/API/servedVue7）＋関連App/realterminal/display3。typecheck/build/server build/shell syntax/asset一致も通過。
+- Logical negatives50: T1 10/T2 7/T3 13/T4 15/T5 5。異なるrunner/再実行/同guardの新版再検出で分母を増やさない。rawとexact復元の根拠は各t1〜t5。
+- Cross R1指摘0、taskcheck5task/計5指摘は修正・再点検済み。fresh final/committed外部smokeは次に実施する。
+
+## 受け入れ基準とこの子の証拠
+| AC | この子で確認した範囲 |
+|---|---|
+| AC1 | explicit current workspace/PJ・rawpublication/ABA・lease・実session API・古いdraft保存抑止（T1/T2/T3/T5） |
+| AC2 | strict byte/path/DTO/hash/budgetsとproducer固定errorの直接消費（T1）。実FS逸脱/特殊file防護の全体受入は01/02と親へ |
+| AC3 | native list/folder/name/text/line/limited/skippedのconsumer、有限one-read/latest-intentとdispose（T1/T2/T4/T5） |
+| AC4 | once document/save/manual status/monotonic receipt/newticket/外部更新と実競合/lost response（T3/T5） |
+| AC5 | 世代失効/cancel/actualpromise settlement/closed result/HTTPabort/manualstatus/秘密非露出fixture（T1〜T5）。blockingIO/shutdown/restartの最終結合は親へ |
+| AC6 | 実privateFS/currentAPI/servedVueの一覧→検索→閲覧→編集→保存/競合とlate/dirty（T5 actual7） |
+| AC7 | guard変異/復元/関連回帰/taskcheck/cross。committed外部smoke/fresh finalは後続test/reviewで確定 |
+| AC-I1 | native dialogとcurrent opener、Escape/dirty確認、検索path/行の表示（T4/T5） |
+| AC-I2 | draft/単送信/unknown保持/明示再読込・破棄/閉鎖確認と再確認（T3〜T5） |
+| AC-I3 | Tab/Enter/IME/Ctrl-Cmd-S/通常改行・選択・貼付非阻害、readonly/無効動作のguard（T4/T5） |
+| AC-I4 | 初期heading/取消textarea/currentopener/fallback、実待機focus保持とlate read非採用（T2〜T5） |
+| AC-I5 | modalのkeyboard/wheel/paste非伝播、Root managementOpen/PTY入力guard/choose focus、実browser自身frameの入力非再送（T4/T5/関連回帰） |
+
+## 未検証の穴（現在）
+この子の単独consumer検証は上表まで。01-core/02-runtimeを含む親の全12AC最終結合、committed外部恒久smoke、独立fresh finalはまだ受理していない。Git/create-rename-delete/remote/operator/task.prompt/desktop/TUI-CLI/全Vue残機能、Windows/macOS正式受入/正式資源比較/配布更新は上位へ残す。既存の「未検証の穴」節のT1〜T5途中記録は履歴であり、本節が現在値。
+
+外部smokeの初回preflightは完全commit IDの指定誤りでgit switch exit128になり、smokeやconfig一時変更の前に停止した。rootのgit rev-parse HEADで実完全ID5519998da3f89a0aa0f89caaf99a45bdb1a96589を取得して再実行した。前者は受入/negativeへ数えない。
+
+```text
+subprocess.CalledProcessError: Command '['git', 'switch', '--detach', '5519998dc9a26f4fb39918d99946a3b5145aa2e4']' returned non-zero exit status 128.
+```
+
+## 起動確認（committed外部target）
+実commit5519998da3f89a0aa0f89caaf99a45bdb1a96589をtracked cleanな外部worktreeへcheckoutし、独立target＋private HOME/PATH/cwd/state/PJ/portsでaidev smokeを実行。恒久--files（Core34/provider36/HTTP-stop1/API7/実binary/servedbrowser22）とproduction--server（HTTP/WS/TLS）がGO、exit0。重複するproducer/既存browserは383uniqueへ加算しない。外部tree trackedclean、config26入口を一時差替え後exactbytes復元、SHA021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb一致（external-env.json）。raw全体はexternal-ui-smoke.log。
+
+```text
+[15/22] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+[16/22] tests/files-ui.spec.ts:43:1 › narrow file dialog keeps dirty confirmation reachable without horizontal overflow
+[17/22] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+[18/22] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+[19/22] tests/files-ui.spec.ts:53:1 › selected content-search line is revealed without moving focus from the chosen result
+[20/22] tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup
+[21/22] tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request
+[22/22] tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft
+  22 passed (22.2s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
+
+子consumer testは383 unique passed/0failed/0ignored、50 logical negatives/exact復元、型/ビルド/関連回帰/cross/committed外部smokeを確認した。親全結合とfresh final、上位の残機能/他OS/正式性能の受入は本記録だけでは行わない。
+
+## 子reviewの着地
+383 unique/50 logical negatives、全5task local commit、cross/fresh final指摘0、committed5519998の独立target恒久--files/production--serverがGO。03-uiのconsumer範囲を受理する。親requirementsの全12ACを本子だけで完了にはせず、01/02のFS/Source/IO/shutdown/restartと組み合わせた親統合test/reviewへ戻す。上位未完了の機能・他OS/正式性能は継続する。

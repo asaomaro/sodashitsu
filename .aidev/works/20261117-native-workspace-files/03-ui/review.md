@@ -31,3 +31,12 @@ T4再点検ラウンド2: CHECK: ok / FINDINGS: 0。
 ### T5 R1: workspace_ui_actual_taskcheck
 - [should][conv:-] web/src/components/WorkspaceFiles.vue:36 refreshのaria-disabled化後もunavailable時にdirty破棄確認を開く / 対応: 開始時available guardを追加し、PJ解除＋dirty＋Enterでprompt無しを実DOM回帰と修正前guard除去actual fixture compile/named FAILED/exact復元で確認。
 T5再点検ラウンド2: CHECK: ok / FINDINGS: 0。
+
+### Cross R1: workspace_ui_cross
+CHECK: ok
+FINDINGS: 0
+
+codec/transport→finite readonly generation→draft/save lease/revision→modal/App raw publication/currentness・取消・入力境界のタスク横断規則を独立点検。
+
+## ラウンド1（2026-11-17T15:54:52.180574+00:00）
+独立fresh context workspace_ui_fresh_final。CHECK: ok / FINDINGS: 0。要件/価値/正確性/規約/保守性をcurrent consumer差分全体と実API契約・証拠へ照合。taskcheck指摘5件はこの最終reviewの件数へ混ぜない。親全結合と上位残機能は別途継続する。

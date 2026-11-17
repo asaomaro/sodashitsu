@@ -21,3 +21,4 @@ events:
   - { ts: 2026-11-17T11:14:17Z, phase: tasks, event: approved, metrics: { tasks_planned: 4, tasks_anchored: 4, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
   - { ts: 2026-11-17T12:02:04Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
   - { ts: 2026-11-17T13:49:46Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 2 } }
+  - { ts: 2026-11-17T15:52:08Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 2 } }
