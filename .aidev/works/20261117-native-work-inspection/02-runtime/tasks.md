@@ -23,7 +23,7 @@ actual private AuthService/Source/StateFiles/fixture roots、実HTTP/current DTO
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual auth/Core/privateFS、TTL/owner/row/byte/count/同owner退避・他owner保持、one active/queue/期限/取消/Source ABA/observer abort/namespace lease/実settlement/fault/stop、書込Document quota非消費。所有/保持/安全/protocolなのでtaskcheck対象。
-- [ ] T3: actual HTTP/必須startup/shutdown/恒久smokeを接続する
+- [x] T3: actual HTTP/必須startup/shutdown/恒久smokeを接続する
   対象: research A4/02-runtime補足、architecture Shared/startstop/http、runtime/mod.rs::Server::start/Shared、transport.rs::run、http.rs::admit/router、http/work.rs/tests（新）、Cargo.toml/lock、scripts/smoke/専用private binary smoke（新）、.aidev/config.yml
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC7

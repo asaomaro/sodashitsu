@@ -1,0 +1,168 @@
+
+CASE namespace-auth-before-body
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `shared`
+  --> crates/server/src/runtime/http/work.rs:24:44
+   |
+24 | pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
+   |                                            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_shared`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::http::work::tests::auth_precedes_unknown_routes_methods_and_large_invalid_bodies' (3723164) panicked at crates/server/src/runtime/http/work/tests.rs:126:5:
+assertion `left == right` failed
+  left: 404
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::work::tests::auth_precedes_unknown_routes_methods_and_large_invalid_bodies ... FAILED
+
+failures:
+
+failures:
+    runtime::http::work::tests::auth_precedes_unknown_routes_methods_and_large_invalid_bodies
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 37bdd85dce896967afe7837730c37b3ab099b65272d1bcff4461787b45a41737
+
+CASE finite-body-budget
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::http::work::tests::finite_body_budget_and_host_origin_query_guards_are_applied' (3723641) panicked at crates/server/src/runtime/http/work/tests.rs:126:5:
+assertion `left == right` failed
+  left: 400
+ right: 413
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::work::tests::finite_body_budget_and_host_origin_query_guards_are_applied ... FAILED
+
+failures:
+
+failures:
+    runtime::http::work::tests::finite_body_budget_and_host_origin_query_guards_are_applied
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 37bdd85dce896967afe7837730c37b3ab099b65272d1bcff4461787b45a41737
+
+CASE content-type
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.40s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::http::work::tests::strict_inspect_and_read_shapes_duplicates_types_and_content_type_are_rejected' (3724168) panicked at crates/server/src/runtime/http/work/tests.rs:126:5:
+assertion `left == right` failed
+  left: 200
+ right: 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::work::tests::strict_inspect_and_read_shapes_duplicates_types_and_content_type_are_rejected ... FAILED
+
+failures:
+
+failures:
+    runtime::http::work::tests::strict_inspect_and_read_shapes_duplicates_types_and_content_type_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 37bdd85dce896967afe7837730c37b3ab099b65272d1bcff4461787b45a41737
+
+CASE work-error-sanitization
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: field `0` is never read
+  --> crates/server/src/runtime/http/work.rs:65:20
+   |
+65 | struct WorkFailure(Failure);
+   |        ----------- ^^^^^^^
+   |        |
+   |        field in this struct
+   |
+   = help: consider removing this field
+   = note: `WorkFailure` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `sanitize` is never used
+  --> crates/server/src/runtime/http/work.rs:66:15
+   |
+66 | pub(super) fn sanitize(response: &Response) -> Option<Response> {
+   |               ^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.85s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::http::work::tests::actual_fs_changes_return_work_error_and_never_file_error_or_raw_paths' (3724765) panicked at crates/server/src/runtime/http/work/tests.rs:128:5:
+assertion `left == right` failed
+  left: Object {"error": Object {"code": String("invalid_request")}}
+ right: Object {"error": Object {"code": String("work_changed")}}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::work::tests::actual_fs_changes_return_work_error_and_never_file_error_or_raw_paths ... FAILED
+
+failures:
+
+failures:
+    runtime::http::work::tests::actual_fs_changes_return_work_error_and_never_file_error_or_raw_paths
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 8ed4a3b12137b00153d4b301876061476cb7a506ecf25c78308f7faf0fb5c455
+
+CASE actual-work-stop-join
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.56s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::http::work::tests::actual_server_stop_joins_cancelled_http_work_io_and_holds_the_namespace' (3725340) panicked at /home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/runtime/task/core.rs:427:22:
+JoinHandle polled after completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::work::tests::actual_server_stop_joins_cancelled_http_work_io_and_holds_the_namespace ... FAILED
+
+failures:
+
+failures:
+    runtime::http::work::tests::actual_server_stop_joins_cancelled_http_work_io_and_holds_the_namespace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE f85c69066cf7de2863283a9ab4fa66c1f5fa6d336fe4493f75190ca1b7dfac7b
+
+CASE startup-codex-root
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.25s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_work_inspection.py", line 137, in <module>
+    assert 'engine' in {r['source']['role'] for r in catalogue['rules']}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+EXACT_RESTORE 3ee4726fa12c6cfc67e06ec7661aa6a6b20ea5a05cfb8abe72d9be7e3dbad41f
+
+CASE startup-claude-root
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.36s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_work_inspection.py", line 151, in <module>
+    assert 'claude' in {s['name'] for s in claude_catalogue['skills']}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+EXACT_RESTORE 3ee4726fa12c6cfc67e06ec7661aa6a6b20ea5a05cfb8abe72d9be7e3dbad41f
+
+5 compiled named unit failures + 2 rebuilt actual binary assertion failures; all exact restored.

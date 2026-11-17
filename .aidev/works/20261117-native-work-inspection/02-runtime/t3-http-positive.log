@@ -1,0 +1,18 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.45s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 10 tests
+test runtime::http::work::tests::known_routes_require_post_and_unknown_authenticated_routes_are_fixed_not_found ... ok
+test runtime::http::work::tests::actual_fs_changes_return_work_error_and_never_file_error_or_raw_paths ... ok
+test runtime::http::work::tests::auth_precedes_unknown_routes_methods_and_large_invalid_bodies ... ok
+test runtime::http::work::tests::finite_body_budget_and_host_origin_query_guards_are_applied ... ok
+test runtime::http::work::tests::a_second_actual_session_cannot_read_another_owners_catalogue ... ok
+test runtime::http::work::tests::logout_invalidates_actual_http_authority ... ok
+test runtime::http::work::tests::actual_session_inspects_and_reads_rule_skill_and_literal_resource ... ok
+test runtime::http::work::tests::normal_restart_retains_native_session_but_never_recreates_old_catalogues ... ok
+test runtime::http::work::tests::strict_inspect_and_read_shapes_duplicates_types_and_content_type_are_rejected ... ok
+test runtime::http::work::tests::actual_server_stop_joins_cancelled_http_work_io_and_holds_the_namespace ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.12s
+

@@ -7,6 +7,8 @@
 
 - T2 R2 / work_inspection_runtime_t2_taskcheck: CHECK ok / FINDINGS 0。最終採用規則を含むT2全差分を再点検。
 
+- T3 R1 / work_inspection_runtime_t3_taskcheck: CHECK ok / FINDINGS 0。actual HTTP/必須Shared startstop/固定source capture/実IO join・故障元分類/private binary/恒久smoke/全server回帰を独立点検。
+
 ## Tasks R1: work_inspection_runtime_tasks_doccheck
 CHECK: ok
 FINDINGS: 0

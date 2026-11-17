@@ -443,6 +443,17 @@ impl Broker {
         drop(entries);
         Ok(())
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_for_test(&self) -> (oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (gate, release) = tests::Gate::new();
+        *self.gate.lock().unwrap() = Some(gate.clone());
+        let (send, receive) = oneshot::channel();
+        tokio::spawn(async move {
+            gate.wait().await;
+            let _ = send.send(());
+        });
+        (receive, release)
+    }
     pub async fn shutdown(&self) -> Result<()> {
         self.owner.get().ok_or(Failure::Internal)?.shutdown().await
     }

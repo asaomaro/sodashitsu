@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_work_inspection.py", line 149, in <module>
+    assert work('read', selected)['text'] == skill_text
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_work_inspection.py", line 132, in work
+    return request('/api/v1/work/' + method, value, expected)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_work_inspection.py", line 104, in request
+    assert response.status == expected, 'unexpected native inspection HTTP status'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpected native inspection HTTP status

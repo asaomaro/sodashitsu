@@ -271,12 +271,13 @@ async fn run(
                 if let Some(after) = after_io {
                     after.enter().await;
                 }
-                if matches!(result, Err(Failure::Internal)) {
+                let worker_failed = matches!(result, Err(Failure::Internal));
+                if worker_failed {
                     broker.clients.fault();
                 }
                 let result = result.and_then(|produced| broker.finish(&job, produced));
                 let _ = job.reply.send(result);
-                job.id.as_uuid()
+                (job.id.as_uuid(), worker_failed)
             });
         }
         let resource_drop = guard.pool.in_flight() > jobs.len();
@@ -293,7 +294,7 @@ async fn run(
             _=revocations.changed(),if !stopping=>{},
             _=changed.changed(),if !stopping=>{},
             _=pending_closed(&mut pending),if !stopping=>{},
-            result=jobs.join_next(),if !jobs.is_empty()=>{match result {Some(Ok(id))=>{active.remove(&id);},Some(Err(_))=>{guard.clients.fault();failure=Some(Failure::Internal);},None=>{}}},
+            result=jobs.join_next(),if !jobs.is_empty()=>{match result {Some(Ok((id,failed)))=>{active.remove(&id);if failed {failure=Some(Failure::Internal);}},Some(Err(_))=>{guard.clients.fault();failure=Some(Failure::Internal);},None=>{}}},
             job=receive.recv(),if !stopping=>{if let Some(job)=job {pending.push_back(job);}else{stop.store(true,Ordering::Release);}},
             _=async{if let Some(t)=timer{tokio::time::sleep_until(tokio::time::Instant::from_std(t)).await}else{std::future::pending().await}},if !stopping=>{},
             _=tokio::time::sleep(Duration::from_millis(1)),if resource_drop=>{},
@@ -303,9 +304,6 @@ async fn run(
         b.abandon()?;
     }
     guard.complete = true;
-    if guard.clients.status() == Status::Fault {
-        return Err(Failure::Internal);
-    }
     failure.map_or(Ok(()), Err)
 }
 async fn pending_closed(pending: &mut std::collections::VecDeque<Job>) {

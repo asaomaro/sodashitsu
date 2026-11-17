@@ -1,0 +1,60 @@
+
+CASE external-fault-classification
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.47s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::external_runtime_fault_does_not_turn_a_settled_owner_into_incomplete_shutdown' (3735430) panicked at crates/server/src/runtime/work/tests.rs:1239:5:
+assertion `left == right` failed
+  left: Err(Internal)
+ right: Ok(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::external_runtime_fault_does_not_turn_a_settled_owner_into_incomplete_shutdown ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::external_runtime_fault_does_not_turn_a_settled_owner_into_incomplete_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 335 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE f313a16e5d1d1f31a903c6f973971e00e170e10d46116aafefd36caf35770fc2
+
+CASE own-worker-failure-classification
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `failed`
+   --> crates/server/src/runtime/work/owner.rs:297:85
+    |
+297 | ...match result {Some(Ok((id,failed)))=>{active.remove(&id);},Some(Err(_))=>{guard.clients.fault();failure=Some(Failure::Internal);...
+    |                              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_failed`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3735915) panicked at crates/server/src/runtime/work/tests.rs:51:9:
+private fixture worker panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles' (3735914) panicked at crates/server/src/runtime/work/tests.rs:926:5:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Internal)
+test runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 335 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE f313a16e5d1d1f31a903c6f973971e00e170e10d46116aafefd36caf35770fc2

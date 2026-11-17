@@ -176,6 +176,11 @@ pub(super) async fn run(
             }
         }
         shared.clients.drained().await;
+        let work = shared
+            .work
+            .shutdown()
+            .await
+            .map_err(|_| Error::ShutdownIncomplete);
         let workspace_files = shared
             .workspace_files
             .shutdown()
@@ -186,6 +191,7 @@ pub(super) async fn run(
         let displays = shared.displays.wait_stopped().await;
         let auth = super::finish_auth(&shared.auth, &shared.files).await;
         wait_transport_resources(&slots, &handshakes).await?;
+        work?;
         workspace_files?;
         panes?;
         extensions?;

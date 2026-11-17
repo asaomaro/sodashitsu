@@ -20,7 +20,7 @@ pub(super) struct Gate {
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 impl Gate {
-    fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+    pub(super) fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
         let (send, receive) = std::sync::mpsc::channel();
         (
             Arc::new(Self {
@@ -53,7 +53,7 @@ impl Gate {
             "private fixture worker panic"
         );
     }
-    async fn wait(&self) {
+    pub(super) async fn wait(&self) {
         while !self.started.load(Ordering::Acquire) {
             self.entered.notified().await;
         }
@@ -1229,4 +1229,14 @@ async fn lock_delayed_read_never_publishes_success_after_its_hard_deadline() {
     .await;
     assert!(matches!(result, Err(Failure::Timeout)));
     f.finish().await;
+}
+
+#[tokio::test]
+async fn external_runtime_fault_does_not_turn_a_settled_owner_into_incomplete_shutdown() {
+    let f = Fixture::new().await;
+    let _ = f.inspect().await;
+    f.clients.fault();
+    assert_eq!(f.broker.shutdown().await, Ok(()));
+    assert!(f.broker.records.lock().unwrap().entries.is_empty());
+    finish_fault(f).await;
 }

@@ -101,6 +101,7 @@ struct Shared {
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
+    work: Arc<work::Broker>,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -151,6 +152,18 @@ async fn finish_auth(auth: &AuthService, files: &StateFiles) -> Result<()> {
 }
 impl Server {
     pub async fn start(config: Config) -> Result<ServerHandle> {
+        let sources = sodashitsu_work_inspection::TrustedSources::new(
+            std::env::var_os("HOME").map(PathBuf::from),
+            std::env::var_os("CODEX_HOME").map(PathBuf::from),
+            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+            Some(PathBuf::from("/etc/codex/skills")),
+        );
+        Self::start_with_work_sources(config, sources).await
+    }
+    async fn start_with_work_sources(
+        config: Config,
+        sources: sodashitsu_work_inspection::TrustedSources,
+    ) -> Result<ServerHandle> {
         config.validate()?;
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
@@ -190,12 +203,23 @@ impl Server {
         let apps = extensions.apps();
         let artifacts = extensions.artifacts();
         apps.bind(panes.app_handle())?;
+        let clock = Arc::new(sodashitsu_extension_host::controller::runtime::RealClock::default());
         let workspace_files = files::Broker::new(
             auth.clone(),
             panes.source(),
             clients.clone(),
             files.clone(),
-            Arc::new(sodashitsu_extension_host::controller::runtime::RealClock::default()),
+            clock.clone(),
+        )
+        .map_err(|_| Error::Internal)?;
+        let work = work::Broker::new(
+            auth.clone(),
+            panes.source(),
+            clients.clone(),
+            files.clone(),
+            workspace_files.clone(),
+            clock,
+            sources,
         )
         .map_err(|_| Error::Internal)?;
         let shared = Arc::new(Shared {
@@ -208,6 +232,7 @@ impl Server {
             apps,
             artifacts,
             workspace_files,
+            work,
             access,
         });
         let owned = shared.clone();

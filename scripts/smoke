@@ -13,6 +13,16 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --work-inspection)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-work-inspection
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib auth::state::inspection_tests
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::files::tests::inspection
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::work
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::http::work
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    python3 scripts/smoke_work_inspection.py "$soda_target/release/soda"
+    exit 0
+    ;;
   --files)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-workspace-files
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::files

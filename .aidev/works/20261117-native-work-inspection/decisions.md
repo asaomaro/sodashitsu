@@ -43,3 +43,7 @@
 - 決定: 本workはnative対応sourcesからの規約/skill候補のreadonly inspectionとし、出所と本文を提示する。実CLIの起動可能/有効な権限は告知しない。US1の使用可能とはこの読取対象を指し、実行可能の保証にしない。
 - 理由 / 代替案: プロセス起動/設定の推測やsecretを含みうる一般設定の読取をmetadata閲覧へ混ぜない。現行CLIの通常optional/defaultを扱うことと、旧Node wire/無効YAMLの修復互換は別として設計する。
 - 影響: researchの公式根拠/隔離YAML probeをdesignへ渡す。product依存/コードはまだ変更していない。明示PJ/actual認証と資源上限の要件は不変更。
+
+## D9: runtime shutdownの故障判定は実settlementと故障元を区別する
+
+T3必須結線後の全server libで、既存CAS保存失敗2件がPersistenceではなくShutdownIncompleteとなる退行を検出。work ownerの全Clients::Fault→Internal変換を廃し、自身のworkerがInternalを返したときだけactual joinの結果に保持する。外部faultで受けたstopはactual IOをjoinしてOkを返し、transportが他サービスと従来のFault/Persistenceを判断する。自身のworker/owner故障はInternal、actual namespace lease/cleanup ownerは保持。新規利用の通常終了動作であり互換fallbackではない。
