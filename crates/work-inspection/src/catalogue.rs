@@ -52,6 +52,7 @@ pub struct Catalogue {
     pub(crate) items: Vec<Item>,
     boundary: Vec<sources::Marker>,
     probes: Vec<Probe>,
+    absent: Vec<sources::AbsentRoot>,
     kind: Kind,
     skills: Vec<Skill>,
     rules: Vec<Rule>,
@@ -98,6 +99,9 @@ impl Catalogue {
         io::root(ctx, &self.project).map_err(io::changed)?;
         for marker in &self.boundary {
             marker.verify(ctx)?;
+        }
+        for missing in &self.absent {
+            missing.verify(ctx)?;
         }
         for p in &self.roots {
             io::root(ctx, &p.project).map_err(io::changed)?;
@@ -456,6 +460,7 @@ pub fn inspect(
             items: vec![],
             boundary: vec![],
             probes: vec![],
+            absent: vec![],
             kind,
             skills: vec![],
             rules: vec![],
@@ -476,6 +481,13 @@ pub fn inspect(
         return Err(Error::Limit);
     }
     scan.c.boundary = plans.boundary;
+    // Fixed startup inputs provide at most three distinct absent roots; their
+    // bounded paths, PJ and <=17 boundary stamps fit before source admission.
+    let absent_bytes = plans.absent.iter().map(sources::AbsentRoot::bytes).sum();
+    if !scan.c.charge(absent_bytes) {
+        return Err(Error::Limit);
+    }
+    scan.c.absent = plans.absent;
     for (code, count) in plans.diagnostics {
         scan.c.diagnostic(code, count);
     }

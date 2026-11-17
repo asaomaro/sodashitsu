@@ -1,0 +1,25 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+test read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot ... FAILED
+
+failures:
+
+---- read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot stdout ----
+
+thread 'tokio-rt-worker' (3503995) panicked at crates/work-inspection/src/read/tests.rs:395:42:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: a520fb88-619d-4fe4-ad7f-acade900145a, path: None, version: Version { bytes: 64 }, text: Text { bytes: 39 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot' (3503994) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+
+
+failures:
+    read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`

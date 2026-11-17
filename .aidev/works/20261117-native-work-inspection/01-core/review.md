@@ -1,5 +1,13 @@
 # 点検記録
 
+## 最終review R1: work_inspection_core_fresh_final
+CHECK: findings
+FINDINGS: 1
+- [should] 明示設定した規約root自体の不存在も保持する。初期CODEX_HOME/CLAUDE_CONFIG_DIRが存在しない場合、後からdirectory/規約を作っても既存skill readがchangedにならない。 — 根拠: crates/work-inspection/src/sources.rs::configured [conv:-]
+実際のCore差分を新規contextで要件/価値/正確性/規約/保守性から点検。crossの空規約/容量修正を含めて確認し、上記をcodingへ差し戻す。actual auth/HTTP/UIは子scope外として引き継ぐ。
+
+R1修正: trusted startup configured rootのNotFoundを非DeserializeのAbsentRootとしてpath課金保持し、既存readの前後で未作成を再検査。出現時はChangedへ。HOME/engine/adminは固定最大3 distinct paths、各4096byte以下、<=17 boundary/PJと合わせた必須保持は128KiB未満であり、source採用前に課金する。Codex/Claude両方の実FS compiled failureをreview-missing-root-before.logに保持、保持guardだけのrebuild/named FAILED/exact SHA復元はreview-missing-root-negative.log。復元後46 unit+1doc pass。
+
 ## Tasks R1: work_inspection_core_tasks_doccheck
 CHECK: ok
 FINDINGS: 0

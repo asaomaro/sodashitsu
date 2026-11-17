@@ -355,3 +355,47 @@ async fn a_new_rule_after_an_empty_rule_snapshot_invalidates_skill_reads() {
         .unwrap();
     }
 }
+
+#[tokio::test]
+async fn an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot() {
+    for kind in [Kind::Codex, Kind::Claude] {
+        let t = Temp::new();
+        t.skill(
+            match kind {
+                Kind::Codex => "pj/.agents/skills/a/SKILL.md",
+                Kind::Claude => "pj/.claude/skills/a/SKILL.md",
+            },
+            "a",
+        );
+        let missing = t.0.join("new-engine");
+        let home = t.0.join("home");
+        let pj = t.pj();
+        let config = match kind {
+            Kind::Codex => {
+                crate::TrustedSources::new(Some(home), Some(missing.clone()), None, None)
+            }
+            Kind::Claude => {
+                crate::TrustedSources::new(Some(home), None, Some(missing.clone()), None)
+            }
+        };
+        run(move |ctx| {
+            let p = files::project(ctx, &pj)?;
+            let c = crate::inspect(ctx, p, kind, &config, cutoff())?;
+            let q = request(*reply(&c).skills()[0].id(), None);
+            assert!(read(ctx, &c, &q).is_ok());
+            fs::create_dir(&missing).unwrap();
+            fs::write(
+                missing.join(match kind {
+                    Kind::Codex => "AGENTS.md",
+                    Kind::Claude => "CLAUDE.md",
+                }),
+                "new engine rule",
+            )
+            .unwrap();
+            assert_eq!(read(ctx, &c, &q).unwrap_err(), Error::Changed);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+}

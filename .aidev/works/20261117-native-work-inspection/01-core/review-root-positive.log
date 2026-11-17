@@ -1,0 +1,61 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 46 tests
+test contract::tests::read_reply_requires_actual_hash_and_literal_resource_path ... ok
+test contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity ... ok
+test contract::tests::source_role_ancestor_and_null_presence_are_exact ... ok
+test contract::tests::strict_requests_reject_unknown_duplicate_missing_and_wrong_shapes ... ok
+test contract::tests::catalogue_identity_diagnostics_flags_and_limits_are_checked ... ok
+test catalogue::tests::a_new_git_boundary_does_not_keep_ancestor_authority ... ok
+test contract::tests::request_and_reply_byte_and_depth_limits_are_real ... ok
+test metadata::tests::folded_crlf_and_inert_command_content_are_data ... ok
+test metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected ... ok
+test metadata::tests::standard_string_tags_are_inert_and_preserve_explicit_types ... ok
+test metadata::tests::string_controls_are_rejected_without_diagnostic_snippets ... ok
+test metadata::tests::claude_defaults_are_current_optional_fields_only ... ok
+test metadata::tests::header_document_and_unicode_field_limits_are_enforced ... ok
+test catalogue::tests::fixed_sources_keep_same_names_with_provenance_and_no_write_documents ... ok
+test metadata::tests::ignored_fields_have_depth_event_and_node_budgets ... ok
+test catalogue::tests::lowered_read_budget_rejects_before_loading_and_keeps_normal_read ... ok
+test catalogue::tests::configured_root_alias_is_pinned_but_child_alias_is_not_followed ... ok
+test catalogue::tests::special_invalid_utf8_and_hardlinked_skill_files_are_not_loaded ... ok
+test catalogue::tests::explicit_engine_admin_and_invalid_source_are_not_request_paths ... ok
+test catalogue::tests::claude_uses_its_fixed_roots_rules_and_optional_metadata ... ok
+test catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root ... ok
+test catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected ... ok
+test catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success ... ok
+test catalogue::tests::duplicate_physical_candidates_do_not_hide_distinct_names ... ok
+test catalogue::tests::global_only_catalogue_still_rejects_physical_pj_replacement ... ok
+test read::tests::rule_priority_change_after_the_actual_read_requires_a_new_catalogue ... ok
+test catalogue::tests::metadata_content_does_not_execute_script_or_import_resources ... ok
+test catalogue::tests::source_alias_and_bad_metadata_are_explicit_partial_results ... ok
+test catalogue::tests::large_body_is_not_retained_and_oversized_metadata_is_skipped ... ok
+test catalogue::tests::nearest_git_ancestors_rules_order_and_override_are_explicit ... ok
+test catalogue::tests::source_directory_replacement_cannot_rebind_the_same_skill_inode ... ok
+test read::tests::old_skill_id_cannot_be_rebound_to_a_replacement_directory ... ok
+test read::tests::listed_skill_rule_and_literal_resource_return_actual_text_hashes ... ok
+test read::tests::stored_skill_hash_is_checked_against_actual_bytes_before_resource_use ... ok
+test read::tests::skill_version_change_after_resource_read_never_returns_a_mixed_result ... ok
+test read::tests::global_resource_still_checks_physical_pj_after_the_actual_read ... ok
+test read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot ... ok
+test read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read ... ok
+test read::tests::resource_utf8_nul_size_and_empty_rules_are_explicit ... ok
+test read::tests::resources_cannot_follow_links_or_read_hardlinks ... ok
+test read::tests::resource_changes_get_their_own_current_hash_without_changing_skill_identity ... ok
+test read::tests::a_new_rule_after_an_empty_rule_snapshot_invalidates_skill_reads ... ok
+test catalogue::tests::full_relative_path_order_controls_quota_admission ... ok
+test catalogue::tests::catalogue_byte_item_and_depth_limits_remain_partial ... ok
+test catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial ... ok
+test catalogue::tests::bounded_name_enumeration_and_missing_roots_are_explicit ... ok
+
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+
+   Doc-tests sodashitsu_work_inspection
+
+running 1 test
+test crates/work-inspection/src/catalogue.rs - catalogue::Catalogue (line 45) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

@@ -61,6 +61,22 @@ pub(crate) struct Plans {
     pub plans: Vec<Plan>,
     pub diagnostics: Vec<(DiagnosticCode, u32)>,
     pub boundary: Vec<Marker>,
+    pub absent: Vec<AbsentRoot>,
+}
+pub(crate) struct AbsentRoot {
+    pub path: PathBuf,
+}
+impl AbsentRoot {
+    pub fn verify(&self, ctx: &Context) -> Result<()> {
+        match files::project(ctx, &self.path) {
+            Err(Error::NotFound) => Ok(()),
+            Ok(_) => Err(Error::Changed),
+            Err(e) => Err(io::changed(e)),
+        }
+    }
+    pub fn bytes(&self) -> usize {
+        self.path.as_os_str().as_encoded_bytes().len() + 64
+    }
 }
 pub(crate) struct Marker {
     pub project: ProjectSpec,
@@ -150,6 +166,13 @@ fn configured(
             rules,
             kind,
         )?),
+        Err(Error::NotFound) => {
+            if !out.absent.iter().any(|r| r.path == path) {
+                out.absent.push(AbsentRoot {
+                    path: path.to_owned(),
+                });
+            }
+        }
         Err(e) => add_error(out, e)?,
     }
     Ok(())
@@ -211,6 +234,7 @@ pub(crate) fn discover(
         plans: vec![],
         diagnostics: vec![],
         boundary,
+        absent: vec![],
     };
     if capped {
         out.diagnostics.push((DiagnosticCode::Limit, 1));
