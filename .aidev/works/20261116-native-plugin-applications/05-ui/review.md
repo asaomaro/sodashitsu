@@ -28,3 +28,6 @@ plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/�
 
 ## 正式review R2 2026-11-17T01:19:18.168650+00:00
 plugin_ui_final_review CHECK: ok/FINDINGS: 0。R1の非同期record.error理由表示・固定code/fallback/実effect保持と追加DOM回帰だけを再点検。修正前/単一保護negativeの指定expect失敗/exact復元、関連browser15/build/typecheck、committed外部修正2ケースGOを確認。rootは継承12ACの子範囲と価値（新規利用向けcurrent API・app無PTY・現在参照/所有・実入口、通常Node拡張だけ・旧移行/互換reader無し）を照合した。child427unique/negative34、重要taskcheck6/cross0、coverage12/12・gap0。親D4/全23smoke/家族統合と上位残migrationを受入済みにしない。
+
+## 正式review R3 2026-11-17T02:35:50.523930+00:00
+plugin_ui_final_review CHECK: ok/FINDINGS: 0。親AC-I4のguarded app/view閉鎖時の旧選択補修・現在focus保持とactual state_changed遅延試験の差分を独立再点検。修正前/単一保護除去の指定expect失敗・Vue/native実build・exact復元、関連15/committed外部117＋actual2/build/typecheckを確認。固有427・negative35、旧上限はresetしない。親の最終全AC/独立reviewへ戻る。

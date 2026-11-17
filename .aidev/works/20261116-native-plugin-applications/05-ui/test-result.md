@@ -254,3 +254,148 @@ Running 1 test using 1 worker
 ```
 
 旧app/view tabの選択補修が新focusを奪わない条件を追加。保護1個だけ除去したVue/native実buildでも同expect失敗、source/全dist/native binary exact復元（parent-focus-negative-*.log/JSON）。actual対象caseは修正後pass（parent-focus-positive.log）。元の427uniqueの入力拡張として再加算せず、negative35へ更新。Rootの通常terminal初期focus/購読は変更せず、関連実DOMと外部恒久web/apps入口を再検証する。
+
+parent focus修正committed @3300326の外部別target/実embedded assetsで恒久web117とactual Rust/Node matrix2がGO。変更のないunit308を再加算せず固有427、negative35。その他21恒久入口は製品不変更で以前のGOを再利用し、設定23はexact bytes/SHA739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cfへ復元・外部tracked clean（parent-focus-external-env.json）。
+
+```
+smoke: 20261116-native-plugin-applications/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --web
+
+Running 117 tests using 1 worker
+
+(node:639476) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/117] tests/apps-ui.spec.ts:18:1 › selected main and UUID view mount once; unselected mobile never reads or becomes ready
+[2/117] tests/apps-ui.spec.ts:24:1 › disclosure releases the frame and explicit opening reads it again; inactive closes all resources
+[3/117] tests/apps-ui.spec.ts:29:1 › all fixed placements keep headings and the center reachable at desktop and narrow widths
+[4/117] tests/apps-ui.spec.ts:36:1 › script engagement uses the shared trusted focus owner and Escape restores its live heading
+[5/117] tests/apps-ui.spec.ts:43:1 › named native dialog cancels without a mutation and returns focus to its live opener
+[6/117] tests/apps-ui.spec.ts:46:1 › main, view target placement and project changes require explicit single confirmation
+[7/117] tests/apps-ui.spec.ts:52:1 › actual connection generation rejects a confirmation and focuses the live heading
+[8/117] tests/apps-ui.spec.ts:55:1 › public operation schemas stay text and exact integer JSON survives explicit confirmation
+[9/117] tests/apps-ui.spec.ts:58:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside
+[10/117] tests/apps-ui.spec.ts:62:1 › current source change discards an unsubmitted confirmation and invalid JSON never reaches the owner
+[11/117] tests/apps-ui.spec.ts:66:1 › narrow named dialog keeps confirmation and cancellation controls reachable
+[12/117] tests/apps-ui.spec.ts:69:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction
+[13/117] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[14/117] tests/apps-ui.spec.ts:94:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces
+[15/117] tests/apps-ui.spec.ts:97:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+[16/117] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[17/117] tests/browser.spec.ts:35:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[18/117] tests/browser.spec.ts:47:1 › network reconnect gets a new connection and never replays an old input batch
+[19/117] tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[20/117] tests/browser.spec.ts:65:1 › failed start and oversized paste are visible failures without an implicit fallback
+[21/117] tests/browser.spec.ts:72:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[22/117] tests/browser.spec.ts:111:1 › repeated subscription failures stop automatic reconnect after six attempts
+[23/117] tests/browser.spec.ts:118:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[24/117] tests/browser.spec.ts:128:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[25/117] tests/browser.spec.ts:137:1 › malformed native wide-cell layout closes without rendering or ACK
+[26/117] tests/browser.spec.ts:146:1 › workspace tabs add, split, name, reorder and close real panes
+[27/117] tests/browser.spec.ts:168:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[28/117] tests/browser.spec.ts:181:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[29/117] tests/browser.spec.ts:192:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[30/117] tests/browser.spec.ts:206:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[31/117] tests/browser.spec.ts:219:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[32/117] tests/browser.spec.ts:228:1 › closing a tab rechecks a changed confirmation set before sending any close
+[33/117] tests/browser.spec.ts:239:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[34/117] tests/browser.spec.ts:253:1 › a delayed native close event cannot clear a newly reopened confirmation
+[35/117] tests/browser.spec.ts:261:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[36/117] tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[37/117] tests/browser.spec.ts:352:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[38/117] tests/browser.spec.ts:365:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[39/117] tests/browser.spec.ts:387:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[40/117] tests/browser.spec.ts:411:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+[41/117] tests/browser.spec.ts:423:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+[42/117] tests/browser.spec.ts:435:1 › an accepted resize reports its original pane and run after switching tabs
+[43/117] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[44/117] tests/display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[45/117] tests/display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[46/117] tests/display-browser.spec.ts:48:1 › global script policy never substitutes for the actual extension allow
+[47/117] tests/display-frame.spec.ts:52:1 › fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry
+[48/117] tests/display-frame.spec.ts:71:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[49/117] tests/display-frame.spec.ts:86:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+[50/117] tests/display-frame.spec.ts:110:1 › actual script frame preserves 64bit data, blocks parent/auth networking/eval, and ignores public-window action forgeries
+[51/117] tests/display-frame.spec.ts:126:1 › static form is reachable from the parent head with Tab and submits with Enter
+[52/117] tests/display-frame.spec.ts:139:1 › actual trusted Escape is captured before author code and returns focus to the live parent head
+[53/117] tests/display-frame.spec.ts:147:1 › second iframe load closes the current realm and rejects old renderer/data observations
+[54/117] tests/display-frame.spec.ts:156:1 › queued old port actions are discarded on close and cannot affect a replacement frame
+[55/117] tests/display-frame.spec.ts:165:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[56/117] tests/display-frame.spec.ts:171:1 › visible frame ping has one pending ID, exact pong progress, and cleanup on close
+[57/117] tests/display-frame.spec.ts:181:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+[58/117] tests/display-ui.spec.ts:23:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[59/117] tests/display-ui.spec.ts:37:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+[60/117] tests/display-ui.spec.ts:51:1 › static form Tab and Enter produce one current action and blocked frames accept no interaction
+[61/117] tests/display-ui.spec.ts:61:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable
+[62/117] tests/display-ui.spec.ts:72:1 › minimum-height pane keeps the terminal inside its actual available content height
+[63/117] tests/display-ui.spec.ts:78:1 › narrow terminal without display panels uses the full available pane height
+[64/117] tests/display-ui.spec.ts:84:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head
+[65/117] tests/display-ui.spec.ts:94:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown
+[66/117] tests/display-ui.spec.ts:109:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus
+[67/117] tests/display-ui.spec.ts:124:1 › offscreen script frames cannot engage and scrolling away ends the current engagement
+[68/117] tests/display-ui.spec.ts:131:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+[69/117] tests/display-ui.spec.ts:147:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener
+[70/117] tests/display-ui.spec.ts:154:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening
+[71/117] tests/display-ui.spec.ts:160:1 › a lost settings response is observed by its known ID without resending the mutation
+[72/117] tests/display-ui.spec.ts:165:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result
+[73/117] tests/display-ui.spec.ts:170:1 › late settings reads cannot overwrite a newer dialog lifetime
+[74/117] tests/display-ui.spec.ts:175:1 › a connection change invalidates unsubmitted settings confirmation and requires a fresh current read
+[75/117] tests/display-ui.spec.ts:181:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary
+[76/117] tests/display-ui.spec.ts:188:1 › completed display actions remain observable after their face disappears without claiming handler completion
+[77/117] tests/display-ui.spec.ts:193:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads
+[78/117] tests/display-ui.spec.ts:200:1 › disabling script settings confirms closure and submits the explicitly chosen false value
+[79/117] tests/display-ui.spec.ts:204:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+[80/117] tests/display-ui.spec.ts:208:45 › settings rejected effects do not label recorded preferences as saved
+[81/117] tests/display-ui.spec.ts:208:45 › settings unknown effects do not label recorded preferences as saved
+[82/117] tests/display-ui.spec.ts:215:1 › served header actions remain reachable at intermediate widths after adding display settings
+[83/117] tests/display-ui.spec.ts:226:1 › an actual generation change before confirmation returns focus to the live dialog heading
+[84/117] tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences
+[85/117] tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened
+[86/117] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+[87/117] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[88/117] tests/extensions-browser.spec.ts:31:1 › project decisions confirm the actual root and complete JSON, and enabling does not approve it
+[89/117] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+[90/117] tests/extensions-browser.spec.ts:59:1 › an accepted change survives close and reopen without replay or a late focus steal
+[91/117] tests/extensions-browser.spec.ts:69:1 › closing an unsubmitted confirmation discards it while retaining no change request
+[92/117] tests/extensions-browser.spec.ts:77:1 › returning from details restores the same registration button
+[93/117] tests/extensions-browser.spec.ts:82:1 › periodic observation does not repeatedly fetch full registration JSON
+[94/117] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+[95/117] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+[96/117] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[97/117] tests/extensions-browser.spec.ts:124:1 › session revocation clears private candidates and operation results from the UI
+[98/117] tests/extensions-browser.spec.ts:133:1 › dismissing a completed result retains a keyboard focus inside the modal
+[99/117] tests/extensions-browser.spec.ts:139:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+[100/117] tests/registrations-browser.spec.ts:18:1 › current managed metadata survives actual screen read confirmation and save
+[101/117] tests/registrations-browser.spec.ts:31:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart
+[102/117] tests/registrations-browser.spec.ts:49:1 › project registration shows the resolved destination and still needs separate approval
+[103/117] tests/registrations-browser.spec.ts:61:1 › manual source changes conflict without overwrite or replay and retain the submitted input for copying
+[104/117] tests/registrations-browser.spec.ts:70:1 › duplicate keys reach native validation unchanged and a malformed source is never repaired by the UI
+[105/117] tests/registrations-browser.spec.ts:78:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[106/117] tests/registrations-browser.spec.ts:85:1 › keyboard cancellation, narrow layout and text input stay inside the editor without PTY keys
+[107/117] tests/registrations-browser.spec.ts:95:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[108/117] tests/registrations-browser.spec.ts:106:1 › a closed pending source read is aborted and cannot overwrite a later draft or steal focus
+[109/117] tests/registrations-browser.spec.ts:114:1 › automatic result reads stop cumulatively at thirty across reopening and manual reads never restart them
+[110/117] tests/registrations-browser.spec.ts:127:1 › session revocation removes private draft and retained registration outcomes before a new login
+[111/117] tests/registrations-browser.spec.ts:134:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[112/117] tests/registrations-browser.spec.ts:140:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+[113/117] tests/registrations-browser.spec.ts:147:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+[114/117] tests/registrations-browser.spec.ts:155:1 › changing the destination discards an unsubmitted confirmation and read never creates the missing project folder
+[115/117] tests/registrations-browser.spec.ts:162:1 › saving identical current content reports no change and preserves original file bytes and permissions
+[116/117] tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+[117/117] tests/registrations-browser.spec.ts:173:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit
+  117 passed (6.4m)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web exec playwright test --config apps-integration.config.ts
+
+Running 2 tests using 1 worker
+
+(node:651826) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/apps-integration.spec.ts:29:44 › actual Rust app connects project, all placements, semantic UI and CLI, restart and run invalidation
+[2/2] tests/apps-integration.spec.ts:29:44 › actual Node app connects project, all placements, semantic UI and CLI, restart and run invalidation
+  2 passed (1.1m)
+smoke: pass (exit 0, 2 本)
+```
