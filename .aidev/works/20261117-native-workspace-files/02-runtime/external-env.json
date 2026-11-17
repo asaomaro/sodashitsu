@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "d365d0cdf4aaf0972090635f0eb71088603ca8b5",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "current Core/provider/HTTP/TLS/actual server IO shutdown, real binary files lifecycle and production HTTP-WS-TLS; served files Vue is not implemented",
+  "config_original_sha256": "021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb",
+  "exit": 0,
+  "status": "pass",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb",
+  "external_clean_after": true,
+  "private_raw_sha256": "b16d1273d58455bcfc7394714fa2d8acfe1beccfa66beed2c1b7b5345d3379eb"
+}

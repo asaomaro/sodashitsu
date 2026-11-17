@@ -53,3 +53,68 @@ server lib全292pass（server-lib.log）、関連integration6fileの37pass（ser
 関連回帰の初回server-integration.logはpanesの過剰入力fixtureが現行constructorのMAX_PANESで先に拒否され5pass/1fail、その時点でCargoが後続testbinaryへ進まなかった。D7のtest-only修正で不正wireを作り直した後、全37caseが成功。productの上限/互換処理を変更していない。最初のbinary smokeはApps effectをreplacedと誤認して失敗しprocess-initial.logを保存、現行appliedに合わせて修正。失敗/compile/filtered/rerunをuniqueやnegativeへ混ぜない。
 
 外部committed独立targetの正式smokeと子全体fresh finalは後続test/reviewで実施する。Vue/keyboard/focus/PTY非漏洩の親全結合は03/親、他OS/正式性能/残機能は未完了。
+
+## 受け入れ基準の子scope判定
+| AC | 02-runtimeの確認 | 親/03へ残すもの |
+|---|---|---|
+| AC1 | actual session/explicit PJ/同publication epoch/ABA/root identity/別owner/旧ticket作用拒否 | served UIでの操作 |
+| AC2 | Core accepted証拠に加えactual API path/link/size/UTF8 DTO拒否、同じpinned producerへ直接接続 | UI表示の説明 |
+| AC3 | queue8/active2/write1/期限/上限、write待ち中readonly継続、PTY関連回帰 | 巨大tree/遅いIOとserved UI/PTY操作の親全結合 |
+| AC4 | 実version競合/rename/effect/cleanup/unknown/known ID再送非作用 | draft保持・保存結果のUI |
+| AC5 | actual logout/PJ喪失/stop/observer取消/owner abort/namespace lease/通常restart | UIの取消・focus/PTY非漏洩 |
+| AC7 | taskchecks/cross、31 logical negative/exact復元、related regression/独立targetsmoke | 02 fresh final後に子review、03完了後の親統合review |
+| AC6 / AC-I1〜5 | この子の割当外。UI受入をAPI合格で代用しない | 全て03/親で受け入れる |
+
+親requirementsの12AC checkboxは全結合まで未チェックを維持する。
+
+## 起動確認（committed外部target）
+
+committed d365d0cを所有外部worktree `/tmp/soda-native-live-external-omw5fkrr/worktree` の独立targetでrelease実行。Cargo以外のHOMEは新規private、CARGO_HOME/RUSTUP_HOMEは既存toolcacheを明示。--files/production --serverの2入口GO。恒久設定26入口のexact bytes/SHA（021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb）をfinally復元、外部tracked clean、詳細external-env.json。新入口と既存global起動をscopedに検証し、不変更の他24入口を理由なく二重に実行しない。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261117-native-workspace-files/02-runtime
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-workspace-files に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --files
+
+running 16 tests
+................
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 16 tests
+................
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 36 tests
+....................................
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 256 filtered out; finished in 0.11s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.04s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+native files process smoke passed: actual WS project setup, session, list/search/read/save/status, once-only receipt, conflict, project loss/ABA, normal restart, no replay and joined shutdown
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
+
+## 最終の件数と未検証の穴
+
+このtest工程では失敗0。coding中の失敗/修正前negativeのrawは各task logへ保持した。rootのRust329（lib292+integration37）に外部Core34（01-coreでも既に受入済み）を加え、子内の重複除外Rust363 unique passed/0failed/0ignored。外部で再実行したprovider36/http1/API7は329内なので加算しない。親familyでは01-coreの34と再び足さない。実binary files lifecycle1＋production plain/TLS2の計3process scenarioは別単位として全pass、Rust case数へ混ぜない。重要negativeはlogical31（T1 5/T2 9/T3 12/T4 5）、guard共通の複数caseは一つとして数えた。
+
+02のbackend/current APIは単独受入可能。served Vue/keyboard/dirty/focus/PTY非漏洩とUI-API-FS全結合は03/親へ未受入のまま引継ぐ。Git/新規作成・名前変更・削除/remote/operator/task.prompt/desktop/CLI-TUI/残Vue/他OS/正式資源比較は上位scopeへ残す。ACL/xattrs/full durability/外部writerとの完全CASの限界も利用文書へ記載。

@@ -18,7 +18,7 @@ primitive policy拡張は既存private UID/mode/0600を緩めない。sourceはP
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7
   検証: private default不変/明示policy/descriptor一覧/nlink/mode、strict DTO/path/budget、実FS stable read/list/search/versionとprepare→final check→current predicate→rename/effect。認証/実HTTP/UIは親へ残す。
-- [ ] T2: actual caller/PJ epoch/有限service/保存結果/HTTPを子reviewまで実装する
+- [x] T2: actual caller/PJ epoch/有限service/保存結果/HTTPを子reviewまで実装する
   対象: research A3,A4,A5,A7、architecture server、02-runtime、Source/workspaces（新）、caller（private移動）、runtime/files（新）、HTTP/startup/shutdown
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
