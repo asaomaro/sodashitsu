@@ -179,3 +179,19 @@ error: test failed, to rerun pass `-p sodactl --test plugin_operations`
 ```
 
 callの試行後HTTP失敗は4xxもunknownへ。実recordのeffectとpresend入力/CA失敗を混同せず、known readと同じIDを保持する。CLI全52pass（parent-repair-cli-positive.log）、他のRust SDK36/Node48/stdio2/TLS1はproduct不変更で前回結果を再利用し、合計139uniqueのまま。HTTP unknown保護1つを外す実Rust rebuildで同じ指定FAILED/exact SHA復元→対象再pass（parent-negative-*.log/JSON）。negative合計22。T4/cross上限をリセットせず正式修正再review R3で受け入れる。
+
+親D4修正committed @5968112の独立target releaseでCLI HTTP12/実TLS1の2入口を再smokeしてGO。全CLI52・clippy -Dwarnings・fmt pass。恒久23設定はexact bytes/SHA739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cfへ復元、外部tracked clean。元の139uniqueと22negativeとして確認し、再実行を加算しない。
+
+```
+smoke: 20261116-native-plugin-applications/04-sdk-cli
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodactl --test plugin_operations
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_app_cli_tls.py target/release/sodactl
+semantic CLI TLS contract: verified owned CA and hostname, unknown/wrong CA and hostname rejected, unsafe/oversized/invalid CA rejected before send, fixed ID/outcome retained, only one request: pass
+smoke: pass (exit 0, 2 本)
+```

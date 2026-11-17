@@ -27,7 +27,7 @@ Rustはpure appsのAppCallからcurrent target/UUID/params予算を一元consume
   依存: T3
   AC: AC4, AC5, AC6, AC7
   検証: verified HTTPS/loopback HTTP/current session/no proxy/no redirects/retry、bounded response strict現在DTO/safe errors。call一回202/known readのみ、lost replyでもgenerated UUIDをJSON errorへ保持、別intent/複数対象/未公開拒否、u64 schema/result_json保存、no WS偽装。実private HTTP/TLS/切断・timeout契約で確認、actual SDK/API/CLI/GUI全結合は親へ残す。
-- [ ] T5: 単独正式検証/手順/独立review後05へ引き継ぐ
+- [x] T5: 単独正式検証/手順/独立review後05へ引き継ぐ
   対象: T1〜T4、docs/{extension-sdk.md,node-extension-sdk.md,app-runtime.md}、test-result/review/walkthrough、committed外部scoped smoke、親進捗
   依存: T1, T2, T3, T4
   AC: AC1, AC4, AC5, AC6, AC7

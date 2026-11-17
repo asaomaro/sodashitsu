@@ -22,3 +22,5 @@ SDK36/Node48/CLI52＋実stdio2＋literal TLS1=139unique、21selected single-poli
 この子は作者stdioとCLIのliteral HTTP/TLS契約を確認する。05のVue表示と、親の実SDK/native Authority/API/CLI/servedVue全結合を代替しない。旧Node移行readerや互換shimは追加せず、他OS/正式資源/残native業務は上位へ残す。
 
 正式review R1でRust app.callの元line上限漏れを指摘され、現在branchへ共有CALL_BYTES検査を追加。exact70KiB/+1回帰、修正前FAILED/exact復元とRust全36/実例を確認し、正式差し戻しを経て修正差分のR2へ進む。
+
+親D4でactual runtimeのqueue受付→Journal.get/caller再検査順を一次確認し、HTTP4xxも受付後に返り得るため、CLIのpost-attempt HTTP失敗はunknownへ統一した。実recordのeffectとpresend入力/CA失敗の区別は保持する。CLI全52/全9 HTTP status回帰、修正前FAILEDと単一保護negative/exact復元、独立target HTTP12/TLS1のGOを確認。固有139のまま、negative22へ更新。taskcheck上限をresetせず正式修正review R3で受け入れる。

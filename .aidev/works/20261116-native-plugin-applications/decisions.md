@@ -21,3 +21,9 @@
 - 決定: 05 UI ownerは一度transportへ渡したmutationの失敗をHTTP codeだけで未実行としない。親T6でCLI/UIと実runtimeの受付後失敗/ID保持/no replayを結合確認し、CLIの同じ分類も必要に応じ04 codingへ正式差し戻して修正・再reviewする。
 - 理由 / 代替案: HTTP要求の拒否と、参照する操作の実効果を混同しない。未確定の許可や成功を固定値で作らず、実recordがnone/rejectedと返る場合だけその実効果を示す。
 - 影響: 未解決の親結合項目としてT6へ明記し、現時点で親AC5/全家族を完了にしない。05T3はこの既存actual producerの契約へ保守的に接続する。
+
+## D5: 親D4のCLI効果分類を04へ正式差し戻して修正する
+- 背景: 実producerのqueue受付→caller再検査順とCLI4xx noneの不整合を、現在consumer期待の修正前FAILEDで確認した。
+- 決定: 親test失敗raw→sent_back→04review/test/coding取消→coding startを記録し、HTTP codeだけではcall未実行を推定せずunknown/known IDを保持する修正を行った。実record/presend失敗/knownread区別を保つ。
+- 理由 / 代替案: 05 ownerと同じ保証へcurrent CLIを合わせる。fake grantや新runtimehookを追加しない。
+- 影響: CLI全52/修正前FAILED/単一保護negative・exact復元・対象positive/clippy/fmt、committed外部HTTP12/TLS1をGO。04のfresh修正review R3=0。上限をresetせず子reviewを再承認し、親全23smoke/全12AC統合を再開する。

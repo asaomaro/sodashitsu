@@ -30,3 +30,6 @@ plugin_sdk_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の5task/対象/
 ## 正式review R2
 - root: 共有CALL_BYTESを元の受信lineへ適用し、他event枠/個別native値検査を維持する修正とexact70KiB/+1回帰を一次照合。Rust全36/実例・committed修正2smokeを確認し、Node/CLIはproduct不変更の証拠を再利用。
 - plugin_sdk_cli_final_review CHECK: ok/FINDINGS: 0。26a4563..7b852daの修正差分と回帰/復元を独立再review。R1must1解消、未解決must/should/nit=0。139unique/21selected negatives、親全結合と05UIは未完了のまま継続。
+
+## 正式review R3 2026-11-17T01:30:33.443758+00:00
+plugin_cli_parent_recheck CHECK: ok/FINDINGS: 0。親D4の修正差分だけをfresh contextで点検。post-attempt全HTTPerrorのunknown、実record effect/presend入力/CA/known読取/UUID/exitcode/no replayを確認。CLI全52、修正前/単一保護negativeの指定FAILED・exact復元、committed別target HTTP12/TLS1 GO。既存139uniqueのまま、negative22。T4/cross上限はresetせず正式reviewで受け入れ、親統合へ戻る。
