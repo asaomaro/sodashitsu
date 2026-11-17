@@ -1,0 +1,3 @@
+$ cargo run --offline --quiet --manifest-path /tmp/soda-workspace-research-xp9vc8uh/Cargo.toml --target-dir /tmp/soda-workspace-research-xp9vc8uh/target -- /tmp/soda-workspace-research-xp9vc8uh
+existing atomic replacement changes executable 0755 to 600
+existing private parent rejects group-writable project: true

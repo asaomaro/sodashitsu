@@ -1,0 +1,7 @@
+[package]
+name="workspace-research"
+version="0.0.0"
+edition="2024"
+[dependencies]
+sodashitsu-persist={path="/workspaces/sodashiitsu-rust/crates/persist",features=["io","runtime"]}
+tokio={version="1",features=["macros","rt-multi-thread"]}
