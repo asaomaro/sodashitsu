@@ -73,6 +73,7 @@ struct Fixture {
     _secret: Secret,
     clock: Arc<TestClock>,
     contexts: Vec<RunContext>,
+    disk: Arc<SessionDocument>,
     pane: Uuid,
     instance: Uuid,
 }
@@ -96,7 +97,7 @@ impl Fixture {
         let (files, existing) = StateFiles::open(path.clone(), clients.clone())
             .await
             .unwrap();
-        files.initialize_domain(existing).await.unwrap();
+        let disk = files.initialize_domain(existing).await.unwrap();
         let auth = AuthService::start(
             files.clone(),
             crate::auth::Options::default(),
@@ -198,6 +199,7 @@ impl Fixture {
             _secret: secret,
             clock,
             contexts,
+            disk,
             pane,
             instance,
         };
@@ -253,6 +255,9 @@ impl Fixture {
             .unwrap();
     }
     async fn finish(self) {
+        self.finish_private(false).await;
+    }
+    async fn finish_private(self, keep: bool) {
         self.clients.stop();
         assert!(self.controller.stop().await.complete);
         self.broker.shutdown().await.unwrap();
@@ -269,7 +274,9 @@ impl Fixture {
         drop(self.source);
         drop(self.auth);
         drop(self.files);
-        std::fs::remove_dir_all(self.path).unwrap();
+        if !keep {
+            std::fs::remove_dir_all(self.path).unwrap();
+        }
     }
 }
 async fn wait_for(mut condition: impl FnMut() -> bool) {
@@ -620,7 +627,273 @@ async fn unrelated_labels_and_saved_focus_do_not_expire_the_ownership_generation
     let mut snapshot = f.source.current().unwrap().snapshot().clone();
     snapshot.workspaces[0].label = "new label".into();
     snapshot.saved_ms += 1;
+    let workspace = &mut snapshot.workspaces[0];
+    let tab = &workspace.tabs[0];
+    workspace.active_tab_id = tab.id;
+    snapshot.focus = Some(sodashitsu_domain::Focus {
+        workspace_id: workspace.id,
+        tab_id: tab.id,
+        pane_id: tab.panes[0].id,
+    });
     f.publish(SessionDocument::new(snapshot).unwrap());
     assert!(f.broker.with_target(&target, |_| Ok(())).is_ok());
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn get_body_and_head_validate_metadata_without_holding_stream_fds() {
+    let f = Fixture::new().await;
+    let value = f.open().await.unwrap();
+    let token = Fixture::token(&value);
+    let response = f.broker.head(token.clone()).await.unwrap().response(true);
+    assert_eq!(
+        response.headers()[axum::http::header::CONTENT_LENGTH],
+        f.input().stamp().size().to_string()
+    );
+    assert!(
+        axum::body::to_bytes(response.into_body(), 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
+    let response = f.broker.head(token).await.unwrap().response(false);
+    assert_eq!(
+        response.headers()[axum::http::header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_ref(), b"<h1>private artifact</h1>");
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
+    f.finish().await;
+}
+#[tokio::test]
+async fn async_head_stat_rechecks_script_revocation_before_headers() {
+    let f = Fixture::new().await;
+    let token = Fixture::token(&f.open().await.unwrap());
+    let gate = Gate::new();
+    *f.broker.head_gate.lock().unwrap() = Some(gate.clone());
+    let broker = f.broker.clone();
+    let caller = tokio::spawn(async move { broker.head(token).await });
+    gate.entered.notified().await;
+    f.enabled(false).await;
+    gate.release.notify_one();
+    assert!(caller.await.unwrap().is_err());
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
+    f.finish().await;
+}
+#[tokio::test]
+async fn four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot() {
+    let f = Fixture::new().await;
+    let token = Fixture::token(&f.open().await.unwrap());
+    let mut bodies = Vec::new();
+    for _ in 0..limits::STREAM_ACTIVE {
+        bodies.push(f.broker.head(token.clone()).await.unwrap().response(false));
+    }
+    assert!(matches!(
+        f.broker.head(token.clone()).await,
+        Err(Error::Busy)
+    ));
+    assert_eq!(f.broker.state.lock().unwrap().streams.len(), 4);
+    drop(bodies.pop());
+    assert_eq!(f.broker.state.lock().unwrap().streams.len(), 3);
+    f.clock.0.store(limits::IO_TIMEOUT_MS, Ordering::Release);
+    f.broker.sweep().unwrap();
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
+    assert!(
+        axum::body::to_bytes(bodies.pop().unwrap().into_body(), 1024)
+            .await
+            .is_err()
+    );
+    drop(bodies);
+    assert!(f.broker.head(token).await.is_ok());
+    f.finish().await;
+}
+#[tokio::test]
+async fn changing_or_closing_a_selected_file_terminates_existing_bodies() {
+    let f = Fixture::new().await;
+    let token = Fixture::token(&f.open().await.unwrap());
+    let body = f
+        .broker
+        .head(token.clone())
+        .await
+        .unwrap()
+        .response(false)
+        .into_body();
+    std::fs::write(f.path.join("artifact.html"), "changed").unwrap();
+    assert!(axum::body::to_bytes(body, 1024).await.is_err());
+    assert_eq!(f.entries(), 0);
+    assert!(matches!(f.broker.head(token).await, Err(Error::NotFound)));
+    let token = Fixture::token(&f.open().await.unwrap());
+    let body = f
+        .broker
+        .head(token.clone())
+        .await
+        .unwrap()
+        .response(false)
+        .into_body();
+    f.broker.close(&f.contexts[0], &token).unwrap();
+    assert!(axum::body::to_bytes(body, 1024).await.is_err());
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
+    f.finish().await;
+}
+#[tokio::test]
+async fn real_native_http_bearer_get_head_namespace_and_changed_file() {
+    let f = Fixture::new().await;
+    let path = f.path.clone();
+    let key = f.contexts[0].app_declarations().key().to_owned();
+    let input = f.input();
+    // Normal current Rust save/restart only. No Node state/credential conversion.
+    assert_eq!(
+        f.files
+            .save_domain(f.disk.clone(), f.source.current().unwrap())
+            .await
+            .unwrap()
+            .result,
+        Ok(())
+    );
+    f.finish_private(true).await;
+    let mut server = crate::runtime::Server::start(crate::runtime::Config {
+        state_dir: path.clone(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    let _ = server.take_initial_token();
+    wait_for(|| server.shared.apps.context_fixture(&key).is_some()).await;
+    let context = server.shared.apps.context_fixture(&key).unwrap();
+    let broker = server.shared.artifacts.as_ref().unwrap();
+    let opened = broker.open(&context, input).await.unwrap();
+    let url = format!("{}{}", server.url(), opened["path"].as_str().unwrap());
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    let head = client.head(&url).send().await.unwrap();
+    assert_eq!(head.status(), 200);
+    assert_eq!(head.headers()["content-type"], "text/html; charset=utf-8");
+    assert!(head.bytes().await.unwrap().is_empty());
+    let get = client.get(&url).send().await.unwrap();
+    assert_eq!(get.status(), 200);
+    assert_eq!(
+        get.bytes().await.unwrap().as_ref(),
+        b"<h1>private artifact</h1>"
+    );
+    let post = client.post(&url).body("ignored").send().await.unwrap();
+    assert_eq!(post.status(), 405);
+    assert_eq!(post.headers()["allow"], "GET, HEAD");
+    for suffix in ["/extra", "?x=1"] {
+        let response = client.get(format!("{url}{suffix}")).send().await.unwrap();
+        assert!(matches!(response.status().as_u16(), 403 | 404));
+    }
+    let bad = client
+        .get(&url)
+        .header("origin", "null")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 403);
+    let raw = opened["token"].as_str().unwrap();
+    let encoded = format!(
+        "{}/display-artifacts/%{:02X}{}",
+        server.url(),
+        raw.as_bytes()[0],
+        &raw[1..]
+    );
+    assert_eq!(client.get(encoded).send().await.unwrap().status(), 404);
+    assert_eq!(
+        client
+            .get(format!(
+                "{}/display-artifacts/{}",
+                server.url(),
+                "A".repeat(64)
+            ))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let bad = client
+        .get(&url)
+        .header("host", "invalid.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 403);
+    std::fs::write(path.join("artifact.html"), "different").unwrap();
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 409);
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 404);
+    assert!(server.shutdown().await.unwrap().complete);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[tokio::test]
+async fn large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime() {
+    use futures_util::StreamExt;
+    let f = Fixture::new().await;
+    let bytes: Vec<_> = (0..5 * 1024 * 1024 + 19).map(|i| (i % 251) as u8).collect();
+    std::fs::write(f.path.join("artifact.html"), &bytes).unwrap();
+    let token = Fixture::token(&f.open().await.unwrap());
+    let response = f.broker.head(token.clone()).await.unwrap().response(false);
+    let mut stream = response.into_body().into_data_stream();
+    let mut offset = 0;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.unwrap();
+        assert!(chunk.len() <= limits::CHUNK_BYTES);
+        assert_eq!(chunk.as_ref(), &bytes[offset..offset + chunk.len()]);
+        offset += chunk.len();
+    }
+    assert_eq!(offset, bytes.len());
+    drop(stream);
+    let mut stream = f
+        .broker
+        .head(token)
+        .await
+        .unwrap()
+        .response(false)
+        .into_body()
+        .into_data_stream();
+    for step in 1..=4 {
+        f.clock.0.store(step * 3000, Ordering::Release);
+        assert!(stream.next().await.unwrap().is_ok());
+    }
+    f.clock
+        .0
+        .store(limits::STREAM_TIMEOUT_MS, Ordering::Release);
+    assert!(stream.next().await.unwrap().is_err());
+    drop(stream);
+    f.finish().await;
+}
+#[tokio::test]
+async fn final_chunk_admission_discards_bytes_after_a_project_round_trip() {
+    use futures_util::StreamExt;
+    let f = Fixture::new().await;
+    let token = Fixture::token(&f.open().await.unwrap());
+    let mut stream = f
+        .broker
+        .head(token)
+        .await
+        .unwrap()
+        .response(false)
+        .into_body()
+        .into_data_stream();
+    let gate = Gate::new();
+    *f.broker.read_gate.lock().unwrap() = Some(gate.clone());
+    let reader = tokio::spawn(async move { stream.next().await });
+    gate.entered.notified().await;
+    let before = f.source.current().unwrap().snapshot().clone();
+    let mut changed = before.clone();
+    changed.workspaces[0].project_dir = None;
+    f.publish(SessionDocument::new(changed).unwrap());
+    f.publish(SessionDocument::new(before).unwrap());
+    gate.release.notify_one();
+    assert!(reader.await.unwrap().unwrap().is_err());
+    assert!(f.broker.state.lock().unwrap().streams.is_empty());
     f.finish().await;
 }

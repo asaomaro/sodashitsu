@@ -1,4 +1,5 @@
 //! Transient artifact references. Only real current run/binding guards admit IO.
+mod body;
 mod open;
 mod owner;
 mod targets;
@@ -26,10 +27,12 @@ use targets::Target;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 struct Entry {
+    id: Uuid,
     target: Target,
     file: Arc<SelectedFile>,
     expires: u64,
     kind: sodashitsu_artifacts::Kind,
+    stamp: sodashitsu_artifacts::Stamp,
 }
 struct Reservation {
     target: Target,
@@ -46,6 +49,14 @@ struct State {
     pending: BTreeMap<Uuid, Reservation>,
     rates: BTreeMap<String, Rate>,
     closed: bool,
+    streams: BTreeMap<Uuid, body::Slot>,
+}
+impl State {
+    fn retire(&mut self, token: &Token) -> Option<Entry> {
+        let entry = self.entries.remove(token)?;
+        self.streams.retain(|_, slot| slot.entry != entry.id);
+        Some(entry)
+    }
 }
 pub(super) struct Broker {
     source: Source,
@@ -60,6 +71,10 @@ pub(super) struct Broker {
     _files: Arc<StateFiles>,
     #[cfg(all(test, target_os = "linux"))]
     gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    head_gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    read_gate: Mutex<Option<Arc<tests::Gate>>>,
 }
 fn business(error: Error) -> BusinessError {
     let (code, message) = match error {
@@ -103,6 +118,10 @@ impl Broker {
             _files: files,
             #[cfg(all(test, target_os = "linux"))]
             gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            head_gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            read_gate: Mutex::new(None),
         });
         broker
             .worker
@@ -148,7 +167,7 @@ impl Broker {
                         .get(token)
                         .is_some_and(|e| e.target.run() == context.authority.run_id().as_str())
                     {
-                        state.entries.remove(token)
+                        state.retire(token)
                     } else {
                         None
                     },
@@ -170,7 +189,7 @@ impl Broker {
                 .collect();
             let retired = keys
                 .into_iter()
-                .filter_map(|key| state.entries.remove(&key))
+                .filter_map(|key| state.retire(&key))
                 .collect();
             for pending in state.pending.values_mut().filter(|p| p.target.run() == run) {
                 pending.cancelled = true;
@@ -203,6 +222,7 @@ impl Broker {
                 p.cancelled = true;
             }
             state.rates.clear();
+            state.streams.clear();
             std::mem::take(&mut state.entries)
         };
         drop(retired);
@@ -230,22 +250,20 @@ impl Broker {
                     .state
                     .lock()
                     .map_err(|_| Error::Internal)?
-                    .entries
-                    .remove(&token);
+                    .retire(&token);
                 drop(retired);
             }
         }
         for (id, target, deadline) in pending {
-            if deadline <= self.now() || self.with_target(&target, |_| Ok(())).is_err() {
-                if let Some(p) = self
+            if (deadline <= self.now() || self.with_target(&target, |_| Ok(())).is_err())
+                && let Some(p) = self
                     .state
                     .lock()
                     .map_err(|_| Error::Internal)?
                     .pending
                     .get_mut(&id)
-                {
-                    p.cancelled = true;
-                }
+            {
+                p.cancelled = true;
             }
         }
         self.state
@@ -253,6 +271,15 @@ impl Broker {
             .map_err(|_| Error::Internal)?
             .rates
             .retain(|_, r| self.now().saturating_sub(r.since) < 1000);
+        let now = self.now();
+        self.state
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .streams
+            .retain(|_, slot| {
+                now.saturating_sub(slot.started) < limits::STREAM_TIMEOUT_MS
+                    && now.saturating_sub(slot.progress) < limits::IO_TIMEOUT_MS
+            });
         Ok(())
     }
 }

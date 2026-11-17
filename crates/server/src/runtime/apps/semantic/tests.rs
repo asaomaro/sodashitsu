@@ -62,10 +62,10 @@ impl Fixture {
         };
         let registered = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if let Ok(bytes) = std::fs::read(path.join("registered.json")) {
-                    if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                        break v;
-                    }
+                if let Ok(bytes) = std::fs::read(path.join("registered.json"))
+                    && let Ok(v) = serde_json::from_slice::<Value>(&bytes)
+                {
+                    break v;
                 }
                 tokio::task::yield_now().await;
             }
@@ -808,10 +808,10 @@ async fn provider_guard_contract_foreign_actual_run_cannot_complete_another_run_
     .unwrap();
     let registered = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Ok(bytes) = std::fs::read(other_root.join("registered.json")) {
-                if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
-                    break value;
-                }
+            if let Ok(bytes) = std::fs::read(other_root.join("registered.json"))
+                && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
+            {
+                break value;
             }
             tokio::task::yield_now().await;
         }

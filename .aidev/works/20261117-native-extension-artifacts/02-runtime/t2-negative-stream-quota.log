@@ -1,0 +1,22 @@
+
+running 1 test
+test runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot stdout ----
+
+thread 'runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot' (943699) panicked at crates/server/src/runtime/artifacts/tests.rs:687:5:
+assertion failed: matches!(f.broker.head(token.clone()).await, Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

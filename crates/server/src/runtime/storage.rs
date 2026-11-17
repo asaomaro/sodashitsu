@@ -164,15 +164,13 @@ pub(super) struct StateFiles {
     #[cfg(test)]
     domain_commit_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
-    domain_publish_pause: Arc<
-        std::sync::Mutex<
-            Option<(
-                tokio::sync::oneshot::Sender<()>,
-                tokio::sync::oneshot::Receiver<()>,
-            )>,
-        >,
-    >,
+    domain_publish_pause: Arc<std::sync::Mutex<Option<PublishPause>>>,
 }
+#[cfg(test)]
+type PublishPause = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
 impl StateFiles {
     /// Preferencesは既存lease/同Contextを検査し、public effectを保つ専用IOを所有する。
     pub(in crate::runtime) fn checked_parent<'a>(&self, ctx: &'a Context) -> Result<ParentDir<'a>> {

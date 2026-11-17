@@ -1,0 +1,22 @@
+
+running 1 test
+test runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip stdout ----
+
+thread 'runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip' (943251) panicked at crates/server/src/runtime/artifacts/tests.rs:888:5:
+assertion failed: reader.await.unwrap().unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.45s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

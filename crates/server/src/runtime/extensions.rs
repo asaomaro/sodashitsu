@@ -237,6 +237,9 @@ impl Host {
     pub fn apps(&self) -> Arc<crate::runtime::apps::Broker> {
         self.apps.clone()
     }
+    pub fn artifacts(&self) -> Option<Arc<crate::runtime::artifacts::Broker>> {
+        self.artifacts.clone()
+    }
     pub fn displays(&self) -> Arc<Broker> {
         self.displays.clone()
     }

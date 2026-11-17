@@ -17,3 +17,15 @@
 決定: entry／pendingが空なら定期tickを休止し、再開時はmissed tickをSkipする。artifact owner自身がCore.shutdownをjoinしてからStateFilesを放す。panic／abort時もguardがCore joinとleaseをowned cleanupへ渡す。
 理由・代替案: 通常Shared drainだけに依存せず、abnormal owner終了でも開始済みIOのleaseを早期解放しない。
 影響: 参照無しのidle poll無し、開始済みIOの絶対停止時間を保証せずincompleteを成功扱いしない。
+
+## D4: bodyはFDを保持せず、実HTTPと段階検証する
+背景: T2はactual server route／HEADとstreamのconsumerを必要とする。
+決定: LeaseはWeakBroker＋UUIDのみ、EntryとCore IO jobだけがFDを保持する。初回stat後にGET／HEAD共通の現在検査、pread後にchunk確定の現在検査を行う。Body未pollでも4slot／5秒待ち／15秒寿命とowner sweepで回収する。
+理由・代替案: 巨大本文を全量メモリへ載せず、read取消後のCore IOと論理streamの回収を区別する。
+影響: private現Rust save/restartで実Serverを起動し、production ScreenPortsが採用した実contextをtest-only accessorで観測してbearer HTTPを検証。SDK NDJSON／実WebSocket-GUIの結合とは主張しない。
+
+## D5: alltargets lintの既存test-only styleを整える
+背景: T2 consumer接続後のserver alltargets clippyで、既存testのnested iflet／pause型複雑度／unused importを検出。
+決定: 同じ条件のlet-chain、同一型alias、未使用import削除だけで修正し、抑制attributeを足さない。
+理由・代替案: 完了チェックに警告を残さず、既存試験の意味と実装境界を変えない。
+影響: apps/semantic/tests、apps/worker/tests、storageのcfg(test)型、extension_runtime import。製品動作差分無し、cross／finalの差分へ含める。追加探索1。

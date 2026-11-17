@@ -270,3 +270,168 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 
 ## T1最終のscoped検証
 actual artifact runtime16 passed／0 failed／176 filtered（filteredはpassに数えない）。別Source/Hub回帰21 passed／0 failed／171 filtered、両コマンドは異なるtest群。Core36は不変更の前子の証拠を再利用し加算しない。6負対照後に16を再PASS、workspace fmt check PASS。T1のlib checkではEntry.file/kindのdead_code警告が残るが、T2 HTTP consumerで使用する凍結されたproducer fieldであり、final clippyは接続後に通す。抑制attributeは足さない。HTTP／CSP／SDK／servedは未結合。
+
+## T2 HTTP／body scoped検証
+artifact23 unique passed／0 failed／176 filtered。新規7caseとT1の16case。内訳はactual Native HTTP1、direct actual Broker／Coreとbody契約6。実HTTPは通常の現Rust save/restartだけ（Node初回移行無し）、production採用contextを観測したservice producerと実routeを使用。bearer GET／HEADにcookie／偽ConnectionGrantを要求せず、Host／Origin／namespace／405／metadata409→404を確認。実Rust／Node SDK NDJSON／served GUIは03／親へ残す。5MiB超の全byteを64KiBずつ照合、4stream／idle／15秒最大寿命、HEAD非同期後・chunk確定前の失効を検証。23再PASS後、focus／active tabを既存label caseへ実入力として追加（新case数へ加算しない）。
+初回native HTTP fixtureのreqwestが暗号provider未指定で失敗したため、既存native試験と同じring provider導入をfixture内に明示した。製品fallbackは追加しない。server clippy全targets -D warningsとworkspace fmt checkはPASS。既存style lintだけの修正はD5へ記録。
+T2の6一保護負対照は毎回実Rust rebuild／指定FAILED／finally exact source復元（t2-negative-restore.json）。最後の正23もPASS。T1＋T2で12有効負対照、Core9は別子の証拠として保持し加算しない。
+
+### T2負対照 head-final
+```text
+
+running 1 test
+test runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers stdout ----
+
+thread 'runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers' (942794) panicked at crates/server/src/runtime/artifacts/tests.rs:675:5:
+assertion failed: caller.await.unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.67s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2負対照 chunk-final
+```text
+
+running 1 test
+test runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip stdout ----
+
+thread 'runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip' (943251) panicked at crates/server/src/runtime/artifacts/tests.rs:888:5:
+assertion failed: reader.await.unwrap().unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.45s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2負対照 stream-quota
+```text
+
+running 1 test
+test runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot stdout ----
+
+thread 'runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot' (943699) panicked at crates/server/src/runtime/artifacts/tests.rs:687:5:
+assertion failed: matches!(f.broker.head(token.clone()).await, Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2負対照 lifetime
+```text
+
+running 1 test
+test runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime stdout ----
+
+thread 'runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime' (944191) panicked at crates/server/src/runtime/artifacts/tests.rs:861:5:
+assertion failed: stream.next().await.unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.08s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.77s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2負対照 changed-status
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (944575) panicked at crates/server/src/runtime/artifacts/tests.rs:822:5:
+assertion `left == right` failed
+  left: 404
+ right: 409
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 2.06s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.68s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2負対照 preflight
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (945271) panicked at crates/server/src/runtime/artifacts/tests.rs:780:5:
+assertion `left == right` failed
+  left: 413
+ right: 405
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 2.05s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.31s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

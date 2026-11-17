@@ -110,18 +110,18 @@ async fn run(
         let stopping = stop.load(Ordering::Acquire) || *status.borrow() != Status::Running;
         if stopping {
             receive.close();
-            if let Some(broker) = weak.upgrade() {
-                if broker.cancel_all().is_err() {
-                    broker.clients.fault();
-                    result = Err(Error::Internal);
-                }
+            if let Some(broker) = weak.upgrade()
+                && broker.cancel_all().is_err()
+            {
+                broker.clients.fault();
+                result = Err(Error::Internal);
             }
             break;
         }
         tokio::select! {biased;
             _=status.changed()=>{},
             _=wake.notified()=>{},
-            _=documents.changed()=>{if let Some(broker)=weak.upgrade(){if broker.sweep().is_err(){broker.clients.fault();}}},
+            _=documents.changed()=>{if let Some(broker)=weak.upgrade() && broker.sweep().is_err(){broker.clients.fault();}},
             _=timer.tick(),if has_references=>{if let Some(broker)=weak.upgrade(){if broker.sweep().is_err(){broker.clients.fault();}}else{break;}},
             done=jobs.join_next(),if !jobs.is_empty()=>{if matches!(done,Some(Err(_))){if let Some(broker)=weak.upgrade(){broker.clients.fault();}result=Err(Error::Internal);}},
             job=receive.recv(),if jobs.len()<limits::OPEN_ACTIVE=>{
@@ -129,11 +129,11 @@ async fn run(
             },
         }
     }
-    if let Some(broker) = weak.upgrade() {
-        if broker.cancel_all().is_err() {
-            broker.clients.fault();
-            result = Err(Error::Internal);
-        }
+    if let Some(broker) = weak.upgrade()
+        && broker.cancel_all().is_err()
+    {
+        broker.clients.fault();
+        result = Err(Error::Internal);
     }
     while let Some(job) = receive.recv().await {
         if let Some(broker) = weak.upgrade() {

@@ -12,7 +12,7 @@ actual Controller採用RunContext／Authority、Source現在document、同じglo
   依存: なし
   AC: AC1, AC2, AC3, AC5, AC7, AC-I2
   検証: actual run／key／digest／scope／UUID instance／明示project／宣言available、Registry→Source→Display→Artifact順、open予約128／run8／4open／rate10、IO後最終検査／caller取消／reply送信失敗／15分expiry／Source-run-script-stop失効、Core started join。taskcheck対象。HTTPはT2へ残す。
-- [ ] T2: current再検査付きGET／HEADと有界streamを接続する
+- [x] T2: current再検査付きGET／HEADと有界streamを接続する
   対象: 親research A4,A5、runtime/artifacts/{body,http}.rs／lease状態と試験、runtime/http.rsのstrict route／preflight、Shared／Host accessor／transport drain
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7

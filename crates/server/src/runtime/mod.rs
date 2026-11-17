@@ -95,6 +95,7 @@ struct Shared {
     extensions: extensions::Host,
     displays: Arc<displays::Broker>,
     apps: Arc<apps::Broker>,
+    artifacts: Option<Arc<artifacts::Broker>>,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -180,6 +181,7 @@ impl Server {
         )?;
         let displays = extensions.displays();
         let apps = extensions.apps();
+        let artifacts = extensions.artifacts();
         apps.bind(panes.app_handle())?;
         let shared = Arc::new(Shared {
             auth,
@@ -189,6 +191,7 @@ impl Server {
             extensions,
             displays,
             apps,
+            artifacts,
             access,
         });
         let guard = ManagerGuard(clients);

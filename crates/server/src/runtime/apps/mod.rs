@@ -208,3 +208,17 @@ mod tests;
 
 pub(in crate::runtime) use targets::face_binding;
 pub(in crate::runtime) use targets::{ArtifactBinding, artifact_binding};
+#[cfg(test)]
+impl Broker {
+    /// Observe the real context captured by production ScreenPorts.features.
+    /// No grant/Authority is constructed by this fixture accessor.
+    pub(in crate::runtime) fn context_fixture(&self, key: &str) -> Option<RunContext> {
+        self.state
+            .lock()
+            .unwrap()
+            .contexts
+            .values()
+            .find(|c| c.app_declarations().key() == key)
+            .map(|c| c.as_ref().clone())
+    }
+}

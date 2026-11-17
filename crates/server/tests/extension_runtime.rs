@@ -4,12 +4,9 @@ use serde_json::{Value, json};
 #[cfg(feature = "test-support")]
 use sodashitsu_server::runtime::ServerHandle;
 use sodashitsu_server::runtime::{Config, Server};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 #[cfg(feature = "test-support")]
 use std::path::PathBuf;
-use std::{
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
-    time::Duration,
-};
 mod extension_common;
 use extension_common::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

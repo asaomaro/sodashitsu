@@ -1,0 +1,22 @@
+
+running 1 test
+test runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers stdout ----
+
+thread 'runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers' (942794) panicked at crates/server/src/runtime/artifacts/tests.rs:675:5:
+assertion failed: caller.await.unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.67s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

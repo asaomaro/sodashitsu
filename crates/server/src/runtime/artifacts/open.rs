@@ -46,7 +46,13 @@ impl Job {
                     if self.reply.is_closed() {
                         Err(Error::Closed)
                     } else {
-                        broker.finish(self.id, &self.target, file, self.input.kind())
+                        broker.finish(
+                            self.id,
+                            &self.target,
+                            file,
+                            self.input.kind(),
+                            self.input.stamp(),
+                        )
                     }
                 }
             }
@@ -68,7 +74,7 @@ impl Job {
                 .state
                 .lock()
                 .ok()
-                .and_then(|mut state| state.entries.remove(&token));
+                .and_then(|mut state| state.retire(&token));
             drop(retired);
         }
     }
@@ -141,6 +147,7 @@ impl Broker {
         target: &Target,
         file: Arc<SelectedFile>,
         kind: sodashitsu_artifacts::Kind,
+        stamp: sodashitsu_artifacts::Stamp,
     ) -> Result<Value> {
         for _ in 0..4 {
             // Entropy is obtained outside the Registry/Source/Model guards.
@@ -161,10 +168,12 @@ impl Broker {
             state.entries.insert(
                 token,
                 Entry {
+                    id,
                     target: target.clone(),
                     file: file.clone(),
                     expires,
                     kind,
+                    stamp,
                 },
             );
             Ok(Some(result))

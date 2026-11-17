@@ -1,4 +1,5 @@
 mod apps;
+mod artifacts;
 mod displays;
 mod registrations;
 use super::{Shared, lifecycle::Status, ws};
@@ -10,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{any, get, post},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -79,6 +80,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         failure(StatusCode::SERVICE_UNAVAILABLE)
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
+    } else if let Some(response) = artifacts::preflight(&request, &shared) {
+        response
     } else if registrations::large_edit(&request)
         && let Err(error) = registrations::edit_grant(request.headers(), &shared)
     {
@@ -90,7 +93,9 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
-        let limit = if let Some(bytes) = apps::body_limit(&request) {
+        let limit = if artifacts::namespace(request.uri().path()) {
+            0
+        } else if let Some(bytes) = apps::body_limit(&request) {
             bytes
         } else if displays::large_action(&request) {
             displays::ACTION_BYTES
@@ -628,6 +633,8 @@ async fn websocket(
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .route("/", get(super::assets::serve))
+        .route("/display-artifacts", any(artifacts::serve))
+        .route("/display-artifacts/{*rest}", any(artifacts::serve))
         .route("/assets/app.js", get(super::assets::serve))
         .route("/assets/app.css", get(super::assets::serve))
         .route("/display/static.html", get(super::assets::serve))

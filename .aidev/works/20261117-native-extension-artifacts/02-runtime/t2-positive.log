@@ -1,0 +1,31 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.77s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+
+running 23 tests
+test runtime::artifacts::tests::unrelated_labels_and_saved_focus_do_not_expire_the_ownership_generation ... ok
+test runtime::artifacts::tests::wrong_owner_instance_terminal_and_missing_project_never_issue_a_reference ... ok
+test runtime::artifacts::tests::final_admission_rechecks_source_after_real_file_open ... ok
+test runtime::artifacts::tests::real_connected_ports_advertise_only_their_current_artifact_provider ... ok
+test runtime::artifacts::tests::project_round_trip_while_file_is_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::stopped_actual_authority_cannot_reopen_or_keep_a_reference ... ok
+test runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close ... ok
+test runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open ... ok
+test runtime::artifacts::tests::four_open_reservations_bound_accepted_work_before_file_publication ... ok
+test runtime::artifacts::tests::get_body_and_head_validate_metadata_without_holding_stream_fds ... ok
+test runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip ... ok
+test runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot ... ok
+test runtime::artifacts::tests::changing_or_closing_a_selected_file_terminates_existing_bodies ... ok
+test runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers ... ok
+test runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::global_script_off_rejects_new_opens_and_reclaims_current_entries ... ok
+test runtime::artifacts::tests::expiry_and_current_project_change_invalidate_without_rebinding ... ok
+test runtime::artifacts::tests::caller_drop_after_real_file_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::project_round_trip_before_sweep_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries ... ok
+test runtime::artifacts::tests::additional_view_uses_its_actual_instance_and_loses_access_after_removal ... ok
+test runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime ... ok
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 176 filtered out; finished in 4.32s
+

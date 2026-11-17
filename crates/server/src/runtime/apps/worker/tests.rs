@@ -60,10 +60,8 @@ async fn dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_a
     };
     // Always reclaim a deliberately broken negative-control worker before the
     // assertion, without granting it any application or session capability.
-    if !released {
-        if let Some(broker) = weak.upgrade() {
-            let _ = broker.shutdown().await;
-        }
+    if !released && let Some(broker) = weak.upgrade() {
+        let _ = broker.shutdown().await;
     }
     drop(source);
     clients.stop();

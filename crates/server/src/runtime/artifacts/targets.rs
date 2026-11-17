@@ -77,7 +77,7 @@ impl Broker {
                 || current.source_version != target.source_version
                 || current.script_version != target.script_version
             {
-                return Err(Error::Conflict);
+                return Err(Error::NotFound);
             }
             operation(state)
         })
