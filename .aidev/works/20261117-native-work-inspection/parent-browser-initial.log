@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:3970710) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/work-inspection-family.spec.ts:8:1 › family global body stays bound to the physical PJ even when Source path and revision do not change
+[2/2] tests/work-inspection-family.spec.ts:19:1 › family later explicit engine root and rule priority invalidate old skill reads and manual refresh observes actual rules
+  2 passed (4.4s)
