@@ -38,3 +38,9 @@
 - 背景: test の差し戻しが 3 回（上限 3）。
 - 決定: 原因究明（aidev debug start）の委譲を省いた。
 - 理由: 実state_changedを遅延させた実SDK/native/served VueのDOM試験で再現済み。App.vue watch(items)がguarded app/view選択の消失時もchoose(next,true,false)で自動focusを要求し、既に移った外部controlのfocusを区別しないことを特定。直前2件はHTTP分類と同梱fixtureで独立した原因であり、未知原因の修正反復ではない。
+
+## D5: 親統合の着地と残サービス継続
+背景: 5子は局所reviewまででdeliverせず、親で全結合を受入した。
+決定: 本家族の実装規模はcaa32efからの差分を親deliverで一度計測する。上位T7は開いたままartifactへ継続し、利用者指定どおり途中push/PRはしない。
+理由・代替案: 子と親で実装規模を二重計上せず、現在実測と未検証範囲を分離する。
+影響: 親test119/恒久23のhead別証跡とfresh final0を根拠にlocal commitする。

@@ -1,6 +1,6 @@
 # 拡張アプリの現在APIと実行基盤
 
-バックエンドとRust／Node SDK・semantic CLIを段階実装している。完成Vue導線と実SDK／API／CLI／served Vueの全結合受入は親工程で行う。既存Node版の保存形式や初回移行を読む経路は持たない。
+バックエンド、Rust／Node SDK、semantic CLI、Vueのアプリ／追加ビュー操作を提供する。現在の認証・API・CLI・配信Vueを通した実Rust／Node拡張の結合を検証した。既存Node版の保存形式や初回移行を読む経路は持たない。
 
 ## 認証と入口
 
@@ -39,7 +39,7 @@ call_id／operation_idは呼出側が生成するUUID。同じsession・同じID
 
 ## 確認範囲
 
-現在の独立試験は実Server／session／ConnectionGrant／Hub保存／Controllerと隔離したliteral NDJSON作者peer、および最終送信providerの契約試験。契約closureは実IPC送信の証明に数えない。Rust／Node SDK・実CLI・served Vueの全結合、他OS、正式PSS／CPU／latencyはこの段階では未受入。拡張の別プロセス化はOS sandboxではない。
+現在の検証はLinux／Chromiumでのブラウザ117件と、実Rust／Node SDK・Server・session／ConnectionGrant・Hub保存・実CLI・配信Vueを通す結合2件を含む。内部のliteral NDJSON作者peerやprovider closureの契約試験は、実IPC／画面結合の証明とは区別する。通常保存と再起動、実行の停止・再開、7固定配置、遅い閉鎖通知後のフォーカス保持も確認した。証拠は `.aidev/works/20261116-native-plugin-applications/test-result.md`。他OS、正式PSS／CPU／latency、artifact／task／desktop連携は未完了。拡張の別プロセス化はOS sandboxではない。
 
 
 ## semantic CLI

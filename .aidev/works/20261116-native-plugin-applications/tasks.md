@@ -42,7 +42,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: current actual DisplayClient/FrameHostの単独consume/owner・一mount・省resource、dialog/current確認/late focus/no replay/keyboard/no input leak/狭幅7配置、親が実SDK/native grant/API/CLI/servedVueを検証する入口を準備。
-- [ ] T6: 親の全結合/独立review/local deliverと次サービス継続を完了する
+- [x] T6: 親の全結合/独立review/local deliverと次サービス継続を完了する
   対象: requirements12AC・全子未結合、current API/CLI/servedVue/実Rust-Node、committed外部全smoke・親test-result/review/walkthrough/progress
   依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

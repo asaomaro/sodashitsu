@@ -17,3 +17,9 @@ plugin_apps_requirements_doccheck: CHECK: ok/FINDINGS: 0。requirementsのみの
 
 ## 親tasks R1
 plugin_apps_parent_tasks_doccheck: CHECK: ok/FINDINGS: 0。5子の凍結境界/直列依存・12ACと親integration-onlyの射程を確認。CLI coverage struct0/cover0。
+
+## 親cross R1
+plugin_apps_family_cross: CHECK: ok / FINDINGS: 0。CLI report済み。実run/grant/typed event/codec/domain/GUI境界を確認し、literal契約とactual結合の証拠を区別した。
+
+## 親最終レビュー R1
+plugin_apps_final_review（fresh context/read-only）: CHECK: ok / FINDINGS: 0。家族diff caa32ef..0aa7e00、親12AC/producer→consumer契約、全子の未結合穴と親の閉鎖根拠、追加のdocs/walkthroughを確認した。実session/ConnectionGrant分離（http/apps.rs:34, apps/grants.rs:41）、typed final-send（controller/pump.rs:385, apps/delivery.rs:29）、actual保存とSource公開（panes/hub.rs:179）、Vue一送信/epoch/known（app-operations.ts:66, client.ts:539）、CLI試行後HTTP失敗unknown（operations/network.rs:175）に横断不整合なし。局所の子reviewは重複せず、test/build/元repo調査は行わない。親review通算must0/should0/nit0。上流doccheckの指摘を最終review件数に混ぜない。

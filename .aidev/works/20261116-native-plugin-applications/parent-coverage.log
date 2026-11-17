@@ -1,0 +1,16 @@
+coverage: 20261116-native-plugin-applications
+ac     design  tasks
+AC1    yes     T1,T2,T3,T4,T5,T6,01-contract/T2,01-contract/T3,01-contract/T5,02-domain/T1,02-domain/T2,02-domain/T5,02-domain/T7,03-runtime/T1,03-runtime/T2,03-runtime/T4,03-runtime/T6,03-runtime/T7,03-runtime/T8,04-sdk-cli/T1,04-sdk-cli/T2,04-sdk-cli/T5,05-ui/T1,05-ui/T2,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC2    yes     T2,T3,T5,T6,01-contract/T3,01-contract/T4,01-contract/T5,02-domain/T1,02-domain/T2,02-domain/T3,02-domain/T4,02-domain/T5,02-domain/T6,02-domain/T7,03-runtime/T1,03-runtime/T2,03-runtime/T3,03-runtime/T4,03-runtime/T5,03-runtime/T6,03-runtime/T7,03-runtime/T8,05-ui/T1,05-ui/T2,05-ui/T3,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC3    yes     T2,T3,T5,T6,02-domain/T1,02-domain/T4,02-domain/T6,02-domain/T7,03-runtime/T2,03-runtime/T4,03-runtime/T6,03-runtime/T8,05-ui/T1,05-ui/T2,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC4    yes     T1,T3,T4,T5,T6,01-contract/T1,01-contract/T2,01-contract/T3,01-contract/T4,01-contract/T6,01-contract/T5,03-runtime/T1,03-runtime/T2,03-runtime/T3,03-runtime/T5,03-runtime/T6,03-runtime/T7,03-runtime/T8,04-sdk-cli/T1,04-sdk-cli/T2,04-sdk-cli/T3,04-sdk-cli/T4,04-sdk-cli/T5,05-ui/T1,05-ui/T3,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC5    yes     T1,T2,T3,T4,T5,T6,01-contract/T1,01-contract/T2,01-contract/T4,01-contract/T6,01-contract/T5,02-domain/T2,02-domain/T3,02-domain/T4,02-domain/T5,02-domain/T7,03-runtime/T1,03-runtime/T3,03-runtime/T4,03-runtime/T5,03-runtime/T6,03-runtime/T7,03-runtime/T8,04-sdk-cli/T1,04-sdk-cli/T2,04-sdk-cli/T3,04-sdk-cli/T4,04-sdk-cli/T5,05-ui/T1,05-ui/T2,05-ui/T3,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC6    yes     T1,T2,T3,T4,T5,T6,01-contract/T1,01-contract/T2,01-contract/T3,01-contract/T4,01-contract/T6,01-contract/T5,02-domain/T1,02-domain/T2,02-domain/T3,02-domain/T4,02-domain/T5,02-domain/T6,02-domain/T7,03-runtime/T1,03-runtime/T2,03-runtime/T3,03-runtime/T4,03-runtime/T5,03-runtime/T6,03-runtime/T7,03-runtime/T8,04-sdk-cli/T1,04-sdk-cli/T2,04-sdk-cli/T3,04-sdk-cli/T4,04-sdk-cli/T5,05-ui/T1,05-ui/T2,05-ui/T3,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC7    yes     T1,T2,T3,T4,T5,T6,01-contract/T1,01-contract/T2,01-contract/T3,01-contract/T4,01-contract/T6,01-contract/T5,02-domain/T1,02-domain/T2,02-domain/T3,02-domain/T4,02-domain/T5,02-domain/T6,02-domain/T7,03-runtime/T1,03-runtime/T2,03-runtime/T3,03-runtime/T4,03-runtime/T5,03-runtime/T6,03-runtime/T7,03-runtime/T8,04-sdk-cli/T1,04-sdk-cli/T2,04-sdk-cli/T3,04-sdk-cli/T4,04-sdk-cli/T5,05-ui/T1,05-ui/T2,05-ui/T3,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC-I1  yes     T5,T6,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC-I2  yes     T3,T5,T6,03-runtime/T1,03-runtime/T4,03-runtime/T7,03-runtime/T8,05-ui/T1,05-ui/T2,05-ui/T3,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC-I3  yes     T5,T6,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC-I4  yes     T5,T6,05-ui/T2,05-ui/T3,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+AC-I5  yes     T2,T5,T6,02-domain/T4,02-domain/T6,02-domain/T7,05-ui/T4,05-ui/T5,05-ui/T6,05-ui/T7,05-ui/T8
+coverage-summary: ac=12 design=12/12(100%) tasks=12/12(100%) task_rows=40 no_ac=0 ac_none=0 gaps=0
+coverage-gaps: struct=0 cover=0

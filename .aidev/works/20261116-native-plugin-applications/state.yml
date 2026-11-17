@@ -1,7 +1,7 @@
 schema: 11
 slug: native-plugin-applications
-current: tasks
-approved: [requirements, research, design, architecture, tasks]
+current: deliver
+approved: [requirements, research, design, architecture, tasks, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
@@ -10,3 +10,4 @@ dependsOn: [20261116-native-extension-display]
 harnessRev: 197e65302d9d
 subtasks: [01-contract, 02-domain, 03-runtime, 04-sdk-cli, 05-ui]
 activeSubtask: done
+harnessRevDelivered: 197e65302d9d

@@ -97,3 +97,5 @@ T7表示service進行: T7表示serviceは20261116-native-extension-displayで仕
 表示service補足: 03-renderer（1144337/92fd801/2ddbe27/91dc71c、keyboard修正3474139）を単独producerとして受入。46 unique/32負対照・committed外部4入口＋修正2入口GO・fresh final0。04-uiの現在API/実served Vue/実SDK結合へ自動継続する。表示家族/T7全体は未完了、資源/他OSも未受入。
 
 表示family受入: 04-uiのcurrent DTO/Client/有界body-frame-operation owner/Vue基本面/設定/focus/Rust-Node SDK例をc1ddf9e〜a65dff3で実装。親の実Rust/Node/current grant/served Vueを含む100browserとcommitted外部22恒久入口、親cross/fresh final R1指摘0件で表示serviceを受入した（証拠: 20261116-native-extension-display/test-result.md）。初回slow receiver2退行は正式差し戻し後T10で修正、元のPTY回収と共通80ms/32保留を維持。T7全体は未完了。次はplugin app/instance/semantic operationをaidevで進め、artifact/task/desktop routingと上位残機能/他OS/正式性能も継続する。
+
+アプリfamily受入: 20261116-native-plugin-applicationsの5子と親統合を完了。現在Domain/Hub/Sourceと実run・認証API、Rust/Node SDK、semantic CLI、Vue main/追加view/7固定配置/確認・結果・focusを実装。親117browser＋actual Rust/Node matrix2と恒久23入口（実行head別根拠は同work/test-result.md）、cross/fresh final R1とも指摘0で受入。HTTP失敗時unknown分類・SDK配布fixture・遅い閉鎖通知focusの親差戻し3件は修正/再review済み。各task local commit、途中push無し。T7全体は未完了、artifact HTTP/task/desktop routingと上位T8〜T13・他OS/正式性能を継続する。次はartifact配信をaidevで進める。
