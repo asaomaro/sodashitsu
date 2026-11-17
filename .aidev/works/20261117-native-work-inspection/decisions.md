@@ -1,5 +1,9 @@
 # 決定記録
 
+## D8: 失効rowをaccepted IOの参照が消えるまで課金する
+- cache entryはcurrent flagとArc<Record>を持つ。失効/TTL/置換でcurrent=falseとしてlookup/最終採用を拒否するが、queued/activeがArcを持つ間はentryとcount/byte課金を残す。table以外の強参照が無いrowだけを回収し、最後のlarge dropはguard外で行う。RowのWeakや外部へのArc公開は作らない。
+- これにより退避済rowのpayloadをqueueが隠して保持する抜けを避ける。512KiB/16/owner4はcurrent・参照中inactiveを含む。active1/queue4、workerの一時Core結果とguard外退避dropも有限で、heap実測値とlogical byte課金を混同しない。
+
 ## D7: runtimeのactual境界とreadonly cacheの詳細
 - FileBrokerへの内部bridgeはactual caller ownerも保持し、同runtime/session/current PJ epochを検査する。owner失効によるcache cleanupはAuthServiceへ非更新の内部owner照合を追加し、last_seenを延長しない。これはcleanup専用で、IOの認可は必ずactual CallerGrantで行う。
 - startupでHOME/CODEX_HOME/CLAUDE_CONFIG_DIRと固定admin rootを一度だけcaptureする。private start helperへtrusted rootsを渡せるようにし、実HTTP試験はprivate fixtureで行う。HTTPからhost rootは指定できない。

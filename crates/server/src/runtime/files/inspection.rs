@@ -12,6 +12,9 @@ impl InspectionBinding {
     pub(in crate::runtime) fn workspace(&self) -> uuid::Uuid {
         self.binding.workspace
     }
+    pub(in crate::runtime) fn epoch(&self) -> u64 {
+        self.binding.epoch
+    }
 }
 impl Broker {
     pub(in crate::runtime) fn inspection_binding(

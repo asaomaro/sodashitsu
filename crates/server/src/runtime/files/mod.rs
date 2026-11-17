@@ -41,7 +41,7 @@ pub(super) enum Failure {
     Internal,
 }
 type Result<T> = std::result::Result<T, Failure>;
-fn runtime(error: super::Error) -> Failure {
+pub(in crate::runtime) fn runtime(error: super::Error) -> Failure {
     use super::Error;
     match error {
         Error::Unauthorized => Failure::Unauthorized,
@@ -52,7 +52,7 @@ fn runtime(error: super::Error) -> Failure {
         _ => Failure::Internal,
     }
 }
-fn core_error(error: core::Error) -> Failure {
+pub(in crate::runtime) fn core_error(error: core::Error) -> Failure {
     match error {
         core::Error::Invalid | core::Error::Limit => Failure::Invalid,
         core::Error::Unsupported => Failure::Unsupported,

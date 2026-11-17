@@ -1,0 +1,42 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.48s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 21 tests
+test runtime::work::tests::owner_abort_faults_and_keeps_actual_worker_namespace_and_cache_cleanup_owned ... FAILED
+test runtime::work::tests::observer_abort_after_actual_io_does_not_adopt_an_unseen_catalogue ... ok
+test runtime::work::tests::inspection_whose_monotonic_cache_deadline_passed_is_not_adopted ... ok
+test runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles ... ok
+test runtime::work::tests::observer_abort_cancels_the_actual_worker_but_keeps_its_namespace_lease ... ok
+test runtime::work::tests::logout_during_actual_io_cancels_context_and_retains_the_lease_until_release ... ok
+test runtime::work::tests::physical_project_replacement_is_rejected_even_when_source_string_did_not_change ... ok
+test runtime::work::tests::source_aba_after_actual_io_never_publishes_a_new_catalogue ... ok
+test runtime::work::tests::expired_rows_stay_charged_until_the_actual_read_and_job_references_settle ... ok
+test runtime::work::tests::catalogue_expiry_is_not_extended_by_reading_or_cache_cleanup ... ok
+test runtime::work::tests::unrelated_source_publication_after_actual_io_keeps_the_inspection_current ... ok
+test runtime::work::tests::another_actual_owner_and_another_runtime_cannot_use_the_catalogue ... ok
+test runtime::work::tests::project_aba_invalidates_but_unrelated_publication_keeps_the_catalogue ... ok
+test runtime::work::tests::actual_session_core_catalogue_rule_skill_and_resource_are_readable ... ok
+test runtime::work::tests::logout_after_actual_io_never_publishes_metadata_or_touches_another_owner ... ok
+test runtime::work::tests::actual_io_and_queue_are_bounded_and_pending_abort_releases_admission ... ok
+test runtime::work::tests::cache_refresh_replaces_old_ids_and_same_owner_evicts_without_touching_other_owners ... ok
+test runtime::work::tests::global_cache_count_rejects_a_new_owner_without_evicting_existing_owners ... ok
+test runtime::work::tests::observer_deadline_and_abandoned_shutdown_waiter_do_not_release_actual_io ... ok
+test runtime::work::tests::inspection_does_not_consume_the_public_write_document_quota ... ok
+test runtime::work::tests::global_byte_budget_is_not_hidden_by_small_catalogue_counts ... ok
+
+failures:
+
+---- runtime::work::tests::owner_abort_faults_and_keeps_actual_worker_namespace_and_cache_cleanup_owned stdout ----
+
+thread 'runtime::work::tests::owner_abort_faults_and_keeps_actual_worker_namespace_and_cache_cleanup_owned' (3627849) panicked at crates/server/src/runtime/work/tests.rs:930:5:
+assertion failed: Arc::strong_count(&f.files) >= baseline + 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::work::tests::owner_abort_faults_and_keeps_actual_worker_namespace_and_cache_cleanup_owned
+
+test result: FAILED. 20 passed; 1 failed; 0 ignored; 0 measured; 298 filtered out; finished in 0.56s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

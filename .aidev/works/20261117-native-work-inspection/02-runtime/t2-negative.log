@@ -1,0 +1,357 @@
+
+CASE same-runtime-preflight
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.37s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::another_actual_owner_and_another_runtime_cannot_use_the_catalogue' (3647809) panicked at crates/server/src/runtime/work/tests.rs:326:5:
+assertion failed: matches!(f.broker.read(other.caller(), Fixture::request(&r)).await,
+    Err(Failure::Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::another_actual_owner_and_another_runtime_cannot_use_the_catalogue ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::another_actual_owner_and_another_runtime_cannot_use_the_catalogue
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE final-current-source-gate
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `binding`
+   --> crates/server/src/runtime/work/mod.rs:152:9
+    |
+152 |         binding: &InspectionBinding,
+    |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_binding`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.15s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::source_aba_after_actual_io_never_publishes_a_new_catalogue' (3648302) panicked at crates/server/src/runtime/work/tests.rs:663:5:
+assertion failed: matches!(waiting.await.unwrap(), Err(Failure::Stale))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::source_aba_after_actual_io_never_publishes_a_new_catalogue ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::source_aba_after_actual_io_never_publishes_a_new_catalogue
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE global-count-budget
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.39s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::global_cache_count_rejects_a_new_owner_without_evicting_existing_owners' (3648783) panicked at crates/server/src/runtime/work/tests.rs:483:5:
+assertion failed: matches!(f.broker.inspect(f.caller(),
+    core::InspectRequest::new(f.workspace, Kind::Codex).unwrap()).await,
+    Err(Failure::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::global_cache_count_rejects_a_new_owner_without_evicting_existing_owners ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::global_cache_count_rejects_a_new_owner_without_evicting_existing_owners
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c
+
+CASE same-owner-count-budget
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `owner_count`
+  --> crates/server/src/runtime/work/records.rs:60:13
+   |
+60 |         let owner_count = self
+   |             ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_owner_count`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::cache_refresh_replaces_old_ids_and_same_owner_evicts_without_touching_other_owners' (3649192) panicked at crates/server/src/runtime/work/tests.rs:392:9:
+assertion failed: records.entries.values().filter(|e|
+                e.record.owner == f.caller().owner()).count() <=
+    limits::CATALOGUES_PER_SESSION
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::cache_refresh_replaces_old_ids_and_same_owner_evicts_without_touching_other_owners ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::cache_refresh_replaces_old_ids_and_same_owner_evicts_without_touching_other_owners
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c
+
+CASE global-byte-budget
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `b`
+  --> crates/server/src/runtime/work/records.rs:77:31
+   |
+77 |         let fits = |n: usize, b: usize| {
+   |                               ^ help: if this is intentional, prefix it with an underscore: `_b`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.01s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::global_byte_budget_is_not_hidden_by_small_catalogue_counts' (3649636) panicked at crates/server/src/runtime/work/tests.rs:532:5:
+assertion failed: successful > 0 && successful < 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::global_byte_budget_is_not_hidden_by_small_catalogue_counts ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::global_byte_budget_is_not_hidden_by_small_catalogue_counts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.72s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c
+
+CASE inactive-row-reference-accounting
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.24s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::expired_rows_stay_charged_until_the_actual_read_and_job_references_settle' (3650080) panicked at crates/server/src/runtime/work/tests.rs:759:9:
+assertion `left == right` failed
+  left: 0
+ right: 3329
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::expired_rows_stay_charged_until_the_actual_read_and_job_references_settle ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::expired_rows_stay_charged_until_the_actual_read_and_job_references_settle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c
+
+CASE actual-worker-namespace-lease
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.98s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::observer_abort_cancels_the_actual_worker_but_keeps_its_namespace_lease' (3650622) panicked at crates/server/src/runtime/work/tests.rs:591:5:
+assertion `left == right` failed
+  left: 6
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::observer_abort_cancels_the_actual_worker_but_keeps_its_namespace_lease ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::observer_abort_cancels_the_actual_worker_but_keeps_its_namespace_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE c88f51d7dedb7d6bf52d4c6e657bb4f1364d2ed8bfd0b2eb89bdbdf1c012470c
+
+CASE inspect-expiry-before-adoption
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.35s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::inspection_whose_monotonic_cache_deadline_passed_is_not_adopted' (3651224) panicked at crates/server/src/runtime/work/tests.rs:830:5:
+assertion failed: matches!(waiting.await.unwrap(), Err(Failure::Timeout))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::inspection_whose_monotonic_cache_deadline_passed_is_not_adopted ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::inspection_whose_monotonic_cache_deadline_passed_is_not_adopted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE read-expiry-before-publication
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.18s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::a_read_whose_catalogue_expires_after_io_is_not_published' (3651647) panicked at crates/server/src/runtime/work/tests.rs:981:5:
+assertion failed: matches!(waiting.await.unwrap(), Err(Failure::NotFound))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::a_read_whose_catalogue_expires_after_io_is_not_published ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::a_read_whose_catalogue_expires_after_io_is_not_published
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE expiry-cleanup
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `now`
+   --> crates/server/src/runtime/work/mod.rs:191:13
+    |
+191 |         let now = self.now();
+    |             ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `expires`
+   --> crates/server/src/runtime/work/mod.rs:193:43
+    |
+193 |         for (id, owner, workspace, epoch, expires) in snapshots {
+    |                                           ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_expires`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.43s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::catalogue_expiry_is_not_extended_by_reading_or_cache_cleanup' (3652040) panicked at crates/server/src/runtime/work/tests.rs:567:5:
+assertion failed: f.broker.records.lock().unwrap().entries.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::catalogue_expiry_is_not_extended_by_reading_or_cache_cleanup ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::catalogue_expiry_is_not_extended_by_reading_or_cache_cleanup
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE closed-observer-no-adoption
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::observer_abort_after_actual_io_does_not_adopt_an_unseen_catalogue' (3652558) panicked at crates/server/src/runtime/work/tests.rs:733:5:
+assertion failed: !f.broker.records.lock().unwrap().entries.values().any(|e|
+            e.record.owner == original)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::observer_abort_after_actual_io_does_not_adopt_an_unseen_catalogue ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::observer_abort_after_actual_io_does_not_adopt_an_unseen_catalogue
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02
+
+CASE failed-admission-preserves-caches
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'runtime::work::tests::failed_byte_admission_keeps_the_same_owners_existing_cache_usable' (3653074) panicked at crates/server/src/runtime/work/tests.rs:1052:9:
+assertion `left == right` failed
+  left: [064875ba-3368-4fdf-8b43-23ad43d7e1aa, 21f00f8a-663d-43b8-9129-3f25e6f22744, 731d8dc6-5241-4419-96bf-31c8a69ccb93, 8036a2f1-e2cf-4ea2-9cc6-22e2d1adad5e, 97cdd71e-7bc8-4ab7-898d-7775203d86b0, aa9f4e6b-dbd5-47da-afea-362b00f5523d, c892c3c6-d69b-4b7f-b75f-4f5a2af5e765, cbb3561d-888e-4887-8f42-4ed78e3814c8, e2f4639e-8a88-4bb1-9bcc-fd688a6dd865]
+ right: [064875ba-3368-4fdf-8b43-23ad43d7e1aa, 21f00f8a-663d-43b8-9129-3f25e6f22744, 5f83a46e-60e3-4623-91c4-e986e73a52c5, 731d8dc6-5241-4419-96bf-31c8a69ccb93, 8036a2f1-e2cf-4ea2-9cc6-22e2d1adad5e, 97cdd71e-7bc8-4ab7-898d-7775203d86b0, aa9f4e6b-dbd5-47da-afea-362b00f5523d, c892c3c6-d69b-4b7f-b75f-4f5a2af5e765, cbb3561d-888e-4887-8f42-4ed78e3814c8, e2f4639e-8a88-4bb1-9bcc-fd688a6dd865]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::failed_byte_admission_keeps_the_same_owners_existing_cache_usable ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::failed_byte_admission_keeps_the_same_owners_existing_cache_usable
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.46s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c
+
+CASE worker-failure-fault-report
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.91s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3653664) panicked at crates/server/src/runtime/work/tests.rs:51:9:
+private fixture worker panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles' (3653663) panicked at crates/server/src/runtime/work/tests.rs:924:5:
+assertion `left == right` failed
+  left: Running
+ right: Fault
+test runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::worker_panic_faults_the_runtime_only_after_owned_io_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE c88f51d7dedb7d6bf52d4c6e657bb4f1364d2ed8bfd0b2eb89bdbdf1c012470c
+
+ALL 13 MUTATION VARIANTS: actual compiled named failures, no timeout-only evidence, exact sources restored
+c88f51d7dedb7d6bf52d4c6e657bb4f1364d2ed8bfd0b2eb89bdbdf1c012470c crates/server/src/runtime/work/owner.rs
+19327faa77d841e12e8f687c74fe5033c35376e357de9835563a8341d2082e7c crates/server/src/runtime/work/records.rs
+0b8b3e903fc5963f1eadfd6b329a52d3d9792c00eff8f886443f4a8c81a86c02 crates/server/src/runtime/work/mod.rs
+44d3dffb060e8ac0697a4ca233de251427cdaf11e9351d0452ecffe3fdd7647c crates/server/src/runtime/work/tests.rs
+43f0113536d1cf75b289c101f7d4eba9c0fba49ab60fee536b4815e1911e07e1 crates/server/src/runtime/files/inspection.rs
+85a081eb7dfbfa3a4b21ecf3a11d16e6ff98227d331d00b4db1af6269670fa4b crates/server/src/runtime/files/mod.rs
+1d62070aaff81370b45222351a0fbaaa4349be0059b05cdbd8e2167734c346d1 crates/server/src/runtime/mod.rs
+3c98c6a6e0ce6e6fc02383f4a3186f74867504dde5bb177c85eb544f73d0efc1 Cargo.toml
+ca40faf09a7dede7aa2dc24eb95ec00d304df12e7670c5a71b3cd0e7df1ac2e1 Cargo.lock
+ddae7dded096baae724f9080710f5f56d32a5b58e3c84d47a8141d1ef17b8266 crates/server/Cargo.toml

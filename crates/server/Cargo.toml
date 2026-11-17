@@ -9,12 +9,13 @@ publish.workspace = true
 default = ["runtime"]
 auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
 test-support = ["auth"]
-runtime = ["auth", "dep:sodashitsu-workspace-files", "dep:sodashitsu-tasks", "dep:sodashitsu-artifacts", "dep:sodashitsu-apps", "dep:sodashitsu-display", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
+runtime = ["auth", "dep:sodashitsu-work-inspection", "dep:sodashitsu-workspace-files", "dep:sodashitsu-tasks", "dep:sodashitsu-artifacts", "dep:sodashitsu-apps", "dep:sodashitsu-display", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:nix", "tokio/net", "tokio/io-util", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
 
 [dependencies]
 sodashitsu-artifacts = { workspace = true, optional = true }
 sodashitsu-tasks = { workspace = true, optional = true }
 sodashitsu-workspace-files = { workspace = true, optional = true }
+sodashitsu-work-inspection = { workspace = true, optional = true }
 sodashitsu-apps = { workspace = true, optional = true }
 sodashitsu-display = { workspace = true, optional = true }
 sodashitsu-protocol = { workspace = true, features = ["json"], optional = true }

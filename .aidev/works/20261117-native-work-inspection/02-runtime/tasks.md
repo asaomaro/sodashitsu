@@ -18,7 +18,7 @@ actual private AuthService/Source/StateFiles/fixture roots、実HTTP/current DTO
   依存: なし
   AC: AC1, AC4, AC5, AC7
   検証: actual session/same runtime/owner/current PJ/ABA・無関係publication、bridge非Deserialize、非更新cleanupのlogout/reset/期限。権限/状態なのでtaskcheck対象。
-- [ ] T2: Coreに接続した有限cacheとowned readonly schedulerを実装する
+- [x] T2: Coreに接続した有限cacheとowned readonly schedulerを実装する
   対象: research A3/A4/A7、architecture runtime/work/{mod,records,owner}.rs（新）、Core::Catalogue/inspect/read、persist::OperationPool/Context、files/owner.rsの所有原則、Clients/StateFiles/Source
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7

@@ -23,6 +23,7 @@ sodashitsu-apps = { path = "crates/apps" }
 sodashitsu-artifacts = { path = "crates/artifacts" }
 sodashitsu-tasks = { path = "crates/tasks" }
 sodashitsu-workspace-files = { path = "crates/workspace-files" }
+sodashitsu-work-inspection = { path = "crates/work-inspection" }
 sodashitsu-pty = { path = "crates/pty" }
 sodashitsu-terminal = { path = "crates/terminal" }
 

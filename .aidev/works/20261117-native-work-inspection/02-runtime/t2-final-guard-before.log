@@ -1,0 +1,43 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.18s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 4 tests
+test runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption ... FAILED
+test runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption ... FAILED
+test runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline ... FAILED
+test runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline ... FAILED
+
+failures:
+
+---- runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption stdout ----
+
+thread 'runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption' (3698456) panicked at crates/server/src/runtime/work/tests.rs:1080:5:
+assertion failed: matches!(result, Err(Failure::Unauthorized))
+
+---- runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption stdout ----
+
+thread 'runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption' (3698455) panicked at crates/server/src/runtime/work/tests.rs:1203:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline stdout ----
+
+thread 'runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline' (3698457) panicked at crates/server/src/runtime/work/tests.rs:1230:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+
+---- runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline stdout ----
+
+thread 'runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline' (3698454) panicked at crates/server/src/runtime/work/tests.rs:1180:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+
+
+failures:
+    runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline
+    runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption
+    runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption
+    runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 321 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 3 tests
+test auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 318 filtered out; finished in 0.00s
+

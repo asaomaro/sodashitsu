@@ -1,0 +1,36 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.73s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 4 tests
+
+thread 'runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption' (3709510) panicked at crates/server/src/runtime/work/tests.rs:1203:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption ... FAILED
+
+thread 'runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption' (3709511) panicked at crates/server/src/runtime/work/tests.rs:1080:5:
+assertion failed: matches!(result, Err(Failure::Unauthorized))
+test runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption ... FAILED
+
+thread 'runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline' (3709512) panicked at crates/server/src/runtime/work/tests.rs:1230:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+test runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline ... FAILED
+
+thread 'runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline' (3709509) panicked at crates/server/src/runtime/work/tests.rs:1180:5:
+assertion failed: matches!(result, Err(Failure::Timeout))
+test runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline ... FAILED
+
+failures:
+
+failures:
+    runtime::work::tests::lock_delayed_inspection_never_adopts_or_replaces_after_its_hard_deadline
+    runtime::work::tests::lock_delayed_inspection_rechecks_its_monotonic_expiry_inside_adoption
+    runtime::work::tests::lock_delayed_inspection_rechecks_the_actual_session_inside_adoption
+    runtime::work::tests::lock_delayed_read_never_publishes_success_after_its_hard_deadline
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 321 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+EXACT_RESTORE 0ea3a315c18cf603140770b6bedbdfe94c89740a28e6903528127854045dbaf3

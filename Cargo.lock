@@ -2046,6 +2046,7 @@ dependencies = [
  "sodashitsu-pty",
  "sodashitsu-tasks",
  "sodashitsu-terminal",
+ "sodashitsu-work-inspection",
  "sodashitsu-workspace-files",
  "subtle",
  "tokio",

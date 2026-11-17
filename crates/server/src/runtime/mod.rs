@@ -13,6 +13,7 @@ mod storage;
 mod tasks;
 mod tls;
 mod transport;
+mod work;
 pub use tls::TlsConfig;
 mod ws;
 

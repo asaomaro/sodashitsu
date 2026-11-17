@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/512172ae57933a0b/out/sodashitsu_server-512172ae57933a0b)
+
+running 3 tests
+test runtime::files::tests::inspection::inspection_bridge_rejects_project_aba_but_retains_unrelated_publications ... ok
+test runtime::files::tests::inspection::inspection_bridge_requires_actual_same_runtime_and_same_owner ... ok
+test runtime::files::tests::inspection::inspection_bridge_revocation_and_stop_never_enter_the_adoption_closure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 318 filtered out; finished in 0.01s
+
