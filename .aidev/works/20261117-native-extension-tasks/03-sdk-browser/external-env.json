@@ -1,0 +1,15 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "d124ae612e8e40fbc2ca7885c3b1900573a9059d",
+  "config_original_sha256": "5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "permanent --tasks Core/runtime/owner/SDK/both actual authors/served Vue/current static Escape and production --server HTTP/WebSocket/TLS",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f",
+  "external_clean_after": true,
+  "private_raw": "/tmp/soda-task-consumer-external-private.log",
+  "private_raw_sha256": "234d730cf144d0fcc04e2746862735590f6150e7cebbe894d9d9cad4d230fbc7",
+  "fixture_secret_redactions": 0
+}

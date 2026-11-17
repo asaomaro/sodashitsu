@@ -65,3 +65,120 @@ Web build/vue-tsc、現在bundleをembedしたrelease server、shell syntax pass
 - Playwrightログはまず/tmpのmode600へ保存し、fixture auth43文字とartifact bearerを検出した場合だけ伏せるwrapperでRepoへ写した。今回の各jsonはredactions=0。Cookie/URLを含む原失敗をそのまま公開する運用にはしない。
 
 他OS/正式資源比較/operator/task.prompt/desktopと上位T8〜T13は未完了。子の外部committed恒久smoke/cross/fresh final、親全結合受入は後工程へ残す。
+
+## 受け入れ基準ごとの判定（03の担当範囲）
+|基準|03で確認したもの|残すもの|
+|---|---|---|
+|AC1|両actual作者/main・view/AgentStart有無/current GUI/provider|fake run/別binding/ABAなどactual認可producerは02根拠を親で統合|
+|AC2|strict input/選択とreply対応、prepare後の実file変更と実snapshot argv/cwd|FS race/FIFO/identity/owned IOは01/02の根拠|
+|AC3|old display/世代/遅いprepare/取消unknown、実scope閉鎖、通常restart無再送|保存・commit前後の実失効/IO/process ownershipは02根拠|
+|AC4|単送信/unknown/knownID保存・照合、明示status、取消後ReadyのStart抑止|親で全producer/consumer境界をまとめる|
+|AC5|private CLI kinds/interactive argv/TTY、保存済みpaneとrestart/no replay、bounds/error/secret redaction|実CLI/model準備完了/他OS/正式資源比較は保証しない|
+|AC6|両実作者→actualprovider→nativePTY→served Vueのmain/view matrix4|親のcommitted統合受入を残す|
+|AC7|31有効負対照/exact復元/重要taskchecks/cross/関連回帰|正式外部smoke/fresh finalは下節、上位は未完了|
+|AC-I1|DOM label/formとcollapse/expand、ID履歴、view削除後の別main|全製品UI/desktopは上位|
+|AC-I2|native入力cancel/prepare→確認→start、手動status、取消不明からの確認/明示再取消|他のoperator/desktop入力は未実装|
+|AC-I3|native select矢印/Enter確定、Tab/Enter/Space、trusted Escape→current head|実機全OS/IME操作全般は未受入|
+|AC-I4|無関係pane通知で再render無し、actual HTTP遅延後も外focus維持、背景pane追加|親でdomainの02証拠と統合|
+|AC-I5|実browser自身のframesでkey/wheel/paste非漏洩、既存app/artifact/frame回帰|残TUI/desktop機能は上位|
+
+親requirementsのcheckboxは親全結合まで付けない。
+
+## 起動確認（smoke）
+committed外部worktree @d124ae612e8e40fbc2ca7885c3b1900573a9059d / 独立target の恒久--tasksと実binary--server HTTP/WS/TLSが正式testでpass（exit0）。external-consumer-smoke.logに全出力、external-env.jsonにhead/target/元raw SHA/cleanを保持。25本configはfinally byte完全復元（SHA256 5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f）、外部tracked clean、秘密redaction0。
+
+--tasksはCore29＋runtime40＋owner6＝producer75、SDK20＋作者10＋browser5＝consumer35を別targetで確認。consumer35は上の452の再実行なので加算しない。03最終検証範囲のuniqueは452＋producer75＝527 passed/0failed/0skipped。--serverのHTTP/WS/TLS入口2本はsmokeの証拠として別記し、test case数へ混ぜない。家族集計時はproducer75も01/02との重複を除く。31論理負対照の数は不変。cross0、fresh finalと親全結合は未完了。
+
+### 正式smoke生出力（全文）
+```text
+smoke: 20261117-native-extension-tasks/03-sdk-browser
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-tasks に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --tasks
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 40 tests
+........................................
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 207 filtered out; finished in 25.28s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 241 filtered out; finished in 0.23s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+✔ task helpers use exact five current methods and immutable results (13.317527ms)
+✔ prepare uses a bounded snapshot while caller changes its input (2.017253ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (5.334251ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.268857ms)
+✔ known ID helpers reject a valid status belonging to another task (2.32847ms)
+✔ status boundary enforces current nullability states cancel and save effects (6.011484ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.372468ms)
+✔ unadvertised task method is rejected before transport (0.951764ms)
+✔ accepted escaped path fits the larger status envelope (6.575863ms)
+✔ sent timeout and abort remain unknown without automatic start replay (183.44292ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.684776ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 301.680922
+task example Rust flow: pass
+task example Rust late: pass
+task example Rust loss: pass
+task example Rust cancel-loss: pass
+task example Rust unavailable: pass
+task example Node flow: pass
+task example Node late: pass
+task example Node loss: pass
+task example Node cancel-loss: pass
+task example Node unavailable: pass
+
+Running 4 tests using 1 worker
+
+(node:2197719) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/tasks-integration.spec.ts:59:44 › actual Rust task view and main prepare confirm cancel spawn and preserve terminal focus
+[2/4] tests/tasks-integration.spec.ts:59:44 › actual Node task view and main prepare confirm cancel spawn and preserve terminal focus
+[3/4] tests/tasks-integration.spec.ts:79:44 › actual Rust task author without permission stays unavailable and creates no work
+[4/4] tests/tasks-integration.spec.ts:79:44 › actual Node task author without permission stays unavailable and creates no work
+  4 passed (54.7s)
+
+Running 1 test using 1 worker
+
+(node:2199477) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:231:1 › static trusted Escape returns to its current head while synthetic Escape stays inside
+  1 passed (1.3s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
+
+## 最終時点の未検証の穴
+前段の逐次記録の未完了記述は各後続節で解消済み。01/02 producerと03 consumerの結合入口を実行したが、親12ACの統合判定は親test/reviewで行う。他OS/実機IME全般/正式性能/実CLI認証・model準備・完了は本sliceの受入対象外。operator/task.prompt/desktopとT8〜T13は上位へ残す。Runner skipped/ignored=0。

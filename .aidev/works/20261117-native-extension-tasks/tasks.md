@@ -26,7 +26,7 @@ architectureの3境界を高結合な単層subtaskへ分割する。pure current
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7, AC-I2, AC-I4
   検証: actual run/main/view/AgentStart/projectと世代、duplicate ID/unknown/no replay、bounded records、失効/取消/保存effect/未起動slot/actualprocess/StateFiles lease/shutdown。SDK/UIの全結合は親へ残す。
-- [ ] T3: SDK／作者form／browser consumerと親結合入口を子reviewまで実装する
+- [x] T3: SDK／作者form／browser consumerと親結合入口を子reviewまで実装する
   対象: research A6、architecture SDK/UI、crates/extension-sdk、packages/extension-sdk、examples、web/tests、scripts/smoke、docs、03-sdk-browser
   依存: T2
   AC: AC1, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

@@ -36,3 +36,15 @@ CHECK: ok
 FINDINGS: 0
 
 静的Escape producer/current Host/close cleanupとbundle、private child環境のharness、actual SDK/Authority/Hub/PTY/served Vue matrix、恒久smoke/docsの差分を独立点検。test/docs-only想定から公開keyboard sourceを修正したためtaskcheck対象へ昇格した。
+
+## Cross R1: task_sdk_browser_cross
+CHECK: ok
+FINDINGS: 0
+
+current Core DTO→両SDK→作者pending/once/cancel intent/手動status/generation→actual provider/PTY/served Vue→static bridge/current head/close cleanupのタスク横断不変条件を点検。既修正mustを再掲せず、追加指摘無し。
+
+## 最終レビュー R1: task_sdk_browser_final_review
+CHECK: ok
+FINDINGS: 0
+
+別contextでc0424a6..d124ae6の価値・要件・正確性・規約・保守性を点検。committed外部smokeと527unique/31負対照、current SDK→作者→served Vue/実provider/PTY、static Escapeとprivate envを照合し追加指摘無し。taskcheckで修正済みmust1はこの件数へ混ぜない。
