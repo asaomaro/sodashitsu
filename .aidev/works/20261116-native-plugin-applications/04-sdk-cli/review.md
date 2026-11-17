@@ -33,3 +33,6 @@ plugin_sdk_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の5task/対象/
 
 ## 正式review R3 2026-11-17T01:30:33.443758+00:00
 plugin_cli_parent_recheck CHECK: ok/FINDINGS: 0。親D4の修正差分だけをfresh contextで点検。post-attempt全HTTPerrorのunknown、実record effect/presend入力/CA/known読取/UUID/exitcode/no replayを確認。CLI全52、修正前/単一保護negativeの指定FAILED・exact復元、committed別target HTTP12/TLS1 GO。既存139uniqueのまま、negative22。T4/cross上限はresetせず正式reviewで受け入れ、親統合へ戻る。
+
+## 正式review R4 2026-11-17T01:53:35.604713+00:00
+plugin_cli_parent_recheck CHECK: ok/FINDINGS: 0。test-only修正1行を点検。SDK indexが参照するapp.mjsを同じfiles配列からmanifest/data双方へ同梱し、実user/project packaged Rust/Node2ケースとcommitted外部同2ケースのGOを確認。製品コード不変更、141unique/negative22。親testの1〜15GOは再利用し16〜23へ戻る。

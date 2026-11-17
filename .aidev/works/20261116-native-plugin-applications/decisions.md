@@ -27,3 +27,9 @@
 - 決定: 親test失敗raw→sent_back→04review/test/coding取消→coding startを記録し、HTTP codeだけではcall未実行を推定せずunknown/known IDを保持する修正を行った。実record/presend失敗/knownread区別を保つ。
 - 理由 / 代替案: 05 ownerと同じ保証へcurrent CLIを合わせる。fake grantや新runtimehookを追加しない。
 - 影響: CLI全52/修正前FAILED/単一保護negative・exact復元・対象positive/clippy/fmt、committed外部HTTP12/TLS1をGO。04のfresh修正review R3=0。上限をresetせず子reviewを再承認し、親全23smoke/全12AC統合を再開する。
+
+## D6: 全smokeのSDK同梱fixtureだけを現在依存へ更新する
+- 背景: full23入口R1の16 extensionsでpackaged Node SDKのapp.mjs欠落による2timeout。前D4 CLI効果修正とは独立の配布fixture不足。
+- 決定: 親失敗raw→test sent_back→04review/test/coding取消→codingstartで修正し、明示bundle一覧へapp.mjsだけを追加した。本体SDK/hostにfallbackや互換readerを足さない。
+- 理由 / 代替案: 旧fixtureのSDKファイル列挙が新しいindex import依存へ追従していなかった。rootが同梱リスト全検索とactual source importを照合した。
+- 影響: 実packaged2/外部committed同2GO、fresh修正R4=0、strict後親へ復帰。製品不変更なので既にGOの恒久1〜15は再利用し、失敗した16から残23までを確認する。全23一括成功と偽らずraw/実行headと範囲を分けて最終記録する。

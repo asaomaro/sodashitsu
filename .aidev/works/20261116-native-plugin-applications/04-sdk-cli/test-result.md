@@ -229,3 +229,17 @@ smoke: fail (exit 101, 23 本)
 ```
 
 修正後の実user/project packaged Rust/Node2ケースpass（package-fixture-repair-positive.log）。以前の139＋追加確認2=141unique、negative22（このtest-only fixture修正に不要な実装mirror negativeは追加しない）。同じ2ケースのexternal再実行を重複加算しない。前15入口は製品不変更でGOを再利用する。
+
+修正committed @c6197d9の外部別targetでactual packaged SDK2ケースの起動確認GO。恒久23configのexact SHA復元・external tracked cleanを確認（package-external-env.json）。同じ2件は再加算しない。
+
+```
+smoke: 20261116-native-plugin-applications/04-sdk-cli
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --features test-support --test extension_packages
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.60s
+
+smoke: pass (exit 0)
+```
