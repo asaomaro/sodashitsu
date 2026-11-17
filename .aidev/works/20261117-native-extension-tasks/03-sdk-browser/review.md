@@ -11,3 +11,9 @@ CHECK: ok
 FINDINGS: 0
 
 Rust current5helpers/Core DTO/request16KiB/reply32KiB/hello告知/選択kind/path・既知ID照合/CallOptions/no-retryの差分を独立点検。actual author/provider/browserは後続。
+
+### T2 R1: task_sdk_node_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+Node current5helpers/Core一致の値/入力snapshot/accessor・proxy拒否/16KiB・32KiB/strict status/既知IDと選択照合/no retry/TypeScriptとfreezeを独立点検。実SDKstreamの証拠とactual provider/browser未結合を分けた。

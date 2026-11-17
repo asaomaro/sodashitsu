@@ -1,0 +1,19 @@
+✔ task helpers use exact five current methods and immutable results (16.144353ms)
+✔ prepare uses a bounded snapshot while caller changes its input (2.188835ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (4.879431ms)
+✔ prepare rejects mismatched selected kind and task file replies (1.852078ms)
+✔ known ID helpers reject a valid status belonging to another task (2.501965ms)
+✔ status boundary enforces current nullability states cancel and save effects (6.332029ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.639146ms)
+✔ unadvertised task method is rejected before transport (1.127635ms)
+✔ accepted escaped path fits the larger status envelope (6.636145ms)
+✔ sent timeout and abort remain unknown without automatic start replay (185.169933ms)
+✔ host business error passes through with redacted diagnostics and no retry (7.172471ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 326.801482

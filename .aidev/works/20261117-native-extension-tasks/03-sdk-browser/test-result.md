@@ -23,3 +23,12 @@ error: could not compile `sodashitsu-extension-sdk` (test "tasks") due to 1 prev
 
 ## 未検証の穴
 T2 Node helper/type、T3 actual作者form/stdio、T4 actual server/current GUI/served Vue/private PATH fake CLI、親全結合/外部committed smoke/cross/fresh finalは未完了。他OS/正式性能/operator/task.prompt/desktopは上位へ残す。
+
+## T2: Node SDK current helper
+Node26 full SDK64 unique passed/0failed/0cancelled/0skipped（既存53＋task11）。t2/primary.log。actual native codec peerはソース不変更の既存release binaryを明示絶対pathで使用。TypeScript strict/noEmit compileはt2/types.log。Node24で同じtestを再実行して合格数を増やすことはしない。現03のunit uniqueはRust49＋Node64＝113。既存回帰も言語ごとの別testであり、各suite再実行を加算しない。
+
+実Node Session/streamで5methods、input snapshotとcaller変更、getter/proxy不実行、shape/UUID/path/kind/size、Core同じstate/null/error/save/cancel、ordered kinds、32KiB reply、immutable result、timeout/abort→unknown、business code/redacted diagnostics/no retryを確認。Statusのcleanup=true/effect=none/failedも正確に保持する。SDK streamはactual認可/PTY/GUIを証明せずT3/T4/親へ残す。
+
+9論理負対照（t2/negative.jsonと各raw）: knownID/kind/path、bounded input clone前のaccessor不実行、request16KiB、cancel state、未告知method、start自動再送、kinds固定順。全てactual Node読込/named not ok/nonzero、finally source byte/SHA完全復元。変異中の他edit/build/review無し。
+
+初回input-snapshot変異は10秒のtestTimeout/cancelled1となったため、有効な負対照数から除外しt2/input-snapshot-timeout-initial.logに保持。getter観測を先に置いて直後にreads=0を検査し、invalid inputにも40ms CallOptionsを渡すfixtureへ改めた。同じclone guardの変異はreads1対0でnamed assertion failure（input-snapshot.log）、request予算だけの変異もInvalidInput対OutcomeUnknownでnamed assertion failure（request-budget.log）を確認。test runner timeoutを成功証拠へ混ぜない。

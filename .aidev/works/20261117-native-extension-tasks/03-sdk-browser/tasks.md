@@ -21,7 +21,7 @@ browserは実Rust/Node作者→native Server/Controller→同session WebSocket g
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
   検証: Core DTO再export、params16KiB/status32KiB、invalid state/nullable/追加key、prepareのkind/pathと既知ID結果の対応、CallOptions、actual Session streamで5methods/no automatic retry/unknown/unsupported/current errorを確認。actual provider/GUIはT4/親。protocolなのでtaskcheck対象。
-- [ ] T2: Node SDKに同じbounded helperとTypeScript公開型を追加する
+- [x] T2: Node SDKに同じbounded helperとTypeScript公開型を追加する
   対象: research A6、packages/extension-sdk/src/index.mjs／session.mjs／json.mjs／artifact.mjs、新規src/task.mjs、index.d.ts、tests/tasks.test.mjs／types.test.mts
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7

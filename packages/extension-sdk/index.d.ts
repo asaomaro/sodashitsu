@@ -55,3 +55,23 @@ export function artifactStamp(stat:import('node:fs').BigIntStats):ArtifactStamp;
 /** One call; never automatically retries an unknown outcome. */
 export function artifactOpen(session:Session,params:ArtifactOpen,options?:CallOptions):Promise<ArtifactReference>;
 export function artifactClose(session:Session,reference:ArtifactReference,options?:CallOptions):Promise<void>;
+
+export type TaskKind = 'claude'|'codex'|'muse'|'agy'|'copilot';
+export type TaskState = 'preparing'|'ready'|'queued'|'creating'|'committed'|'started'|'failed'|'cancelled'|'unknown';
+export type TaskErrorCode = 'task_file_invalid'|'task_changed'|'task_unavailable'|'task_stale'|'task_cancelled'|'task_busy'|'task_save_failed'|'task_spawn_failed'|'task_internal'|'task_result_unknown';
+export interface TaskTarget { readonly pane_id:string; readonly instance_id:string }
+export interface TaskPrepare extends TaskTarget { readonly kind:TaskKind; readonly task_file:string }
+export interface TaskRef { readonly task_id:string }
+export interface TaskKinds { readonly kinds:readonly { readonly kind:TaskKind; readonly available:boolean }[] }
+export interface TaskStatus {
+ readonly task_id:string; readonly kind:TaskKind; readonly task_file:string;
+ readonly state:TaskState; readonly pane_id:string|null; readonly run_id:string|null;
+ readonly error:TaskErrorCode|null; readonly save_effect:'none'|'replaced'|'unknown';
+ readonly cleanup_incomplete:boolean; readonly cancel_allowed:boolean;
+}
+/** One call each. No automatic retry or polling; unknown outcomes require known-ID status. */
+export function taskKinds(session:Session,params:TaskTarget,options?:CallOptions):Promise<TaskKinds>;
+export function taskPrepare(session:Session,params:TaskPrepare,options?:CallOptions):Promise<TaskStatus>;
+export function taskStart(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
+export function taskStatus(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
+export function taskCancel(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;

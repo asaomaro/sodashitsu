@@ -1,0 +1,33 @@
+TAP version 13
+# Subtest: prepare rejects mismatched selected kind and task file replies
+not ok 1 - prepare rejects mismatched selected kind and task file replies
+  ---
+  duration_ms: 9.07836
+  type: 'test'
+  location: '/workspaces/sodashiitsu-rust/packages/extension-sdk/tests/tasks.test.mjs:44:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - 'Protocol'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'Protocol'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/tasks.test.mjs:45:199)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114.018658

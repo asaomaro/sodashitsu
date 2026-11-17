@@ -1,0 +1,74 @@
+[
+  {
+    "name": "known-id",
+    "test": "known ID helpers reject a valid status belonging to another task",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "selected-kind",
+    "test": "prepare rejects mismatched selected kind and task file replies",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "selected-path",
+    "test": "prepare rejects mismatched selected kind and task file replies",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "cancel-state",
+    "test": "status boundary enforces current nullability states cancel and save effects",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "unadvertised",
+    "test": "unadvertised task method is rejected before transport",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "start-replay",
+    "test": "sent timeout and abort remain unknown without automatic start replay",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "kinds-order",
+    "test": "kinds accepts only the fixed ordered boolean entries",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "input-snapshot",
+    "test": "invalid task inputs accessors proxies and excessive budgets never reach transport",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  },
+  {
+    "name": "request-budget",
+    "test": "invalid task inputs accessors proxies and excessive budgets never reach transport",
+    "exit": 1,
+    "named_failed": true,
+    "sha256": "825edab631cf23dbc4918daf000cb863e4e74072ab87ae97a7a3f98d314d2fa4",
+    "restored": true
+  }
+]

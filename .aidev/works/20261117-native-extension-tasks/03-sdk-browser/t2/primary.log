@@ -1,0 +1,394 @@
+TAP version 13
+# Subtest: app call preserves typed immutable target and exact u64 without changing caller data
+ok 1 - app call preserves typed immutable target and exact u64 without changing caller data
+  ---
+  duration_ms: 2.722093
+  type: 'test'
+  ...
+# Subtest: app call rejects missing unknown alias duplicate and noncanonical identity
+ok 2 - app call rejects missing unknown alias duplicate and noncanonical identity
+  ---
+  duration_ms: 9.349474
+  type: 'test'
+  ...
+# Subtest: app call enforces byte depth node key and object bounds
+ok 3 - app call enforces byte depth node key and object bounds
+  ---
+  duration_ms: 39.931046
+  type: 'test'
+  ...
+# Subtest: public accessor never executes getters or proxy traps and validates current values again
+ok 4 - public accessor never executes getters or proxy traps and validates current values again
+  ---
+  duration_ms: 1.186071
+  type: 'test'
+  ...
+# Subtest: current host escaped strings and short float notation retain their original bounded wire sizes
+ok 5 - current host escaped strings and short float notation retain their original bounded wire sizes
+  ---
+  duration_ms: 12.537927
+  type: 'test'
+  ...
+# Subtest: exact BigIntStats and negative subsecond epochs
+ok 6 - exact BigIntStats and negative subsecond epochs
+  ---
+  duration_ms: 2.187102
+  type: 'test'
+  ...
+# Subtest: known reference open close preserves exact values and hides bearer diagnostics
+ok 7 - known reference open close preserves exact values and hides bearer diagnostics
+  ---
+  duration_ms: 2.434359
+  type: 'test'
+  ...
+# Subtest: invalid selection is rejected before transport and getters are not evaluated
+ok 8 - invalid selection is rejected before transport and getters are not evaluated
+  ---
+  duration_ms: 3.970254
+  type: 'test'
+  ...
+# Subtest: strict reference rejects changed path lifetime and additional fields
+ok 9 - strict reference rejects changed path lifetime and additional fields
+  ---
+  duration_ms: 2.516384
+  type: 'test'
+  ...
+# Subtest: unknown result is never retried or converted to successful open
+ok 10 - unknown result is never retried or converted to successful open
+  ---
+  duration_ms: 0.711484
+  type: 'test'
+  ...
+# Subtest: standard values preserve Unicode, keys, i64/u64 and finite float bits
+ok 11 - standard values preserve Unicode, keys, i64/u64 and finite float bits
+  ---
+  duration_ms: 3.182803
+  type: 'test'
+  ...
+# Subtest: duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics
+ok 12 - duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics
+  ---
+  duration_ms: 2.135782
+  type: 'test'
+  ...
+# Subtest: outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps
+ok 13 - outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps
+  ---
+  duration_ms: 1.082976
+  type: 'test'
+  ...
+# Subtest: depth and node budgets stop before parsing invalid large tails
+ok 14 - depth and node budgets stop before parsing invalid large tails
+  ---
+  duration_ms: 127.921905
+  type: 'test'
+  ...
+# Subtest: directional exact byte budgets stay separate
+ok 15 - directional exact byte budgets stay separate
+  ---
+  duration_ms: 277.038691
+  type: 'test'
+  ...
+# Subtest: current hello is strict immutable metadata with user and project scope
+ok 16 - current hello is strict immutable metadata with user and project scope
+  ---
+  duration_ms: 3.195609
+  type: 'test'
+  ...
+# Subtest: requests use fresh SDK UUIDs and replies preserve absent and explicit null
+ok 17 - requests use fresh SDK UUIDs and replies preserve absent and explicit null
+  ---
+  duration_ms: 2.92534
+  type: 'test'
+  ...
+# Subtest: current event shapes reject malformed data instead of treating it as a reply
+ok 18 - current event shapes reject malformed data instead of treating it as a reply
+  ---
+  duration_ms: 1.188555
+  type: 'test'
+  ...
+# Subtest: framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF
+ok 19 - framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF
+  ---
+  duration_ms: 1.229459
+  type: 'test'
+  ...
+# Subtest: framing accepts its exact line limit and releases storage on overrun
+ok 20 - framing accepts its exact line limit and releases storage on overrun
+  ---
+  duration_ms: 40.932875
+  type: 'test'
+  ...
+# Subtest: current closed preserves targets and accepts only native reasons
+ok 21 - current closed preserves targets and accepts only native reasons
+  ---
+  duration_ms: 3.979538
+  type: 'test'
+  ...
+# Subtest: current action preserves target operation and optional string data
+ok 22 - current action preserves target operation and optional string data
+  ---
+  duration_ms: 1.548345
+  type: 'test'
+  ...
+# Subtest: missing legacy alias unknown fields and bad target IDs fail
+ok 23 - missing legacy alias unknown fields and bad target IDs fail
+  ---
+  duration_ms: 1.788239
+  type: 'test'
+  ...
+# Subtest: display names actions times and string data have current bounds
+ok 24 - display names actions times and string data have current bounds
+  ---
+  duration_ms: 64.486095
+  type: 'test'
+  ...
+# Subtest: actual native parser and reply producer preserve Node values and SDK correlation IDs
+ok 25 - actual native parser and reply producer preserve Node values and SDK correlation IDs
+  ---
+  duration_ms: 28.610409
+  type: 'test'
+  ...
+# Subtest: native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply
+ok 26 - native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply
+  ---
+  duration_ms: 316.73548
+  type: 'test'
+  ...
+# Subtest: a small hello arrives without filling 8192 bytes or ending the stream
+ok 27 - a small hello arrives without filling 8192 bytes or ending the stream
+  ---
+  duration_ms: 11.303506
+  type: 'test'
+  ...
+# Subtest: concurrent calls correlate reverse replies and distinguish absent, null and business errors
+ok 28 - concurrent calls correlate reverse replies and distinguish absent, null and business errors
+  ---
+  duration_ms: 7.313156
+  type: 'test'
+  ...
+# Subtest: queued Abort resists stopImmediatePropagation and removes only its own listener
+ok 29 - queued Abort resists stopImmediatePropagation and removes only its own listener
+  ---
+  duration_ms: 2.380427
+  type: 'test'
+  ...
+# Subtest: an admission exception settles the original promise without an orphan rejection or write
+ok 30 - an admission exception settles the original promise without an orphan rejection or write
+  ---
+  duration_ms: 2.091501
+  type: 'test'
+  ...
+# Subtest: sent Abort keeps eight tombstones, and a late reply frees only its own slot
+ok 31 - sent Abort keeps eight tombstones, and a late reply frees only its own slot
+  ---
+  duration_ms: 5.964558
+  type: 'test'
+  ...
+# Subtest: a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines
+ok 32 - a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines
+  ---
+  duration_ms: 106.031601
+  type: 'test'
+  ...
+# Subtest: outgoing bytes include the blocked active writer while admission slots remain available
+ok 33 - outgoing bytes include the blocked active writer while admission slots remain available
+  ---
+  duration_ms: 209.13942
+  type: 'test'
+  ...
+# Subtest: a result arriving before the write callback never releases active bytes or replays the request
+ok 34 - a result arriving before the write callback never releases active bytes or replays the request
+  ---
+  duration_ms: 143.959655
+  type: 'test'
+  ...
+# Subtest: normal EOF drains coalesced pane events then wakes an empty pending consumer
+ok 35 - normal EOF drains coalesced pane events then wakes an empty pending consumer
+  ---
+  duration_ms: 6.345157
+  type: 'test'
+  ...
+# Subtest: required event overflow preserves existing data and returns the terminal fault once
+ok 36 - required event overflow preserves existing data and returns the terminal fault once
+  ---
+  duration_ms: 1.325243
+  type: 'test'
+  ...
+# Subtest: large pane replacement does not deadlock and required event byte overflow is explicit
+ok 37 - large pane replacement does not deadlock and required event byte overflow is explicit
+  ---
+  duration_ms: 145.305729
+  type: 'test'
+  ...
+# Subtest: unknown and duplicate reply IDs are terminal and never complete another request
+ok 38 - unknown and duplicate reply IDs are terminal and never complete another request
+  ---
+  duration_ms: 2.492576
+  type: 'test'
+  ...
+# Subtest: truncated input, unexpected hello and nonadvertised events do not recover silently
+ok 39 - truncated input, unexpected hello and nonadvertised events do not recover silently
+  ---
+  duration_ms: 1.627495
+  type: 'test'
+  ...
+# Subtest: failed constructor closes owned streams and cleanup removes only SDK listeners
+ok 40 - failed constructor closes owned streams and cleanup removes only SDK listeners
+  ---
+  duration_ms: 11.495967
+  type: 'test'
+  ...
+# Subtest: shutdown observation timeout retains an unfinished write owner until its actual callback
+ok 41 - shutdown observation timeout retains an unfinished write owner until its actual callback
+  ---
+  duration_ms: 5016.764675
+  type: 'test'
+  ...
+# Subtest: ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown
+ok 42 - ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown
+  ---
+  duration_ms: 2.370449
+  type: 'test'
+  ...
+# Subtest: one owned Duplex closes once and repeated completed calls release Abort subscriptions
+ok 43 - one owned Duplex closes once and repeated completed calls release Abort subscriptions
+  ---
+  duration_ms: 2.06962
+  type: 'test'
+  ...
+# Subtest: invalid transport mode or options reject before taking ownership
+ok 44 - invalid transport mode or options reject before taking ownership
+  ---
+  duration_ms: 0.472563
+  type: 'test'
+  ...
+# Subtest: a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first
+ok 45 - a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first
+  ---
+  duration_ms: 2.991242
+  type: 'test'
+  ...
+# Subtest: a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap
+ok 46 - a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap
+  ---
+  duration_ms: 3.024394
+  type: 'test'
+  ...
+# Subtest: actual process stdio close
+ok 47 - actual process stdio close
+  ---
+  duration_ms: 98.400202
+  type: 'test'
+  ...
+# Subtest: actual process stdio retry
+ok 48 - actual process stdio retry
+  ---
+  duration_ms: 86.75964
+  type: 'test'
+  ...
+# Subtest: actual process stdio eof
+ok 49 - actual process stdio eof
+  ---
+  duration_ms: 68.500046
+  type: 'test'
+  ...
+# Subtest: actual process stdio slow
+ok 50 - actual process stdio slow
+  ---
+  duration_ms: 5149.907484
+  type: 'test'
+  ...
+# Subtest: actual process stdio broken
+ok 51 - actual process stdio broken
+  ---
+  duration_ms: 96.281454
+  type: 'test'
+  ...
+# Subtest: actual process stdio worker
+ok 52 - actual process stdio worker
+  ---
+  duration_ms: 81.293855
+  type: 'test'
+  ...
+# Subtest: actual process stdio unsupported
+ok 53 - actual process stdio unsupported
+  ---
+  duration_ms: 35.362147
+  type: 'test'
+  ...
+# Subtest: task helpers use exact five current methods and immutable results
+ok 54 - task helpers use exact five current methods and immutable results
+  ---
+  duration_ms: 23.690538
+  type: 'test'
+  ...
+# Subtest: prepare uses a bounded snapshot while caller changes its input
+ok 55 - prepare uses a bounded snapshot while caller changes its input
+  ---
+  duration_ms: 3.462161
+  type: 'test'
+  ...
+# Subtest: invalid task inputs accessors proxies and excessive budgets never reach transport
+ok 56 - invalid task inputs accessors proxies and excessive budgets never reach transport
+  ---
+  duration_ms: 9.092747
+  type: 'test'
+  ...
+# Subtest: prepare rejects mismatched selected kind and task file replies
+ok 57 - prepare rejects mismatched selected kind and task file replies
+  ---
+  duration_ms: 4.978275
+  type: 'test'
+  ...
+# Subtest: known ID helpers reject a valid status belonging to another task
+ok 58 - known ID helpers reject a valid status belonging to another task
+  ---
+  duration_ms: 4.918969
+  type: 'test'
+  ...
+# Subtest: status boundary enforces current nullability states cancel and save effects
+ok 59 - status boundary enforces current nullability states cancel and save effects
+  ---
+  duration_ms: 14.21094
+  type: 'test'
+  ...
+# Subtest: kinds accepts only the fixed ordered boolean entries
+ok 60 - kinds accepts only the fixed ordered boolean entries
+  ---
+  duration_ms: 3.159486
+  type: 'test'
+  ...
+# Subtest: unadvertised task method is rejected before transport
+ok 61 - unadvertised task method is rejected before transport
+  ---
+  duration_ms: 1.587499
+  type: 'test'
+  ...
+# Subtest: accepted escaped path fits the larger status envelope
+ok 62 - accepted escaped path fits the larger status envelope
+  ---
+  duration_ms: 9.342465
+  type: 'test'
+  ...
+# Subtest: sent timeout and abort remain unknown without automatic start replay
+ok 63 - sent timeout and abort remain unknown without automatic start replay
+  ---
+  duration_ms: 185.592001
+  type: 'test'
+  ...
+# Subtest: host business error passes through with redacted diagnostics and no retry
+ok 64 - host business error passes through with redacted diagnostics and no retry
+  ---
+  duration_ms: 2.236726
+  type: 'test'
+  ...
+1..64
+# tests 64
+# suites 0
+# pass 64
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5774.283088

@@ -1,0 +1,20 @@
+TAP version 13
+# Subtest: invalid task inputs accessors proxies and excessive budgets never reach transport
+not ok 1 - invalid task inputs accessors proxies and excessive budgets never reach transport
+  ---
+  duration_ms: 10002.731411
+  type: 'test'
+  location: '/workspaces/sodashiitsu-rust/packages/extension-sdk/tests/tasks.test.mjs:35:1'
+  failureType: 'testTimeoutFailure'
+  error: 'test timed out after 10000ms'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 0
+# cancelled 1
+# skipped 0
+# todo 0
+# duration_ms 10061.4276

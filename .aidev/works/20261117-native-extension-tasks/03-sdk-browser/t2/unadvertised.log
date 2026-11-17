@@ -1,0 +1,45 @@
+TAP version 13
+# Subtest: unadvertised task method is rejected before transport
+not ok 1 - unadvertised task method is rejected before transport
+  ---
+  duration_ms: 48.283656
+  type: 'test'
+  location: '/workspaces/sodashiitsu-rust/packages/extension-sdk/tests/tasks.test.mjs:60:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      Comparison {
+    +   kind: 'OutcomeUnknown'
+    -   kind: 'Unsupported'
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    kind: 'Unsupported'
+  actual:
+  error: 'extension SDK: OutcomeUnknown'
+  stack: |-
+    #reject (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:239:36)
+    #expire (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:252:24)
+    file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:263:122
+    Timeout._onTimeout (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/session.mjs:122:13)
+    listOnTimeout (node:internal/timers:685:17)
+    process.processTimers (node:internal/timers:618:7)
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/tasks.test.mjs:61:83)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 136.717822

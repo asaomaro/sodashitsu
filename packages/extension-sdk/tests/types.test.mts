@@ -36,3 +36,20 @@ async function typedArtifact(session:Session){
  reference.path='/ws';
 }
 void typedArtifact;
+import {taskKinds,taskPrepare,taskStart,taskStatus,taskCancel,type TaskStatus,type TaskKind,type TaskRef} from '@sodashitsu/extension-sdk';
+async function typedTask(session:Session){
+ const kind:TaskKind='codex';
+ const kinds=await taskKinds(session,{pane_id:'x',instance_id:'y'});kinds.kinds[0]?.available.valueOf();
+ const prepared:TaskStatus=await taskPrepare(session,{pane_id:'x',instance_id:'y',kind,task_file:'task.md'});
+ const reference:TaskRef={task_id:prepared.task_id};
+ await taskStart(session,reference,{timeoutMs:1000});await taskStatus(session,reference);await taskCancel(session,reference);
+ // @ts-expect-error Every current status field is readonly.
+ prepared.state='started';
+ // @ts-expect-error Only fixed interactive task kinds are supported.
+ await taskPrepare(session,{pane_id:'x',instance_id:'y',kind:'shell',task_file:'task.md'});
+ // @ts-expect-error No legacy or caller-supplied command fields.
+ await taskPrepare(session,{pane_id:'x',instance_id:'y',kind,task_file:'task.md',program:'sh'});
+ // @ts-expect-error Known task methods require an explicit reference object.
+ await taskStart(session,'x');
+}
+void typedTask;
