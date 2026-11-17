@@ -1,0 +1,23 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+test contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity ... FAILED
+
+failures:
+
+---- contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity stdout ----
+
+thread 'contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity' (3309228) panicked at crates/work-inspection/src/contract/tests.rs:239:5:
+assertion failed: InspectReply::new(id(1), id(1), Kind::Codex, Expiry::new(1000).unwrap(),
+        false, vec![], 0, vec![], vec![]).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`

@@ -1,0 +1,42 @@
+warning: unused workspace dependency `sodashitsu-work-inspection`
+  --> Cargo.toml:26:1
+   |
+26 | sodashitsu-work-inspection = { path = "crates/work-inspection" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-work-inspection`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.30s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 11 tests
+test contract::tests::source_role_ancestor_and_null_presence_are_exact ... ok
+test contract::tests::read_reply_requires_actual_hash_and_literal_resource_path ... ok
+test metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected ... FAILED
+test metadata::tests::folded_crlf_and_inert_command_content_are_data ... ok
+test contract::tests::strict_requests_reject_unknown_duplicate_missing_and_wrong_shapes ... ok
+test metadata::tests::claude_defaults_are_current_optional_fields_only ... ok
+test metadata::tests::string_controls_are_rejected_without_diagnostic_snippets ... ok
+test contract::tests::catalogue_identity_diagnostics_flags_and_limits_are_checked ... ok
+test metadata::tests::header_document_and_unicode_field_limits_are_enforced ... ok
+test contract::tests::request_and_reply_byte_and_depth_limits_are_real ... ok
+test metadata::tests::ignored_fields_have_depth_event_and_node_budgets ... ok
+
+failures:
+
+---- metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected stdout ----
+
+thread 'metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected' (3298051) panicked at crates/work-inspection/src/metadata/tests.rs:67:9:
+!!str name: one
+description: d
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`

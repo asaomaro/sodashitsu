@@ -4,3 +4,12 @@
 CHECK: ok
 FINDINGS: 0
 scope/依存/AC入力/アンカー/重要taskcheckの内部整合を確認。coverage strict gaps0。
+
+## T1実装時の一次確認
+- 初回compileはtest内JSONのmutable/immutable borrow重複で失敗、test cloneを先に取得して修正。負対照に加算しない。
+- 通常testで`!!str` field nameを拒否するというtestの仮定が失敗。rootがdownload済serde-saphyr2.1.1の`src/de/options.rs:403-456`を直読し、reject_tagged_field_namesは標準string tagを許容する仕様と確認。外部/独自tag拒否、inertな明示string型許可という既定Optionsの意味をtestへ反映。本文/外部読込は実行しない。これはtest仮定修正であり製品guardの退行修正ではない。
+- frontmatter終端以後のMarkdown内`---`を追加YAML documentと誤認するtest仮定も修正。parser Optionsの複数document拒否は直接検査し、終端後の本文はinert dataとして受理する。
+
+## タスク点検ログ
+- T1 R1 / work_inspection_core_t1_taskcheck: CHECK findings / FINDINGS 1、should1。catalogue_id=workspace_idを拒否するguardが無い（conv:-）。修正前のcompiled/named failureをt1-uuid-before.logに保持。guard追加後の通常13件pass、guardだけを外した再build/named failureとexact SHA復元をt1-uuid-negative.logに保持。T1のlogical negativesは8+1=9。
+- T1 R2: CHECK ok / FINDINGS 0。taskの独立再点検を通過。

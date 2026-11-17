@@ -13,7 +13,7 @@ CLI enabled状態を推測せずmetadataを実行しない。public files.read/�
 strict JSON/type/UUID/ID重複/shape/byte/depth、YAML型/duplicate/tag/alias/unknown depth/default/limits、private PJ/HOME/engine/admin実FSのroots/規約/同名/dedupe/partial/link/special/UTF8/上限、current metadata/version/root/PJ/priority guardsを検証する。重要guardは一箇所変異→actual build/named FAILED→exact bytes/SHA復元、生出力保持。変異中に別edit/build/reviewを行わない。実state/HOME/稼働PTY/元repo/固定参照は不変更。
 
 ## タスク
-- [ ] T1: strict current DTO/limitsとbounded YAML metadataを定義する
+- [x] T1: strict current DTO/limitsとbounded YAML metadataを定義する
   対象: research A1,A7/F8,F9、architecture codec/contract/metadata、crates/work-inspection/src/{lib,limits,codec,contract,metadata}.rs（新）、Cargo.toml/lock、workspace-files validated values
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7

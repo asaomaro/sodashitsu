@@ -1,0 +1,21 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.67s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 13 tests
+test contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity ... ok
+test contract::tests::read_reply_requires_actual_hash_and_literal_resource_path ... ok
+test contract::tests::source_role_ancestor_and_null_presence_are_exact ... ok
+test contract::tests::strict_requests_reject_unknown_duplicate_missing_and_wrong_shapes ... ok
+test metadata::tests::claude_defaults_are_current_optional_fields_only ... ok
+test metadata::tests::folded_crlf_and_inert_command_content_are_data ... ok
+test metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected ... ok
+test metadata::tests::string_controls_are_rejected_without_diagnostic_snippets ... ok
+test contract::tests::request_and_reply_byte_and_depth_limits_are_real ... ok
+test metadata::tests::header_document_and_unicode_field_limits_are_enforced ... ok
+test contract::tests::catalogue_identity_diagnostics_flags_and_limits_are_checked ... ok
+test metadata::tests::standard_string_tags_are_inert_and_preserve_explicit_types ... ok
+test metadata::tests::ignored_fields_have_depth_event_and_node_budgets ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -1,0 +1,54 @@
+warning: unused workspace dependency `sodashitsu-work-inspection`
+  --> Cargo.toml:26:1
+   |
+26 | sodashitsu-work-inspection = { path = "crates/work-inspection" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-work-inspection`
+warning: workspace (manifest) generated 1 warning
+    Updating crates.io index
+     Locking 10 packages to highest Rust 1.100 compatible versions
+      Adding annotate-snippets v0.12.18
+      Adding anstyle v1.0.14
+      Adding arraydeque v0.5.1
+      Adding core_detect v1.0.0
+      Adding encoding_rs v0.8.44
+      Adding encoding_rs_io v0.1.8
+      Adding granit-parser v2.2.0
+      Adding multiversion_no_op v1.0.0
+      Adding num-traits v0.2.19
+      Adding serde-saphyr v2.1.1
+   Compiling serde_core v1.0.229
+   Compiling rustversion v1.0.23
+   Compiling multiversion_no_op v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling core_detect v1.0.0
+   Compiling arraydeque v0.5.1
+   Compiling num-traits v0.2.19
+   Compiling anstyle v1.0.14
+   Compiling annotate-snippets v0.12.18
+   Compiling granit-parser v2.2.0
+   Compiling encoding_rs v0.8.44
+   Compiling uuid v1.29.2
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling encoding_rs_io v0.1.8
+   Compiling serde-saphyr v2.1.1
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+error[E0502]: cannot borrow `v` as immutable because it is also borrowed as mutable
+   --> crates/work-inspection/src/contract/tests.rs:118:15
+    |
+115 |     v["skills"]
+    |     - mutable borrow occurs here
+...
+118 |         .push(v["skills"][0].clone());
+    |          ---- ^ immutable borrow occurs here
+    |          |
+    |          mutable borrow later used by call
+
+For more information about this error, try `rustc --explain E0502`.
+error: could not compile `sodashitsu-work-inspection` (lib test) due to 1 previous error
