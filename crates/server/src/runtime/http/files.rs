@@ -1,0 +1,164 @@
+//! Native session API. No synthetic GUI/WS grant; IDs are never authority.
+use super::*;
+use crate::runtime::{caller::CallerGrant, files::Failure};
+use axum::{extract::DefaultBodyLimit, http::Method};
+use sodashitsu_workspace_files::{self as core, limits};
+
+pub(super) fn routes() -> Router<Arc<Shared>> {
+    Router::new()
+        .route("/api/v1/files/scope", post(scope))
+        .route("/api/v1/files/list", post(list))
+        .route("/api/v1/files/read", post(read))
+        .route("/api/v1/files/search", post(search))
+        .route("/api/v1/files/save", post(save))
+        .route("/api/v1/files/status", post(status))
+        .layer(DefaultBodyLimit::max(limits::LARGE_BYTES))
+}
+fn known(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/v1/files/scope"
+            | "/api/v1/files/list"
+            | "/api/v1/files/read"
+            | "/api/v1/files/search"
+            | "/api/v1/files/save"
+            | "/api/v1/files/status"
+    )
+}
+fn namespace(path: &str) -> bool {
+    path == "/api/v1/files" || path.starts_with("/api/v1/files/")
+}
+fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {
+    shared
+        .workspace_files
+        .caller(session(headers, shared).ok_or(Failure::Unauthorized)?)
+}
+pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
+    if !namespace(request.uri().path()) {
+        return None;
+    }
+    if let Err(failure) = caller(request.headers(), shared) {
+        return Some(error(failure));
+    }
+    if !known(request.uri().path()) {
+        return Some(error(Failure::NotFound));
+    }
+    if request.method() != Method::POST {
+        let mut response = failure(StatusCode::METHOD_NOT_ALLOWED);
+        response
+            .headers_mut()
+            .insert(header::ALLOW, "POST".parse().unwrap());
+        return Some(response);
+    }
+    None
+}
+pub(super) fn body_limit(request: &Request) -> Option<usize> {
+    known(request.uri().path()).then_some(if request.uri().path() == "/api/v1/files/save" {
+        limits::LARGE_BYTES
+    } else {
+        limits::SMALL_BYTES
+    })
+}
+fn input(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {
+    let caller = caller(headers, shared)?;
+    if single(headers, "content-type").and_then(|v| v.split(';').next()) != Some("application/json")
+    {
+        return Err(Failure::Invalid);
+    }
+    Ok(caller)
+}
+fn invalid(_: core::Error) -> Failure {
+    Failure::Invalid
+}
+fn encoded(bytes: core::Result<Vec<u8>>) -> Result<Response, Failure> {
+    let bytes = bytes.map_err(|_| Failure::Internal)?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+}
+fn response(result: Result<Response, Failure>) -> Response {
+    result.unwrap_or_else(error)
+}
+pub(super) fn sanitize(response: &Response) -> Option<Response> {
+    response
+        .extensions()
+        .get::<Failure>()
+        .map(|failure| error(*failure))
+}
+fn error(reason: Failure) -> Response {
+    let (status, code) = match reason {
+        Failure::Unauthorized => (StatusCode::UNAUTHORIZED, "authentication_required"),
+        Failure::NotFound => (StatusCode::NOT_FOUND, "file_not_found"),
+        Failure::Invalid => (StatusCode::BAD_REQUEST, "file_invalid"),
+        Failure::Stale => (StatusCode::CONFLICT, "file_stale"),
+        Failure::Busy => (StatusCode::TOO_MANY_REQUESTS, "file_busy"),
+        Failure::Timeout => (StatusCode::GATEWAY_TIMEOUT, "file_timeout"),
+        Failure::Cancelled => (StatusCode::SERVICE_UNAVAILABLE, "file_cancelled"),
+        Failure::Changed => (StatusCode::CONFLICT, "file_changed"),
+        Failure::Unsupported => (StatusCode::CONFLICT, "file_unsupported"),
+        Failure::Io => (StatusCode::SERVICE_UNAVAILABLE, "file_io"),
+        Failure::Internal => (StatusCode::SERVICE_UNAVAILABLE, "file_internal"),
+    };
+    let mut response = (status, Json(json!({"error":{"code":code}}))).into_response();
+    response.extensions_mut().insert(reason);
+    response
+}
+async fn scope(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response(
+        async {
+            let caller = input(&headers, &shared)?;
+            let request = core::ScopeRequest::parse(&body).map_err(invalid)?;
+            let result = shared.workspace_files.scope(caller, request).await?;
+            encoded(result.encode())
+        }
+        .await,
+    )
+}
+async fn list(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response(
+        async {
+            let caller = input(&headers, &shared)?;
+            let request = core::ListRequest::parse(&body).map_err(invalid)?;
+            let result = shared.workspace_files.list(caller, request).await?;
+            encoded(result.encode())
+        }
+        .await,
+    )
+}
+async fn read(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response(
+        async {
+            let caller = input(&headers, &shared)?;
+            let request = core::ReadRequest::parse(&body).map_err(invalid)?;
+            let result = shared.workspace_files.read(caller, request).await?;
+            encoded(result.encode())
+        }
+        .await,
+    )
+}
+async fn search(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response(
+        async {
+            let caller = input(&headers, &shared)?;
+            let request = core::SearchRequest::parse(&body).map_err(invalid)?;
+            let result = shared.workspace_files.search(caller, request).await?;
+            encoded(result.encode())
+        }
+        .await,
+    )
+}
+async fn save(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response((|| {
+        let caller = input(&headers, &shared)?;
+        let request = core::SaveRequest::parse(&body).map_err(invalid)?;
+        encoded(shared.workspace_files.save(caller, request)?.encode())
+    })())
+}
+async fn status(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    response((|| {
+        let caller = input(&headers, &shared)?;
+        let request = core::StatusRequest::parse(&body).map_err(invalid)?;
+        encoded(shared.workspace_files.status(&caller, request)?.encode())
+    })())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

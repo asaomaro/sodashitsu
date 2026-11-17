@@ -1,6 +1,7 @@
 mod apps;
 mod artifacts;
 mod displays;
+mod files;
 mod registrations;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -91,11 +92,15 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         && let Err(error) = displays::grant(request.headers(), &shared)
     {
         operation_error(error)
+    } else if let Some(response) = files::preflight(&request, &shared) {
+        response
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
         let limit = if artifacts::namespace(request.uri().path()) {
             0
+        } else if let Some(bytes) = files::body_limit(&request) {
+            bytes
         } else if let Some(bytes) = apps::body_limit(&request) {
             bytes
         } else if displays::large_action(&request) {
@@ -121,7 +126,7 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let status = response.status();
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
-        failure(status)
+        files::sanitize(&response).unwrap_or_else(|| failure(status))
     } else {
         response
     };
@@ -636,6 +641,7 @@ async fn websocket(
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     Router::new()
+        .merge(files::routes())
         .route("/", get(super::assets::serve))
         .route("/display-artifacts", any(artifacts::serve))
         .route("/display-artifacts/{*rest}", any(artifacts::serve))

@@ -662,3 +662,16 @@ async fn actual_logout_during_blocking_read_never_publishes_private_data_or_tick
 }
 
 mod writes;
+
+impl Broker {
+    pub(in crate::runtime) fn pause_committed_for_test(
+        &self,
+    ) -> (
+        impl std::future::Future<Output = ()> + Send + 'static,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (gate, release) = Gate::new();
+        *self.after_current.lock().unwrap() = Some(gate.clone());
+        (async move { gate.wait().await }, release)
+    }
+}

@@ -26,7 +26,7 @@ actual AuthService/Clients/current Source/StateFilesをprivate HOME/state/PJ/por
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: idle known ticketだけ一度queueへ/予約失敗非消費、duplicate/lost reply/unknown/不在から再作成無し、同時write1、old metadata/hash/actual effect・cleanup/outer error、最終current predicateとprecommit期限、commit後失効でもsettle、scope失効後の同owner status、queued/active/actual closureのstop/lease/IO回収。保存/所有/権限なのでtaskcheck対象。
-- [ ] T4: current authenticated HTTPの6endpointとbounded body/strict結果を接続する
+- [x] T4: current authenticated HTTPの6endpointとbounded body/strict結果を接続する
   対象: research A5、architecture HTTP、runtime/http.rs/router/middleware、new http/files.rs、Core DTO/limits、実HTTP/TLS session fixture
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC7

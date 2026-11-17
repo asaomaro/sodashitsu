@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.46s
+     Running tests/workspace_files.rs (target/debug/build/sodashitsu-server/259c606bcaa32c71/out/workspace_files-259c606bcaa32c71)
+
+running 7 tests
+test unauthorized_large_body_is_rejected_before_body_collection ... ok
+test verified_tls_files_api_uses_actual_session_and_current_host_origin_policy ... FAILED
+test actual_http_six_endpoints_read_search_save_status_and_no_replay ... ok
+test session_owner_logout_and_volatile_receipts_after_current_native_restart ... ok
+test strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware ... ok
+test real_http_quota_and_changed_root_have_fixed_redacted_error_codes ... ok
+test wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation ... ok
+
+failures:
+
+---- verified_tls_files_api_uses_actual_session_and_current_host_origin_policy stdout ----
+
+thread 'verified_tls_files_api_uses_actual_session_and_current_host_origin_policy' (2710133) panicked at crates/server/tests/workspace_files.rs:136:14:
+called `Result::unwrap()` on an `Err` value: reqwest::Error { kind: Request, url: "https://localhost:40975/api/v1/login", source: hyper_util::client::legacy::Error(Connect, Custom { kind: Other, error: Custom { kind: InvalidData, error: InvalidCertificate(Other(OtherError(CaUsedAsEndEntity))) } }) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    verified_tls_files_api_uses_actual_session_and_current_host_origin_policy
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test workspace_files`

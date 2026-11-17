@@ -5,10 +5,6 @@ mod assets;
 mod caller;
 mod displays;
 mod extensions;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "file HTTP/startup wiring is staged in T4")
-)]
 mod files;
 mod http;
 mod lifecycle;
@@ -103,6 +99,7 @@ struct Shared {
     displays: Arc<displays::Broker>,
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
+    workspace_files: Arc<files::Broker>,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -156,6 +153,7 @@ impl Server {
         config.validate()?;
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
+        let guard = ManagerGuard(clients.clone());
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         if let Some(document) = &existing {
@@ -191,6 +189,14 @@ impl Server {
         let apps = extensions.apps();
         let artifacts = extensions.artifacts();
         apps.bind(panes.app_handle())?;
+        let workspace_files = files::Broker::new(
+            auth.clone(),
+            panes.source(),
+            clients.clone(),
+            files.clone(),
+            Arc::new(sodashitsu_extension_host::controller::runtime::RealClock::default()),
+        )
+        .map_err(|_| Error::Internal)?;
         let shared = Arc::new(Shared {
             auth,
             clients: clients.clone(),
@@ -200,9 +206,9 @@ impl Server {
             displays,
             apps,
             artifacts,
+            workspace_files,
             access,
         });
-        let guard = ManagerGuard(clients);
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;

@@ -39,3 +39,9 @@ CHECK: ok
 FINDINGS: 0
 
 新しいpending失効規則全体とwritable非消費受付を再点検。files36pass、clippy/fmtpass。T3受理、HTTP/Shared/transportはT4へ。
+
+### T4 R1: workspace_http_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+6endpoint/current auth/namespace上限/finite error再生成/mandatory Shared/startupとactual transport IO joinを独立点検。8新HTTP/HTTPS/stopとprovider36回帰、5有効負対照/復元、clippy/fmt通過。T4受理。

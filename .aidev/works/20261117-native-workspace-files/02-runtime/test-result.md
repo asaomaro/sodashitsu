@@ -33,3 +33,14 @@ Core final file検査後のcurrent predicateの直前/直後をtest barrierで�
 compile初回はglobからのcore alias曖昧E0659とInput::Saveのmatch未網羅E0004（t3/initial.log）。新write testsでも同じaliasのE0659（t3/writes-initial.log）を明示super::coreへ修正。compile失敗を合格/negativeへ混ぜない。HTTP/body/実binary/served Vueは後続T4/T5/03で未結合。
 
 T3 taskcheck R1 should2を修正。新3caseで全files36 unique（既存15+新21）、ordered-cancellation.logは36pass。pending失効はactual ownerが別workspaceの有効scope IOを完了した後、まだblocked commitをreleaseする前のCancelled/queue全枠解放を直接assertし、時間超過だけを判定根拠にしない。logout後のold owner結果はprivate recordで確認し認可成功を捏造しない。nonwritable ticketはUnsupported/Idleのまま拒否する。pending sweep guardを除去してPJ/logout双方の新testがnamed FAILED、writable guard除去もnamed FAILED、taskcheck-negative.jsonでexact復元。2論理保護/3namedcaseで加算はlogical2、T3合計logical12（同じpending guardを二重計上しない）。修正後再build・clippy/fmtはtaskcheck-restored*.log。
+
+## T4: actual authenticated HTTP / startup + shutdown
+実TCPの7unique integration（workspace_files.rs）と実Server shutdown1の8新caseがpass（t4/tls-fixed.log/preflight-positive.log/shutdown.log）、Core/provider既存36の回帰もpass（provider-regression.log、重複加算無し）。scope/list/read/search/save/statusをactual Source/Auth/FSへ接続し、preseedは完全に現行native SessionDocumentのprivate fixture。旧Node import/変換/初回引継ぎではない。実session cookie/bootstrap login、別owner ID拒否/logout、通常native restartでvolatile ticketから再作成無し、actual FS/text/hash/mode/競合を確認。GUI/WS capabilityは不要なsession APIとして提供。
+
+strict map/unknown field/duplicate key/string enum/path/UTF8 text limits、401/404/409/429固定file codeと共通Host/Origin/413保護、no-store/retry-after、unauthenticated 16KiB超本文は401先行、body無しの大Content-Length peerも収集を待たず401。最大decoded512KiBのcontrol textがescaped JSONで2MiBを超える実request/responseを通し、overdecodedは400、small/save各wire超過は413。TLSは専用private CAで署名したserver証明書を実検証しHTTPSで保存、hostname/Host/Origin/method/current sessionを維持。
+
+実Server shutdown testは実HTTP Save応答後・current predicate通過後のactual blocking commitをbarrierで止め、transport停止が先にcompleteしないこと/namespaceを他Serverが取れないことを確認。解除後actual bytes置換とcomplete reportを確認。test-only pause hookは実Core Contextのcommit境界で、private Source mutationではない。Sharedに非optional file serviceを接続、constructor失敗途中もManagerGuardがstopを所有する。
+
+5論理保護（auth before body/fixed error regeneration/large extractor/small request policy/transport actual join）を各一箇所変異してactual Cargo rebuild/named FAILED/nonzero、finally exact bytes/SHAをt4/negative.json/各rawへ保存。unauth negativeは全16KiB超bodyの401対413直接assert、shutdown negativeも実際に早くcompleteしたことをassertし、process timeoutを失敗扱いにしない。復元後再buildはrestored-http.log/restored-shutdown.log、clippy/fmtはrestored-clippy.log/restored-fmt.log。
+
+初回HTTPS fixtureの自己署名CA証明書をserver end-entityへ使いCaUsedAsEndEntityで失敗したrawはhttp-tls.log（6pass/1fail）。TLS検証を弱めず、専用CA+CA:FALSE/serverAuth/SAN証明書へ修正し7pass（tls-fixed.log）。初回5case http-initial.logは5passだが別uniqueには加算しない。実binaryの恒久files smoke/外部committed targetと広い関連回帰はT5、served Vueは03/親で未結合。

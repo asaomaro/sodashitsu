@@ -1,0 +1,31 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --test workspace_files strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: function `sanitize` is never used
+  --> crates/server/src/runtime/http/files.rs:80:15
+   |
+80 | pub(super) fn sanitize(response: &Response) -> Option<Response> {
+   |               ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.48s
+     Running tests/workspace_files.rs (target/debug/build/sodashitsu-server/259c606bcaa32c71/out/workspace_files-259c606bcaa32c71)
+
+running 1 test
+
+thread 'strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware' (2737666) panicked at crates/server/tests/workspace_files.rs:242:5:
+assertion `left == right` failed
+  left: Object {"error": Object {"code": String("invalid_request")}}
+ right: Object {"error": Object {"code": String("file_invalid")}}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware ... FAILED
+
+failures:
+
+failures:
+    strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test workspace_files`

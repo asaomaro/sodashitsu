@@ -22,3 +22,9 @@ private files moduleは実HTTP/startupに配線するT4までdead_code lint expe
 - 決定: channelとowner pendingを共通の8許可で制限し、dispatchまでqueue permitを保持する。pendingから実行可能なreadonly/最初のwriteだけ選び、actual OperationPool2を共用する。
 - 理由 / 代替案: 上限の無い内部queueやwrite待ち用active workerを増やさず、architectureのqueue8/active2/write1を維持する。queue期限は最も近いdeadlineのtimer、idle polling無し。
 - 影響: T2 overload testの観測点はchannel空きから共通queue許可に更新。save_beforeはprivate service内のdeadline注入helperでpublic saveは常に固定10秒を渡す。testで短い期限を使い、実10秒の性能測定を主張しない。HTTP/Shared/transport接続はT4、T3はprivate owner自身のshutdownまで。
+
+## D5: 有限file errorを再生成し、files routeだけ大JSONを受ける
+- 背景: 既存HTTP middlewareは全errorを共通codeへ再生成し、Bytes extractorの既定2MiBもあり、fileのfixed codeと512KiB textの最大escaped JSONをそのまま通せない。
+- 決定: handler/preflightはfinite Failure型をresponse extensionに載せ、middlewareでそのenumから固定errorを再生成する。arbitrary response bodyを信用して通さない。filesの6routeだけDefaultBodyLimitをLARGE_BYTESへ設定し、既存admitの認証前段とsmall/save別body上限を維持する。
+- 理由 / 代替案: generic error保護を外したり全routeの本文上限を広げず、typed producerの固定codeと実際のbody限界を直接接続する。共通の401/403/413 envelopeは既存authentication_required/origin_or_host_rejected/input_limitを維持する。
+- 影響: new Shared.workspace_filesは非optional、起動時にactual Source/Auth/StateFiles/RealClockへ接続し、transport drainがjoinする。ManagerGuardをClients作成直後に置き、追加fallible startupの途中もstop intentを所有する。T4で暫定dead_code expectationを除去。served Vue/CLIの入口は後続03/上位へ残す。

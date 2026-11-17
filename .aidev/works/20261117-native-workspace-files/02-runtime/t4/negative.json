@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "case": "auth-before-body",
+      "test": "unauthorized_large_body_is_rejected_before_body_collection",
+      "exit": 101
+    },
+    {
+      "case": "fixed-file-errors",
+      "test": "strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware",
+      "exit": 101
+    },
+    {
+      "case": "large-extractor",
+      "test": "wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation",
+      "exit": 101
+    },
+    {
+      "case": "small-body-policy",
+      "test": "wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation",
+      "exit": 101
+    },
+    {
+      "case": "actual-shutdown-join",
+      "test": "actual_server_shutdown_waits_for_files_commit_after_http_response_has_finished",
+      "exit": 101
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "http.rs": "759269089e962b19f849a1fb2be87ee2c8c083ce31e978285381b8f2f26902fc",
+    "http/files.rs": "cc3614b878f2a9b4800b23ff8248bb606a906fe962078beed89e2f74e23d963f",
+    "transport.rs": "b55678589a17a1694113a4b6df8a0f569da002c7832d1f0b47baf9dccf39d496"
+  }
+}

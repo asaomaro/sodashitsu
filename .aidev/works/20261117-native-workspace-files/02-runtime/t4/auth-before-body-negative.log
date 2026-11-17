@@ -1,0 +1,37 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --test workspace_files unauthorized_large_body_is_rejected_before_body_collection -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: function `namespace` is never used
+  --> crates/server/src/runtime/http/files.rs:28:4
+   |
+28 | fn namespace(path: &str) -> bool {
+   |    ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `preflight` is never used
+  --> crates/server/src/runtime/http/files.rs:36:15
+   |
+36 | pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
+   |               ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.61s
+     Running tests/workspace_files.rs (target/debug/build/sodashitsu-server/259c606bcaa32c71/out/workspace_files-259c606bcaa32c71)
+
+running 1 test
+
+thread 'unauthorized_large_body_is_rejected_before_body_collection' (2736739) panicked at crates/server/tests/workspace_files.rs:396:5:
+assertion `left == right` failed
+  left: 413
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test unauthorized_large_body_is_rejected_before_body_collection ... FAILED
+
+failures:
+
+failures:
+    unauthorized_large_body_is_rejected_before_body_collection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test workspace_files`

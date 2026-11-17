@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --test workspace_files wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.63s
+     Running tests/workspace_files.rs (target/debug/build/sodashitsu-server/259c606bcaa32c71/out/workspace_files-259c606bcaa32c71)
+
+running 1 test
+
+thread 'wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation' (2738631) panicked at crates/server/tests/workspace_files.rs:428:5:
+assertion `left == right` failed
+  left: 413
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation ... FAILED
+
+failures:
+
+failures:
+    wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test workspace_files`

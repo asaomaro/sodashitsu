@@ -1,0 +1,44 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 36 tests
+test runtime::files::tests::abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket ... ok
+test runtime::files::tests::lost_waiter_timeout_and_cancelled_shutdown_wait_keep_actual_work_owned ... ok
+test runtime::files::tests::same_scope_identity_is_reused_without_extending_its_expiry ... ok
+test runtime::files::tests::physical_project_replacement_needs_a_new_scope_identity ... ok
+test runtime::files::tests::actual_logout_during_blocking_read_never_publishes_private_data_or_ticket ... ok
+test runtime::files::tests::unconfigured_project_and_unknown_workspace_never_start_io ... ok
+test runtime::files::tests::scopes_and_documents_belong_to_the_actual_session_owner ... ok
+test runtime::files::tests::actual_session_scope_list_read_search_and_idle_document_status ... ok
+test runtime::files::tests::writes::accepted_nonterminal_receipt_survives_ttl_without_extending_or_replaying ... ok
+test runtime::files::tests::project_unset_aba_and_late_read_cannot_publish_a_ticket_for_old_scope ... ok
+test runtime::files::tests::writes::nonwritable_ticket_is_rejected_before_queue_admission_and_stays_idle ... ok
+test runtime::files::tests::writes::changed_file_is_a_known_failure_and_draft_never_overwrites_it ... ok
+test runtime::files::tests::transient_publication_busy_and_unrelated_focus_do_not_invalidate_scope ... ok
+test runtime::files::tests::writes::final_current_predicate_rejects_project_aba_after_file_validation ... ok
+test runtime::files::tests::writes::actual_logout_before_final_authority_check_prevents_replacement ... ok
+test runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller ... ok
+test runtime::files::tests::writes::logout_cancels_pending_write_and_frees_queue_before_active_commit_settles ... ok
+test runtime::files::tests::queue_and_actual_io_are_bounded_and_overload_does_not_create_documents ... ok
+test runtime::files::tests::writes::actual_cleanup_error_retains_replaced_effect_and_failed_receipt ... ok
+test runtime::files::tests::writes::an_active_write_does_not_block_readonly_or_start_a_second_write ... ok
+test runtime::files::tests::writes::owner_abort_retains_actual_commit_and_records_unknown_effect_after_settlement ... ok
+test runtime::files::tests::writes::one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay ... ok
+test runtime::files::tests::writes::queue_reservation_failure_does_not_consume_a_known_idle_document ... ok
+test runtime::files::tests::writes::scope_and_document_expiry_never_recreate_an_old_write ... ok
+test runtime::files::tests::writes::rename_error_with_uncertain_effect_is_unknown_and_cannot_retry ... ok
+test runtime::files::tests::writes::committed_write_survives_project_loss_and_cancelled_shutdown_observer ... ok
+test runtime::files::tests::writes::unknown_and_other_owner_document_ids_never_create_writes ... ok
+test runtime::files::tests::writes::project_loss_cancels_pending_write_and_frees_queue_while_commit_is_blocked ... ok
+test runtime::files::tests::writes::worker_panic_is_unknown_with_no_automatic_replay_and_cleanup_observed ... ok
+test runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension ... ok
+test runtime::files::tests::writes::queued_write_deadline_expires_without_claiming_the_active_write_lane ... ok
+test runtime::files::tests::writes::stop_cancels_queued_and_preparing_writes_but_joins_actual_work ... ok
+test runtime::files::tests::scope_quotas_apply_per_session_and_globally ... ok
+test runtime::files::tests::writes::commit_in_progress_outlives_precommit_deadline_and_settles_actual_success ... ok
+test runtime::files::tests::writes::precommit_deadline_is_checked_after_final_file_validation ... ok
+test runtime::files::tests::global_document_quota_cannot_be_bypassed_with_more_sessions ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 255 filtered out; finished in 0.15s
+

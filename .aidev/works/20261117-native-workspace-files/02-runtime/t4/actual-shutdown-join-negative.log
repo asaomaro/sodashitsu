@@ -1,0 +1,20 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib actual_server_shutdown_waits_for_files_commit_after_http_response_has_finished -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.85s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::http::files::tests::actual_server_shutdown_waits_for_files_commit_after_http_response_has_finished' (2740000) panicked at crates/server/src/runtime/http/files/tests.rs:95:5:
+server shutdown returned before actual files commit settled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::files::tests::actual_server_shutdown_waits_for_files_commit_after_http_response_has_finished ... FAILED
+
+failures:
+
+failures:
+    runtime::http::files::tests::actual_server_shutdown_waits_for_files_commit_after_http_response_has_finished
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
