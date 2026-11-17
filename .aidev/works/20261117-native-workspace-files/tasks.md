@@ -13,7 +13,7 @@ primitive policy拡張は既存private UID/mode/0600を緩めない。sourceはP
 重要保存/状態/権限/所有/shape taskはtaskcheck。docs/testだけはcross。actual named failure/一箇所変異/実build/exact復元、変異中は他edit/build/review無し。rootが一次source照合、別contextは内部点検だけ。実state/稼働server/元repo/固定参照を不変更、private fixtureだけ。外部committed独立target恒久smoke、重複除外unique、関連回帰だけ。残Git/remote/operator/desktop/T8〜T13/他OS/性能は未完了で引き継ぐ。
 
 ## タスク
-- [ ] T1: operation-bound primitiveとcurrent file Coreを子reviewまで実装する
+- [x] T1: operation-bound primitiveとcurrent file Coreを子reviewまで実装する
   対象: research A1,A2,A3,A7、architecture persist/workspace-files、01-core、crates/persist/src/file.rs/atomic.rs、crates/workspace-files（新）、Cargo.toml/lock
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7

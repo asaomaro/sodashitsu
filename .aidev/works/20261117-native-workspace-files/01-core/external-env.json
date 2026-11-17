@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "497417f14e6b6b0437b54957c2b91190151e5d9f",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "pure Core/persist release tests; actual server/API/Vue are unimplemented and not proven",
+  "config_original_sha256": "5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f",
+  "exit": 0,
+  "status": "pass",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f",
+  "external_clean_after": true,
+  "private_raw_sha256": "d2bebf797993a227fee0079421fd3fc12e210d590407148e9ff9c630dfda2a37"
+}

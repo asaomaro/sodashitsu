@@ -47,3 +47,15 @@ CHECK: ok
 FINDINGS: 0
 
 metadata走査を含むlist soft cutoff/最終再検査の規則全体と修正差分を再点検。R1must1解消、追加指摘無し。
+
+## Cross R1: workspace_core_cross
+CHECK: ok
+FINDINGS: 0
+
+private/project policy→same-descriptor metadata/nlink/names→mode prepare/Context effect→strict DTO/immutable ticket→actual read/hash/current predicate/rename/partial deadlinesの横断不変条件を点検。追加指摘無し。
+
+## 最終レビュー R1: workspace_core_final_review
+CHECK: ok
+FINDINGS: 0
+
+別contextでdd90c18..497417fの価値/要件（01 scope）/正確性/規約/保守性を点検。99unique/32有効negative・committed外部release99・config完全復元・cross0と未結合一覧を照合し追加指摘無し。taskcheckで修正済みmust3をこの件数へ混ぜない。

@@ -1,0 +1,179 @@
+smoke: 20261117-native-workspace-files/01-core
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-workspace-files に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-persist -p sodashitsu-workspace-files --features sodashitsu-persist/test-support
+   Compiling nix v0.31.3
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/persist)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/workspace-files)
+    Finished `release` profile [optimized] target(s) in 19.62s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-persist/5c8b1ecdee5d8904/out/sodashitsu_persist-5c8b1ecdee5d8904)
+
+running 26 tests
+test artifact::tests::caller_drop_retains_worker_and_real_open_file_until_cancel_cleanup ... ok
+test file::directory::tests::explicit_directory_owner_and_invalid_policy_are_not_ignored ... ok
+test file::directory::tests::metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count ... ok
+test file::directory::tests::pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names ... ok
+test artifact::tests::foreign_target_after_open_is_preserved_and_cleanup_is_incomplete ... ok
+test file::tests::canceled_after_open_does_not_begin_stat ... ok
+test artifact::tests::cancelled_later_operation_keeps_completed_artifact_without_a_public_effect ... ok
+test file::directory::tests::private_default_rejects_shared_parent_but_project_policy_keeps_its_mode ... ok
+test lock::linux::tests::owner_loss_is_rejected_even_with_unchanged_identity_and_times ... ok
+test operation::tests::claim_rechecks_deadline_inside_serialized_transition ... ok
+test file::tests::short_reads_interrupts_and_growth_limit ... ok
+test file::directory::tests::directory_policy_is_inherited_and_rechecked_after_mode_change ... ok
+test file::directory::tests::root_replacement_rejects_names_and_metadata_from_a_stale_parent ... ok
+test operation::tests::cancellation_retains_slot_and_busy_until_actual_completion ... ok
+test file::tests::child_publication_keeps_its_original_descriptor_after_name_replacement ... ok
+test operation::tests::commit_wins_deadline_and_explicit_cancel ... ok
+test atomic::linux::tests::real_rename_started_commit_survives_deadline ... ok
+test file::tests::child_publication_does_not_replace_a_competing_empty_directory ... ok
+test operation::tests::drop_cancels_and_wakes_retry_wait ... ok
+test operation::tests::stopped_runtime_discards_callback_and_releases_guards_before_start ... ok
+test artifact::tests::parent_replacement_cleans_only_the_original_pinned_directory ... ok
+test operation::tests::validates_admission_without_leaking_writer ... ok
+test file::tests::stable_read_rejects_a_file_changed_after_its_bytes_were_read ... ok
+test operation::tests::deadline_prevents_late_commit_and_retains_slot ... ok
+test operation::tests::panic_and_cleanup_preserve_target_effect ... ok
+test operation::tests::success_and_invalid_timeout ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/fixture.rs (target/release/build/sodashitsu-persist/d7fddc638bac3216/out/soda_persist_fixture-d7fddc638bac3216)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/artifacts.rs (target/release/build/sodashitsu-persist/9b6d22b131bd852b/out/artifacts-9b6d22b131bd852b)
+
+running 5 tests
+test artifacts_never_overwrite_existing_files_links_or_special_entries ... ok
+test prepared_artifacts_are_private_and_do_not_consume_the_registration_commit ... ok
+test literal_listing_includes_special_and_non_utf8_names_without_opening_them ... ok
+test artifact_size_and_directory_privacy_are_enforced_before_creating_a_file ... ok
+test bounded_directory_names_are_complete_independent_and_do_not_follow_entries ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/atomic.rs (target/release/build/sodashitsu-persist/8519d90cd92518e1/out/atomic-8519d90cd92518e1)
+
+running 9 tests
+test cleanup_error_after_rename_keeps_replaced_effect_and_foreign_entry ... ok
+test rejects_replaced_parent_before_rename_and_cleans_owned_temp ... ok
+test cancelled_after_prepare_cannot_replace_target ... ok
+test guarded_commit_preserves_a_manually_changed_target_on_condition_failure ... ok
+test create_only_publishes_private_bytes_and_never_replaces_a_late_foreign_file ... ok
+test guarded_commit_rechecks_a_lease_after_a_blocking_predicate ... ok
+test replaced_temp_data_is_preserved_and_reported ... ok
+test rename_failure_is_unknown_and_existing_symlink_is_replaced ... ok
+test replaces_whole_bytes_with_private_mode_and_cleans_temp ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/files.rs (target/release/build/sodashitsu-persist/a2b17c5725713197/out/files-a2b17c5725713197)
+
+running 9 tests
+test cancellation_before_pinned_child_create_stops_filesystem_effects ... ok
+test cancellation_stops_new_file_io ... ok
+test missing_file_preserves_errno_without_path ... ok
+test pinned_child_initialization_preserves_existing_modes_and_reports_its_creator ... ok
+test parent_creation_modes_and_identity_are_checked ... ok
+test same_descriptor_survives_path_replacement_and_limits ... ok
+test rejects_symlink_fifo_directory_owner_and_writable_file ... ok
+test pinned_child_rejects_links_files_permissions_and_replaced_names ... ok
+test stable_read_accepts_unchanged_bytes_and_rejects_changed_open_metadata ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lock_process.rs (target/release/build/sodashitsu-persist/10c56048276b035a/out/lock_process-10c56048276b035a)
+
+running 2 tests
+test crashed_process_leaves_recoverable_lock ... ok
+test two_processes_preserve_every_read_modify_write ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/locks.rs (target/release/build/sodashitsu-persist/0232d4cad2ab7eed/out/locks-0232d4cad2ab7eed)
+
+running 9 tests
+test cancellation_releases_owned_lease_when_worker_returns ... ok
+test replacement_inode_is_not_removed_even_with_same_mark ... ok
+test foreign_mark_is_not_removed_and_cannot_authorize_commit ... ok
+test lost_lock_permissions_preserve_lock_and_refuse_commit ... ok
+test stale_abandoned_lock_recovered_but_symlink_and_large_lock_rejected ... ok
+test wrong_target_lease_refuses_before_rename ... ok
+test lease_covers_read_modify_replace_and_releases ... ok
+test wrong_parent_lease_and_invalid_retry_refuse ... ok
+test active_flock_is_not_stolen_even_when_stale_threshold_zero ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/project_atomic.rs (target/release/build/sodashitsu-persist/4314702f6347b624/out/project_atomic-4314702f6347b624)
+
+running 3 tests
+test special_or_unknown_mode_bits_fail_before_creating_temporary_entries ... ok
+test explicit_mode_still_obeys_current_predicate_and_reports_no_replacement ... ok
+test explicit_mode_keeps_executable_bits_without_changing_project_directory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/sodashitsu-workspace-files/2772de1b744b2aca/out/sodashitsu_workspace_files-2772de1b744b2aca)
+
+running 16 tests
+test fs::tests::elapsed_soft_cutoff_returns_verified_partial_results ... ok
+test fs::tests::configured_git_root_and_relative_directory_links_are_rejected ... ok
+test fs::tests::metadata_scan_stops_at_soft_cutoff_before_spending_verification_budget ... ok
+test fs::tests::literal_name_and_text_search_obey_case_line_and_utf8_snippet ... ok
+test fs::tests::listing_reports_skips_and_orders_native_literal_entries ... ok
+test fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode ... ok
+test fs::tests::root_replacement_invalidates_read_list_and_search ... ok
+test fs::tests::stable_read_keeps_bom_crlf_empty_text_and_original_metadata ... ok
+test fs::write::tests::actual_replace_preserves_mode_and_reports_real_effect ... ok
+test fs::tests::read_rejects_invalid_utf8_nul_excess_bytes_links_and_fifo ... ok
+test fs::write::tests::cleanup_failure_is_not_confused_with_absent_replacement ... ok
+test fs::tests::text_search_skips_binary_large_dependency_and_management_entries ... ok
+test fs::write::tests::final_file_recheck_rejects_a_change_after_temp_preparation ... ok
+test fs::write::tests::external_content_change_and_same_content_inode_replacement_never_overwrite ... ok
+test fs::write::tests::special_mode_is_readable_but_never_a_writable_ticket ... ok
+test fs::tests::search_result_and_depth_limits_are_explicit ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/values.rs (target/release/build/sodashitsu-workspace-files/43456a32f2a55fb0/out/values-43456a32f2a55fb0)
+
+running 16 tests
+test all_write_states_have_valid_current_shapes ... ok
+test encoded_byte_depth_and_node_budgets_are_enforced ... ok
+test duplicate_unknown_missing_and_wrong_types_are_rejected ... ok
+test dto_requires_objects_at_every_level ... ok
+test ids_are_canonical_non_nil_uuid ... ok
+test optional_status_fields_are_mandatory_nullable_and_unknown_fields_fail ... ok
+test paths_have_explicit_root_and_file_forms_and_exclude_management_names ... ok
+test project_directory_and_scope_reply_are_current_absolute_values ... ok
+test read_reply_requires_version_of_the_exact_text ... ok
+test search_matches_require_paired_nullable_line_and_snippet ... ok
+test six_requests_round_trip_exact_current_fields ... ok
+test string_enums_reject_external_tag_objects ... ok
+test write_status_distinguishes_success_unknown_and_independent_cleanup ... ok
+test text_query_snippet_and_expiry_limits_use_bytes_without_normalization ... ok
+test list_reply_has_finite_unique_ordered_literal_names ... ok
+test full_escaped_path_and_text_fit_their_envelopes ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sodashitsu_persist
+
+running 2 tests
+test crates/persist/src/operation.rs - operation::Context (line 166) - compile fail ... ok
+test crates/persist/src/file.rs - file::BoundedFile (line 226) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests sodashitsu_workspace_files
+
+running 2 tests
+test crates/workspace-files/src/ticket.rs - ticket::ReadTicket (line 28) - compile fail ... ok
+test crates/workspace-files/src/ticket.rs - ticket::ProjectSpec (line 6) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+smoke: pass (exit 0)
