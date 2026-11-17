@@ -1,0 +1,14 @@
+smoke: 20261116-native-plugin-applications/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web exec playwright test apps-ui.spec.ts --grep 'asynchronous config rejection|served App opens'
+
+Running 2 tests using 1 worker
+
+(node:473028) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[2/2] tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+  2 passed (13.7s)
+smoke: pass (exit 0)

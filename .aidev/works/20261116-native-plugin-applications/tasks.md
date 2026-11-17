@@ -37,7 +37,7 @@ pure DTO/値と現在domain、実所有IO/Hub/Source/current Authority/pump/slow
   依存: T3
   AC: AC1, AC4, AC5, AC6, AC7
   検証: current AppCall DTO/不正形拒否、実stdio Rust/Nodeの登録/key/表示/共通操作/返答、実CLI解析/network lost reply/knownID/no auto mutationとu64精度。parentがactual authority/全API/served Vueを受入。
-- [ ] T5: 現在Vue app/view consumerと親結合入口を子reviewまで受け入れる
+- [x] T5: 現在Vue app/view consumerと親結合入口を子reviewまで受け入れる
   対象: research A9/A10、AppClient/owner/selector/project/main/追加view固定配置、docs/SDKガイド/実結合test/恒久smoke、05-ui
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

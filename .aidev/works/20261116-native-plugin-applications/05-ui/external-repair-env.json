@@ -1,0 +1,12 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "33d772183b3a89b61e29fa3a3df518a1def6c936",
+  "config_original_sha256": "739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "changed Vue result reason actualDOM contract + real SDK/native served App startup; unchanged --apps core/stdio/CLI matrix reuses previous GO",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf",
+  "external_clean_after": true
+}

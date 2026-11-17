@@ -25,3 +25,6 @@ plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/�
 
 ## 正式review R1
 - [should][conv:-] web/src/components/AppOperationStatus.vue:13 非同期の構成拒否record.error(conflict等)を表示せず、拒否/反映なしだけとなるためAC1/AC-I3の現在対象/宣言の拒否理由を読めない。/ 対応: codingへ差し戻し、固定コードの利用者向け理由を表示し実DOM回帰と単一保護negative/復元、修正差分の独立R2を行う。
+
+## 正式review R2 2026-11-17T01:19:18.168650+00:00
+plugin_ui_final_review CHECK: ok/FINDINGS: 0。R1の非同期record.error理由表示・固定code/fallback/実effect保持と追加DOM回帰だけを再点検。修正前/単一保護negativeの指定expect失敗/exact復元、関連browser15/build/typecheck、committed外部修正2ケースGOを確認。rootは継承12ACの子範囲と価値（新規利用向けcurrent API・app無PTY・現在参照/所有・実入口、通常Node拡張だけ・旧移行/互換reader無し）を照合した。child427unique/negative34、重要taskcheck6/cross0、coverage12/12・gap0。親D4/全23smoke/家族統合と上位残migrationを受入済みにしない。

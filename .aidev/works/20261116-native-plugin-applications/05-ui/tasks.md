@@ -42,7 +42,7 @@
   依存: T6
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 実current Entry/Authority/session/grant/SDK/CLI/servedVueを通す親用fixtureと終了する恒久新app入口を用意する。fake成功/固定grantを使わず、child単独試験と親全結合の受入を区別。親でcreate/add/all配置/操作/u64/保存restart/失効/cleanup/無PTYを確認する入力・手順を揃える。文書/試験入口だけなのでtaskcheck件数に入れずcrossへ。
-- [ ] T8: 単独正式検証と独立review後に親全結合へ引き継ぐ
+- [x] T8: 単独正式検証と独立review後に親全結合へ引き継ぐ
   対象: T1〜T7/test-result/review/walkthrough、committed外部scoped smoke・親進捗
   依存: T1, T2, T3, T4, T5, T6, T7
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

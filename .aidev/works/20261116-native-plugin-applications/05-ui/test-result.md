@@ -185,3 +185,22 @@ Running 1 test using 1 worker
 ```
 
 理由表示だけを外すsingle-policy negativeも実SFC buildで同じexpect失敗、exact SHA復元（review-negative-*.log/JSON）。修正後の件数はunit308＋browser119=427unique、negative34。以前の426/33を重複加算せず更新する。変更のないunit/SDK/CLIは前回passを再利用し、修正されたVue結果表示と追加回帰を再検証する。
+
+修正後の関連browser15/build/typecheck pass（review-repair-browser.log）、unresolved0。committed修正 @33d7721を別Cargo target/実releaseで起動し、変更面の理由表示DOMと実SDK/native App起動の2ケースを再smokeしてGO。既存のcore/SDK/CLI matrixはproduct不変更で前回GOを再利用する。恒久23設定と外部tracked cleanをexact確認（external-repair-env.json）。
+
+```
+smoke: 20261116-native-plugin-applications/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261116-native-plugin-applications に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web exec playwright test apps-ui.spec.ts --grep 'asynchronous config rejection|served App opens'
+
+Running 2 tests using 1 worker
+
+(node:473028) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[2/2] tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+  2 passed (13.7s)
+smoke: pass (exit 0)
+```
