@@ -8,3 +8,10 @@
 CHECK: ok
 FINDINGS: 0
 SDK→作者例→stdio→actual Source/Authority→HTTP→served Vueと同梱fixture／恒久入口を横断する独立点検を通過。
+
+正式test R1は118中2失敗をraw記録後に差戻し。T4として既存fixtureの実current connectionとresponse bodyの観測寿命を補正した。変更前独立targetにも401を確認。プロダクト認可変更なし。T4はテストのみのためcross R2／fresh finalで確認する。
+
+## cross R2
+CHECK: ok
+FINDINGS: 0
+T4の実最新connectionとHTTP本文awaitの補正がcurrent grant／UI lifetimeを壊さないことを独立再点検。

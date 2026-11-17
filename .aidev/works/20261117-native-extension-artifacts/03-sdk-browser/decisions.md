@@ -11,3 +11,6 @@ index.mjsの追加exportに伴い既存の二つのSDK module列挙fixtureも更
 
 ## D4: current文書を接続し、既存の信頼境界を設定文へ示す
 旧repo docs/extensions.mdはnative repoに存在しないため、実在docs/display.md／extension-sdk.md／node-extension-sdk.mdに現在契約を記録する（アンカー外探索1件）。既存の許可ダイアログに信頼する拡張だけを対象としWebRTC含む完全遮断を保証しない短文を加える。新しい承認フローは作らない。
+
+## D5: 正式test R1の既存fixtureの二つの観測raceを補正する
+raw記録→test sent_back→coding unapprove/startを実行済み。全118回帰の2失敗は、初回welcomeをcurrentとするHTTP試験と、全responseのbodyをfloating promiseで読む試験にある。無変更の該当2件の限定再実行は2/2成功（既存fixtureの間欠性）。base0a0a8feの独立targetでも限定確認し、切分けは各最大2回に留める。製品の認可失敗をretry/偽grantで隠さず、試験に実接続更新を明示し最新welcomeを取得、実readの本文完了をUI遷移より先に待つ。公開機能の追加はなく、T4はtest観測寿命の補正。新taskのACを対応しcross R2/fresh finalを受ける。追加アンカー探索2件、coding全体unplannedは5。

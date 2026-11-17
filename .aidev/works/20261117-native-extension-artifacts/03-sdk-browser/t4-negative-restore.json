@@ -1,0 +1,6 @@
+{
+  "name": "current-connection",
+  "sha256": "6289e7dc0fc17bb723e42e34f17cf4c92106dc0da7cca0ddfe9c48b093a2a4a3",
+  "restored": true,
+  "transform": "fresh Playwright process transforms current TypeScript"
+}

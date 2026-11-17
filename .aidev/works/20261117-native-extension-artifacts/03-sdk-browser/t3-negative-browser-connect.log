@@ -1,0 +1,44 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 19.95s
+
+Running 1 test using 1 worker
+
+(node:1184332) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        24 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked"
+
+
+      45 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      46 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 47 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      48 |  let path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      49 |  if(kind==='Rust'){
+      50 |   await openManager(page);await manager(page).getByRole('button',{name:'ビューを追加: Rust artifact peer',exact:true}).click();await submit(page);await closeManager(page);
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:47:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+  1 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 

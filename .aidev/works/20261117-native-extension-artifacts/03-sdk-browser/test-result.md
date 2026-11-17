@@ -587,3 +587,142 @@ Running 118 tests using 1 worker
     tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable 
   116 passed (6.5m)
 ```
+
+## T4 回帰fixture補正と負対照
+無変更scoped2/2 PASS（root側の既存失敗の切分けはfull＋限定の2回で終了）。変更前base `0a0a8fe2f6788372de3c7a9e935178dd250f753f` の独立targetでは64-paneの同じHTTP401を再現、64KiB登録はPASS（baseline1回）。初回welcomeをcurrentとする試験側の誤りであり認可は緩めない。明示再接続＋最新実welcomeでPOSTするT4補正後、該当2件ともPASS。floating body readerは実最初の応答を所有して本文完了後に編集へ進む順へ補正。製品側の登録／認可のfallbackや自動再送は追加していない。
+
+旧welcome選択だけへ戻した負対照は、強めた実再接続fixtureで確実にnamed HTTP401失敗。exact TSを復元した。response.bodyの補正は既存観測のawait順の修理であり、追加の製品回帰testとして件数や負対照を水増ししない。
+
+artifactのconnect-srcだけを緩めた実release再build／実browser負対照もnamed security DOM assertionが失敗した。source bytesとSHAを復元しreleaseも再buildした。変異中は別edit/build/reviewを並行せず、変異後の再検証は別positiveへ記録する。
+
+### t3-regression-baseline.log
+
+```text
+
+Running 2 tests using 1 worker
+
+(node:1172527) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+  1) tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 202
+    Received: 401
+
+      338 |  const oldRun=(await status(page,soda,panes[0]!.id)).run_id,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+      339 |  holdPane=tail.id;
+    > 340 |  const response=await page.request.post(soda.url+`/api/v1/panes/${tail.id}/input`,{data:Buffer.from('X'),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':tailStatus.run_id!}});expect(response.status()).toBe(202);
+          |                                                                                                                                                                                                                                                           ^
+      341 |  await expect.poll(()=>holding).toBe(true);await expect.poll(()=>wire.received.some(frame=>frame.event==='terminal_begin'&&frame.pane_id===tail.id&&frame.sequence===heldSequence)).toBe(true);
+      342 |  const before=wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length;
+      343 |  await otherTab.click();await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length).toBeGreaterThan(before);
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/browser.spec.ts:340:251
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/error-context.md
+
+
+(node:1173130) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+  1 failed
+    tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+  1 passed (18.9s)
+```
+
+### t4-negative-current-connection.log
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1181887) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+  1) tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 202
+    Received: 401
+
+      345 |  const oldRun=(await status(page,soda,panes[0]!.id)).run_id,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+      346 |  holdPane=tail.id;
+    > 347 |  const response=await page.request.post(soda.url+`/api/v1/panes/${tail.id}/input`,{data:Buffer.from('X'),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':tailStatus.run_id!}});expect(response.status()).toBe(202);
+          |                                                                                                                                                                                                                                                           ^
+      348 |  await expect.poll(()=>holding).toBe(true);await expect.poll(()=>wire.received.some(frame=>frame.event==='terminal_begin'&&frame.pane_id===tail.id&&frame.sequence===heldSequence)).toBe(true);
+      349 |  const before=wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length;
+      350 |  await otherTab.click();await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length).toBeGreaterThan(before);
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:347:251
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+```
+
+### t3-negative-browser-connect.log
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 19.95s
+
+Running 1 test using 1 worker
+
+(node:1184332) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        24 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked"
+
+
+      45 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      46 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 47 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      48 |  let path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      49 |  if(kind==='Rust'){
+      50 |   await openManager(page);await manager(page).getByRole('button',{name:'ビューを追加: Rust artifact peer',exact:true}).click();await submit(page);await closeManager(page);
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:47:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+  1 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+```
+

@@ -334,7 +334,14 @@ test('real 9, 32 and 64 panes render individually and a slow tail retires before
  const removed=panes[1]!;await edit({op:'close_pane',pane_id:removed.id});await expect(pane(removed.id)).toHaveCount(0);panes.splice(1,1);
  const other=await edit({op:'add_tab',workspace_id:first.id,cwd:soda.project,shell:programs[64]});
  const otherTab=page.locator(`#tab-${other.tab_id}`);await expect(otherTab).toBeVisible();await expect(page.locator('.pane-surface')).toHaveCount(63);
- const tail=panes.at(-1)!,tailStatus=await status(page,soda,tail.id),connection=String(wire.received.find(frame=>frame.event==='welcome')!.connection_id);
+ // Explicit renewal makes this fixture exercise the current connection grant.
+ // Prior welcomes describe retired sessions and must never authorize the POST.
+ const priorWelcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+ await page.getByRole('button',{name:'再接続',exact:true}).click();
+ await expect.poll(()=>wire.received.filter(frame=>frame.event==='welcome').length).toBeGreaterThan(priorWelcomes);
+ await expect(page.locator('.connection')).toHaveText('接続済み');
+ await expect(page.locator('.pane-surface .terminal-host[aria-busy=false]')).toHaveCount(63,{timeout:15000});
+ const tail=panes.at(-1)!,tailStatus=await status(page,soda,tail.id),connection=String(wire.received.filter(frame=>frame.event==='welcome').at(-1)!.connection_id);
  const oldRun=(await status(page,soda,panes[0]!.id)).run_id,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
  holdPane=tail.id;
  const response=await page.request.post(soda.url+`/api/v1/panes/${tail.id}/input`,{data:Buffer.from('X'),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':tailStatus.run_id!}});expect(response.status()).toBe(202);

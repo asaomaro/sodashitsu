@@ -167,7 +167,12 @@ test('saving identical current content reports no change and preserves original 
 test('a full 64KiB current document crosses the read envelope intact and every entry remains editable',async({page,soda})=>{
  const entries=['first','second'].map(id=>({id,execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('x'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null}));
  const doc={schema_version:1,extensions:entries},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);expect(excess).toBeLessThan(8192);entries[1]!.execution.args[3]='x'.repeat(8192-excess);expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);
- await configure(soda,entries);await login(page,soda);let responseBytes=0;page.on('response',r=>{if(r.url().endsWith('/extension-registrations/read'))void r.body().then(b=>{responseBytes=b.length;});});await open(page);await editor(page).getByRole('button',{name:'編集 second',exact:true}).click();const value=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(value.execution.args[3]).toHaveLength(8192-excess);expect(value.enabled).toBe(false);await expect.poll(()=>responseBytes).toBeGreaterThan(65536);expect((await saved(soda)).extensions).toHaveLength(2);
+ await configure(soda,entries);await login(page,soda);
+ // Own one browser response through body completion before editing invalidates
+ // the read owner. An all-response floating body reader races later aborts.
+ const reading=page.waitForResponse(r=>r.url().endsWith('/extension-registrations/read'));
+ await open(page);const response=await reading,responseBytes=(await response.body()).length;
+ await editor(page).getByRole('button',{name:'編集 second',exact:true}).click();const value=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(value.execution.args[3]).toHaveLength(8192-excess);expect(value.enabled).toBe(false);expect(responseBytes).toBeGreaterThan(65536);expect((await saved(soda)).extensions).toHaveLength(2);
 });
 
 test('one full document-sized entry remains editable when pretty printing would exceed the raw input limit',async({page,soda})=>{

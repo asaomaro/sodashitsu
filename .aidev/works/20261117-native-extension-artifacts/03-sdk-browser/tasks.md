@@ -28,3 +28,9 @@ SDK strict shape／stamp／応答／redactionと実stdio、実current grant／HT
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 実Rust／Node／actual session grant／nativeHTTP／servedVueの結合。大きなfile、close／失効、opaque DOM／通常通信制約、Tab退出／入力非漏洩、既存回帰、負対照とexact復元。子は入口とscoped結果、親は全結合／外部committed受入を担当する。
+
+- [x] T4: 正式回帰で見つかった既存browser試験の観測寿命を補正する
+  対象: web/tests/browser.spec.ts:303 current welcome選択、web/tests/registrations-browser.spec.ts:167 応答本文の読取順
+  依存: T3
+  AC: AC7, AC-I5
+  検証: full回帰116/118と無変更scoped2/2のrawを保持。再接続後の最新実welcomeを使い、UI遷移前に最初の実応答本文の完了を待つ。current grantをfake/retryで救済しない。テストのみなのでcross R2／fresh finalで独立点検する。
