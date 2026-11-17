@@ -964,3 +964,6 @@ smoke: pass (exit 0, 6 本)
 
 ## R2判定
 215 uniqueの主要検証がPASS、failed0、skip0。初回全体回帰の2失敗はT4の観測寿命修理と限定再実行／committed外部再実行で解消。失敗rawと負対照は上記へ保持した。Core/actual runtimeの未結合項目は親で統合し、この子で全family／T7や他OS／正式性能を受入済みにしない。最終SDK all-targets clippy -D warnings、workspace fmt、Vue/tests型検査もPASS。
+
+## 親R1からの差戻し修正
+親外部--artifactsで、close直後GETが200から正しく失効中断されると本文を待つPlaywright APIがabortedで落ちた。rawは../test-result.md（試験専用secretのみ伏字）に保存し、親test sent_back後に子review/test/codingを逆順unapprove。実GET/大きな内容/中断の既受入は維持し、失効statusのpollだけ本文無しHEADへ変更した。test helperはtransport失敗も固定文でthrowし、URL/cookie入り例外診断を出さない。型検査PASS、実両SDKブラウザ2件ともHEAD変更後／固定診断追加後PASS（parent-r1-head-redacted-positive.log）。同じ2caseの再実行を215uniqueへ足さない。cross上限2のため新roundを捏造せず、差分は最終独立review R2と親cross R2で確認する。

@@ -5,6 +5,12 @@ import {writeFile} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import {submitPolicy} from './display-policy';
 import {test,root,login,create,frames,input,command,state,type Harness} from './harness';
+// Preserve the status assertion while keeping private bearer URLs/session
+// headers out of Playwright's transport exception diagnostics.
+async function referenceHead(page:Page,soda:Harness,path:string){
+ try{return await page.request.head(soda.url+path);}
+ catch{throw Error('artifact HEAD transport failed; private URL omitted');}
+}
 const manager=(page:Page)=>page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});
 async function openManager(page:Page){await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();await expect(manager(page)).toBeVisible();return manager(page);}
 async function submit(page:Page){await manager(page).getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect(manager(page).getByRole('button',{name:'確認した操作を実行',exact:true})).toHaveCount(0);}
@@ -61,15 +67,15 @@ for(const kind of ['Rust','Node'] as const)test(`actual ${kind} artifact SDK dis
    addEventListener('securitypolicyviolation',listener);const frame=document.createElement('iframe');frame.src=path;document.body.append(frame);
   }),peerPath)).toBe(true);
   // The known bearer remains directly readable, despite fetch/child-frame denial.
-  expect((await page.request.head(soda.url+peerPath)).status()).toBe(200);
+  expect((await referenceHead(page,soda,peerPath)).status()).toBe(200);
   await child.evaluate(path=>location.assign(path),peerPath);await expect.poll(()=>child.url()===soda.url+peerPath).toBe(true);await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
  }
- const head=await page.request.head(soda.url+path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
+ const head=await referenceHead(page,soda,path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
  await artifact.getByRole('textbox',{name:'成果物の入力',exact:true}).fill('inside');await artifact.getByRole('textbox').press('End');await page.keyboard.type(' text');await expect(artifact.getByRole('textbox')).toHaveValue('inside text');
  await artifact.getByRole('textbox').hover();await page.mouse.wheel(0,120);await artifact.getByRole('textbox').click();await page.keyboard.press('Control+v');await expect(artifact.getByRole('textbox')).toHaveValue('inside text PASTE');expect(wire.bytes().length).toBe(before);
  // Opaque nested Escape cannot bubble. Move out with real keyboard traversal.
  await page.keyboard.press('Shift+Tab');await expect(close).toBeFocused();await page.keyboard.press('Space');await expect(outer.locator('iframe[title="成果物"]')).toHaveCount(0);await expect(outer.getByRole('status')).toHaveText('閉じています');
- await expect.poll(async()=> (await page.request.get(soda.url+path)).status()).toBe(404);
+ await expect.poll(async()=> (await referenceHead(page,soda,path)).status()).toBe(404);
  await page.keyboard.press('Escape');await expect(region.getByRole('button',{name:'操作を始める',exact:true})).toBeVisible();expect(wire.bytes().length).toBe(before);
  await input(page).click();await command(page,'printf "ARTIFACT_AFTER\\n"','ARTIFACT_AFTER');
  // A current main app uses the same real producer on a different instance.
@@ -77,6 +83,6 @@ for(const kind of ['Rust','Node'] as const)test(`actual ${kind} artifact SDK dis
  const main=page.getByRole('region',{name:`${kind} artifact`,exact:true}),mainOuter=main.frameLocator('iframe');await expect(mainOuter.getByRole('button',{name:'成果物を開く',exact:true})).toBeVisible();await main.getByRole('button',{name:'操作を始める',exact:true}).click();await mainOuter.getByRole('button',{name:'成果物を開く',exact:true}).click();
  await expect(mainOuter.frameLocator('iframe[title="成果物"]').getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
  const mainPath=await mainOuter.locator('iframe[title="成果物"]').getAttribute('src');if(!mainPath)throw Error('main artifact reference missing');
- await policy(page,false);await expect(main.locator('iframe')).toHaveCount(0);await expect.poll(async()=> (await page.request.get(soda.url+mainPath)).status()).toBe(404);
+ await policy(page,false);await expect(main.locator('iframe')).toHaveCount(0);await expect.poll(async()=> (await referenceHead(page,soda,mainPath)).status()).toBe(404);
  const doc=await state(page,soda);expect(doc.snapshot.workspaces[0]!.project_dir).toBe(soda.project);
 });

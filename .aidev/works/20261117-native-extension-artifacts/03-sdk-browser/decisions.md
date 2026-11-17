@@ -14,3 +14,8 @@ index.mjsの追加exportに伴い既存の二つのSDK module列挙fixtureも更
 
 ## D5: 正式test R1の既存fixtureの二つの観測raceを補正する
 raw記録→test sent_back→coding unapprove/startを実行済み。全118回帰の2失敗は、初回welcomeをcurrentとするHTTP試験と、全responseのbodyをfloating promiseで読む試験にある。無変更の該当2件の限定再実行は2/2成功（既存fixtureの間欠性）。base0a0a8feの独立targetでも限定確認し、切分けは各最大2回に留める。製品の認可失敗をretry/偽grantで隠さず、試験に実接続更新を明示し最新welcomeを取得、実readの本文完了をUI遷移より先に待つ。公開機能の追加はなく、T4はtest観測寿命の補正。新taskのACを対応しcross R2/fresh finalを受ける。追加アンカー探索2件、coding全体unplannedは5。
+
+## D6: 親統合R1から失効待ちのHEAD観測へ戻す
+親raw→test sent_back→03 review/test/codingを逆順unapproveしてcodingへ戻した。本文の取消を検証失敗と誤解しないよう、実HTTPで状態だけを待つpollをHEADへ修正。実際の大きいGETと中断は02/実browserで確認を維持する。crossは既に2回で上限なので追加roundやtaskを捏造せず、修正は最終独立review R2と親cross再点検で確認する。
+
+D6補足: test helperはHEAD transport失敗を固定診断で再throwし、Playwrightのrequest URL/cookie入り例外をrepoへ出さない。statusのassertや実HTTPをstubせず、network失敗も成功に変えない。
