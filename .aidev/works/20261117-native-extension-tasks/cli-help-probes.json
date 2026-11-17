@@ -1,0 +1,53 @@
+[
+  {
+    "kind": "claude",
+    "mode": "help-only, private HOME/config; no prompt/model call",
+    "exit": 0,
+    "timed_out": false,
+    "stdout_bytes": 22344,
+    "stderr_bytes": 0,
+    "usage": [
+      "Usage: claude [options] [command] [prompt]"
+    ],
+    "raw_file": "/tmp/soda-task-help-raw-rv6eo51j/claude.log",
+    "sha256": "2d846c8c51c58831e8dbcb999a36cfd17424c3b1cc8b66562fbeded14cd17ff7"
+  },
+  {
+    "kind": "codex",
+    "mode": "help-only, private HOME/config; no prompt/model call",
+    "exit": 0,
+    "timed_out": false,
+    "stdout_bytes": 5864,
+    "stderr_bytes": 160,
+    "usage": [
+      "Usage: codex [OPTIONS] [PROMPT]",
+      "[PROMPT]"
+    ],
+    "raw_file": "/tmp/soda-task-help-raw-rv6eo51j/codex.log",
+    "sha256": "96baf2c936856c1d9c2745bb6fc8cd8ae47c541869341a8a879b135db987b52d"
+  },
+  {
+    "kind": "muse",
+    "mode": "help-only, private HOME/config; no prompt/model call",
+    "exit": 0,
+    "timed_out": false,
+    "stdout_bytes": 4953,
+    "stderr_bytes": 0,
+    "usage": [
+      "Usage: muse [OPTIONS] [PROMPT]"
+    ],
+    "raw_file": "/tmp/soda-task-help-raw-rv6eo51j/muse.log",
+    "sha256": "24ba444ace09bdf13eca875edae9be28edd99342cb6a6707310f0db312b3aba2"
+  },
+  {
+    "kind": "agy",
+    "mode": "help-only, private HOME/config; no prompt/model call",
+    "exit": 0,
+    "timed_out": false,
+    "stdout_bytes": 0,
+    "stderr_bytes": 3319,
+    "usage": [],
+    "raw_file": "/tmp/soda-task-help-raw-rv6eo51j/agy.log",
+    "sha256": "e8cb99376c26604463c77f22ec4dee092d3fce63124dc5c47b23bb268c5f35c4"
+  }
+]

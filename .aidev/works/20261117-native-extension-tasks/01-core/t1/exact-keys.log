@@ -1,0 +1,22 @@
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running tests/values.rs (target/debug/build/sodashitsu-tasks/d532662585792148/out/values-d532662585792148)
+
+running 1 test
+test current_requests_have_exact_keys_and_no_owner_program_or_alias ... FAILED
+
+failures:
+
+---- current_requests_have_exact_keys_and_no_owner_program_or_alias stdout ----
+
+thread 'current_requests_have_exact_keys_and_no_owner_program_or_alias' (1486145) panicked at crates/tasks/tests/values.rs:29:47:
+called `Result::unwrap_err()` on an `Ok` value: Prepare { pane_id: Id(00000000-0000-4000-8000-000000000001), instance_id: Id(00000000-0000-4000-8000-000000000001), kind: Codex, task_file: RelativePath { bytes: 20, .. } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    current_requests_have_exact_keys_and_no_owner_program_or_alias
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --test values`

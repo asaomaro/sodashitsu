@@ -1,0 +1,8 @@
+[package]
+name = "soda-task-cwd-probe"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+sodashitsu-pty = { path = "/workspaces/sodashiitsu-rust/crates/pty", features = ["process"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "time"] }
+rustix = { version = "=1.1.6", features = ["fs"] }

@@ -1,0 +1,20 @@
+[
+  {
+    "protection": "exact-keys",
+    "test": "current_requests_have_exact_keys_and_no_owner_program_or_alias",
+    "exit": 101,
+    "restored_sha256": "956d08b5fd2373511b23cd4a0cadc02aa91b4fc64e3b881632d9053a84e83bb3"
+  },
+  {
+    "protection": "prompt-limit",
+    "test": "prompt_bytes_are_task_bounded_and_empty_nul_rejected",
+    "exit": 101,
+    "restored_sha256": "d82166e981ce46c2f0deae8ee7fd98011a1a8be30990ce4712226adf7569927e"
+  },
+  {
+    "protection": "status-cancel",
+    "test": "status_is_exact_nullable_and_never_fabricates_success",
+    "exit": 101,
+    "restored_sha256": "e07a369c89a82482a01ca26d686f9a88149f4e8aae86fd2eff7fcbf4a4e37e26"
+  }
+]

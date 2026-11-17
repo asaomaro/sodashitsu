@@ -1962,6 +1962,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-tasks"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sodashitsu-artifacts",
+ "sodashitsu-protocol",
+]
+
+[[package]]
 name = "sodashitsu-terminal"
 version = "0.1.0"
 dependencies = [

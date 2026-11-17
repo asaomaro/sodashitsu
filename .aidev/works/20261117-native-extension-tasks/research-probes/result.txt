@@ -1,0 +1,5 @@
+2026-11-17 Linux / Rust 1.100.0 / HEAD 3984f5d
+Command: cargo run --offline --manifest-path /tmp/soda-task-cwd-probe-75e2t9yj/Cargo.toml -- /tmp/soda-task-cwd-probe-75e2t9yj/fixture
+Exit: 0
+PASS: actual native PTY uses pinned directory after path replacement; directory FD closes on exec; child reaped and IO drained
+Probe only: this does not prove product authorization, cancellation or persistence integration. No actual agent/model invoked.
