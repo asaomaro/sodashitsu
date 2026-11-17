@@ -1,0 +1,22 @@
+
+running 1 test
+test runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme ... FAILED
+
+failures:
+
+---- runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme stdout ----
+
+thread 'runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme' (1027534) panicked at crates/server/src/runtime/assets.rs:257:9:
+assertion failed: script_origin(&access, &headers).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.83s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

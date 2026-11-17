@@ -29,3 +29,11 @@
 決定: current TargetにSource instance別ownership世代と実script設定versionを含め、最後のguardで比較する。Source indexは固定32byte fingerprint＋revisionだけ、永続保存しない。
 理由・代替案: watch coalescingを権限失効の履歴に使わず、全Source revisionで無関係focusまで失効させることも避ける。
 影響: 親designの復活禁止を具体化。詳細は02-runtime/decisions D2と16runtime／Source21／6負対照、T1再点検R2=0。Core契約や保存schemaは変えない。
+
+## D6: 通常通信のCSPとWebRTC限界を区別する
+背景: T3の現Chromium実測でCSPのWebRTC指定付きでもloopback UDPを4件観測。固定参照の既存script-html仕様も同じ信頼境界／限界を明記していた。
+決定: 承認済みで信頼するscript-htmlの二重許可を維持する。AC6の通信判定を通常HTTP／WebSocket／frame／DOMへ明確化し、全ネットワーク遮断保証は対象外へ明記。quoted標準directiveは将来対応向けに設定するが現ブラウザで効くと説明しない。
+理由・代替案: 利用者が選んだ拡張のスクリプト実行を無断で静的HTMLへ変えず、既存の信頼境界を保つ。OS sandboxや通常CSP以上の隔離を承認済みと誤主張しない。
+影響: 現在の実測rawを保持し、docs／設定説明／親testの未遮断限界へ引き継ぐ。利用者の新しい製品方針を必要とする変更は無い。
+
+D6補足: requirements内部点検R2のshould1（機能要件だけ無限定の通信禁止が残存）はreport後、通常HTTP／WebSocketのCSP制限とWebRTC等の非保証へ統一。既存AC12のID／利用価値／承認済み信頼境界は変えない。最終親reviewで補足差分を照合する。

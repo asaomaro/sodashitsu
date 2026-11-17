@@ -43,7 +43,7 @@ shutdownは先に受付を閉じ、全参照／stream／予約を取消、queue�
 
 ### CSP / ヘッダー / 入力所有
 artifactはContent-Type html=text/html UTF-8、text=text/plain UTF-8、image=image/png。全応答no-store／no-referrer／nosniff、Permissions-Policyは既存fixed frameと同じ禁止。X-Frame-Options／frame-ancestors selfはopaque親の表示を妨げるため付けない。bearer所持者が他の枠で表示できる限界をdocsに明記する。
-artifact CSPはsandbox allow-scripts、default-src none、script-src unsafe-inline（eval／外部無し）、style-src unsafe-inline、img-src data: blob:、font-src data:、media-src data: blob:、frame-src none、object-src none、base-uri none、form-action none、connect-src none、worker-src none、webrtc block。成果物から別artifact／本体APIへのfetch／子frame埋込を許可しない。別artifactのDOMはopaque originで読めない。ただし既知bearer URLへの同じ成果物frame自身のnavigationは親のpath許可内で可能であり、所持者が直接URLを読むのと同じ限界がある。これを「別tokenへのnavigation禁止」とは呼ばない。外部／本体APIへの自己navigationは上位script frameの限定frame-srcで拒否する。上位script frameだけframe-srcを現在許可Hostのscheme/origin＋`/display-artifacts/`へ限定拡張する。Host validation済みの値だけでCSPを組み、未知／注入文字列を反映しない。static frame、本体script-src／connect-src／sandboxは不変更。script frameの画像／fetchにartifact originを許可しない。
+artifact CSPはsandbox allow-scripts、default-src none、script-src unsafe-inline（eval／外部無し）、style-src unsafe-inline、img-src data: blob:、font-src data:、media-src data: blob:、frame-src none、object-src none、base-uri none、form-action none、connect-src none、worker-src none、webrtc 'block'。成果物から別artifact／本体APIへのfetch／子frame埋込を許可しない。別artifactのDOMはopaque originで読めない。ただし既知bearer URLへの同じ成果物frame自身のnavigationは親のpath許可内で可能であり、所持者が直接URLを読むのと同じ限界がある。これを「別tokenへのnavigation禁止」とは呼ばない。外部／本体APIへの自己navigationは上位script frameの限定frame-srcで拒否する。上位script frameだけframe-srcを現在許可Hostのscheme/origin＋`/display-artifacts/`へ限定拡張する。Host validation済みの値だけでCSPを組み、未知／注入文字列を反映しない。static frame、本体script-src／connect-src／sandboxは不変更。script frameの画像／fetchにartifact originを許可しない。
 作者例はscript appに「成果物を開く」「成果物を閉じる」と名前付きiframeを表示する。選択済みpathを拡張process側でstatして正確なstampを送る。tokenは作者の現在表示にだけ使い、ログやHTML外のエラーへ出さない。遅い応答は固定instance／現display版を再検査して捨て、破棄frameを再作成しない。閉鎖はiframeを外してからowner closeする。focusは自動で内側へ移さず、Tabで内側へ入る／Shift+Tabで外側操作へ戻る標準経路を使う。内側opaque documentのEscapeを外側にbubbleする保証はせず、外側に戻ってから既存Escapeで退出する。悪意ある作者／成果物自身のfocus trapを同realm bridgeで防げるとは説明しない。
 
 ## エラー処理 / 異常系
@@ -65,3 +65,6 @@ UUID bindingを現在domainで照合し、旧JS stamp／初回readerは作らな
 - AC-I3: served例でTab／Enter／Space／Shift+Tab→外側Escape、実PTY bytes不変を観測。
 - AC-I4: actual DOM focusとlate応答／closeを入力に新しい利用者focusを維持、disposed frameへの復帰無し。
 - AC-I5: 実browserのkey／wheel／pasteと既存app／terminal／view購読を観測し既存所有の維持を確認。
+
+## T3一次検証で確定したブラウザの限界
+Chromium153.0.8010.12でquoted `webrtc 'block'` とconnect-src noneのopaque frameを実行しても、task専用loopback STUN listenerへ4 UDP要求が到達した。directive無しcontrolも4。外部HTTP／frame／workerのCSP制限と、WebRTCまで含む全ネットワーク遮断は別であり、後者を保証しない。固定参照docs/display.md「止まらなかった」「残る限界」も信頼したscript-htmlだけを許可する既存境界を明示する。Nodeのquirkを合格条件へ移さず、現ブラウザの実測を現在の制約として残す。AC6は通常のHTTP／WebSocket／frameとDOMの隔離を判定し、WebRTCは未遮断としてdocs／設定説明へ引き継ぐ。

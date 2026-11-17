@@ -29,3 +29,9 @@
 決定: 同じ条件のlet-chain、同一型alias、未使用import削除だけで修正し、抑制attributeを足さない。
 理由・代替案: 完了チェックに警告を残さず、既存試験の意味と実装境界を変えない。
 影響: apps/semantic/tests、apps/worker/tests、storageのcfg(test)型、extension_runtime import。製品動作差分無し、cross／finalの差分へ含める。追加探索1。
+
+## D6: actual CSPとブラウザの非保証範囲を分ける
+背景: T3で標準directiveの語義と現ChromiumのWebRTC実装を追加一次調査した（追加探索1、全体2）。
+決定: Headerと通常HTTP／WebSocket／frame／DOM隔離を実装し、WebRTC全経路遮断は保証しない。親D6／requirements補足R2へ根拠と限界を記録、信頼済みscript-htmlの既存許可を維持。
+理由・代替案: unsupported directiveを送るだけで遮断に成功したと主張せず、スクリプト機能を無断削除しない。
+影響: Chrome153でdirective有り／controlともloopback STUN4packet、rawを保持。現在server201の試験成功とは別の未遮断限界として親／03へ引き継ぐ。

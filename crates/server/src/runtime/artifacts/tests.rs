@@ -777,6 +777,37 @@ async fn real_native_http_bearer_get_head_namespace_and_changed_file() {
     let head = client.head(&url).send().await.unwrap();
     assert_eq!(head.status(), 200);
     assert_eq!(head.headers()["content-type"], "text/html; charset=utf-8");
+    assert_eq!(head.headers()["cache-control"], "no-store");
+    assert_eq!(head.headers()["referrer-policy"], "no-referrer");
+    assert_eq!(head.headers()["x-content-type-options"], "nosniff");
+    assert!(head.headers().get("x-frame-options").is_none());
+    let csp = head.headers()["content-security-policy"].to_str().unwrap();
+    for directive in [
+        "sandbox allow-scripts",
+        "default-src 'none'",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "worker-src 'none'",
+        "object-src 'none'",
+        "form-action 'none'",
+    ] {
+        assert!(
+            csp.split(';')
+                .map(str::trim)
+                .any(|value| value == directive)
+        );
+    }
+    assert!(
+        !csp.contains("allow-same-origin")
+            && !csp.contains("unsafe-eval")
+            && !csp.contains("frame-ancestors")
+    );
+    assert!(
+        head.headers()["permissions-policy"]
+            .to_str()
+            .unwrap()
+            .contains("clipboard-read=()")
+    );
     assert!(head.bytes().await.unwrap().is_empty());
     let get = client.get(&url).send().await.unwrap();
     assert_eq!(get.status(), 200);
@@ -787,6 +818,35 @@ async fn real_native_http_bearer_get_head_namespace_and_changed_file() {
     let post = client.post(&url).body("ignored").send().await.unwrap();
     assert_eq!(post.status(), 405);
     assert_eq!(post.headers()["allow"], "GET, HEAD");
+    assert!(
+        post.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("sandbox allow-scripts")
+    );
+    assert_eq!(post.headers()["referrer-policy"], "no-referrer");
+    let script = client
+        .get(format!("{}/display/script.html", server.url()))
+        .send()
+        .await
+        .unwrap();
+    let csp = script.headers()["content-security-policy"]
+        .to_str()
+        .unwrap();
+    let allowed = format!("frame-src {}/display-artifacts/", server.url());
+    assert_eq!(
+        csp.split(';')
+            .map(str::trim)
+            .find(|part| part.starts_with("frame-src ")),
+        Some(allowed.as_str())
+    );
+    let main = client.get(server.url()).send().await.unwrap();
+    assert!(
+        main.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
     for suffix in ["/extra", "?x=1"] {
         let response = client.get(format!("{url}{suffix}")).send().await.unwrap();
         assert!(matches!(response.status().as_u16(), 403 | 404));

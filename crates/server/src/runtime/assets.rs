@@ -1,13 +1,15 @@
 //! Embedded, fixed public paths. No request-controlled filesystem reads.
 use axum::{
     body::Body,
-    http::{StatusCode, Uri, header},
+    extract::State,
+    http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use std::sync::Arc;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self'";
 const STATIC_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms";
 const SCRIPT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts";
-const FRAME_PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()";
+pub(super) const FRAME_PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()";
 fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
         "/" => (
@@ -45,20 +47,54 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
         _ => return None,
     })
 }
-pub(super) async fn serve(uri: Uri) -> Response {
+fn script_origin(access: &super::tls::Access, headers: &HeaderMap) -> Option<String> {
+    let mut values = headers.get_all(header::HOST).iter();
+    let host = values.next()?.to_str().ok()?;
+    if values.next().is_some() || !access.authorities.iter().any(|allowed| allowed == host) {
+        return None;
+    }
+    Some(format!("{}://{host}", access.scheme()))
+}
+pub(super) async fn serve(
+    State(shared): State<Arc<super::Shared>>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    let origin = if uri.path() == "/display/script.html" && shared.artifacts.is_some() {
+        match script_origin(&shared.access, &headers) {
+            Some(origin) => Some(origin),
+            None => return super::http::failure(StatusCode::FORBIDDEN),
+        }
+    } else {
+        None
+    };
+    serve_fixed(uri, origin.as_deref())
+}
+fn serve_fixed(uri: Uri, origin: Option<&str>) -> Response {
     let Some((content_type, bytes)) = lookup(uri.path()) else {
         return super::http::failure(StatusCode::NOT_FOUND);
     };
     let mut response = Body::from(bytes).into_response();
     let headers = response.headers_mut();
     let frame_csp = match uri.path() {
-        "/display/static.html" => Some(STATIC_CSP),
-        "/display/script.html" => Some(SCRIPT_CSP),
+        "/display/static.html" => Some(STATIC_CSP.to_owned()),
+        "/display/script.html" => Some(origin.map_or_else(
+            || SCRIPT_CSP.to_owned(),
+            |origin| {
+                SCRIPT_CSP.replace(
+                    "frame-src 'none'",
+                    &format!("frame-src {origin}/display-artifacts/"),
+                )
+            },
+        )),
         _ => None,
     };
     for (name, value) in [
         (header::CONTENT_TYPE, content_type),
-        (header::CONTENT_SECURITY_POLICY, frame_csp.unwrap_or(CSP)),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            frame_csp.as_deref().unwrap_or(CSP),
+        ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
         (header::CACHE_CONTROL, "no-store"),
@@ -116,7 +152,7 @@ mod tests {
             ("/display/static.html", STATIC_CSP),
             ("/display/script.html", SCRIPT_CSP),
         ] {
-            let response = serve(path.parse().unwrap()).await;
+            let response = serve_fixed(path.parse().unwrap(), None);
             let headers = response.headers();
             assert_eq!(headers[header::CONTENT_SECURITY_POLICY], csp);
             assert_eq!(headers[header::CACHE_CONTROL], "no-store");
@@ -180,5 +216,60 @@ mod tests {
                 .unwrap()
                 .contains("/assets/display-static.js")
         );
+    }
+    #[test]
+    fn only_script_frame_gets_the_exact_validated_origin_artifact_path() {
+        let origin = "https://display.example:8443";
+        let response = serve_fixed("/display/script.html".parse().unwrap(), Some(origin));
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let expected = format!("frame-src {origin}/display-artifacts/");
+        assert_eq!(
+            csp.split(';')
+                .map(str::trim)
+                .find(|part| part.starts_with("frame-src ")),
+            Some(expected.as_str())
+        );
+        assert!(
+            !csp.contains("frame-src 'self'")
+                && !csp.contains("unsafe-eval")
+                && !csp.contains("allow-same-origin")
+        );
+        for (path, expected) in [("/", CSP), ("/display/static.html", STATIC_CSP)] {
+            let response = serve_fixed(path.parse().unwrap(), Some(origin));
+            assert_eq!(
+                response.headers()[header::CONTENT_SECURITY_POLICY],
+                expected
+            );
+        }
+    }
+    #[test]
+    fn origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme() {
+        let mut access = super::super::tls::Access::new("127.0.0.1:12345".parse().unwrap(), None);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "127.0.0.1:12345".parse().unwrap());
+        assert_eq!(
+            script_origin(&access, &headers).as_deref(),
+            Some("http://127.0.0.1:12345")
+        );
+        headers.insert(header::HOST, "evil.example".parse().unwrap());
+        assert!(script_origin(&access, &headers).is_none());
+        access.secure = true;
+        access.authorities = vec!["[::1]:443".into(), "display.example".into()];
+        headers.insert(header::HOST, "[::1]:443".parse().unwrap());
+        assert_eq!(
+            script_origin(&access, &headers).as_deref(),
+            Some("https://[::1]:443")
+        );
+        headers.insert(header::HOST, "display.example".parse().unwrap());
+        assert_eq!(
+            script_origin(&access, &headers).as_deref(),
+            Some("https://display.example")
+        );
+        headers.append(header::HOST, "display.example".parse().unwrap());
+        assert!(script_origin(&access, &headers).is_none());
+        headers.clear();
+        assert!(script_origin(&access, &headers).is_none());
     }
 }

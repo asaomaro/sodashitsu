@@ -1,0 +1,24 @@
+
+running 1 test
+test runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path ... FAILED
+
+failures:
+
+---- runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path stdout ----
+
+thread 'runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path' (1026721) panicked at crates/server/src/runtime/assets.rs:228:9:
+assertion `left == right` failed
+  left: Some("frame-src https://display.example:8443/")
+ right: Some("frame-src https://display.example:8443/display-artifacts/")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.96s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

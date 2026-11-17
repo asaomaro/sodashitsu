@@ -76,6 +76,7 @@ fn authenticated(headers: &HeaderMap, shared: &Shared) -> bool {
             .verify_session(session(headers, shared).as_ref())
 }
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
+    let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
         failure(StatusCode::SERVICE_UNAVAILABLE)
     } else if !valid_origin(&request, &shared) {
@@ -139,6 +140,9 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, "1".parse().unwrap());
+    }
+    if artifact {
+        artifacts::secure_headers(&mut response);
     }
     response
 }

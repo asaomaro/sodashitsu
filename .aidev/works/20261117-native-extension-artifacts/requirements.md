@@ -19,14 +19,14 @@ PJ charterは無い。出自は全機能native移行指示と20261115-native-sod
 - 有限の開いたファイル／配信／保留IO、隔離ヘッダー／CSP／現在HostとOrigin、作者本文やpath/tokenを漏らさない診断、実SDK／servedブラウザ／HTTPの結合。
 ### 対象外
 - 任意directory公開、任意URLのproxy、一般ファイルブラウザー、upload／編集、任意MIME、音声／動画のrange配信。これらの別業務providerは上位workへ残す。
-- task／desktop routingと上位T8〜T13。旧Nodeの保存／初回引継ぎ／旧stampの互換reader。OS sandbox保証、未測定の性能改善保証。
+- task／desktop routingと上位T8〜T13。旧Nodeの保存／初回引継ぎ／旧stampの互換reader。OS sandbox保証、WebRTC等も含む全ネットワーク経路の遮断保証、未測定の性能改善保証。
 
 ## 機能要件
 - 成果物を開く際に実run、現在のscript表示許可と設定、対象paneと現在のapp／view binding、明示projectを検査する。署名の無い文字列ownerやpathだけを権限としない。
 - 選択したproject内の一つの通常ファイルを扱い、外部path・symlinkによる逸脱・特殊ファイル・不正／古い選択を拒否する。検査したfile identityと配信対象を一致させる。
 - 参照は推測困難・有限寿命とし、所持者が読むbearerである限界を明記する。別ownerによるcloseを許さず、終了／無効／再登録／対象消失／project変更／許可変更／期限／shutdownで失効する。
 - HEADは内容を送らず、GETは全量保持せず選択済みファイルを配信する。変更検出を成功として隠さず、新しく開き直す必要を知らせる。遅い読者／取消／失効後のIOにも有限な所有を持つ。
-- HTMLは本体や他の資格情報へ触れないopaqueな隔離内で表示し、外部通信／任意本体frameを許可しない。artifact対応のために本体や通常表示のCSPを全解放しない。
+- HTMLは本体や他の資格情報へ触れないopaqueな隔離内で表示し、通常のHTTP・WebSocket通信／任意本体frameをCSPで制限する。WebRTC等の全経路遮断までは保証しない。artifact対応のために本体や通常表示のCSPを全解放しない。
 - Rust／Nodeの作者に同じ現在契約を提供し、不要な旧互換fieldを持たない。IO受付後のcaller取消でhandleや処理の所有が宙に浮かない。
 
 ## 非機能要件 / 制約
@@ -38,7 +38,7 @@ full/autonomous aidev。root実装／一次照合、重要taskcheck／cross／fr
 - [ ] AC3: close／停止／無効／登録更新／binding消失／project変更／許可変更／期限／shutdown後の参照が失効し、queued／active／caller取消の資源にも回収根拠がある。
 - [ ] AC4: GET／HEAD／不正method／不正pathと大きな成果物を実HTTPに通し、本文・長さ・型・隔離headerが正しい。大きさに比例した全量保持をせず、slow／cancel readerを有界に扱う。
 - [ ] AC5: 現在の数／byte／同時実行／頻度／期限の上限と過負荷、変更／IO失敗を検証し、非破壊拒否／結果区別／回収を確認。path／token／作者本文／資格情報を診断へ漏らさない。
-- [ ] AC6: 実servedブラウザで現在script appから成果物を表示でき、本体／別成果物／外部通信／本体APIへの隔離を確認する。既存terminal／display／app入力所有を維持する。
+- [ ] AC6: 実servedブラウザで現在script appから成果物を表示でき、本体DOM／別成果物のfetch・子frame／通常のHTTP・WebSocket通信／本体APIへの隔離を確認する。既存terminal／display／app入力所有を維持する。
 - [ ] AC7: 実Rust／Node SDK・現在Authority／native HTTP／served Vueの結合、重要負対照／exact復元、committed外部smoke、独立点検／最終reviewが通る。残機能／他OS／正式性能を進捗へ引き継ぐ。
 
 ## 相互作用の受け入れ基準

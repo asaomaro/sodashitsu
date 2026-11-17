@@ -17,7 +17,7 @@ actual Controller採用RunContext／Authority、Source現在document、同じglo
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7
   検証: bearer strict64hex／single path／query／Origin／GET-HEAD-405／no session代用、async stat後header前再検査、64KiB pread前後current／generation／metadata、4stream／15秒寿命／5秒待ち／20秒接続制限、bodydrop／active取消／FD回収／server lease。taskcheck対象。
-- [ ] T3: artifact隔離headerとorigin-path限定CSPを接続する
+- [x] T3: artifact隔離headerとorigin-path限定CSPを接続する
   対象: 親research A5／F8〜F10、runtime/assets.rs／http/artifacts.rsとheader／TLS Host fixture
   依存: T2
   AC: AC4, AC5, AC6, AC7

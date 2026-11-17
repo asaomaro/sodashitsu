@@ -1,0 +1,22 @@
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (1028536) panicked at crates/server/src/runtime/artifacts/tests.rs:805:5:
+assertion failed: head.headers()["permissions-policy"].to_str().unwrap().contains("clipboard-read=()")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 2.04s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.16s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

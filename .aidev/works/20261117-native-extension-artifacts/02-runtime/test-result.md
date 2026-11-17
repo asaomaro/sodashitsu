@@ -435,3 +435,174 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 198 filtered out
      Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3隔離header／限定CSP
+assets5（既存3＋追加2）と実native HTTP1 PASS。Hostの単一許可値／HTTP-HTTPS-IPv6整形、script frameのorigin＋artifact path限定、main／static維持、artifact成功／失敗のopaque sandbox／CSP／Permissions-Policy／noStore-noRef-nosniffを確認。6一保護負対照でactual rebuild／指定FAILED／finally exact bytes復元（t3-negative-restore.json）。T1〜T3の有効負対照18。Core9は別子の証拠で加算しない。
+復元後、`cargo test -p sodashitsu-server --lib`は201 unique passed／0 failed／0 ignored／0 filtered、18.82秒。scopedと同caseの再実行を201へ加算しない。clippy全targets -D warningsとworkspace fmt checkもPASS。
+
+### T3負対照 opaque
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (1024735) panicked at crates/server/src/runtime/artifacts/tests.rs:794:9:
+assertion failed: csp.split(';').map(str::trim).any(|value| value == directive)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 2.06s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.64s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3負対照 sandbox
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (1026048) panicked at crates/server/src/runtime/artifacts/tests.rs:794:9:
+assertion failed: csp.split(';').map(str::trim).any(|value| value == directive)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 2.05s
+
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.63s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3負対照 path
+```text
+
+running 1 test
+test runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path ... FAILED
+
+failures:
+
+---- runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path stdout ----
+
+thread 'runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path' (1026721) panicked at crates/server/src/runtime/assets.rs:228:9:
+assertion `left == right` failed
+  left: Some("frame-src https://display.example:8443/")
+ right: Some("frame-src https://display.example:8443/display-artifacts/")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::assets::tests::only_script_frame_gets_the_exact_validated_origin_artifact_path
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.96s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3負対照 host
+```text
+
+running 1 test
+test runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme ... FAILED
+
+failures:
+
+---- runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme stdout ----
+
+thread 'runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme' (1027534) panicked at crates/server/src/runtime/assets.rs:257:9:
+assertion failed: script_origin(&access, &headers).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::assets::tests::origin_interpolation_uses_only_a_single_allowed_host_and_current_scheme
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.83s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3負対照 errors
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (1028054) panicked at crates/server/src/runtime/artifacts/tests.rs:822:23:
+no entry found for key "content-security-policy"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 2.05s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.77s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3負対照 permissions
+```text
+
+running 1 test
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file stdout ----
+
+thread 'runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file' (1028536) panicked at crates/server/src/runtime/artifacts/tests.rs:805:5:
+assertion failed: head.headers()["permissions-policy"].to_str().unwrap().contains("clipboard-read=()")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 2.04s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.16s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## ブラウザの実測した非保証範囲
+WebRTCはCSP directive付き／controlともloopback UDP到達。全ネットワーク遮断を201 PASSで保証しない。通常HTTP／WebSocket／frame／DOMの隔離と信頼したscript-htmlの既存境界に限定し、親D6／requirements明確化／docs/displayへ引継ぎ。
+```text
+{"browser":"153.0.8010.12","results":[{"policy":"webrtc-block","loopbackSTUNPackets":4,"constructorDenied":false},{"policy":"control","loopbackSTUNPackets":4,"constructorDenied":false}]}
+```

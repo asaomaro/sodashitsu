@@ -118,3 +118,5 @@ text/markdown/htmlは固定の隔離ページで描画します。HTMLは無害�
 ## 開発時の確認
 
 `./scripts/smoke --display` は現在core/サービスと、両SDK例の独立stdio契約を確認します。独立契約の相手は明示fakeで、認可や作者実行の証拠にはしません。`./scripts/smoke --web` は実SDKプログラム・実サーバの現在connection grant/本文/準備・配信Vue・実作者JSを通す試験も含みます。両方とも隔離state/HOME/portと試験専用子プロセスを使用します。既存の稼働サーバ・設定・資格情報へ接続しません。
+
+スクリプト表示には信頼した内容だけを使ってください。Chromium153.0.8010.12の隔離した検証では、CSPの `connect-src` や `webrtc 'block'` を指定してもWebRTCのSTUN UDP要求が待ち受けへ到達しました。HTTP／WebSocketなど通常の通信制限を、全ネットワーク経路の遮断やOS sandboxの保証として扱わないでください。現在のrawは `.aidev/works/20261117-native-extension-artifacts/02-runtime/webrtc-research.log`。

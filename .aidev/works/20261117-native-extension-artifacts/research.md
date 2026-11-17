@@ -40,3 +40,5 @@ FD固定と限定CSPによる大きな単一ファイル表示は現依存で実
 現在のexact整数stamp／相対path／instance指定、事前予約と最終current再検査、取消済みopenのFD破棄、read単位の有界streamと全IOjoin、expiry／source／script設定失効、Host限定CSPとopaque子のfocus限界を数値付きで定める。成果物配信だけでtask／desktopや他OS／正式性能を受入済みにしない。
 
 追加一次照合: `runtime/transport.rs:113`はHTTP接続のhandler／body／無応答reader込み20秒で切断する。artifactの15秒stream／5秒進行待ち上限より先に接続上限に達する場合がある。既存transport全体を成果物のために延長しない。
+
+追加一次検証F12: T3で[現在CSP3 WebRTC directive](https://www.w3.org/TR/CSP3/#directive-webrtc)と[WebRTC仕様](https://www.w3.org/TR/webrtc/)を照合。構文はquoted `webrtc 'block'`。private HTTP／Chromium153.0.8010.12／task専用loopback UDPで実検証したところ、directive付きと無しcontrolの双方で4 STUN packetを観測（02-runtime/webrtc-research.log）。現在のブラウザでは外部通信の全経路遮断を保証できない。固定参照`docs/display.md:339,358,364`も実測のWebRTC残留と信頼した内容だけのscript-htmlを明記する。互換挙動を再現する判断ではなく、現在実測した制約を新APIの隔離保証と混同しないための照合。

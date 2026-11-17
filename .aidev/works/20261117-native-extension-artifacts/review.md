@@ -15,3 +15,6 @@ artifact_architecture_doccheck: CHECK: ok / FINDINGS: 0。architecture単独の�
 
 ## 親tasks R1
 artifact_parent_tasks_doccheck: CHECK: ok / FINDINGS: 0。3子の凍結境界／直列依存／親結合／ACの内部整合を点検。coverage struct0／cover0。
+
+## requirements補足 R2
+- [should] AC6／対象外を通常HTTP・WebSocketとWebRTC等の保証対象外へ具体化した一方、機能要件に無限定の「外部通信を許可しない」が残った。artifact_requirements_doccheckのreport後に同じ範囲へ統一した。R2上限までの内部点検済みであり追加ラウンドを作らず、親最終reviewでこの文言差分も確認する。[conv:-]

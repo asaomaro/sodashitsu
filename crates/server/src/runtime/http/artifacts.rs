@@ -1,6 +1,24 @@
 use super::*;
 use axum::http::{Method, Uri};
 use sodashitsu_artifacts::Token;
+const ARTIFACT_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; worker-src 'none'; webrtc 'block'";
+pub(super) fn secure_headers(response: &mut Response) {
+    for (name, value) in [
+        (header::CONTENT_SECURITY_POLICY, ARTIFACT_CSP),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ] {
+        response.headers_mut().insert(name, value.parse().unwrap());
+    }
+    response.headers_mut().insert(
+        "permissions-policy",
+        super::super::assets::FRAME_PERMISSIONS.parse().unwrap(),
+    );
+    // Opaque ancestors cannot match frame-ancestors 'self'. Bearer holders may
+    // embed this sandboxed document; neither cookies nor a parent DOM are grants.
+    response.headers_mut().remove(header::X_FRAME_OPTIONS);
+}
 pub(super) fn namespace(path: &str) -> bool {
     path == "/display-artifacts" || path.starts_with("/display-artifacts/")
 }
