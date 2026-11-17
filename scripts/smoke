@@ -13,6 +13,15 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --files)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-workspace-files
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::files
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::http::files
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --test workspace_files
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    exec python3 scripts/smoke_files.py "$soda_target/release/soda"
+    ;;
+
   --tasks)
     soda_node=${SODA_TEST_NODE:-$(command -v node)}
     case "$soda_node" in /*) ;; *) echo 'tasks: Node must be an absolute path' >&2; exit 1 ;; esac

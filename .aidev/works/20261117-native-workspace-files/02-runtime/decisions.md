@@ -28,3 +28,15 @@ private files moduleは実HTTP/startupに配線するT4までdead_code lint expe
 - 決定: handler/preflightはfinite Failure型をresponse extensionに載せ、middlewareでそのenumから固定errorを再生成する。arbitrary response bodyを信用して通さない。filesの6routeだけDefaultBodyLimitをLARGE_BYTESへ設定し、既存admitの認証前段とsmall/save別body上限を維持する。
 - 理由 / 代替案: generic error保護を外したり全routeの本文上限を広げず、typed producerの固定codeと実際のbody限界を直接接続する。共通の401/403/413 envelopeは既存authentication_required/origin_or_host_rejected/input_limitを維持する。
 - 影響: new Shared.workspace_filesは非optional、起動時にactual Source/Auth/StateFiles/RealClockへ接続し、transport drainがjoinする。ManagerGuardをClients作成直後に置き、追加fallible startupの途中もstop intentを所有する。T4で暫定dead_code expectationを除去。served Vue/CLIの入口は後続03/上位へ残す。
+
+## D6: T5の実装差分は恒久検証と文書に集約する
+- 背景: D1のとおり起動終了のproduct配線をT4へ含め、独立点検・actual shutdown testまで完了した。
+- 決定: T5は恒久--files入口/実binary smoke/設定/利用文書・関連回帰を実装し、product規則を重複変更しない。doc/test-onlyなのでAGENTSに従ってtaskcheckを追加せず全task後crossへ集約する。
+- 理由 / 代替案: 架空のproduct差分を作ったり同じ点検をT4/T5で二重計上せず、実検証と全体点検へ責務を置く。
+- 影響: T5 taskの起動終了product予定はT4受理済みの証拠を参照する。scripts/smokeは単一fileであり、事前に推測したscripts/smoke/tasks.pyは存在しなかったため実入口を読み直した。追加探索1で02-runtime累計unplanned_lookups=4。元repo/実stateは不変更。
+
+## D7: 現行constructorで作れなくなった過剰paneの試験入力をwireで作る
+- 背景: 関連回帰panes.rsが65paneのSessionDocument::new時点でLimitExceededとなり、Server::startの非上書き検査へ到達しなかった。domain validateと同testは本familyのproduct差分に含まれず、以前のdomain上限強化にfixtureが追従していなかった。
+- 決定: 有効な64paneのnative documentを作った後、JSONに新しいUUIDを持つ1workspaceを追加して不正wire入力を構成する。64paneの有効ケース/65pane拒否/現行ファイル非上書き・auth未作成の本来の検証を維持する。
+- 理由 / 代替案: productの上限を緩めたりtyped constructorの失敗を成功扱いせず、拒否すべき入力だけをfixtureとして作る。旧形式/互換処理ではない。
+- 影響: T5 test-only差分へpanes.rsを追加しcrossへ点検する。追加探索1で02-runtime累計unplanned_lookups=5。失敗raw server-integration.logを保持、constructor失敗は機能negativeへ加算しない。恒久process smokeの初回App effectはreplacedと誤ったため現行app journalのappliedへ修正（process-initial.log保持）。

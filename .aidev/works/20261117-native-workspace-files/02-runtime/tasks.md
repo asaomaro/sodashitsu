@@ -31,8 +31,10 @@ actual AuthService/Clients/current Source/StateFilesをprivate HOME/state/PJ/por
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: 無認証の巨大bodyは前段で拒否、actual token/session cookie/revoke、exact6 shapes/map/string/mandatory nullable/knownID、16KiB/3MiB+16KiB・decoded512KiB、固定error/status/redaction、scope/read/list/search/save/statusを実FSへ結線しTTL/lost observer/restartで再送無し。public protocolなのでtaskcheck対象。
-- [ ] T5: runtime起動終了と恒久files smoke/関連回帰・文書を整える
+- [x] T5: runtime起動終了と恒久files smoke/関連回帰・文書を整える
   対象: research A5/A6、architecture startup/shutdown/test、runtime/mod.rs/transport.rs/Shared、scripts/smoke/.aidev/config.yml、docs workspace files/API/進捗（新または追記）、private actual server process fixture
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: real binaryで起動/認証→actual FSと保存→status→通常restart旧ticket無作用/stop、既存app/artifact/task/PTY/private state不変、committed外部target files/server恒久smoke、未結合served UIと上位残の明記。起動終了productに触れるのでtaskcheck対象、docs/test部分はcrossにも集約する。
+
+T5実績注: D1/D6のとおり起動終了productはT4で点検済み。T5差分は恒久smoke/config/利用文書と既存panes fixture修正だけなので、AGENTSに従って単独taskcheckを追加せずcrossで点検する。外部committed smokeはtest工程で実施し、受理はその結果後。

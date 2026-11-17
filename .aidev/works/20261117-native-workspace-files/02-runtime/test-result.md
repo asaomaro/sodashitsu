@@ -9,7 +9,7 @@ PJ変更/解除/往復・削除/同ID document復活でepoch非再利用、同PJ
 
 初回fixtureのpane.labelをStringと誤りcompile E0277になったrawはsource-compile-initial.log/caller-compile-initial.log。Option<String>へ合わせて修正し、compile失敗を機能合格やnegativeへ混ぜない。
 
-## 未検証の穴
+## T1時点の未検証の穴
 T2 actual scope/readonly owner、T3 known ticket一回保存/actual effect/cleanup/lease・shutdown、T4実認証HTTP/body、T5実binary全結線/外部恒久smokeは未実装。served Vue/keyboard/focus/PTY非漏洩は03/親、他OS/正式性能/残Git・remote/operator/desktopと上位全機能は未完了。
 
 ## T2: actual readonly scope / bounded IO ownership
@@ -44,3 +44,12 @@ strict map/unknown field/duplicate key/string enum/path/UTF8 text limits、401/4
 5論理保護（auth before body/fixed error regeneration/large extractor/small request policy/transport actual join）を各一箇所変異してactual Cargo rebuild/named FAILED/nonzero、finally exact bytes/SHAをt4/negative.json/各rawへ保存。unauth negativeは全16KiB超bodyの401対413直接assert、shutdown negativeも実際に早くcompleteしたことをassertし、process timeoutを失敗扱いにしない。復元後再buildはrestored-http.log/restored-shutdown.log、clippy/fmtはrestored-clippy.log/restored-fmt.log。
 
 初回HTTPS fixtureの自己署名CA証明書をserver end-entityへ使いCaUsedAsEndEntityで失敗したrawはhttp-tls.log（6pass/1fail）。TLS検証を弱めず、専用CA+CA:FALSE/serverAuth/SAN証明書へ修正し7pass（tls-fixed.log）。初回5case http-initial.logは5passだが別uniqueには加算しない。実binaryの恒久files smoke/外部committed targetと広い関連回帰はT5、served Vueは03/親で未結合。
+
+## T5: 実binary / 関連回帰 / 恒久入口
+実binaryの新規private HOME/PATH/cwd/state/PJ/portだけで、実WS connectionを作りApps current revisionによるPJ設定→list/search/read/save/status→別text再送非作用/競合→PJ喪失/ABA→通常native restartでold ticket非再作成と通常PJ保持→joined SIGTERMまで成功（process-fixed.log/process-private-cwd.log、同一scenarioの再実行は加算しない）。実model/実credentials/稼働serverを使っていない。Node source/旧設定のimport/コンバート処理は本体にもscriptにも無し。
+
+server lib全292pass（server-lib.log）、関連integration6fileの37pass（server-integration-fixed.log: panes6/runtime7/terminal_stream9/tls4/topology4/files7）。同じT1〜T4/scoped caseは二重加算せず、Rust329 unique＋process1 scenario。全consumer workspace all-targets compile、server all-targets clippy -D warnings、global fmtとsmoke shell/Python syntax pass。全workspaceの無関係suiteを同じ理由で重ねて実行していない。新しい恒久--filesはCore/public DTO/actual provider/HTTP/TLS/Server IO停止と実binaryを結ぶ。設定は26入口。
+
+関連回帰の初回server-integration.logはpanesの過剰入力fixtureが現行constructorのMAX_PANESで先に拒否され5pass/1fail、その時点でCargoが後続testbinaryへ進まなかった。D7のtest-only修正で不正wireを作り直した後、全37caseが成功。productの上限/互換処理を変更していない。最初のbinary smokeはApps effectをreplacedと誤認して失敗しprocess-initial.logを保存、現行appliedに合わせて修正。失敗/compile/filtered/rerunをuniqueやnegativeへ混ぜない。
+
+外部committed独立targetの正式smokeと子全体fresh finalは後続test/reviewで実施する。Vue/keyboard/focus/PTY非漏洩の親全結合は03/親、他OS/正式性能/残機能は未完了。

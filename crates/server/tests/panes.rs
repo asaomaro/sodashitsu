@@ -599,7 +599,21 @@ async fn configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting
                 .workspaces
                 .push(Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap());
         }
-        let bytes = SessionDocument::new(snapshot).unwrap().to_json().unwrap();
+        let bytes = if count == 65 {
+            // The typed constructor already enforces MAX_PANES. Build invalid
+            // wire input from a valid native document to exercise server rejection.
+            let extra = snapshot.workspaces.pop().unwrap();
+            let mut wire: Value =
+                serde_json::from_slice(&SessionDocument::new(snapshot).unwrap().to_json().unwrap())
+                    .unwrap();
+            wire["snapshot"]["workspaces"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::to_value(extra).unwrap());
+            serde_json::to_vec(&wire).unwrap()
+        } else {
+            SessionDocument::new(snapshot).unwrap().to_json().unwrap()
+        };
         let path = state.join("session.json");
         std::fs::write(&path, &bytes).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();

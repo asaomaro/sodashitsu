@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_files.py", line 54, in <module>
+    project_change(str(project))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_files.py", line 53, in project_change
+    assert result['status']=='succeeded' and result['effect']=='replaced','actual project setting failed'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: actual project setting failed

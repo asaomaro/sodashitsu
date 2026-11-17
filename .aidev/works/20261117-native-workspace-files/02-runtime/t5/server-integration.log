@@ -1,0 +1,27 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.38s
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/d17faf9148ee7f05/out/panes-d17faf9148ee7f05)
+
+running 6 tests
+test configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting ... FAILED
+test immediate_child_eof_flushes_pending_synchronized_output_into_final_screen ... ok
+test native_domain_restart_preserves_uuid_and_explicit_start_without_importing_processes ... ok
+test operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current_domain ... ok
+test oversized_text_observation_is_bounded_without_faulting_the_pane_or_runtime ... ok
+test real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state ... ok
+
+failures:
+
+---- configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting stdout ----
+
+thread 'configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting' (2761365) panicked at crates/server/tests/panes.rs:602:52:
+called `Result::unwrap()` on an `Err` value: LimitExceeded
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test panes`

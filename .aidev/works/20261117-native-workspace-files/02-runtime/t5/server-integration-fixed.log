@@ -1,0 +1,75 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.34s
+     Running tests/panes.rs (target/debug/build/sodashitsu-server/d17faf9148ee7f05/out/panes-d17faf9148ee7f05)
+
+running 6 tests
+test configured_slot_capacity_and_overcapacity_preflight_are_non_overwriting ... ok
+test immediate_child_eof_flushes_pending_synchronized_output_into_final_screen ... ok
+test native_domain_restart_preserves_uuid_and_explicit_start_without_importing_processes ... ok
+test operation_auth_schema_geometry_and_spawn_failures_do_not_mutate_current_domain ... ok
+test oversized_text_observation_is_bounded_without_faulting_the_pane_or_runtime ... ok
+test real_workspace_pty_queries_resize_input_exit_start_remove_and_dynamic_state ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-server/166566f14f781705/out/runtime-166566f14f781705)
+
+running 7 tests
+test invalid_current_files_permissions_and_symlinks_are_never_repaired ... ok
+test duplicate_owner_and_drop_keep_normal_process_ownership ... ok
+test host_origin_method_body_and_schema_are_rejected ... ok
+test pending_and_active_websockets_share_the_finite_client_limit ... ok
+test real_http_ws_logout_and_private_native_state ... ok
+test native_uuid_restart_and_offline_credential_rotation ... ok
+test embedded_web_assets_are_public_fixed_paths_with_browser_boundaries ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/terminal_stream.rs (target/debug/build/sodashitsu-server/e5dd59d5cc1dd5a8/out/terminal_stream-e5dd59d5cc1dd5a8)
+
+running 9 tests
+test client_close_handshake_is_completed_before_connection_capability_is_released ... ok
+test current_ws_controls_keep_their_small_limit_when_raw_input_has_a_larger_frame_budget ... ok
+test a_valid_session_cannot_use_another_sessions_live_connection_capability ... ok
+test current_ws_input_uses_the_live_connection_and_native_run_and_rejects_bad_payloads ... ok
+test continuous_native_snapshots_two_observers_partial_utf8_idle_sync_alt_resize_and_eof ... ok
+test native_restart_keeps_uuid_but_rejects_old_connection_and_run_without_adopting_a_child ... ok
+test reconnect_run_fences_missing_headers_and_revocation_do_not_restart_or_cross_runs ... ok
+test unacknowledged_display_is_bounded_and_closed_while_another_client_and_pty_continue ... ok
+test subscription_capacity_unsubscribe_and_future_ack_are_explicit_and_do_not_stop_children ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.18s
+
+     Running tests/tls.rs (target/debug/build/sodashitsu-server/524608bcd661e256/out/tls-524608bcd661e256)
+
+running 4 tests
+test invalid_material_and_public_names_do_not_create_or_repair_state ... ok
+test tls_host_origin_chain_hostname_and_plaintext_are_checked ... ok
+test https_wss_current_auth_revocation_and_normal_restart ... ok
+test stalled_handshakes_are_bounded_timeout_and_shutdown_releases_them ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.08s
+
+     Running tests/topology.rs (target/debug/build/sodashitsu-server/c1618593084226d8/out/topology-c1618593084226d8)
+
+running 4 tests
+test conditional_tab_close_rejects_changed_set_without_stopping_any_pane ... ok
+test full_configured_capacity_rejects_new_process_before_spawn ... ok
+test strict_authenticated_intents_fail_before_topology_or_process_changes ... ok
+test actual_topology_io_notifications_reap_and_current_restart ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+
+     Running tests/workspace_files.rs (target/debug/build/sodashitsu-server/259c606bcaa32c71/out/workspace_files-259c606bcaa32c71)
+
+running 7 tests
+test unauthorized_large_body_is_rejected_before_body_collection ... ok
+test actual_http_six_endpoints_read_search_save_status_and_no_replay ... ok
+test session_owner_logout_and_volatile_receipts_after_current_native_restart ... ok
+test strict_map_fields_duplicates_enums_paths_and_fixed_file_errors_survive_middleware ... ok
+test verified_tls_files_api_uses_actual_session_and_current_host_origin_policy ... ok
+test real_http_quota_and_changed_root_have_fixed_redacted_error_codes ... ok
+test wire_and_decoded_limits_allow_full_escaped_text_without_axum_default_truncation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+

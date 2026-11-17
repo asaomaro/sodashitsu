@@ -45,3 +45,9 @@ CHECK: ok
 FINDINGS: 0
 
 6endpoint/current auth/namespace上限/finite error再生成/mandatory Shared/startupとactual transport IO joinを独立点検。8新HTTP/HTTPS/stopとprovider36回帰、5有効負対照/復元、clippy/fmt通過。T4受理。
+
+### cross R1: workspace_runtime_cross
+CHECK: ok
+FINDINGS: 0
+
+actual caller/PJ epoch→有限queue/document→Core IO/commit→HTTP→mandatory Shared/transport終了のタスク横断を独立点検。T5恒久入口/利用文書と過剰pane wire fixtureも含め指摘無し。
