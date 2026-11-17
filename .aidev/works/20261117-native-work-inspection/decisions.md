@@ -1,5 +1,9 @@
 # 決定記録
 
+## D6: cross上限後の規約probe容量修正を最終reviewで確認する
+- cross R1は空/不存在規約の保持漏れ、R2はその修正でprobe容量不足をhard Limitにしてpartial契約から外した点をshouldとして報告。両方を修正前にCLIへ記録した。crossは上限2巡なのでreset/別名による追加crossは行わない。
+- source採用前に固定規約候補の最大保持量を予約し、採用済sourceのguardを落とさずpartialへ収める。処理後に未使用予約を返し、最終logical bytesは実際の保持課金へ戻す。actual guard負対照/全Core検証/外部committed smokeを行い、新しいfresh finalに全Coreとこの修正の確認を依頼する。
+
 ## D5: Core実装時の狭い補足
 - workspace-filesの既存readは512KiB固定だったため、同じdescriptor/stable/parent検査を保って上限だけ下げるread_boundedを追加。既存readは512KiBで呼ぶ。metadata用128KiBをstat段階から適用し、write文書登録はしない。無関係なFS frameworkや旧format readerは追加しない。
 - catalogueはrootだけでなくsource/skillの親chain identityと固定rule priorityの存在/版を保持する。nearest Git markerの存在/identityも固定し、途中で近い.gitが出現して祖先の参照範囲が変わればchangedとする。これらのpath/metadataもlogical byte予算へ課金し、global itemでもPJを最初と最後に再検査する。

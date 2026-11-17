@@ -665,3 +665,47 @@ async fn full_relative_path_order_controls_quota_admission() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn long_ancestor_roots_reserve_rule_guards_and_return_finite_partial() {
+    let mut partial = false;
+    for width in 238..=246 {
+        let t = Temp::new();
+        let mut boundary = t.pj();
+        for n in 0..14 {
+            boundary.push(format!("{n:02}{}", "a".repeat(width - 2)));
+        }
+        fs::create_dir_all(boundary.join(".git")).unwrap();
+        let mut pj = boundary;
+        for n in 0..16 {
+            pj.push(format!("step{n:02}{}", "b".repeat(14)));
+        }
+        fs::create_dir_all(&pj).unwrap();
+        let config = t.config();
+        let result = run(move |ctx| {
+            let p = sodashitsu_workspace_files::project(ctx, &pj)?;
+            inspect(ctx, p, Kind::Codex, &config, cutoff())
+        })
+        .await;
+        assert!(
+            result.is_ok(),
+            "long private PJ width {width} must yield bounded partial, not a quota error"
+        );
+        let c = result.unwrap();
+        assert!(c.logical_bytes() <= limits::CATALOGUE_BYTES);
+        // At least the physically retained root-path strings must be charged;
+        // returning unused rule reservations must never subtract root storage.
+        let root_path_bytes = c.project.root().as_os_str().as_encoded_bytes().len()
+            + c.roots
+                .iter()
+                .map(|p| p.project.root().as_os_str().as_encoded_bytes().len())
+                .sum::<usize>()
+            + c.boundary
+                .iter()
+                .map(|m| m.project.root().as_os_str().as_encoded_bytes().len())
+                .sum::<usize>();
+        assert!(c.logical_bytes() >= root_path_bytes);
+        partial |= *reply(&c).partial();
+    }
+    assert!(partial);
+}

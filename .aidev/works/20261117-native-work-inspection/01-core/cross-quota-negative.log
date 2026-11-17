@@ -1,0 +1,24 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+test catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial ... FAILED
+
+failures:
+
+---- catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial stdout ----
+
+thread 'catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial' (3489874) panicked at crates/work-inspection/src/catalogue/tests.rs:707:9:
+assertion failed: c.logical_bytes() >= root_path_bytes
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+
+EXACT_RESTORE c79dc5b9a68401bc9d0949769e866df7d276541ed02bfc2f31af5c3bae71d948

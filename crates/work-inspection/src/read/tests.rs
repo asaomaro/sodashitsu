@@ -311,3 +311,47 @@ async fn resource_changes_get_their_own_current_hash_without_changing_skill_iden
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn a_new_rule_after_an_empty_rule_snapshot_invalidates_skill_reads() {
+    for (kind, empty, global) in [
+        (Kind::Codex, false, false),
+        (Kind::Codex, true, false),
+        (Kind::Codex, false, true),
+        (Kind::Claude, false, false),
+        (Kind::Claude, false, true),
+    ] {
+        let t = Temp::new();
+        let skill_path = match kind {
+            Kind::Codex => "pj/.agents/skills/a/SKILL.md",
+            Kind::Claude => "pj/.claude/skills/a/SKILL.md",
+        };
+        t.skill(skill_path, "a");
+        if empty {
+            t.write("pj/AGENTS.override.md", "");
+            t.write("pj/AGENTS.md", "");
+        }
+        let destination = t.0.join(match (kind, global) {
+            (Kind::Codex, false) => "pj/AGENTS.override.md",
+            (Kind::Codex, true) => "home/.codex/AGENTS.md",
+            (Kind::Claude, false) => "pj/CLAUDE.md",
+            (Kind::Claude, true) => "home/.claude/CLAUDE.md",
+        });
+        let pj = t.pj();
+        let config = t.config();
+        run(move |ctx| {
+            let p = files::project(ctx, &pj)?;
+            let c = crate::inspect(ctx, p, kind, &config, cutoff())?;
+            let r = reply(&c);
+            assert!(r.rules().is_empty());
+            let q = request(*r.skills()[0].id(), None);
+            assert!(read(ctx, &c, &q).is_ok());
+            fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            fs::write(destination, "new rule").unwrap();
+            assert_eq!(read(ctx, &c, &q).unwrap_err(), Error::Changed);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+}

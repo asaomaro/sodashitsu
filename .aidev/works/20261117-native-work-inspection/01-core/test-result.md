@@ -17,3 +17,9 @@
 - `cargo test -p sodashitsu-work-inspection`:43 unit+1 compile-fail pass（t3-positive.log）、fmt pass（t3-fmt.log）。新10 testsはlisted ID/固定rule/body/resource/hash、境界/link/hardlink/UTF8/NUL/byte/empty、読取後のPJ/優先/skill変更とold ID、正当なresource更新をprivate FSで確認。
 - t3-negative.log:5 guard negativesはactual compile/named FAILED/exact bytes+SHA復元。最後のphysical currentness、listed SKILL actual hash、ruleのresource拒否、skill内relative containment、listed UUIDのみ。復元後43+1 pass、warning無し。T3 R1独立taskcheck0。
 - Core全体は43 unit+compile-fail1+related workspace-files lib16=60 unique。logical negativesはT1 9+T2 12+T3 5=26（T2のCodex/Claude二分岐を含むmutation variantsは計27）。cross/正式外部smoke/fresh finalをこれから確定する。
+
+## Cross修正: 空/不存在の規約snapshot
+- 実regressionはcross-rule-before.log（compiled/named FAILED）。新規約が現れた場合に既存skill readもchangedにする。catalogue保持と検査へ空/不存在probesを接続し、固定候補の存在は本文を読まないmetadata観測で確認する。
+- cross-positive.log:44 unit+1 compile-fail pass。追加1 test内の5入力はCodex不存在/空、user engine directory後出現、Claude project/user後出現。記録されたabsenceへの後出しfile/非空化を拒否し、初期読取は正常。
+- cross-rule-negative.log:保持guardだけを外してactual build/named failure、exact bytes/SHA復元。関連16は未変更のため重複実行しない。Core合計61 unique（44+1+16）、27 logical negatives /28 mutation variants。cross再点検/正式外部smoke/fresh finalはこれから確定。
+- Cross R2修正: cross-quota-before.logの実compiled failureを修正し、45 unit+1 compile-fail pass（cross-positive.log）、fmt pass。private long ancestor rootの9長さを1 testで入力し、sourceのrule guard予約→unused返却でfinite partialと最終課金のroot文字列下限を確認。予約guardのみのcompiled negative/exact復元はcross-quota-negative.log。Core現在62 unique=45+1+related16、28 logical negatives/29 mutation variants。cross 2巡の指摘は最終fresh reviewで解消確認する。

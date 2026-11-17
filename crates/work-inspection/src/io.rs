@@ -55,6 +55,42 @@ pub(crate) fn chain<'a>(
     }
     Ok(dirs)
 }
+/// Observe a fixed candidate without reading it; missing parents mean absence.
+/// The trusted anchor and every parent actually opened are still revalidated.
+pub(crate) fn entry(ctx: &Context, p: &ProjectSpec, path: &FilePath) -> Result<Option<Metadata>> {
+    let mut parts = path.as_str().split('/').collect::<Vec<_>>();
+    let name = parts.pop().ok_or(Error::Invalid)?;
+    let mut dirs = vec![root(ctx, p)?];
+    for part in parts {
+        match ParentDir::open_child(ctx, dirs.last().unwrap(), Path::new(part)).map_err(persistence)
+        {
+            Ok(d) => dirs.push(d),
+            Err(Error::NotFound) => {
+                for d in &dirs {
+                    d.verify_current(ctx).map_err(persistence)?;
+                }
+                root(ctx, p)?;
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let observed = match dirs
+        .last()
+        .unwrap()
+        .entry_metadata(ctx, Path::new(name))
+        .map_err(persistence)
+    {
+        Ok(m) => Some(m),
+        Err(Error::NotFound) => None,
+        Err(e) => return Err(e),
+    };
+    for d in &dirs {
+        d.verify_current(ctx).map_err(persistence)?;
+    }
+    root(ctx, p)?;
+    Ok(observed)
+}
 #[derive(Clone)]
 pub(crate) struct Directory {
     pub path: RelativePath,
@@ -92,6 +128,11 @@ pub(crate) struct Guard {
     pub version: Version,
 }
 impl Guard {
+    pub fn maximum_bytes(path: &FilePath) -> usize {
+        let parent = path.as_str().rsplit_once('/').map_or("", |(p, _)| p);
+        let identities = parent.split('/').filter(|p| !p.is_empty()).count() + 1;
+        path.as_str().len() + parent.len() + identities * 16 + 48 + 192
+    }
     pub fn capture(
         ctx: &Context,
         root: usize,

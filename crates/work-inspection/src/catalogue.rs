@@ -24,6 +24,23 @@ pub(crate) struct Probe {
     pub path: FilePath,
     pub guard: Option<Guard>,
 }
+impl Probe {
+    fn verify(&self, ctx: &Context, roots: &[Plan]) -> Result<()> {
+        if let Some(g) = &self.guard {
+            g.verify(ctx, &roots[g.root].project)
+        } else if io::entry(ctx, &roots[self.root].project, &self.path)
+            .map_err(io::changed)?
+            .is_some()
+        {
+            Err(Error::Changed)
+        } else {
+            Ok(())
+        }
+    }
+    fn bytes(&self) -> usize {
+        self.path.as_str().len() + self.guard.as_ref().map_or(0, Guard::bytes) + 32
+    }
+}
 /// Trusted IO result, not deserializable or usable as caller authority.
 /// ```compile_fail
 /// let _: sodashitsu_work_inspection::Catalogue = serde_json::from_str("{}").unwrap();
@@ -34,6 +51,7 @@ pub struct Catalogue {
     pub(crate) directories: Vec<(usize, Directory)>,
     pub(crate) items: Vec<Item>,
     boundary: Vec<sources::Marker>,
+    probes: Vec<Probe>,
     kind: Kind,
     skills: Vec<Skill>,
     rules: Vec<Rule>,
@@ -91,29 +109,11 @@ impl Catalogue {
             item.guard
                 .verify(ctx, &self.roots[item.guard.root].project)?;
             for probe in &item.probes {
-                if let Some(g) = &probe.guard {
-                    g.verify(ctx, &self.roots[g.root].project)?;
-                } else {
-                    let parent = probe.path.as_str().rsplit_once('/').map_or("", |(p, _)| p);
-                    let dirs = io::chain(
-                        ctx,
-                        &self.roots[probe.root].project,
-                        &RelativePath::parse(parent)?,
-                    )
-                    .map_err(io::changed)?;
-                    let name = probe
-                        .path
-                        .as_str()
-                        .rsplit('/')
-                        .next()
-                        .ok_or(Error::Internal)?;
-                    match dirs.last().unwrap().entry_metadata(ctx, Path::new(name)) {
-                        Err(e) if io::persistence(e) == Error::NotFound => {}
-                        Err(e) => return Err(io::changed(io::persistence(e))),
-                        Ok(_) => return Err(Error::Changed),
-                    }
-                }
+                probe.verify(ctx, &self.roots)?;
             }
+        }
+        for probe in &self.probes {
+            probe.verify(ctx, &self.roots)?;
         }
         io::root(ctx, &self.project).map_err(io::changed)?;
         ctx.ensure_live().map_err(io::persistence)
@@ -155,6 +155,20 @@ struct Scan<'a> {
     enumerated: usize,
     name_bytes: usize,
     seen: BTreeSet<(u64, u64)>,
+}
+fn rule_budget(plan: &Plan) -> usize {
+    plan.rules
+        .iter()
+        .flatten()
+        .map(|path| Guard::maximum_bytes(path) + path.as_str().len() + 128)
+        .sum()
+}
+fn rule_charge(used: &mut usize, budget: usize, n: usize) -> Result<()> {
+    *used = used.checked_add(n).ok_or(Error::Internal)?;
+    if *used > budget {
+        return Err(Error::Internal);
+    }
+    Ok(())
 }
 impl Scan<'_> {
     fn done(&mut self) -> Result<bool> {
@@ -342,7 +356,8 @@ impl Scan<'_> {
         directory.verify(self.ctx, &p)?;
         Ok(())
     }
-    fn rules(&mut self, root: usize) -> Result<()> {
+    fn rules(&mut self, root: usize, reserved: usize) -> Result<()> {
+        let mut used = 0;
         let p = self.c.roots[root].project.clone();
         let groups = self.c.roots[root].rules.clone();
         for group in groups {
@@ -384,23 +399,15 @@ impl Scan<'_> {
                         let cost = guard.bytes()
                             + dto.path().as_str().len()
                             + 128
-                            + probes
-                                .iter()
-                                .map(|p: &Probe| {
-                                    p.path.as_str().len()
-                                        + p.guard.as_ref().map_or(0, Guard::bytes)
-                                        + 32
-                                })
-                                .sum::<usize>();
-                        if self.c.charge(cost) {
-                            self.c.rules.push(dto);
-                            self.c.items.push(Item {
-                                id: item_id,
-                                guard,
-                                skill: false,
-                                probes,
-                            });
-                        }
+                            + probes.iter().map(Probe::bytes).sum::<usize>();
+                        rule_charge(&mut used, reserved, cost)?;
+                        self.c.rules.push(dto);
+                        self.c.items.push(Item {
+                            id: item_id,
+                            guard,
+                            skill: false,
+                            probes: std::mem::take(&mut probes),
+                        });
                         break;
                     }
                     Ok((guard, _)) => probes.push(Probe {
@@ -419,7 +426,15 @@ impl Scan<'_> {
                     }
                 }
             }
+            if !probes.is_empty() {
+                let bytes = probes.iter().map(Probe::bytes).sum();
+                rule_charge(&mut used, reserved, bytes)?;
+                self.c.probes.extend(probes);
+            }
         }
+        // All adopted sources prepaid their worst rule snapshot before any IO.
+        // Unused capacity is returned before skills are admitted.
+        self.c.bytes -= reserved - used;
         Ok(())
     }
 }
@@ -440,6 +455,7 @@ pub fn inspect(
             directories: vec![],
             items: vec![],
             boundary: vec![],
+            probes: vec![],
             kind,
             skills: vec![],
             rules: vec![],
@@ -463,6 +479,7 @@ pub fn inspect(
     for (code, count) in plans.diagnostics {
         scan.c.diagnostic(code, count);
     }
+    let mut rule_budgets = vec![];
     for plan in plans.plans {
         if scan.c.roots.len() >= limits::SOURCES {
             scan.c.diagnostic(DiagnosticCode::Limit, 1);
@@ -478,10 +495,12 @@ pub fn inspect(
                 .map(|p| p.as_str().len() + 32)
                 .sum::<usize>()
             + 256;
-        if !scan.c.charge(cost) {
+        let reserved = rule_budget(&plan);
+        if !scan.c.charge(cost + reserved) {
             break;
         }
         scan.c.roots.push(plan);
+        rule_budgets.push(reserved);
     }
     let mut rule_order: Vec<_> = (0..scan.c.roots.len())
         .filter(|i| *scan.c.roots[*i].source.role() != Role::Project)
@@ -492,7 +511,7 @@ pub fn inspect(
             .filter(|i| *scan.c.roots[*i].source.role() == Role::Project),
     );
     for root in rule_order {
-        scan.rules(root)?;
+        scan.rules(root, rule_budgets[root])?;
     }
     for root in 0..scan.c.roots.len() {
         let path = scan.c.roots[root].skills.clone();
