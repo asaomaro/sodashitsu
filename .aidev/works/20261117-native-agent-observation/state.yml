@@ -1,0 +1,12 @@
+schema: 11
+slug: native-agent-observation
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261117-native-work-inspection]
+harnessRev: 197e65302d9d
+subtasks: [01-core, 02-runtime, 03-ui]
+activeSubtask: 01-core
