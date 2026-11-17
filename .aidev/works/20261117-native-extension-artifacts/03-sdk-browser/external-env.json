@@ -1,0 +1,21 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "e4956af26be820d02becfa5e2c530cf4af1e7cc8",
+  "config_original_sha256": "83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "new artifact entry, changed SDK imports and package fixtures, production HTTP/TLS and T4 current browser observations; unchanged prior acceptance retained",
+  "node_extension_version": "24.22.2",
+  "commands": [
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v24.22.2/installation/bin/node ./scripts/smoke --artifacts",
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --package-format",
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server",
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --sdk",
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v24.22.2/installation/bin/node ./scripts/smoke --node-sdk",
+    "cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_SERVER_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda pnpm --dir web exec playwright test browser.spec.ts registrations-browser.spec.ts -g \"real 9, 32 and 64 panes|a full 64KiB current document\""
+  ],
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5",
+  "external_clean_after": true
+}

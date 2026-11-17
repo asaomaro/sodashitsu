@@ -726,3 +726,241 @@ Running 1 test using 1 worker
     tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
 ```
 
+
+## formal test R2 の被覆（slice）
+主要母集団はRust SDK40、Node SDK53、既存browser118、実artifact SDK browser2、作者例stdio2の215 unique。consumer timingの1はbrowser118内、各再実行やNode別versionは加算しない。既存Webの初回116pass＋T4修正後の該当2passを合わせて118、理由なく全体を再実行しない。package111の既存unitとpack/install等の回帰は別の補助証拠で、主要母集団へ足さない。
+
+| 基準 | この子の確認／親への引継ぎ |
+| --- | --- |
+| AC1 | 両SDKのstrict値と実runのcurrent view/main/projectで開閉。偽run／無許可／scope／未binding拒否のactual runtime試験は02の証跡を親が合わせて受入 |
+| AC2 | FS安全性は01/02のslice。SDKは正確metadataを作るだけで権限を与えず、受入は親で統合 |
+| AC3 | 実closeとscript off後404。その他expiry/project ABA/stop/accepted IOは02の証跡を親が合わせる |
+| AC4 | 実5MiB超HTML・HEAD長さ/本文0・opaque表示。全byte一致／slow/cancelやmethod等は02と合わせる |
+| AC5 | strict値/secret診断/no retry/実表示失敗。有限quota／FD／IO所有は01/02と合わせる |
+| AC6 | actual served DOM/通常APIとartifact fetch/WS/子frame/worker/eval拒否、別実run bearerのfetch/子frame拒否・直接HEADと自身navigation可、実keyboard paste/key/wheelのPTY非漏洩 |
+| AC7 | SDK/current Authority/HTTP/Vue接続と10 valid単一保護負対照、各task local commit/cross R2ゼロ。committed独立target smokeとfresh finalは完了後追記 |
+| AC-I1 | named open/close、失敗の固定status、close後404 |
+| AC-I2 | current display id/version／frame nonce＋epoch、unknown SDK no retryとlate破棄の実DOM。IO取消所有は02を親が合わせる |
+| AC-I3 | Enter/Space/実Tab退出/Escape、opaque子内Escapeの限界を記載 |
+| AC-I4 | consumer実DOMでlate失敗/閉じた世代が新focusを奪わず、破棄後dataを拒否。iframeへfocus呼出し無し |
+| AC-I5 | actual keyboard clipboard paste/key/wheelと通常PTY再入力、既存118browser＋package回帰 |
+
+## 未検証の穴（親へ引継ぎ）
+子は全familyの受入ではない。親が01/02のFS/IO/実認可/HTTP証跡をactual両SDK/served Vueへ結び付け、全12AC、committed外部smokeと最終独立reviewで閉じる。他OS／実OS GUI／正式性能やT7残task/desktop、上位T8〜T13はこのscopeで受入しない。全通信遮断／WebRTC、OS sandbox、既知bearerの直接読出しや自身navigationの禁止は保証しない。
+
+## 起動確認（committed独立target）
+外部HEAD `e4956af26be820d02becfa5e2c530cf4af1e7cc8`、専用target、Node24.22.2のJS拡張とNode26.13.1のWeb runnerで6入口GO。現在の恒久24入口のうち、変更したartifact/SDK/NodeSDK/packageとproduction HTTP/TLS、T4対象2件を独立targetで再確認し、無関係な従来入口の既受入を理由なく反復しない。設定は一時的に外部worktreeの6入口へ絞り、finallyで元の24入口をexact bytes/SHA復元。元SHAと復元SHAとも `83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5`、外部tracked clean。provenanceはexternal-env.json。Node24で同caseを繰り返した数はuniqueへ加算しない。
+
+```text
+smoke: 20261117-native-extension-artifacts/03-sdk-browser
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-artifacts に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v24.22.2/installation/bin/node ./scripts/smoke --artifacts
+Rust artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+Node artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+
+Running 2 tests using 1 worker
+
+(node:1193563) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+[2/2] tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  2 passed (43.9s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --package-format
+
+running 22 tests
+......................
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.05s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+native: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+javascript: actual SDK files, independent hashes, disabled install/update, explicit enable/disable/remove with retained data in both scopes passed
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --sdk
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 14 tests
+..............
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+sdk: current NDJSON, explicit close with open stdin, actual process exit and permanent stdio claim passed
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.20s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v24.22.2/installation/bin/node ./scripts/smoke --node-sdk
+✔ app call preserves typed immutable target and exact u64 without changing caller data (4.929677ms)
+✔ app call rejects missing unknown alias duplicate and noncanonical identity (9.316159ms)
+✔ app call enforces byte depth node key and object bounds (66.487664ms)
+✔ public accessor never executes getters or proxy traps and validates current values again (0.678487ms)
+✔ current host escaped strings and short float notation retain their original bounded wire sizes (11.506808ms)
+✔ exact BigIntStats and negative subsecond epochs (2.171839ms)
+✔ known reference open close preserves exact values and hides bearer diagnostics (1.666716ms)
+✔ invalid selection is rejected before transport and getters are not evaluated (2.598891ms)
+✔ strict reference rejects changed path lifetime and additional fields (1.076746ms)
+✔ unknown result is never retried or converted to successful open (0.407858ms)
+✔ standard values preserve Unicode, keys, i64/u64 and finite float bits (2.241147ms)
+✔ duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics (1.72693ms)
+✔ outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps (4.474801ms)
+✔ depth and node budgets stop before parsing invalid large tails (151.815532ms)
+✔ directional exact byte budgets stay separate (310.679273ms)
+✔ current hello is strict immutable metadata with user and project scope (2.60916ms)
+✔ requests use fresh SDK UUIDs and replies preserve absent and explicit null (6.85758ms)
+✔ current event shapes reject malformed data instead of treating it as a reply (0.66654ms)
+✔ framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF (0.986075ms)
+✔ framing accepts its exact line limit and releases storage on overrun (38.56866ms)
+✔ current closed preserves targets and accepts only native reasons (4.722186ms)
+✔ current action preserves target operation and optional string data (1.71068ms)
+✔ missing legacy alias unknown fields and bad target IDs fail (2.032425ms)
+✔ display names actions times and string data have current bounds (84.652712ms)
+✔ actual native parser and reply producer preserve Node values and SDK correlation IDs (21.783871ms)
+✔ native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply (241.033649ms)
+✔ a small hello arrives without filling 8192 bytes or ending the stream (8.831363ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (4.072975ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (1.479234ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (1.900446ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (5.241333ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (103.161477ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (225.069178ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (212.427701ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (5.349592ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (1.191883ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (163.399488ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (1.985937ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.516324ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (15.642611ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5015.420413ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (2.166917ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (2.614069ms)
+✔ invalid transport mode or options reject before taking ownership (1.612003ms)
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (3.179783ms)
+✔ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (3.078363ms)
+✔ actual process stdio close (84.919968ms)
+✔ actual process stdio retry (89.906149ms)
+✔ actual process stdio eof (69.464701ms)
+✔ actual process stdio slow (5234.268325ms)
+✔ actual process stdio broken (85.214113ms)
+✔ actual process stdio worker (74.944364ms)
+✔ actual process stdio unsupported (35.924192ms)
+ℹ tests 53
+ℹ suites 0
+ℹ pass 53
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5866.923463
+node-sdk: current NDJSON, explicit close with open stdin, actual process exit and permanent stdio claim passed
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.47s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_SERVER_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda pnpm --dir web exec playwright test browser.spec.ts registrations-browser.spec.ts -g "real 9, 32 and 64 panes|a full 64KiB current document"
+
+Running 2 tests using 1 worker
+
+(node:1205798) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+[2/2] tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+  2 passed (34.1s)
+smoke: pass (exit 0, 6 本)
+```
+
+## R2判定
+215 uniqueの主要検証がPASS、failed0、skip0。初回全体回帰の2失敗はT4の観測寿命修理と限定再実行／committed外部再実行で解消。失敗rawと負対照は上記へ保持した。Core/actual runtimeの未結合項目は親で統合し、この子で全family／T7や他OS／正式性能を受入済みにしない。最終SDK all-targets clippy -D warnings、workspace fmt、Vue/tests型検査もPASS。

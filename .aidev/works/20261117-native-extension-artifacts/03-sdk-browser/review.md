@@ -15,3 +15,8 @@ SDK→作者例→stdio→actual Source/Authority→HTTP→served Vueと同梱fi
 CHECK: ok
 FINDINGS: 0
 T4の実最新connectionとHTTP本文awaitの補正がcurrent grant／UI lifetimeを壊さないことを独立再点検。
+
+## 最終独立review R1
+CHECK: ok
+FINDINGS: 0
+新しいcontextでSDK／秘密型、両作者例、nonce/epoch/focus、actual SDK→Authority/HTTP/served Vue、T4の観測寿命、テスト根拠と恒久入口を5観点で点検して指摘0。T1/T2 taskcheckで修正したshouldはこのreview件数へ混ぜない。人間レビューと全family統合受入はここでは完了扱いにしない。
