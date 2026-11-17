@@ -22,3 +22,4 @@ events:
   - { ts: 2026-11-17T08:14:37Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
   - { ts: 2026-11-17T08:49:05Z, phase: architecture, event: doccheck, metrics: { stage: start, phase: architecture, mode: delegated, size: 11189 } }
   - { ts: 2026-11-17T08:49:47Z, phase: architecture, event: doccheck, metrics: { stage: report, phase: architecture, findings: 1 } }
+  - { ts: 2026-11-17T09:15:34Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 2 } }

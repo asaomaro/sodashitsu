@@ -31,3 +31,15 @@ CHECK: ok
 FINDINGS: 0
 
 actual ScreenPorts5methods/現在AuthorityとboundHub/Clients/closedrecords、private NDJSON→Hub/PTY、noAllow/未接続時の非作用、lifecycle所有と恒久--tasks入口の差分を独立点検。SDK/servedVueは03/親で検証する。
+
+## Cross R1: task_runtime_cross
+CHECK: ok
+FINDINGS: 0
+
+T1 actual target/finite prepare→T2 opaque launch/resources→T3 shared metadata Hub/save/current commit→T4actual provider告知/dispatch/stopを横断点検。guard/drop・expiry/unknown・所有接続の追加指摘無し。
+
+## 最終独立レビュー R1: task_runtime_final_review
+CHECK: ok
+FINDINGS: 0
+
+fresh contextが製品差分dca5561..7509751を02担当の要件/価値/正確性/規約/保守性で点検。server247＋Core29 unique276、26負対照/修正前失敗、実NDJSON/Hub/PTY、外部committed release --tasksとactual binary HTTP/WS/TLS GO、25本config完全復元、未結合SDK/browser穴も照合。must0/should0/nit0、人間review未実施。タスク点検で修正したshould1はこのレビュー件数へ混ぜない。rootの一次source/CLI/FS/PTY/persist照合を独立contextへ代行させていない。

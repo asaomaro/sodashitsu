@@ -21,7 +21,7 @@ architectureの3境界を高結合な単層subtaskへ分割する。pure current
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7, AC-I4
   検証: strict DTOとbounded values、direct argv、64KiB/UTF8/NUL/symlink/FIFO/identity/race、actual pinned cwd probe、queue/caller cancellation/actual join、背景追加focus不変。server認可と保存結合は親へ残す。
-- [ ] T2: actual task runtime／保存／Hub／activation producerを子reviewまで実装する
+- [x] T2: actual task runtime／保存／Hub／activation producerを子reviewまで実装する
   対象: research A3,A4,A5、architecture Broker/Hub/owner、runtime/tasks、panes、Source instance epoch、ScreenPorts/startup/stop、02-runtime
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7, AC-I2, AC-I4

@@ -1,4 +1,4 @@
-# runtime検証記録（coding中）
+# テスト結果: actual extension task runtime / 保存・起動
 
 ## T2: prepared resources / owned activation
 root primary server lib206 unique passed/0failed（既存201＋新5）。関連owner8は206に含み重複加算しない。all-targets clippy -D warnings、global fmt成功。raw t2/primary.log/clippy.log。
@@ -43,3 +43,61 @@ T3最終source: server lib244 unique passed/0failed/0ignored（基準221＋Hub19
 4負対照のraw log/negative.json: actual Authority→with_run、actual boundHubを省略、closedrecords検査を省略、ScreenPorts→Broker実dispatchを省略。actual rebuild/named FAILED/exit nonzero/source byte/SHA完全復元。clippy-initial.logのcollapsible_if指摘はfixture待機loopをlet-chainへ修正、検証件数へ加算しない。
 
 T4最終source: server lib247 unique passed/0failed/0ignored（T3の244＋T4の3testcase、fixture内の複数入力を別件数へ増やさない）。t4/primary.log。server all-targets clippy -D warnings（t4/clippy.log）、global fmt、shell syntax pass。T4 taskcheck0。Core29はcurrent source不変更のt3/core.logを利用し、02のunit uniqueは合計276。繰返しversion/外部release/filteredを加算しない。
+
+## 受け入れ基準ごとの判定（02-runtimeの担当範囲）
+|基準|この子で確認したもの|親へ残すもの|
+|---|---|---|
+|AC1|actual Authority/main・view/owner/project/ABA、5methods current provider告知、real NDJSON|実Rust/Node SDK作者とserved Vue|
+|AC2|Core snapshotをactual closureへ移動、project置換拒否、cancel/失敗回収|作者のfile選択導線|
+|AC3|遅いprepare/save、Source/登録/許可/停止、commit前後取消、accepted IO/process lease|実作者を閉じた後の画面表示|
+|AC4|duplicate/kind conflict、lost prepare caller、ignored start receipt/既知ID再読、unknown save/spawn/drop|実ネットワークlost replyとSDK no-retry/UI表示|
+|AC5|fixed5kind metadata/interactive argv、literal snapshot/cwd、背景保存と通常shell再開、records/IO/queue/deadline|実CLIのmodel準備/処理完了は保証しない|
+|AC7|26論理負対照とexact復元、taskcheck/cross、unit276|fresh finalと外部smokeは下節、browser/SDKは03/親|
+|AC-I2|ready cancel/creating intent/commit後取消不可、既知結果とpane保持|明示確認・取消form/画面表示|
+|AC-I4|actual Hub background作成でdomain focus/active tab維持|実DOM開閉/late response focus|
+
+AC6/AC-I1/AC-I3/AC-I5は03/親が担当する。ここで親12ACのチェックを付けない。fixture単独の成功で実作者・browser未結合穴を閉じない。
+
+## 起動確認（smoke）
+外部committed @7509751 / 独立target / private state・HOME・portで2入口GO。Core29/runtime40/owner task6はunit276の部分集合として重複加算しない。実binary HTTP/WSとTLSの起動・認証・通常restart・revoke・SIGTERM・crash/restart・lease・PTY lifecycleまでpass。SDK/browserは未結合。25本configはfinallyで完全復元、SHA5770e788ec3217284d1c9d5171e34e389d62c80176862f79034f590db8ce555f、外部tracked clean。external-env.json参照。
+
+## 未検証の穴（skip / 環境不足）
+- current Rust/Node SDK helper/作者form/served Vue/current GUI session、実key/wheel/paste/focusと遅い結果は03/親へ残す。Python stdio producerはこれらを代替しない。
+- real CLI/modelの準備・認証・処理完了、Windows/macOS、正式PSS/RSS/CPU/配布/updateは上位へ残す。テストrunnerのignoredは0。
+- 全T7のoperator/task.prompt/desktop/remoteWorkは後続、上位T8以降も未完了。
+
+### 外部smoke生出力（全文）
+```text
+smoke: 20261117-native-extension-tasks/02-runtime
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-tasks に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --tasks
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 40 tests
+........................................
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 207 filtered out; finished in 25.26s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 241 filtered out; finished in 0.23s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
