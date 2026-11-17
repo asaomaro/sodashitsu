@@ -1,0 +1,26 @@
+# 決定記録
+
+## D4: 単層3子と親統合の計画
+- 決定: architectureのCore/runtime/UI境界を3子として直列に進める。各子の詳細tasksは当該工程で作る。親T4はcodingでなく統合test/review/deliverで消化する。
+- 理由: 全体数十fileを一度にレビューせず、利用者価値を共同検証する高結合機能として段階点検する。独立refactor workへの分離や多段splitは行わない。
+- コミット: 利用者の各task local commit/無確認自律の明示指示を優先し、Conventional Commit形式でscopeを選んでコミットする。本作業が新規作成する成果物も指定scopeでstageする。無関係なuntracked vendor targetは含めない。途中push/PR無し。
+
+## D3: 固定sourceとreadonly catalogueを小さく実装する
+- 決定: PJ/最寄りGit境界内の祖先、起動時に固定するuser/engine home、Codex adminの所定名だけを参照する。一般CLI設定やplugin-cacheの自動再帰探索は含めない。名前の衝突は出所付き併存とし、実体の同一候補だけdedupeする。
+- symlink: 明示設定したPJ/HOME/CODEX_HOME/CLAUDE_CONFIG_DIR自身は既存pinned root方式で許容するが、その下のsource/skill/資料のsymlinkは拒否し、一覧で省略を知らせる。リンク解決用の別host-root権限は追加しない。実CLIの全探索互換ではなく、対応sourceのinspectionである。
+- 代替: 任意path・CLI設定全読込・plugin cache再帰・全alias解決は、不要なhostファイルの露出と保持/再検査範囲を増すため採らない。公開files.readの流用も書込文書quotaを使うため採らない。
+- 実装: Coreのproject/read/listと固定ファイル読取を使う。actual PJ bindingだけを既存FileBrokerから狭い内部APIで取得/検査し、新しい有限readonly ownerで処理する。file書込の状態機械へ新種jobを混ぜる案は、catalogueの保持/取消とwrite ownershipを結合するため採らない。
+- parser: 隔離検証済みserde-saphyr 2.1.1 deserializeのみ、no_schema/固定budget/duplicate・tag拒否。通常のClaude optional name/descriptionは明示default、不正YAMLの修復は行わない。
+- 承認: humanGates無しのautonomous。方針とdesignは同じapproveゲートで受ける。数十fileになるためarchitectureとtasksで単層分割する。
+
+## D1: 全体継続の次に固定PJの規約/スキルinspectionを進める
+- 背景: 利用者は全Rust化をaidev/autonomous/task local commit/途中push無しで継続するよう指示済み。共通PJファイルfamilyはc51a892で親受入し、T7 operator/task.prompt/desktopとT8 remote workには作業先の規約/skills確認が残る。
+- 決定: full/autonomousでcurrent認証・明示PJのreadonly work inspectionと最小Vueを次の依存producerにする。固定参照のWorkContext/skills/remote-work文書は機能調査だけに使い、rootが公式仕様/実装を確認する。数十fileならtasksで単層splitする。
+- 理由 / 代替案: 現時点で本物のmachine/helper/agent session providerがないため、それらを仮実装してoperator能力を告知しない。binding/memory/会話転送/実行は後続へ残し、まず安全に規約/skillsを確認できる状態を作る。T7/T8全体の完了扱いにはしない。
+- 影響: 既存feature branchと履歴を維持し、途中push/PR/確認待ちを挟まない。researchで公式の探索/metadataと安全なFS/現在権限の接点を確認してからdesignへ進む。実HOMEの走査や実モデルをテストに使わない。
+
+## D2: 候補の読取とCLI実行時の有効化を区別する
+- 背景: 公式現行資料ではClaude/Codexで探索/同名/optional metadata/規約設定が異なる。全設定やpluginの実行時展開を再現しないと、見つかったSKILL.mdをCLIで有効と断定できない。
+- 決定: 本workはnative対応sourcesからの規約/skill候補のreadonly inspectionとし、出所と本文を提示する。実CLIの起動可能/有効な権限は告知しない。US1の使用可能とはこの読取対象を指し、実行可能の保証にしない。
+- 理由 / 代替案: プロセス起動/設定の推測やsecretを含みうる一般設定の読取をmetadata閲覧へ混ぜない。現行CLIの通常optional/defaultを扱うことと、旧Node wire/無効YAMLの修復互換は別として設計する。
+- 影響: researchの公式根拠/隔離YAML probeをdesignへ渡す。product依存/コードはまだ変更していない。明示PJ/actual認証と資源上限の要件は不変更。

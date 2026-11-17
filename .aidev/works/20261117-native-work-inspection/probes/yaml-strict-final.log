@@ -1,0 +1,13 @@
+   Compiling soda-work-yaml-probe v0.1.0 (/tmp/soda-work-inspection-yaml-dy4i2la3)
+    Finished `release` profile [optimized] target(s) in 1.02s
+     Running `target/release/soda-work-yaml-probe`
+{"case":"duplicate","rejected":true}
+{"case":"alias","rejected":true}
+{"case":"tag","rejected":true}
+{"case":"sequence","rejected":true}
+{"case":"numeric","rejected":true}
+{"case":"boolean","rejected":true}
+{"case":"ignored-alias","rejected":true}
+{"case":"null","rejected":true}
+{"case":"multidoc","rejected":true}
+folded scalar and ignored-field depth budget: pass

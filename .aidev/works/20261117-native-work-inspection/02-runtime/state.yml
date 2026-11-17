@@ -1,0 +1,11 @@
+schema: 11
+slug: 02-runtime
+parent: 20261117-native-work-inspection
+current: tasks
+approved: []
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [01-core]
+harnessRev: 197e65302d9d
