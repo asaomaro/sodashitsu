@@ -72,7 +72,7 @@ onBeforeUnmount(()=>{disposed=true;invalidate();dialog.value?.close();});
    <p>許可された拡張機能のスクリプトだけが対象です。拡張機能ごとの許可も必要です。</p>
    <template v-if="confirmation">
     <h3>{{confirmation.enabled?'スクリプト表示を許可しますか？':'スクリプト表示を禁止しますか？'}}</h3>
-    <p v-if="confirmation.enabled">拡張機能のプログラムが表示面の中で動きます。</p><p v-else>開いているスクリプト表示を閉じます。再び許可しても、拡張機能が表示を作り直すまで戻りません。</p>
+    <p v-if="confirmation.enabled">拡張機能のプログラムが表示面の中で動きます。信頼する拡張機能だけに許可してください。WebRTCを含む通信の完全な遮断は保証しません。</p><p v-else>開いているスクリプト表示を閉じます。再び許可しても、拡張機能が表示を作り直すまで戻りません。</p>
     <div class="dialog-actions"><button ref="cancelButton" type="button" class="quiet" @click="back">取り消し</button><button type="button" :disabled="!ready||loading" @click="submit">確認した設定を保存</button></div>
    </template>
    <button v-else ref="askButton" type="button" :disabled="!ready||loading||draft===source.script_html_enabled" @click="ask">確認へ進む</button>

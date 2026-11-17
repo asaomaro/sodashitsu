@@ -23,7 +23,7 @@ SDK strict shape／stamp／応答／redactionと実stdio、実current grant／HT
   依存: T1
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 実current pane／instance／明示project、named開閉、opaque iframe、late結果／display version、focusとkeyboard、known参照close／unknown no retry。所有と表示状態のtaskcheckを掛ける。
-- [ ] T3: 実producer→consumerの試験入口／恒久smokeと現在docsを整える
+- [x] T3: 実producer→consumerの試験入口／恒久smokeと現在docsを整える
   対象: scripts/smoke／新smoke_artifacts、packages/webの既存browser検証入口、docs/display.md／docs/extensions.md／SDK作者手順、research A7
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

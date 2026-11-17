@@ -50,6 +50,15 @@ case "${1:-}" in
     python3 scripts/check_display_examples.py "$soda_target/release/examples/display" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
     exit 0
     ;;
+  --artifacts)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'artifacts: Node must be an absolute path' >&2; exit 1 ;; esac
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example artifact
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    python3 scripts/check_artifact_examples.py "$soda_target/release/examples/artifact" "$soda_node" "$PWD/packages/extension-sdk/examples/artifact.mjs"
+    SODA_TEST_ARTIFACT_BIN="$soda_target/release/examples/artifact" SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_NODE="$soda_node" pnpm --dir web exec playwright test --config artifacts-integration.config.ts
+    exit 0
+    ;;
   --apps)
     soda_node=${SODA_TEST_NODE:-$(command -v node)}
     case "$soda_node" in /*) ;; *) echo 'apps: Node must be an absolute path' >&2; exit 1 ;; esac
@@ -165,5 +174,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

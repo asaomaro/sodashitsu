@@ -1,0 +1,80 @@
+
+Running 2 tests using 1 worker
+
+(node:1130235) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        24 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+
+
+      44 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      45 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 46 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      47 |  const path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      48 |  const head=await page.request.head(soda.url+path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
+      49 |  await artifact.getByRole('textbox',{name:'成果物の入力',exact:true}).fill('inside');await artifact.getByRole('textbox').press('End');await page.keyboard.type(' text');await expect(artifact.getByRole('textbox')).toHaveValue('inside text');
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:46:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+(node:1130842) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  2) tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        23 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+
+
+      44 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      45 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 46 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      47 |  const path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      48 |  const head=await page.request.head(soda.url+path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
+      49 |  await artifact.getByRole('textbox',{name:'成果物の入力',exact:true}).fill('inside');await artifact.getByRole('textbox').press('End');await page.keyboard.type(' text');await expect(artifact.getByRole('textbox')).toHaveValue('inside text');
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:46:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-a793b-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-a793b-tworking-closes-and-revokes/error-context.md
+
+
+  2 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+    tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 

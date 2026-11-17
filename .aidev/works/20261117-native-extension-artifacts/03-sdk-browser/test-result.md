@@ -249,3 +249,341 @@ Running 1 test using 1 worker
   1 failed
     tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus 
 ```
+
+## T3 実結合入口と現在docs
+恒久 `./scripts/smoke --artifacts` は実SDK stdio2と実server/current session grant/Source/HTTP/served Vueのbrowser2を通過。browser2はRust/Nodeの同じcaseを拡張したもの、過去の繰返しを加算しない。Rustでは別の実runの既知bearerを取得し、fetch／子frame拒否・直接HEAD200・自身navigation許可を実browserで確認した。両言語で5MiB超、HEAD長さ/本文0、現在view→main、typed入力/実clipboard keyboard paste/wheel非漏洩、Tabで子から外側→Space close→Escape、本来のPTY入力再開、closeとscript off後404を確認。
+
+初回はWebSocket constructorからの復帰を接続成功と誤判定したfixtureが失敗。実onopenとconnect-srcの実securitypolicyviolationをDOMへ記録するよう修正。peer追加試験の初回はconfig変更により破棄済みの旧consumer frameを再利用し失敗。実新frameで利用者が明示的に開き直して観測する試験へ修正した。製品の成功を偽造しない。型検査PASS、actual native/JS package fixtureのpack/install/update/enable/disable/remove回帰PASS。既存118 browser回帰とCSP追加負対照、committed外部smokeはこの時点でまだ実行中／後続test。
+
+### coding中の試験修正前raw
+
+#### t3-integration-r1.log
+
+```text
+
+Running 2 tests using 1 worker
+
+(node:1130235) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        24 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+
+
+      44 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      45 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 46 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      47 |  const path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      48 |  const head=await page.request.head(soda.url+path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
+      49 |  await artifact.getByRole('textbox',{name:'成果物の入力',exact:true}).fill('inside');await artifact.getByRole('textbox').press('End');await page.keyboard.type(' text');await expect(artifact.getByRole('textbox')).toHaveValue('inside text');
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:46:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+(node:1130842) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  2) tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+    Expected: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied"
+    Received: "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Node artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]').contentFrame().locator('#security')
+        23 × locator resolved to <p id="security">api-denied,artifact-fetch-denied,eval-denied,fram…</p>
+           - unexpected value "api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-open"
+
+
+      44 |  await open.press('Enter');const artifact=outer.frameLocator('iframe[title="成果物"]');
+      45 |  await expect(artifact.getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+    > 46 |  await expect(artifact.locator('#security')).toHaveText('api-denied,artifact-fetch-denied,eval-denied,frame-blocked,parent-denied,worker-blocked,ws-denied');
+         |                                              ^
+      47 |  const path=await outer.locator('iframe[title="成果物"]').getAttribute('src');if(!path||!/^\/display-artifacts\/[0-9a-f]{64}$/.test(path))throw Error('current artifact reference missing');
+      48 |  const head=await page.request.head(soda.url+path);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBe(Buffer.byteLength(content));expect((await head.body()).length).toBe(0);expect(head.headers()['cache-control']).toBe('no-store');expect(head.headers()['content-security-policy']).not.toContain('allow-same-origin');
+      49 |  await artifact.getByRole('textbox',{name:'成果物の入力',exact:true}).fill('inside');await artifact.getByRole('textbox').press('End');await page.keyboard.type(' text');await expect(artifact.getByRole('textbox')).toHaveValue('inside text');
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:46:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-a793b-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-a793b-tworking-closes-and-revokes/error-context.md
+
+
+  2 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+    tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+```
+
+#### t3-integration-peer.log
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1142417) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    TimeoutError: locator.elementHandle: Timeout 15000ms exceeded.
+    Call log:
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]')
+
+
+      51 |   const peer=page.getByRole('region',{name:'Rust artifact peer',exact:true});await peer.getByRole('button',{name:'操作を始める',exact:true}).click();await peer.frameLocator('iframe').getByRole('button',{name:'成果物を開く',exact:true}).click();await expect(peer.frameLocator('iframe').frameLocator('iframe[title="成果物"]').getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+      52 |   const peerPath=await peer.frameLocator('iframe').locator('iframe[title="成果物"]').getAttribute('src');if(!peerPath)throw Error('peer reference missing');
+    > 53 |   const child=await (await outer.locator('iframe[title="成果物"]').elementHandle())!.contentFrame();if(!child)throw Error('artifact frame missing');
+         |                                                                 ^
+      54 |   expect(await child.evaluate(async path=>{try{await fetch(path);return false;}catch{return true;}},peerPath)).toBe(true);
+      55 |   expect(await child.evaluate(path=>new Promise<boolean>(resolve=>{
+      56 |    const listener=(event:SecurityPolicyViolationEvent)=>{if(event.effectiveDirective==='frame-src'){removeEventListener('securitypolicyviolation',listener);resolve(true);}};
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:53:65
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+  1 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+```
+
+## formal test R1: 既存Web回帰2件失敗
+$ ./scripts/smoke --web
+
+```text
+
+Running 118 tests using 1 worker
+
+(node:1139313) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/118] tests/apps-ui.spec.ts:18:1 › selected main and UUID view mount once; unselected mobile never reads or becomes ready
+[2/118] tests/apps-ui.spec.ts:24:1 › disclosure releases the frame and explicit opening reads it again; inactive closes all resources
+[3/118] tests/apps-ui.spec.ts:29:1 › all fixed placements keep headings and the center reachable at desktop and narrow widths
+[4/118] tests/apps-ui.spec.ts:36:1 › script engagement uses the shared trusted focus owner and Escape restores its live heading
+[5/118] tests/apps-ui.spec.ts:43:1 › named native dialog cancels without a mutation and returns focus to its live opener
+[6/118] tests/apps-ui.spec.ts:46:1 › main, view target placement and project changes require explicit single confirmation
+[7/118] tests/apps-ui.spec.ts:52:1 › actual connection generation rejects a confirmation and focuses the live heading
+[8/118] tests/apps-ui.spec.ts:55:1 › public operation schemas stay text and exact integer JSON survives explicit confirmation
+[9/118] tests/apps-ui.spec.ts:58:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside
+[10/118] tests/apps-ui.spec.ts:62:1 › current source change discards an unsubmitted confirmation and invalid JSON never reaches the owner
+[11/118] tests/apps-ui.spec.ts:66:1 › narrow named dialog keeps confirmation and cancellation controls reachable
+[12/118] tests/apps-ui.spec.ts:69:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction
+[13/118] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[14/118] tests/apps-ui.spec.ts:94:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces
+[15/118] tests/apps-ui.spec.ts:97:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+[16/118] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[17/118] tests/browser.spec.ts:35:1 › stop/cancel/new run/delete and normal restart keep UUIDs without adopting a process
+[18/118] tests/browser.spec.ts:47:1 › network reconnect gets a new connection and never replays an old input batch
+[19/118] tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+[20/118] tests/browser.spec.ts:65:1 › failed start and oversized paste are visible failures without an implicit fallback
+[21/118] tests/browser.spec.ts:72:1 › actual VT history, attributes, alternate screen and enhanced input reach the same raw process
+[22/118] tests/browser.spec.ts:111:1 › repeated subscription failures stop automatic reconnect after six attempts
+[23/118] tests/browser.spec.ts:118:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[24/118] tests/browser.spec.ts:128:1 › a pending first commit keeps select-all disabled and never focuses an unpainted terminal
+[25/118] tests/browser.spec.ts:137:1 › malformed native wide-cell layout closes without rendering or ACK
+[26/118] tests/browser.spec.ts:146:1 › workspace tabs add, split, name, reorder and close real panes
+[27/118] tests/browser.spec.ts:168:1 › a delayed created pane deleted by another client never leaves the browser on a missing selection
+[28/118] tests/browser.spec.ts:181:1 › a delayed add result preserves a manually focused inactive tab after closing the pending dialog
+[29/118] tests/browser.spec.ts:192:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[30/118] tests/browser.spec.ts:206:1 › stale dialog targets and malformed topology replies stay visible without retargeting a pane
+[31/118] tests/browser.spec.ts:219:1 › a failed late reply keeps a different tab focus and never resends an accepted add
+[32/118] tests/browser.spec.ts:228:1 › closing a tab rechecks a changed confirmation set before sending any close
+[33/118] tests/browser.spec.ts:239:1 › the server rejects an unseen changed close set before any pane exits and the UI asks again
+[34/118] tests/browser.spec.ts:253:1 › a delayed native close event cannot clear a newly reopened confirmation
+[35/118] tests/browser.spec.ts:261:1 › nested panes retain their own output, splitter preview cancels, and zoom restores running panes
+[36/118] tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions
+  1) tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 202
+    Received: 401
+
+      338 |  const oldRun=(await status(page,soda,panes[0]!.id)).run_id,welcomes=wire.received.filter(frame=>frame.event==='welcome').length;
+      339 |  holdPane=tail.id;
+    > 340 |  const response=await page.request.post(soda.url+`/api/v1/panes/${tail.id}/input`,{data:Buffer.from('X'),headers:{'Content-Type':'application/octet-stream','Soda-Connection-Id':connection,'Soda-Run-Id':tailStatus.run_id!}});expect(response.status()).toBe(202);
+          |                                                                                                                                                                                                                                                           ^
+      341 |  await expect.poll(()=>holding).toBe(true);await expect.poll(()=>wire.received.some(frame=>frame.event==='terminal_begin'&&frame.pane_id===tail.id&&frame.sequence===heldSequence)).toBe(true);
+      342 |  const before=wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length;
+      343 |  await otherTab.click();await expect.poll(()=>wire.sent.filter(frame=>frame.method==='pane_unsubscribe').length).toBeGreaterThan(before);
+        at /workspaces/sodashiitsu-rust/web/tests/browser.spec.ts:340:251
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-real-9-32-and-64-p-2e822-re-63-paced-unsubscriptions/error-context.md
+
+
+(node:1146701) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[37/118] tests/browser.spec.ts:352:1 › a delayed pane status and first paint preserve a newer keyboard focus on an inactive tab
+[38/118] tests/browser.spec.ts:365:1 › a hidden status HTTP read aborts before it can block another panes in-flight unsubscribe
+[39/118] tests/browser.spec.ts:387:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+[40/118] tests/browser.spec.ts:411:1 › a delayed zoom reply keeps a later keyboard focus on an inactive tab
+[41/118] tests/browser.spec.ts:423:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+[42/118] tests/browser.spec.ts:435:1 › an accepted resize reports its original pane and run after switching tabs
+[43/118] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[44/118] tests/display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[45/118] tests/display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[46/118] tests/display-browser.spec.ts:48:1 › global script policy never substitutes for the actual extension allow
+[47/118] tests/display-frame.spec.ts:53:1 › fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry
+[48/118] tests/display-frame.spec.ts:72:1 › actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields
+[49/118] tests/display-frame.spec.ts:87:1 › parent rejects real opaque wrong-window/wrong-nonce/wrong-protocol bootstrap before accepting one current port
+[50/118] tests/display-frame.spec.ts:111:1 › actual script frame preserves 64bit data, blocks parent/auth networking/eval, and ignores public-window action forgeries
+[51/118] tests/display-frame.spec.ts:127:1 › static form is reachable from the parent head with Tab and submits with Enter
+[52/118] tests/display-frame.spec.ts:140:1 › actual trusted Escape is captured before author code and returns focus to the live parent head
+[53/118] tests/display-frame.spec.ts:148:1 › second iframe load closes the current realm and rejects old renderer/data observations
+[54/118] tests/display-frame.spec.ts:157:1 › queued old port actions are discarded on close and cannot affect a replacement frame
+[55/118] tests/display-frame.spec.ts:166:1 › static excessive DOM reports only fixed render_failed and removes the frame
+[56/118] tests/display-frame.spec.ts:172:1 › visible frame ping has one pending ID, exact pong progress, and cleanup on close
+[57/118] tests/display-frame.spec.ts:182:1 › visible unanswered ping closes after the real deadline while hidden host keeps no pending ping
+[58/118] tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus
+[59/118] tests/display-ui.spec.ts:23:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+[60/118] tests/display-ui.spec.ts:37:1 › native disclosure closes the frame and reopening reads the current body without optimistic dismiss
+[61/118] tests/display-ui.spec.ts:51:1 › static form Tab and Enter produce one current action and blocked frames accept no interaction
+[62/118] tests/display-ui.spec.ts:61:1 › local body errors offer a read-only retry and narrow panes keep terminal and heads reachable
+[63/118] tests/display-ui.spec.ts:72:1 › minimum-height pane keeps the terminal inside its actual available content height
+[64/118] tests/display-ui.spec.ts:78:1 › narrow terminal without display panels uses the full available pane height
+[65/118] tests/display-ui.spec.ts:84:1 › script interaction starts only after a trusted parent gesture and Escape restores the live head
+[66/118] tests/display-ui.spec.ts:94:1 › actual unauthorized DOM focus is restored and three attempts close the pane script until cooldown
+[67/118] tests/display-ui.spec.ts:109:1 › leaving or blocking script engagement and controlled visibility invalidation never restore stale focus
+[68/118] tests/display-ui.spec.ts:124:1 › offscreen script frames cannot engage and scrolling away ends the current engagement
+[69/118] tests/display-ui.spec.ts:131:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+[70/118] tests/display-ui.spec.ts:147:1 › display settings require confirmation, support keyboard cancellation, and return to the live opener
+[71/118] tests/display-ui.spec.ts:154:1 › accepted settings keep the same operation ID when closed before the response and are never resent on reopening
+[72/118] tests/display-ui.spec.ts:160:1 › a lost settings response is observed by its known ID without resending the mutation
+[73/118] tests/display-ui.spec.ts:165:1 › actual saved preference and incomplete cleanup remain visible together for an uncertain settings result
+[74/118] tests/display-ui.spec.ts:170:1 › late settings reads cannot overwrite a newer dialog lifetime
+[75/118] tests/display-ui.spec.ts:175:1 › a connection change invalidates unsubmitted settings confirmation and requires a fresh current read
+[76/118] tests/display-ui.spec.ts:181:1 › settings trap real keyboard focus and stop controlled paste and wheel events at the dialog boundary
+[77/118] tests/display-ui.spec.ts:188:1 › completed display actions remain observable after their face disappears without claiming handler completion
+[78/118] tests/display-ui.spec.ts:193:1 › settings automatic observation stops at thirty total reads across closing and reopening then permits only manual reads
+[79/118] tests/display-ui.spec.ts:200:1 › disabling script settings confirms closure and submits the explicitly chosen false value
+[80/118] tests/display-ui.spec.ts:204:1 › a changed actual generation rejects an old settings confirmation before accepting an intent
+[81/118] tests/display-ui.spec.ts:208:45 › settings rejected effects do not label recorded preferences as saved
+[82/118] tests/display-ui.spec.ts:208:45 › settings unknown effects do not label recorded preferences as saved
+[83/118] tests/display-ui.spec.ts:215:1 › served header actions remain reachable at intermediate widths after adding display settings
+[84/118] tests/display-ui.spec.ts:226:1 › an actual generation change before confirmation returns focus to the live dialog heading
+[85/118] tests/display-ui.spec.ts:230:1 › policy result waiter observes the new operation among identical older saved preferences
+[86/118] tests/display-ui.spec.ts:237:1 › author updates retain local disclosure and fetch the latest body only when explicitly opened
+[87/118] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+[88/118] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[89/118] tests/extensions-browser.spec.ts:31:1 › project decisions confirm the actual root and complete JSON, and enabling does not approve it
+[90/118] tests/extensions-browser.spec.ts:43:1 › modal traps keyboard, stops observations on close and stays within a 390px viewport
+[91/118] tests/extensions-browser.spec.ts:59:1 › an accepted change survives close and reopen without replay or a late focus steal
+[92/118] tests/extensions-browser.spec.ts:69:1 › closing an unsubmitted confirmation discards it while retaining no change request
+[93/118] tests/extensions-browser.spec.ts:77:1 › returning from details restores the same registration button
+[94/118] tests/extensions-browser.spec.ts:82:1 › periodic observation does not repeatedly fetch full registration JSON
+[95/118] tests/extensions-browser.spec.ts:89:1 › a changed digest invalidates confirmation and removal falls back to the manager heading
+[96/118] tests/extensions-browser.spec.ts:100:1 › a renewed real connection reads a known accepted result after a lost HTTP reply without replay
+[97/118] tests/extensions-browser.spec.ts:115:1 › closing a pending registration read aborts it and ignores the late reply after reopen
+[98/118] tests/extensions-browser.spec.ts:124:1 › session revocation clears private candidates and operation results from the UI
+[99/118] tests/extensions-browser.spec.ts:133:1 › dismissing a completed result retains a keyboard focus inside the modal
+[100/118] tests/extensions-browser.spec.ts:139:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+[101/118] tests/registrations-browser.spec.ts:18:1 › current managed metadata survives actual screen read confirmation and save
+[102/118] tests/registrations-browser.spec.ts:31:1 › actual Rust and Node registrations save through the UI, preserve complete fields and order, remove and restart
+[103/118] tests/registrations-browser.spec.ts:49:1 › project registration shows the resolved destination and still needs separate approval
+[104/118] tests/registrations-browser.spec.ts:61:1 › manual source changes conflict without overwrite or replay and retain the submitted input for copying
+[105/118] tests/registrations-browser.spec.ts:70:1 › duplicate keys reach native validation unchanged and a malformed source is never repaired by the UI
+[106/118] tests/registrations-browser.spec.ts:78:1 › an accepted edit survives close, reopen and lost reply with only known-ID reads and no late focus steal
+[107/118] tests/registrations-browser.spec.ts:85:1 › keyboard cancellation, narrow layout and text input stay inside the editor without PTY keys
+[108/118] tests/registrations-browser.spec.ts:95:1 › connection renewal keeps a copyable draft but invalidates its old source and never rebinds a new version
+[109/118] tests/registrations-browser.spec.ts:106:1 › a closed pending source read is aborted and cannot overwrite a later draft or steal focus
+[110/118] tests/registrations-browser.spec.ts:114:1 › automatic result reads stop cumulatively at thirty across reopening and manual reads never restart them
+[111/118] tests/registrations-browser.spec.ts:127:1 › session revocation removes private draft and retained registration outcomes before a new login
+[112/118] tests/registrations-browser.spec.ts:134:1 › acknowledging a result or discarding a draft leaves keyboard focus inside the editor
+[113/118] tests/registrations-browser.spec.ts:140:1 › a manual result read keeps focus inside while its button is disabled and the reply is delayed
+[114/118] tests/registrations-browser.spec.ts:147:1 › connection loss during confirmation returns to a disabled copyable draft with focus still inside
+[115/118] tests/registrations-browser.spec.ts:155:1 › changing the destination discards an unsubmitted confirmation and read never creates the missing project folder
+[116/118] tests/registrations-browser.spec.ts:162:1 › saving identical current content reports no change and preserves original file bytes and permissions
+[117/118] tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable
+  2) tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable 
+
+    Error: response.body: Protocol error (Network.getResponseBody): No data found for resource with given identifier
+    Response body is not available for a response that was navigated away from. Read response.body() before triggering any navigation.
+
+      168 |  const entries=['first','second'].map(id=>({id,execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('x'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null}));
+      169 |  const doc={schema_version:1,extensions:entries},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);expect(excess).toBeLessThan(8192);entries[1]!.execution.args[3]='x'.repeat(8192-excess);expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);
+    > 170 |  await configure(soda,entries);await login(page,soda);let responseBytes=0;page.on('response',r=>{if(r.url().endsWith('/extension-registrations/read'))void r.body().then(b=>{responseBytes=b.length;});});await open(page);await editor(page).getByRole('button',{name:'編集 second',exact:true}).click();const value=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(value.execution.args[3]).toHaveLength(8192-excess);expect(value.enabled).toBe(false);await expect.poll(()=>responseBytes).toBeGreaterThan(65536);expect((await saved(soda)).extensions).toHaveLength(2);
+          |                                                                                                                                                              ^
+      171 | });
+      172 |
+      173 | test('one full document-sized entry remains editable when pretty printing would exceed the raw input limit',async({page,soda})=>{
+        at _Page.<anonymous> (/workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:170:158)
+
+    Error: locator.click: Test ended.
+    Call log:
+      - waiting for getByRole('dialog', { name: '拡張の登録', exact: true }).getByRole('button', { name: '編集 second', exact: true })
+        - locator resolved to <button type="button" class="quiet" data-registration-action="edit:second">編集 second</button>
+      - attempting click action
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+      - element was detached from the DOM, retrying
+
+
+      168 |  const entries=['first','second'].map(id=>({id,execution:{kind:'native',program:'/tmp/not-executed',args:Array(4).fill('x'.repeat(8192))},description:null,enabled:false,allow:[],main_view:null,views:[],on_unresponsive:'pass',cwd:null}));
+      169 |  const doc={schema_version:1,extensions:entries},excess=Buffer.byteLength(JSON.stringify(doc))-65536;expect(excess).toBeGreaterThan(0);expect(excess).toBeLessThan(8192);entries[1]!.execution.args[3]='x'.repeat(8192-excess);expect(Buffer.byteLength(JSON.stringify(doc))).toBe(65536);
+    > 170 |  await configure(soda,entries);await login(page,soda);let responseBytes=0;page.on('response',r=>{if(r.url().endsWith('/extension-registrations/read'))void r.body().then(b=>{responseBytes=b.length;});});await open(page);await editor(page).getByRole('button',{name:'編集 second',exact:true}).click();const value=JSON.parse(await editor(page).getByLabel('登録内容（JSON・全項目）').inputValue());expect(value.execution.args[3]).toHaveLength(8192-excess);expect(value.enabled).toBe(false);await expect.poll(()=>responseBytes).toBeGreaterThan(65536);expect((await saved(soda)).extensions).toHaveLength(2);
+          |                                                                                                                                                                                                                                                                                                 ^
+      171 | });
+      172 |
+      173 | test('one full document-sized entry remains editable when pretty printing would exceed the raw input limit',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/registrations-browser.spec.ts:170:289
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/registrations-browser-a-fu-0bff5-very-entry-remains-editable/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/registrations-browser-a-fu-0bff5-very-entry-remains-editable/error-context.md
+
+
+(node:1163556) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[118/118] tests/registrations-browser.spec.ts:173:1 › one full document-sized entry remains editable when pretty printing would exceed the raw input limit
+  2 failed
+    tests/browser.spec.ts:303:1 › real 9, 32 and 64 panes render individually and a slow tail retires before 63 paced unsubscriptions 
+    tests/registrations-browser.spec.ts:167:1 › a full 64KiB current document crosses the read envelope intact and every entry remains editable 
+  116 passed (6.5m)
+```

@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:1142417) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    TimeoutError: locator.elementHandle: Timeout 15000ms exceeded.
+    Call log:
+      - waiting for getByRole('region', { name: 'Rust artifact view', exact: true }).locator('iframe').contentFrame().locator('iframe[title="成果物"]')
+
+
+      51 |   const peer=page.getByRole('region',{name:'Rust artifact peer',exact:true});await peer.getByRole('button',{name:'操作を始める',exact:true}).click();await peer.frameLocator('iframe').getByRole('button',{name:'成果物を開く',exact:true}).click();await expect(peer.frameLocator('iframe').frameLocator('iframe[title="成果物"]').getByRole('heading',{name:'成果物の実配信',exact:true})).toBeVisible();
+      52 |   const peerPath=await peer.frameLocator('iframe').locator('iframe[title="成果物"]').getAttribute('src');if(!peerPath)throw Error('peer reference missing');
+    > 53 |   const child=await (await outer.locator('iframe[title="成果物"]').elementHandle())!.contentFrame();if(!child)throw Error('artifact frame missing');
+         |                                                                 ^
+      54 |   expect(await child.evaluate(async path=>{try{await fetch(path);return false;}catch{return true;}},peerPath)).toBe(true);
+      55 |   expect(await child.evaluate(path=>new Promise<boolean>(resolve=>{
+      56 |    const listener=(event:SecurityPolicyViolationEvent)=>{if(event.effectiveDirective==='frame-src'){removeEventListener('securitypolicyviolation',listener);resolve(true);}};
+        at /workspaces/sodashiitsu-rust/web/tests/artifacts-integration.spec.ts:53:65
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+  1 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 

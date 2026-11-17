@@ -90,3 +90,9 @@ Node24.22.2/26.13.1、実Rust JSON producer、実OS pipe・遅いstdout・EPIPE�
 例はactual register key/versionとcurrent ext.panesの自分のinstanceを使います。visible／semantic incrementは同じBigInt counter更新、echoとapp.resultはexact JSONでu64を保持します。古い表示id/versionや別runへの操作を転用しません。BigIntをJSON.stringifyでNumberへ変換せず、session.callのexact codecへ渡します。
 
 Node24／26の単独契約と実stdio例を確認します。サーバ権限・SDK・実CLI・served Vueの全結合、他OSと正式資源測定は後続受入です。[現在API／CLI](app-runtime.md)も参照してください。
+
+## 成果物を表示する例
+
+[artifact.mjs](../packages/extension-sdk/examples/artifact.mjs)は通常のNode.js>=24と同じSDKを使います。隣の `artifact.html` も同梱してください。execution.scriptへ絶対パスを指定し、宣言と許可は[Rust例](extension-sdk.md#成果物を表示する例)と同じです。
+
+`artifactStamp(await stat(path,{bigint:true}))`、`artifactOpen(session,params)`、`artifactClose(session,reference)` を使います。FS値をNumberへ変換せず、負のmtimeも秒と非負nanosecondへ正確に分割します。成果物のDTOは現在のsnake_caseであり、以前のfield別名を受け付けません。返された `reference.path` は秘密で、通常inspect／JSON出力はredactされます。通常の `session.call` と同じ取消／結果不明の扱いで、自動再送しません。

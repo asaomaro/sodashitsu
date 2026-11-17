@@ -104,3 +104,9 @@ SDK unit/duplex/実pipe、開いたstdinを保ったままの実例終了、実�
 例はcurrent ext.panesの自分のmain binding／追加viewだけを描画し、追加面の名前にinstance UUIDのhyphen無し32文字を使います。画面ボタンとsemantic incrementは同じcounter更新へ進み、echoと結果はu64を保持します。表示の古いid/version、別run/key/version/instanceを現在操作へ転用しません。作者errorは部分効果を否定しません。
 
 現在の単独検証はliteral NDJSON peerを使う実作者processです。実サーバの認証・SDK・CLI・served Vueの全結合はアプリfamilyの親で受入します。[現在API／CLI](app-runtime.md)を参照してください。
+
+## 成果物を表示する例
+
+[artifact.rs](../crates/extension-sdk/examples/artifact.rs)を `cargo build --release --locked -p sodashitsu-extension-sdk --example artifact` でbuildします。現在Entryの `execution.program` に実行ファイルの絶対パス、`allow:["script-html"]`、`main_view:{"title":"成果物","display":"sdk-artifact","requires_project":true}` を指定します。追加ビューは非bandの配置と `requires_project:true` を宣言できます。設定は内容を確認して有効化し、全体の表示設定でもスクリプト表示を許可します。
+
+例は現在の `ext.panes` から一つのmainまたは非band viewと明示projectを選び、project内の `report.html` を開閉します。複数の例の面を同時に出す用途ではありません。APIは `artifact::Open`／`Stamp` と `Client::artifact_open`／`artifact_close`。Linuxの `artifact::stamp(&Metadata)` はFS値を正確に取得します。`Reference::path()` は秘密です。SDKはunknown結果を再送しません。期限、配信、隔離の限界は[成果物の契約](display.md#プロジェクトの成果物)を確認してください。

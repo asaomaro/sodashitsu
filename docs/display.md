@@ -120,3 +120,30 @@ text/markdown/htmlは固定の隔離ページで描画します。HTMLは無害�
 `./scripts/smoke --display` は現在core/サービスと、両SDK例の独立stdio契約を確認します。独立契約の相手は明示fakeで、認可や作者実行の証拠にはしません。`./scripts/smoke --web` は実SDKプログラム・実サーバの現在connection grant/本文/準備・配信Vue・実作者JSを通す試験も含みます。両方とも隔離state/HOME/portと試験専用子プロセスを使用します。既存の稼働サーバ・設定・資格情報へ接続しません。
 
 スクリプト表示には信頼した内容だけを使ってください。Chromium153.0.8010.12の隔離した検証では、CSPの `connect-src` や `webrtc 'block'` を指定してもWebRTCのSTUN UDP要求が待ち受けへ到達しました。HTTP／WebSocketなど通常の通信制限を、全ネットワーク経路の遮断やOS sandboxの保証として扱わないでください。現在のrawは `.aidev/works/20261117-native-extension-artifacts/02-runtime/webrtc-research.log`。
+
+## プロジェクトの成果物
+
+実行中の拡張は、現在のアプリまたは追加ビューに結び付く明示プロジェクト内の単一ファイルを `artifact.open` で選択できます。現在のLinux backendでHTML／UTF-8テキスト／PNGを扱います。拡張の `script-html` 許可と全体のスクリプト表示許可が必要です。cwdをプロジェクトとして推測しません。相対パスの各成分でsymlinkを拒否し、通常ファイルの正確なmetadataを確認します。
+
+要求は `{pane_id,instance_id,path,kind,stamp}` です。stampの `size,device,inode,modified_seconds` は正確な10進文字列、`modified_nanos` は0〜999999999の整数です。古い数値stampや別名fieldは受け付けません。`kind` は `html`／`text`／`image`、最大1GiB。内容全量の文字コード／PNG検査は行わず、kindはContent-Typeの宣言です。
+
+成功は `{token,path,expires_in_ms:900000}`。pathは `/display-artifacts/` に続く64桁hexの短命なbearer URLです。所持者が読むことができ、cookieは要求しません。tokenとURLをログや診断へ出さず、選んだsandboxed iframeだけへ渡してください。SDKの参照型は通常のDebug／inspect／JSON診断で秘密を表示しません。明示的なpath accessorは秘密を返します。
+
+`artifact.close` の要求は `{token}`。その実行の所有者だけが参照を閉じられます。未知token／別所有者でも応答は同じ `{}` です。別所有者の参照は変更しません。停止、bindingやprojectの変更、許可の取消、期限で失効します。同じprojectへ戻しても以前の参照は復活しません。画面を閉じただけで通信取消が確定するとは限らず、作者は既知参照をcloseしてください。結果が不明なopenを自動再送しないでください。未知参照は期限や実行停止で失効します。
+
+GETとHEADだけを扱い、HEAD本文は0です。配信前や各chunkで現在性と変更を再確認し、変更時は409、その後は404になります。ヘッダー送信後の失敗は本文の打切りです。metadata検査は不変snapshotの保証ではなく、既に送ったbyteは取り消せません。
+
+| 資源 | 上限 |
+| --- | --- |
+| 予約と参照 | 全体128／実行8、参照15分 |
+| open受付 | 実行ごと毎秒10、同時4 |
+| ファイルIO | 実行4／待ち8、応答待ち5秒 |
+| 配信 | 同時4、chunk最大64KiB、15秒／進行待ち5秒 |
+
+既存HTTP接続全体の20秒制限も適用されます。遅い読者に長時間のダウンロードを保証しません。開始したOSのIOは実際に終了するまで所有し、待機timeoutを実IOの終了とは扱いません。
+
+HTMLの成果物もopaqueなsandbox内です。親DOM、本体API、通常のHTTP／WebSocket、別成果物のfetchや子frameをCSPで制限します。既知のbearerへの成果物frame自身のnavigationは可能であり、所持者による直接読出しと同じ限界があります。WebRTC等を含む全通信の遮断は保証しません。信頼する拡張と成果物だけを使ってください。
+
+[共通の表示例](../packages/extension-sdk/examples/artifact.html)は「成果物を開く」「成果物を閉じる」を提供し、遅い応答をframe nonceと操作世代で捨てます。入力を端末へ送りません。成果物内のEscapeは外側へ伝播しないため、Tab／Shift+Tabで外側の操作へ戻ってからEscapeを使います。任意の成果物がfocusを閉じ込めないことまでは保証しません。
+
+`./scripts/smoke --artifacts` は両言語の実作者例と、隔離した実サーバ／現在のsession grant／HTTP／served Vueの結合を確認します。単独のstdio試験は認可の証明とは扱いません。他OSと正式なPSS／CPU測定は全体移行の後続です。
