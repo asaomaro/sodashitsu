@@ -18,3 +18,6 @@ CHECK: ok
 FINDINGS: 0
 
 explicit current PJ/every-publication ABA/one actual job＋latest intent/late generation/finite immutable results/取消とdispose所有を独立点検。99関連pass/typecheckpass、7logical negative/exact復元。App source hookとdraft/modal/actual DOMの接続はT3以降へ明示して引継ぐ。
+
+- [should][conv:-] web/src/file-operations.ts:102 予約statusのmicrotask前disposeで新HTTPが始まる / 対応: 開始時disposed検査を追加、回帰guard変異でnamed FAILEDを確認（T3・ラウンド1）。
+T3再点検ラウンド2: CHECK: ok / FINDINGS: 0。

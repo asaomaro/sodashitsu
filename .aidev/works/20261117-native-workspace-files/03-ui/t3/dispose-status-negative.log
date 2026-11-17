@@ -1,0 +1,28 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/file-operations.test.ts (21 tests | 1 failed | 20 skipped) 13ms
+   × does not start a reserved status request after disposal before its microtask 12ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/file-operations.test.ts > does not start a reserved status request after disposal before its microtask
+AssertionError: expected [ Array(1) ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ tests/file-operations.test.ts:101:184
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 20 skipped (21)
+   Start at  00:10:22
+   Duration  275ms (transform 79%, import 13%, tests 7%, worker 1%)
+

@@ -16,3 +16,10 @@ T2 scope/explorer owner、T3 document/draft/save owner、T4 modal/dirty/keyboard
 7 logical guardの一箇所変異（current predicate/one owned read/scope-context/every publication/fixed failures/retained result bound/cancel validity）でnew process/実transformの1 named FAILED/nonzero、finally exact復元をt2/negative.json/各rawへ保存。failed assertionでもafterEachがtest barrierをreleaseしactual promiseをsettleするため、時間超過をnegativeへ混ぜない。復元後99とtypecheckはt2/restored.log/typecheck-restored.log。
 
 Appの実state hookからobserveを呼ぶ接続、draft/saveとのbinding、modal/served DOMはまだT3〜5/親で未検証。T2のsource fixture injectionでactual WSやproviderの証拠を作らない。T2初回の機能/typecheck失敗は発生していない。
+
+## T3: draft / once-save / manual status owner
+新20 case、T1/T2と合わせた5file119 unique passed、typecheck pass（t3/restored.log/typecheck-restored.log）。一つのdraftとknown resultだけを保持し、送信前lease喪失と送信後不確定を分離、spent documentの再送禁止、manual statusの単調性、savedの実SHA/path照合、cleanup失敗の保持、新ticket readback一回/外部更新の明示選択、late read/editrevision、閉鎖後のresult保持、actual promise settlement/disposeを検証した。T1 checked transportに依存する単独fixtureであり、actual FS/API/DOMの証明ではない。
+
+12 logical guard一箇所変異→fresh Vitest process/actual transform→named FAILED/nonzero→finally source bytes/SHA exact復元（t3/negative.jsonと各negative.log）。savedText baselineとedit revisionの2 guardは、保存確認後readback失敗でも保存済み本文をdirty扱いせず、後の編集を保存済み扱いしない回帰を検出する。失敗assertでもafterEachでbarrierを解放し、timeout/未処理rejectionをnegativeに数えない。復元SHA 79a4576743b8d773772fccf66e80b386825ea310e5d3cceaaf40f1b3ffd00848。初回機能/typecheck失敗無し。画面binding/dirty modal/actual providerはT4/T5へ残す。
+
+T3独立点検R1 should1: check予約直後disposeでもmicrotaskが新statusを開始した。開始時disposed検査を追加し、新回帰1caseを修正前guard除去→actual transform/named FAILED/nonzero→exact復元で確認（dispose-status-negative.log/json）。修正後union120 unique、typecheckはreview-fixed.log/typecheck-review-fixed.log。T3は21新case/13 logical negatives。

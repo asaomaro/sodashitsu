@@ -1,0 +1,78 @@
+{
+  "cases": [
+    {
+      "case": "spent-document",
+      "test": "ends unknown observation only explicitly and never makes the spent document eligible for resend",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "pre-send-current",
+      "test": "keeps pre-send target changes distinct from uncertain writes and never sends the old draft",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "read-intent",
+      "test": "does not apply a delayed read over edits or a changed project lease",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "saved-version",
+      "test": "never claims a mismatched saved version or another document path as this save",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "receipt-path",
+      "test": "never claims a mismatched saved version or another document path as this save",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "receipt-monotonic",
+      "test": "rejects receipt regression and does not replace known terminal truth with contradictory status",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "external-choice",
+      "test": "retains input after a post-save external update and requires an explicit choice before another save",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "readback-current",
+      "test": "does not adopt old readback data after current scope changes",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "readback-once",
+      "test": "does not downgrade known saved effect or repeatedly read back after a failed observation",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "saved-baseline",
+      "test": "recognizes confirmed saved text without treating later edits as already saved when readback failed",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "saved-edit-revision",
+      "test": "recognizes confirmed saved text without treating later edits as already saved when readback failed",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "retain-known-result",
+      "test": "retains the known save record when an explicitly discarded editor closes",
+      "exit": 1,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": "79a4576743b8d773772fccf66e80b386825ea310e5d3cceaaf40f1b3ffd00848"
+}

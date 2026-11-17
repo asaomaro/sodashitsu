@@ -1,0 +1,48 @@
+$ pnpm --dir web exec vitest run tests/file-operations.test.ts -t 'retains input after a post-save external update and requires an explicit choice before another save' --reporter=verbose
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > allows only dirty writable current documents and preserves exact plaintext edits
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > submits once then verifies a saved receipt and reads a fresh ticket without replay
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > does not apply a delayed read over edits or a changed project lease
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > rejects wrong read paths without replacing the current editor
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > keeps draft and known results after project loss and can still check the original receipt
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > keeps lost save responses unknown and uses manual status without resending
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > keeps definitely rejected inputs without silently retrying an unconsumed ID
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > never claims a mismatched saved version or another document path as this save
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > preserves replaced cleanup failure separately from success and retains draft
+ × tests/file-operations.test.ts > one current draft and one known save observation > retains input after a post-save external update and requires an explicit choice before another save 12ms
+   → expected true to be false // Object.is equality
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > does not downgrade known saved effect or repeatedly read back after a failed observation
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > does not adopt old readback data after current scope changes
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > retains the known save record when an explicitly discarded editor closes
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > ends unknown observation only explicitly and never makes the spent document eligible for resend
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > owns pre-send hashing on disposal and never submits after the view was disposed
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > retains a sent promise through disposal without cancelling or replaying the save
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > rejects receipt regression and does not replace known terminal truth with contradictory status
+ ↓ tests/file-operations.test.ts > one current draft and one known save observation > does not treat an idle receipt after an uncertain send as permission to resend
+ ↓ tests/file-operations.test.ts > keeps pre-send target changes distinct from uncertain writes and never sends the old draft
+ ↓ tests/file-operations.test.ts > recognizes confirmed saved text without treating later edits as already saved when readback failed
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/file-operations.test.ts > one current draft and one known save observation > retains input after a post-save external update and requires an explicit choice before another save
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/file-operations.test.ts:61:373
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  00:05:05
+   Duration  279ms (transform 78%, import 13%, tests 8%, worker 1%)
+

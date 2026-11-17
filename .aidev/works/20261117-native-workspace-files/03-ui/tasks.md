@@ -24,7 +24,7 @@ DTO/transport/ownerはvitestで厳密shape/UTF8 byte/depth/node/decoded limit/nu
   依存: T1
   AC: AC1, AC3, AC5, AC7, AC-I4
   検証: explicit current workspace/PJのみ、scope→list/search/read、ひとつのowned readonly jobと取消・dispose/finite result、late/閉鎖/PJ変更・ABA/WS世代に別scope結果を採用しない、不要なfocus操作やidle polling無し。scope/所有/状態なのでtaskcheck対象。
-- [ ] T3: 文書draftと一回保存/manual statusの状態を実装する
+- [x] T3: 文書draftと一回保存/manual statusの状態を実装する
   対象: research A6、architecture FileOperations、new web/src/file-operations.ts、FileClient/Client接点、WriteStatusとowner unit tests
   依存: T2
   AC: AC1, AC4, AC5, AC7, AC-I2

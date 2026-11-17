@@ -17,3 +17,9 @@
 - 決定: FileClient.observeを各native state publicationへ接続する契約を作り、PJ/選択/可視性/接続世代のlocal generationを進める。T4でAppのstate hookから呼び、Vue watchだけに依存しない。owned promiseは一つ、待ちintentは最新一つで置換し、旧promiseの実settlement後にだけ次を開始する。
 - 理由 / 代替案: 一般focusや他PJの変更ではscopeを捨てず、PJのABAは必ず記録する。read cancelは表示採用を直ちに止めるがdisposeも実promiseを回収するまで待つ。idle pollingや大きな履歴cacheを持たない。
 - 影響: source hook/dirty draftとの実結線はT4、document leaseはT3でgenerationへ固定する。readonly ownerはdraftを破棄したりDOM focusを動かさない。Scope再取得はview変更か明示refresh/操作だけ、失敗時の自動再試行は無し。
+
+## D4: draftと最後の既知保存結果を分け、曖昧な送信を再実行しない
+- 背景: PJ変更やdialog閉鎖でdraftの表示先が変わっても、送信済みの文書IDと結果を失わせてはならない。新しいreadが遅れた間の編集も保護する必要がある。
+- 決定: current document/draft一つとlast save record一つを別に持ち、read intentは編集revision/leaseで照合する。既知保存はmanual statusだけで確認し、同IDへ再送しない。明示的な文書破棄でもlast resultは残し、未確定の結果追跡を終了する場合は別の明示操作にする。
+- 理由 / 代替案: 無制限history/別保存台帳を作らず、UI世代変更でaccepted結果を新文書へ誤適用しない。送信前hash中の取消と送信後unknownを区別する。saved後のreadbackは一度だけで、外部更新時はdraftを保持し明示選択まで再保存を止める。
+- 影響: T3はDOM無しのowner、T4でdirty確認・結果追跡終了確認・focusを接続する。serverのaccepted IOや認証契約は変えない。入力破棄/結果追跡終了を保存取消や成功と表示しない。
