@@ -1894,6 +1894,7 @@ dependencies = [
  "sodashitsu-artifacts",
  "sodashitsu-extension-host",
  "sodashitsu-protocol",
+ "sodashitsu-tasks",
  "tokio",
  "uuid",
 ]

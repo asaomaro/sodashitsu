@@ -1,0 +1,21 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.04s
+     Running tests/tasks.rs (target/debug/build/sodashitsu-extension-sdk/d764cfb68fa42983/out/tasks-d764cfb68fa42983)
+
+running 1 test
+
+thread 'accepted_escaped_path_uses_larger_status_budget_and_oversize_request_is_unsent' (1900214) panicked at crates/extension-sdk/tests/tasks.rs:260:5:
+assertion `left == right` failed
+  left: OutcomeUnknown
+ right: InvalidInput
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test accepted_escaped_path_uses_larger_status_budget_and_oversize_request_is_unsent ... FAILED
+
+failures:
+
+failures:
+    accepted_escaped_path_uses_larger_status_budget_and_oversize_request_is_unsent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 10.06s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test tasks`

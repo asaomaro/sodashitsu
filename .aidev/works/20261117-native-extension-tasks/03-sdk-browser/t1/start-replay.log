@@ -1,0 +1,19 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.30s
+     Running tests/tasks.rs (target/debug/build/sodashitsu-extension-sdk/d764cfb68fa42983/out/tasks-d764cfb68fa42983)
+
+running 1 test
+
+thread 'sent_start_timeout_is_unknown_and_never_automatically_retried' (1903847) panicked at crates/extension-sdk/tests/tasks.rs:289:5:
+assertion failed: no_retry
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test sent_start_timeout_is_unknown_and_never_automatically_retried ... FAILED
+
+failures:
+
+failures:
+    sent_start_timeout_is_unknown_and_never_automatically_retried
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test tasks`

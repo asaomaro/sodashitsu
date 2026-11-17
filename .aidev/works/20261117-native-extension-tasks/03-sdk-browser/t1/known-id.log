@@ -1,0 +1,19 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running tests/tasks.rs (target/debug/build/sodashitsu-extension-sdk/d764cfb68fa42983/out/tasks-d764cfb68fa42983)
+
+running 1 test
+
+thread 'known_id_helpers_reject_another_task_even_with_valid_status' (1899052) panicked at crates/extension-sdk/tests/tasks.rs:172:27:
+called `Result::unwrap_err()` on an `Ok` value: Status { task_id: Id(9909396f-0463-4099-82af-95ac6815ec66), kind: Codex, task_file: RelativePath { bytes: 7, .. }, state: Ready, pane_id: None, run_id: None, error: None, save_effect: None, cleanup_incomplete: false, cancel_allowed: true }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test known_id_helpers_reject_another_task_even_with_valid_status ... FAILED
+
+failures:
+
+failures:
+    known_id_helpers_reject_another_task_even_with_valid_status
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test tasks`

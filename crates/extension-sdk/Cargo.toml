@@ -12,6 +12,7 @@ getrandom = "=0.4.3"
 tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time", "io-util", "net"] }
 sodashitsu-apps.workspace = true
 sodashitsu-artifacts.workspace = true
+sodashitsu-tasks.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 
 [dev-dependencies]

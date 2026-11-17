@@ -1,6 +1,7 @@
 //! Current Rust extension SDK. Standard NDJSON; no old wire adapters.
 pub mod artifact;
 pub mod codec;
+pub mod task;
 pub use sodashitsu_apps::{AppCall, CallTarget};
 mod runtime;
 mod stdio;

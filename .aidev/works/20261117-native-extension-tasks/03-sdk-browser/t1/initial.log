@@ -1,0 +1,16 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.24s
+     Running tests/tasks.rs (target/debug/build/sodashitsu-extension-sdk/d764cfb68fa42983/out/tasks-d764cfb68fa42983)
+
+running 8 tests
+test prepare_reply_must_match_requested_kind_and_path ... ok
+test five_helpers_send_exact_values_and_decode_current_results ... ok
+test known_id_helpers_reject_another_task_even_with_valid_status ... ok
+test task_result_is_strict_at_the_sdk_boundary ... ok
+test current_business_error_preserves_code_without_retry_or_diagnostic_text ... ok
+test unadvertised_task_method_has_no_transport_request ... ok
+test accepted_escaped_path_uses_larger_status_budget_and_oversize_request_is_unsent ... ok
+test sent_start_timeout_is_unknown_and_never_automatically_retried ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+

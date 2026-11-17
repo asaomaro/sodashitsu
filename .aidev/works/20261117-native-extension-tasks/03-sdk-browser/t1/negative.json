@@ -1,0 +1,50 @@
+[
+  {
+    "name": "known-id",
+    "test": "known_id_helpers_reject_another_task_even_with_valid_status",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  },
+  {
+    "name": "selected-kind",
+    "test": "prepare_reply_must_match_requested_kind_and_path",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  },
+  {
+    "name": "selected-path",
+    "test": "prepare_reply_must_match_requested_kind_and_path",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  },
+  {
+    "name": "request-budget",
+    "test": "accepted_escaped_path_uses_larger_status_budget_and_oversize_request_is_unsent",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  },
+  {
+    "name": "unadvertised",
+    "test": "unadvertised_task_method_has_no_transport_request",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  },
+  {
+    "name": "start-replay",
+    "test": "sent_start_timeout_is_unknown_and_never_automatically_retried",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "6ba9179326078d9b75c7a60e1180ddf1d50ef4e28b8b85fd27392c71238cc861",
+    "restored": true
+  }
+]
