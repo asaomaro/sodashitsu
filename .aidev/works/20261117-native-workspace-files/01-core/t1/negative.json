@@ -1,0 +1,57 @@
+{
+  "cases": [
+    {
+      "case": "private-default",
+      "test": "private_default_rejects_shared_parent_but_project_policy_keeps_its_mode",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "policy-inheritance",
+      "test": "directory_policy_is_inherited_and_rechecked_after_mode_change",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "explicit-owner",
+      "test": "explicit_directory_owner_and_invalid_policy_are_not_ignored",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "entry-nofollow",
+      "test": "metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "entry-limit",
+      "test": "pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "soft-cutoff",
+      "test": "pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "links",
+      "test": "metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "current-parent",
+      "test": "root_replacement_rejects_names_and_metadata_from_a_stale_parent",
+      "exit": 101,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/persist/src/file.rs": "2930e7a1e621dad968782b67c91108f773a695b22b1a6081d59244d6b9a4adee",
+    "crates/persist/src/file/directory.rs": "39c3f77577debef461b798683c8a33464e747bafce5dc7495dab2e3f1749c909"
+  }
+}

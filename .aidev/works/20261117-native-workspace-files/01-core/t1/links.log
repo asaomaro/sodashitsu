@@ -1,0 +1,26 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-persist --features test-support --lib metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count -- --nocapture
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ddfa0db3347387d6/out/sodashitsu_persist-ddfa0db3347387d6)
+
+running 1 test
+
+thread 'tokio-rt-worker' (2308700) panicked at crates/persist/src/file/directory/tests.rs:175:9:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::directory::tests::metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count' (2308699) panicked at crates/persist/src/file/directory/tests.rs:26:5:
+assertion failed: matches!(OperationPool::new().start(Duration::from_secs(5),
+    work).unwrap().wait().await, Outcome::Finished(Ok(())))
+test file::directory::tests::metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count ... FAILED
+
+failures:
+
+failures:
+    file::directory::tests::metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

@@ -1,0 +1,14 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ddfa0db3347387d6/out/sodashitsu_persist-ddfa0db3347387d6)
+
+running 6 tests
+test file::directory::tests::private_default_rejects_shared_parent_but_project_policy_keeps_its_mode ... ok
+test file::directory::tests::explicit_directory_owner_and_invalid_policy_are_not_ignored ... ok
+test file::directory::tests::metadata_never_follows_links_or_blocks_on_fifo_and_includes_hardlink_count ... ok
+test file::directory::tests::root_replacement_rejects_names_and_metadata_from_a_stale_parent ... ok
+test file::directory::tests::pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names ... ok
+test file::directory::tests::directory_policy_is_inherited_and_rechecked_after_mode_change ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.02s
+

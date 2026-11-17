@@ -324,6 +324,7 @@ mod linux {
                 uid: own.wrapping_add(1),
                 mode: 0o600,
                 len: 8,
+                links: 1,
                 mtime: (0, 0),
                 ctime: (0, 0),
             };

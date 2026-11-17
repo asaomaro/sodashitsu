@@ -1,0 +1,24 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-persist --features test-support --lib pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names -- --nocapture
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.64s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ddfa0db3347387d6/out/sodashitsu_persist-ddfa0db3347387d6)
+
+running 1 test
+
+thread 'tokio-rt-worker' (2308166) panicked at crates/persist/src/file/directory/tests.rs:132:9:
+assertion failed: count.limited
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::directory::tests::pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names' (2308165) panicked at crates/persist/src/file/directory/tests.rs:26:5:
+assertion failed: matches!(OperationPool::new().start(Duration::from_secs(5),
+    work).unwrap().wait().await, Outcome::Finished(Ok(())))
+test file::directory::tests::pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names ... FAILED
+
+failures:
+
+failures:
+    file::directory::tests::pinned_names_are_independent_bounded_and_keep_literal_non_utf8_names
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

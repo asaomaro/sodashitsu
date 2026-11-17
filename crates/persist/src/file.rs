@@ -1,5 +1,7 @@
 //! Same-descriptor validation and bounded reads. Linux local-filesystem backend.
 use crate::{Error, Kind, Result, Stage, operation::Context};
+mod directory;
+pub use directory::{DirectoryNames, DirectoryPolicy};
 use std::{
     fs::File,
     io::Read,
@@ -25,6 +27,7 @@ pub struct Metadata {
     pub uid: u32,
     pub mode: u32,
     pub len: u64,
+    pub links: u64,
     pub mtime: (i64, i64),
     pub ctime: (i64, i64),
 }
@@ -145,6 +148,7 @@ fn from_metadata(meta: std::fs::Metadata) -> Result<Metadata> {
             uid: meta.uid(),
             mode: meta.mode() & 0o7777,
             len: meta.len(),
+            links: meta.nlink(),
             mtime: (meta.mtime(), meta.mtime_nsec()),
             ctime: (meta.ctime(), meta.ctime_nsec()),
         })
@@ -346,6 +350,7 @@ pub struct ParentDir<'op> {
     logical: PathBuf,
     canonical: PathBuf,
     identity: Identity,
+    policy: DirectoryPolicy,
 }
 impl std::fmt::Debug for ParentDir<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -356,23 +361,7 @@ impl std::fmt::Debug for ParentDir<'_> {
 }
 impl<'op> ParentDir<'op> {
     pub fn open(context: &'op Context, path: &Path) -> Result<Self> {
-        let canonical = canonicalize(context, path)?;
-        let file = open_path(context, &canonical, true)?;
-        context.ensure_live()?;
-        let meta = descriptor_metadata(&file)?;
-        if meta.file_type != FileType::Directory {
-            return Err(error(Kind::NotDirectory, Stage::Stat));
-        }
-        check_access(meta, Some(current_uid()?), 0o022)?;
-        let parent = Self {
-            file,
-            context,
-            logical: path.to_owned(),
-            canonical,
-            identity: meta.identity,
-        };
-        parent.verify_current(context)?;
-        Ok(parent)
+        Self::open_with_policy(context, path, DirectoryPolicy::private()?)
     }
     /// Open a literal child of this pinned directory, without following a link.
     pub fn open_child(context: &'op Context, parent: &ParentDir<'op>, name: &Path) -> Result<Self> {
@@ -436,7 +425,7 @@ impl<'op> ParentDir<'op> {
         if meta.file_type != FileType::Directory {
             return Err(error(Kind::NotDirectory, Stage::Stat));
         }
-        check_access(meta, Some(current_uid()?), 0o022)?;
+        parent.policy.check(meta)?;
         parent.verify_current(context)?;
         let child = Self {
             file,
@@ -444,6 +433,7 @@ impl<'op> ParentDir<'op> {
             logical: parent.logical.join(name),
             canonical: parent.canonical.join(name),
             identity: meta.identity,
+            policy: parent.policy,
         };
         child.verify_current(context)?;
         Ok((child, created))
@@ -484,7 +474,7 @@ impl<'op> ParentDir<'op> {
         if meta.identity != self.identity {
             return Err(error(Kind::ParentChanged, Stage::Stat));
         }
-        check_access(meta, Some(current_uid()?), 0o022)
+        self.policy.check(meta)
     }
 }
 

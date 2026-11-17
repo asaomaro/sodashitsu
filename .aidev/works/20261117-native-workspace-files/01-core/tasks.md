@@ -10,7 +10,7 @@ T1のpolicy/descriptor一覧/nlink、T2の元mode保持、T3のstrict DTO/limits
 current private UID/mode/defaultが維持され、group writableな明示project policyだけが許容されることを実FSで確認。sameFD names/openat/no symlink/links、literalpath/bounds/serde、stable read/invalid UTF8/NUL/512KiB/empty、search limits/softcutoff/skip、read metadata/hash/元mode/競合/actual rename/cleanup/effect/predicate orderを実Contextで確認。重要guard一箇所変異→actual build/named FAILED→exact source/SHA復元、変異中の別edit/build/review無し。private fixtureだけ、元repo/固定参照/実state/稼働server/credentials不変更。既存関連persist/artifact/taskの回帰をscope別uniqueで数え、無関係suiteを重複実行しない。
 
 ## タスク
-- [ ] T1: persistへ明示project directory policy・同descriptor一覧/metadata・nlinkを追加する
+- [x] T1: persistへ明示project directory policy・同descriptor一覧/metadata・nlinkを追加する
   対象: research A1/追補、architecture persist、crates/persist/src/file.rs::Metadata/ParentDir/ReadPolicy、必要なら新file/directory.rs、既存tests/compile-fail
   依存: なし
   AC: AC2, AC3, AC5, AC7

@@ -1,0 +1,156 @@
+//! Explicit directory access policy and bounded names from a pinned descriptor.
+use super::*;
+use std::{ffi::OsString, time::Instant};
+
+#[derive(Clone, Copy, Debug)]
+pub struct DirectoryPolicy {
+    pub expected_uid: Option<u32>,
+    pub forbidden_mode: u32,
+}
+impl DirectoryPolicy {
+    /// Existing application-owned state remains private by default.
+    pub fn private() -> Result<Self> {
+        Ok(Self {
+            expected_uid: Some(current_uid()?),
+            forbidden_mode: 0o022,
+        })
+    }
+    /// Project directories use OS access permissions, without changing their mode.
+    /// This is a filesystem policy, never authorization to use a project.
+    pub const fn project() -> Self {
+        Self {
+            expected_uid: None,
+            forbidden_mode: 0,
+        }
+    }
+    pub(super) fn check(self, metadata: Metadata) -> Result<()> {
+        if self.forbidden_mode & !0o7777 != 0 {
+            return Err(error(Kind::InvalidLimit, Stage::Stat));
+        }
+        check_access(metadata, self.expected_uid, self.forbidden_mode)
+    }
+}
+/// Literal names only. Callers validate encoding/path policy and inspect types.
+pub struct DirectoryNames {
+    pub names: Vec<OsString>,
+    pub limited: bool,
+}
+impl<'op> ParentDir<'op> {
+    pub fn open_with_policy(
+        context: &'op Context,
+        path: &Path,
+        policy: DirectoryPolicy,
+    ) -> Result<Self> {
+        let canonical = canonicalize(context, path)?;
+        let file = open_path(context, &canonical, true)?;
+        context.ensure_live()?;
+        let meta = descriptor_metadata(&file)?;
+        if meta.file_type != FileType::Directory {
+            return Err(error(Kind::NotDirectory, Stage::Stat));
+        }
+        policy.check(meta)?;
+        let parent = Self {
+            file,
+            context,
+            logical: path.to_owned(),
+            canonical,
+            identity: meta.identity,
+            policy,
+        };
+        parent.verify_current(context)?;
+        Ok(parent)
+    }
+    /// Inspect a literal entry without following a link or opening its contents.
+    pub fn entry_metadata(&self, context: &Context, name: &Path) -> Result<Metadata> {
+        check_context(self.context, context)?;
+        basename(name)?;
+        self.verify_current(context)?;
+        #[cfg(target_os = "linux")]
+        let flags = (nix::fcntl::OFlag::O_PATH
+            | nix::fcntl::OFlag::O_NOFOLLOW
+            | nix::fcntl::OFlag::O_CLOEXEC)
+            .bits();
+        #[cfg(not(target_os = "linux"))]
+        let flags = 0;
+        let entry = open_relative(context, &self.file, name, flags)?;
+        let metadata = descriptor_metadata(&entry)?;
+        self.verify_current(context)?;
+        Ok(metadata)
+    }
+    /// Read bounded names from a separate, close-on-exec directory description.
+    /// A soft cutoff returns a verified partial list. The Context hard deadline
+    /// still applies to all IO and the final name/identity verification.
+    pub fn names(
+        &self,
+        context: &Context,
+        max_entries: usize,
+        max_bytes: usize,
+        cutoff: Instant,
+    ) -> Result<DirectoryNames> {
+        check_context(self.context, context)?;
+        if max_entries == 0 || max_entries > 65536 || max_bytes == 0 || max_bytes > 1024 * 1024 {
+            return Err(error(Kind::InvalidLimit, Stage::Read));
+        }
+        self.verify_current(context)?;
+        #[cfg(target_os = "linux")]
+        {
+            use nix::{
+                dir::Dir,
+                fcntl::{OFlag, openat},
+                sys::stat::Mode,
+            };
+            use std::os::unix::ffi::OsStringExt;
+            // Opening trusted '.' gives an independent position and atomic
+            // CLOEXEC, without converting a raw fd using unsafe code.
+            let descriptor = openat(
+                &self.file,
+                Path::new("."),
+                OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|e| io(e.into(), Stage::Open))?;
+            let mut directory = Dir::from_fd(descriptor).map_err(|e| io(e.into(), Stage::Open))?;
+            let mut result = DirectoryNames {
+                names: Vec::new(),
+                limited: false,
+            };
+            let mut bytes = 0usize;
+            let mut entries = directory.iter();
+            loop {
+                context.ensure_live()?;
+                if Instant::now() >= cutoff {
+                    result.limited = true;
+                    break;
+                }
+                let Some(entry) = entries.next() else {
+                    break;
+                };
+                context.ensure_live()?;
+                let entry = entry.map_err(|e| io(e.into(), Stage::Read))?;
+                let name = entry.file_name().to_bytes();
+                if name == b"." || name == b".." {
+                    continue;
+                }
+                if result.names.len() == max_entries || name.len() > max_bytes - bytes {
+                    result.limited = true;
+                    break;
+                }
+                bytes += name.len();
+                result
+                    .names
+                    .try_reserve(1)
+                    .map_err(|_| error(Kind::Allocation, Stage::Read))?;
+                result.names.push(OsString::from_vec(name.to_vec()));
+            }
+            self.verify_current(context)?;
+            Ok(result)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = cutoff;
+            Err(error(Kind::Unsupported, Stage::Read))
+        }
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
