@@ -26,7 +26,7 @@ root実装/一次source照合、重要protocol/FS/state/権限/IO taskcheck、�
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual auth/別owner/失効/PJ ABA/物理置換、finite catalogue/IO/deadline/abort/stop/lease、actual API/secret非露出/旧wire無し。served DOMは親へ残す。
-- [ ] T3: current Vue/modal/browser/恒久smokeを子reviewまで実装する
+- [x] T3: current Vue/modal/browser/恒久smokeを子reviewまで実装する
   点検: 公開protocol/非同期状態/操作を扱う。子の該当taskでtaskcheck。docs/test-onlyは子crossへ集約し、子fresh finalと親family cross/fresh finalは省かない。
   対象: research A5,A6,A7、architecture Vue/tests、03-ui、work-inspection.ts/work-client.ts/WorkInspection.vue（新）、App.vue、tests/smoke/docs
   依存: T2

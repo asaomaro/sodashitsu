@@ -1,0 +1,15 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "bc0824f521cdc59cc541651fe0f47c315894bf74",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "committed independent target: permanent work-inspection Core/auth/bridge/runtime/HTTP/private binary/Vue unit/build/embedded served browser plus related workspace-files Core; parent cross-slice acceptance remains",
+  "config_original_sha256": "0bfcfe84e0adb6292d7235a70a8eab557dfdd439d5c0900e813e346a41b3e8d3",
+  "exit": 0,
+  "status": "pass",
+  "log_sanitized": true,
+  "log_sha256": "d07b4ec276b11ce4a426f1b1271c7181085444783e5db7fa545ef8db980988da",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "0bfcfe84e0adb6292d7235a70a8eab557dfdd439d5c0900e813e346a41b3e8d3",
+  "external_tracked_clean": true,
+  "private_raw_sha256": "c98883b61205b7313b644869f862ee0d48fb13c89c410b2777b40ed461b9569c"
+}
