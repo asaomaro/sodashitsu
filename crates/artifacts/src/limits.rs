@@ -1,0 +1,17 @@
+pub const REQUEST_BYTES: usize = 16 * 1024;
+pub const REQUEST_DEPTH: usize = 4;
+pub const REQUEST_NODES: usize = 32;
+pub const PATH_BYTES: usize = 4096;
+pub const PATH_COMPONENTS: usize = 64;
+pub const FILE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const CHUNK_BYTES: usize = 64 * 1024;
+pub const IO_ACTIVE: usize = 4;
+pub const IO_QUEUE: usize = 8;
+pub const OPEN_ACTIVE: usize = 4;
+pub const STREAM_ACTIVE: usize = 4;
+pub const ENTRIES: usize = 128;
+pub const RUN_ENTRIES: usize = 8;
+pub const RUN_OPENS_PER_SECOND: u32 = 10;
+pub const TTL_MS: u64 = 15 * 60 * 1000;
+pub const IO_TIMEOUT_MS: u64 = 5000;
+pub const STREAM_TIMEOUT_MS: u64 = 15000;

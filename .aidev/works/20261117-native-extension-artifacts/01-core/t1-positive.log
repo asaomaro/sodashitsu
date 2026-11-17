@@ -1,0 +1,33 @@
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/5dbf8021510781c0/out/sodashitsu_artifacts-5dbf8021510781c0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
+
+running 13 tests
+test file_size_budget_is_inclusive_and_independent_from_integer_range ... ok
+test close_is_strict_and_unknown_token_ownership_is_left_to_the_runtime ... ok
+test filesystem_signed_seconds_and_nanos_have_exact_ranges ... ok
+test errors_and_debug_do_not_expose_paths_tokens_or_author_content ... ok
+test pane_and_instance_ids_are_canonical_nonnil_full_uuids ... ok
+test relative_paths_reject_normalization_traversal_and_platform_prefixes ... ok
+test paths_use_utf8_byte_and_literal_component_budgets ... ok
+test current_open_has_exact_required_fields_and_no_old_aliases ... ok
+test filesystem_unsigned_integers_require_canonical_exact_decimal_strings ... ok
+test exact_stamp_roundtrips_large_integers_and_signed_time ... ok
+test kind_is_fixed_and_not_a_caller_controlled_mime_header ... ok
+test duplicate_decoded_keys_bad_utf8_and_deep_values_are_rejected ... ok
+test token_is_csprng_256_bits_and_has_strict_url_shape ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sodashitsu_artifacts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

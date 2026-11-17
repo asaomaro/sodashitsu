@@ -1,0 +1,24 @@
+
+running 1 test
+test file_size_budget_is_inclusive_and_independent_from_integer_range ... FAILED
+
+failures:
+
+---- file_size_budget_is_inclusive_and_independent_from_integer_range stdout ----
+
+thread 'file_size_budget_is_inclusive_and_independent_from_integer_range' (749914) panicked at crates/artifacts/tests/values.rs:125:5:
+assertion `left == right` failed
+  left: Ok(Stamp { size: 1073741825, device: 0, inode: 0, modified_seconds: 0, modified_nanos: 0 })
+ right: Err(Limit)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file_size_budget_is_inclusive_and_independent_from_integer_range
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --test values`

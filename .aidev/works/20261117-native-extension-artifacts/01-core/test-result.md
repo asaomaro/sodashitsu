@@ -1,0 +1,84 @@
+# 検証記録
+
+## T1 current値
+13 unique passed、clippy全targets -D warningsとworkspace fmt check PASS。pure parseは許可を証明しない。負対照は一保護のみを変更して毎回actual Rust rebuild、対象testのFAILEDを確認。各回finally source exact bytes／SHA2d13a84f7b5fe0302456ecd243dabce39ccc3ed05deb8dad409baea42de085a0へ復元、正の13testを再PASS。
+
+### T1負対照 decimal
+```text
+
+running 1 test
+test filesystem_unsigned_integers_require_canonical_exact_decimal_strings ... FAILED
+
+failures:
+
+---- filesystem_unsigned_integers_require_canonical_exact_decimal_strings stdout ----
+
+thread 'filesystem_unsigned_integers_require_canonical_exact_decimal_strings' (749476) panicked at crates/artifacts/tests/values.rs:76:39:
+called `Result::unwrap_err()` on an `Ok` value: Open { pane_id: Id(11111111-1111-4111-8111-111111111111), instance_id: Id(11111111-1111-4111-8111-111111111111), kind: Html, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    filesystem_unsigned_integers_require_canonical_exact_decimal_strings
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --test values`
+```
+
+### T1負対照 traversal
+```text
+
+running 1 test
+test relative_paths_reject_normalization_traversal_and_platform_prefixes ... FAILED
+
+failures:
+
+---- relative_paths_reject_normalization_traversal_and_platform_prefixes stdout ----
+
+thread 'relative_paths_reject_normalization_traversal_and_platform_prefixes' (749706) panicked at crates/artifacts/tests/values.rs:168:46:
+called `Result::unwrap_err()` on an `Ok` value: RelativePath { bytes: 3, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    relative_paths_reject_normalization_traversal_and_platform_prefixes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --test values`
+```
+
+### T1負対照 size
+```text
+
+running 1 test
+test file_size_budget_is_inclusive_and_independent_from_integer_range ... FAILED
+
+failures:
+
+---- file_size_budget_is_inclusive_and_independent_from_integer_range stdout ----
+
+thread 'file_size_budget_is_inclusive_and_independent_from_integer_range' (749914) panicked at crates/artifacts/tests/values.rs:125:5:
+assertion `left == right` failed
+  left: Ok(Stamp { size: 1073741825, device: 0, inode: 0, modified_seconds: 0, modified_nanos: 0 })
+ right: Err(Limit)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file_size_budget_is_inclusive_and_independent_from_integer_range
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --test values`
+```
