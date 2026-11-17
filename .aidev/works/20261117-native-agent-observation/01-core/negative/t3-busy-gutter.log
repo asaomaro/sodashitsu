@@ -1,0 +1,23 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'detect::tests::native_footer_and_busy_gutter_are_supported_without_normalizing_prompt_text' (19438) panicked at crates/agent-observation/src/detect/tests.rs:69:9:
+assertion `left == right` failed
+  left: None
+ right: ScreenWorking
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test detect::tests::native_footer_and_busy_gutter_are_supported_without_normalizing_prompt_text ... FAILED
+
+failures:
+
+failures:
+    detect::tests::native_footer_and_busy_gutter_are_supported_without_normalizing_prompt_text
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: 0b6fb67f7e7093f2dc5556d9e7e48dfb6d85560694486a0c1cfdb7ab7fd38064

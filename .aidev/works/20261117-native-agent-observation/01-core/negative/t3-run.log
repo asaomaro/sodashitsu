@@ -1,0 +1,32 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+warning: unused variable: `run`
+  --> crates/agent-observation/src/tracker.rs:75:9
+   |
+75 |         run: Uuid,
+   |         ^^^ help: if this is intentional, prefix it with an underscore: `_run`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-agent-observation` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-agent-observation --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker' (19689) panicked at crates/agent-observation/src/tracker/tests.rs:352:5:
+assertion `left == right` failed
+  left: Ok(Observation { status: Observed, agent: Some(Agent { id: 97bd5715-45e1-487b-97af-13bd198d3bbd, kind: Claude, state: Unknown, evidence: None }) })
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: c276008562f4eaaabd1553759dd0f35a5baf53b01f50e7766b25b8de4f33778a

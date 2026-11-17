@@ -1,0 +1,40 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+warning: variable `nested` is assigned to, but never used
+  --> crates/agent-observation/src/process.rs:65:13
+   |
+65 |         let mut nested = false;
+   |             ^^^^^^^^^^
+   |
+   = note: consider using `_nested` instead
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `nested` is never read
+  --> crates/agent-observation/src/process.rs:71:17
+   |
+71 |                 nested = true;
+   |                 ^^^^^^^^^^^^^
+   |
+   = help: maybe it is overwritten before being read?
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-agent-observation` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::actual_wrapper_child_is_detected_but_outer_agent_owns_nested_agent' (22294) panicked at crates/agent-observation/src/tracker/tests.rs:287:30:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::actual_wrapper_child_is_detected_but_outer_agent_owns_nested_agent ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::actual_wrapper_child_is_detected_but_outer_agent_owns_nested_agent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: 26f790d0058731086c179be309c8e65ae9136cf7202324ae519a2df374f58966

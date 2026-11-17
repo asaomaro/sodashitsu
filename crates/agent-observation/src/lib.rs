@@ -3,16 +3,20 @@
 mod detect;
 pub mod limits;
 mod model;
+mod process;
 mod screen;
+mod tracker;
 pub use detect::detect;
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
+pub use tracker::{Observation, Tracker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,
     Limit,
     Unavailable,
+    Changed,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -20,6 +24,7 @@ impl std::fmt::Display for Error {
             Self::Invalid => "invalid agent observation",
             Self::Limit => "agent observation budget exceeded",
             Self::Unavailable => "agent observation unavailable",
+            Self::Changed => "agent observation target changed",
         })
     }
 }

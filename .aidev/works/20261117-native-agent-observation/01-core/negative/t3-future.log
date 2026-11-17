@@ -1,0 +1,23 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::stale_or_future_snapshot_clears_identity_while_manual_invalidation_rekeys' (21067) panicked at crates/agent-observation/src/tracker/tests.rs:448:5:
+assertion `left == right` failed
+  left: Observed
+ right: Stale
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::stale_or_future_snapshot_clears_identity_while_manual_invalidation_rekeys ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::stale_or_future_snapshot_clears_identity_while_manual_invalidation_rekeys
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: c276008562f4eaaabd1553759dd0f35a5baf53b01f50e7766b25b8de4f33778a

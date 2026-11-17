@@ -1,0 +1,24 @@
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.85s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker' (20351) panicked at crates/agent-observation/src/tracker/tests.rs:366:5:
+assertion `left == right` failed
+  left: Ok(Observation { status: Observed, agent: Some(Agent { id: a03cfc7b-52c8-4ded-b1da-67237d252c4c, kind: Claude, state: Unknown, evidence: None }) })
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::actual_different_pty_wrong_run_and_closed_owner_cannot_rebind_a_tracker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: 70df2c9aa2f0cdc17899db375326d4e78bf199dfbe51e440d0a7912c71ec7acd

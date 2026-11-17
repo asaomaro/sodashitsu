@@ -11,3 +11,8 @@ serde_json.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-terminal.workspace = true
+sodashitsu-pty.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+sodashitsu-pty = { workspace = true, features = ["process"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "time"] }

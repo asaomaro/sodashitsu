@@ -1902,7 +1902,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sodashitsu-protocol",
+ "sodashitsu-pty",
  "sodashitsu-terminal",
+ "tokio",
  "uuid",
 ]
 

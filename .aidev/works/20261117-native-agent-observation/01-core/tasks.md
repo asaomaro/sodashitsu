@@ -16,7 +16,7 @@
   依存: T1
   AC: AC1, AC2, AC4, AC5, AC7
   検証: private actual PTY shell/job/root/前面復帰、pinしたproc、same PID exec/消失/別group/tty/session/ancestor/race/limits/期限/stop、unsupported。実任意PID入口無し/argv非公開/有限FD、実guard negatives。
-- [ ] T3: typed process候補からkind/担当UUID遷移を完成する
+- [x] T3: typed process候補からkind/担当UUID遷移を完成する
   点検: 実体状態/非再利用世代のためtaskcheck。
   対象: 親research A1,A3、architecture Tracker、crates/agent-observation/src/{tracker,process}.rs（新）、PTY sample integration tests
   依存: T1, T2

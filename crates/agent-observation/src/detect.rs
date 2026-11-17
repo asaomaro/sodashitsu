@@ -75,7 +75,7 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
         .iter()
         .filter(|l| !l.is_empty())
         .collect();
-    (after.len() == 1 && after[0].as_str() == "? for shortcuts").then_some(row)
+    (after.len() == 1 && after[0].trim_start_matches(' ') == "? for shortcuts").then_some(row)
 }
 fn rule(line: &str) -> bool {
     line.chars().count() >= 3 && line.chars().all(|c| c == '─')
@@ -94,9 +94,10 @@ fn claude_prompt(s: &Screen) -> Option<usize> {
         .iter()
         .filter(|l| !l.is_empty())
         .collect();
-    (after.len() == 1 && after[0].as_str() == "? for shortcuts").then_some(row - 1)
+    (after.len() == 1 && after[0].trim_start_matches(' ') == "? for shortcuts").then_some(row - 1)
 }
 fn busy_line(kind: Kind, line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
     let Some((mark, rest)) = line.split_once(' ') else {
         return false;
     };

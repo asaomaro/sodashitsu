@@ -1,0 +1,23 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::actual_private_vt_output_combines_with_owned_kind_only_as_screen_inference' (19216) panicked at crates/agent-observation/src/tracker/tests.rs:189:9:
+assertion `left == right` failed
+  left: None
+ right: ScreenIdle
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::actual_private_vt_output_combines_with_owned_kind_only_as_screen_inference ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::actual_private_vt_output_combines_with_owned_kind_only_as_screen_inference
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: 0b6fb67f7e7093f2dc5556d9e7e48dfb6d85560694486a0c1cfdb7ab7fd38064

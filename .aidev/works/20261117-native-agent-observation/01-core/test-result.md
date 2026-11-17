@@ -44,3 +44,32 @@
 | session/tty照合 | [t2-session.log](negative/t2-session.log) |
 
 開発途中にsynthetic stat fixtureのfield数が不足し失敗したが、fixtureのstandard field配置を直した。これはnegative件数に含めない。T2 taskcheck R1のmustはproductのroot cached exeの誤用で、新しいactual regressionを追加し、修正前のcached candidate再利用でtest名付きFAILEDになることを確認した。actual runtime/HTTP/DOM/Tracker/正式性能/他OSの受入と最終reviewはまだ未完了。
+
+## T3: typed kind / UUID / actual run correlation
+- [t3-positive.log](t3-positive.log): core 34 tests（T1の22＋native gutter1＋Tracker actual11）。[t3-pty-regression.log](t3-pty-regression.log): 関連owned観測13。T2固有39とCore34のunionは73（重複するPTY13を再加算しない）。
+- 実専用ELF（cat/shのprivateコピー）をkind名で起動し、名前は真正性の証明にならないことを保ちながら、既知5 kindの正の観測/状態不明、version symlink、generic wrapper/最外担当/同kind nested/独立候補の曖昧、矛盾したargv0、同一PID同kindのexe交代、前面交代/復帰、別PTY/別run/closed、stale/future/expiry/clearを確認。actual private VT→LiveSession→Screenとowned kindを結線し、idleはscreen inferenceだけとして返す。
+- RootはCodex公式footer/ui_consts/status rowを直読しnative gutterを確認した（decisions D2）。promptや任意statusline全体の互換再現は追加していない。gutter修正後にT3の全変異を再実行した。
+- T3 negativeは18 logical/19 variants。footer leading-space invariantをCodex/Claudeの2関数で1か所ずつ別々に変異したため2 variants、それ以外は1対1。子累計42 logical/43 variants。全てactual compile・指定test名FAILED・非zero、exact source SHA復元、normal positive再確認。全体timeout/compile失敗は件数へ含めない。
+
+| Guard | 生出力 |
+|---|---|
+| current run | [t3-run.log](negative/t3-run.log) |
+| owned root / 別PTY | [t3-root-binding.log](negative/t3-root-binding.log) |
+| owner closed | [t3-closed.log](negative/t3-closed.log) |
+| snapshot age | [t3-age.log](negative/t3-age.log) |
+| future snapshot | [t3-future.log](negative/t3-future.log) |
+| pure expiry | [t3-expire.log](negative/t3-expire.log) |
+| same-kind exec identity | [t3-exec-id.log](negative/t3-exec-id.log) |
+| foreground departure clear | [t3-clear.log](negative/t3-clear.log) |
+| same process UUID保持 | [t3-stable-id.log](negative/t3-stable-id.log) |
+| 最外担当 | [t3-outer.log](negative/t3-outer.log) |
+| 独立candidate曖昧 | [t3-ambiguous.log](negative/t3-ambiguous.log) |
+| generic runtime argv0拒否 | [t3-runtime-argv.log](negative/t3-runtime-argv.log) |
+| executable literal | [t3-literal.log](negative/t3-literal.log) |
+| versioned Claude | [t3-version.log](negative/t3-version.log) |
+| kind claims矛盾 | [t3-conflict.log](negative/t3-conflict.log) |
+| actual screen evidence | [t3-screen.log](negative/t3-screen.log) |
+| footer gutter 2 variants | [Codex](negative/t3-codex-gutter.log) / [Claude](negative/t3-claude-gutter.log) |
+| busy gutter | [t3-busy-gutter.log](negative/t3-busy-gutter.log) |
+
+actual auth/Hub/owner worker/HTTP/served DOMは兄弟02-runtime/03-uiと親で検証する。Coreはそれらの準備完了/受入済みを表すflagや代替grantを公開しない。恒久external smoke/cross/fresh finalはT4に残る。

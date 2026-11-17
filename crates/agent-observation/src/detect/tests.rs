@@ -46,6 +46,39 @@ fn actual_vt_timer_and_interrupt_above_current_composer_are_working() {
     }
 }
 #[test]
+fn native_footer_and_busy_gutter_are_supported_without_normalizing_prompt_text() {
+    for kind in [Kind::Claude, Kind::Codex] {
+        let mut t = composer(kind, None);
+        feed(
+            &mut t,
+            if kind == Kind::Codex {
+                "\x1b[23;1H  ? for shortcuts\x1b[22;3H"
+            } else {
+                "\x1b[24;1H  ? for shortcuts\x1b[22;3H"
+            },
+        );
+        assert_eq!(evidence(kind, &t), Evidence::ScreenIdle);
+        feed(
+            &mut t,
+            if kind == Kind::Codex {
+                "\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H"
+            } else {
+                "\x1b[20;1H  ✻ Thinking… (2s • esc to interrupt)\x1b[22;3H"
+            },
+        );
+        assert_eq!(evidence(kind, &t), Evidence::ScreenWorking);
+        feed(
+            &mut t,
+            if kind == Kind::Codex {
+                "\x1b[22;1H\x1b[2K  › \x1b[22;5H"
+            } else {
+                "\x1b[22;1H\x1b[2K  ❯ \x1b[22;5H"
+            },
+        );
+        assert_eq!(evidence(kind, &t), Evidence::None);
+    }
+}
+#[test]
 fn missing_composer_footer_cursor_mismatch_or_typed_prompt_never_become_idle() {
     for kind in [Kind::Claude, Kind::Codex] {
         let mut t = composer(kind, None);

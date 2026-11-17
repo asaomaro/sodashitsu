@@ -1,0 +1,23 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.60s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/3b794342859c3882/out/sodashitsu_agent_observation-3b794342859c3882)
+
+running 1 test
+
+thread 'tracker::tests::name_substrings_and_generic_runtime_argv0_never_establish_a_kind' (23009) panicked at crates/agent-observation/src/tracker/tests.rs:232:9:
+assertion `left == right` failed
+  left: Observed
+ right: Unrecognized
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tracker::tests::name_substrings_and_generic_runtime_argv0_never_establish_a_kind ... FAILED
+
+failures:
+
+failures:
+    tracker::tests::name_substrings_and_generic_runtime_argv0_never_establish_a_kind
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: 26f790d0058731086c179be309c8e65ae9136cf7202324ae519a2df374f58966

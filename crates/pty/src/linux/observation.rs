@@ -154,6 +154,14 @@ pub struct ObservationSample {
     captured_at: Instant,
 }
 impl ObservationSample {
+    /// Pure current-run correlation; never opens a PID or authorizes process control.
+    pub fn belongs_to(&self, probe: &ObservationProbe) -> bool {
+        !probe.closed.load(Ordering::Acquire)
+            && probe
+                .root
+                .get()
+                .is_some_and(|root| Arc::ptr_eq(root, &self.root))
+    }
     pub fn foreground(&self) -> ForegroundStamp {
         self.foreground
     }

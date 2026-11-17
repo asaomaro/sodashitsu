@@ -66,6 +66,9 @@ impl ObservationProbe {
     }
 }
 impl ObservationSample {
+    pub fn belongs_to(&self, _probe: &ObservationProbe) -> bool {
+        false
+    }
     pub fn foreground(&self) -> ForegroundStamp {
         unreachable!("unsupported sample cannot be constructed")
     }
