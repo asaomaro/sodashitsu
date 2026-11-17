@@ -13,8 +13,8 @@ strict DTO/actual bounded HTTPとreadonly intent ownerを先に実装し、nativ
 root実装/一次既存source読解、重要protocol/非同期状態/操作はtaskcheck、doc/test-onlyはcross、全差分fresh final/修正再review。strict JSON/UUID/source/metadata/hash/correlation/有限response/固定errorのunitと、actual promiseをgateしたlatest/ABA/one request/close/expiryのunit。browserはprivate HOME/PATH/cwd/config/PJ/port/fixture、system adminが実在すれば走査前fail。served production Vue（web build完了→Rust binary再build完了→ブラウザ開始）を使い、合否はDOM/focus/実clipboard/ブラウザ要求・送受信frameで観測。遅延は実API responseの保持で作り、架空grant/別WS到着による画面同期や固定sleepだけの合否判定をしない。重要guardは一箇所変異→actual build→named failure→exact bytes/SHA復元、生log保持、変異中の別edit/build/review無し。全体testの理由ない二重実行無し。各task local commit/途中push無し。
 
 ## タスク
-- [ ] T1: strict current DTO/actual bounded HTTPとone owned inspection clientを実装する
-  対象: research A5/A7、architecture work-inspection.ts/work-client.ts（新）、web/src/client.ts::http/fileObservation/epoch、files.ts::filePath/fileText/fileHash、apps.ts::appJSON、protocol.ts::object/uuid/text、web/src/*.{test.ts}（対応unit新）
+- [x] T1: strict current DTO/actual bounded HTTPとone owned inspection clientを実装する
+  対象: research A5/A7、architecture work-inspection.ts/work-client.ts（新）、web/src/client.ts::http/fileObservation/epoch、files.ts::filePath/fileText/fileHash、apps.ts::appJSON、protocol.ts::object/uuid/text、web/tests/{work-inspection,work-client,work-transport}.test.ts（新）
   依存: なし
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I2, AC-I4
   検証: strict current request/reply/optional/duplicate/source/件数/metadata/hash/ID/path correlation/fixed error、bounded real fetchとepoch、latest intent/one actual promise/close/dispose/current PJ publication/ABA/無関係更新/expiry/no auto resend。公開protocol/非同期状態なのでtaskcheck対象。

@@ -1,3 +1,4 @@
+import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
@@ -539,6 +540,23 @@ export class Client {
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
     const record = displayOperation(result, intent.kind);
     if (record.operation_id !== key) throw new ProtocolError(); return record;
+  }
+  get workGeneration(): number { return this.epoch; }
+  async workInspect(workspace: UUID, kind: WorkKind, cancelled?: Promise<void>): Promise<WorkCatalogue> {
+    this.requireReady(); const epoch = this.epoch, id = uuid(workspace), agent = workKind(kind);
+    const value = await this.http('/api/v1/work/inspect', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'inspect', workspace_id:id, agent})}, cancelled,
+      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
+    const result = workCatalogue(value);
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    if (result.workspace_id !== id || result.kind !== agent) throw new ProtocolError(); return result;
+  }
+  async workRead(catalogue: UUID, item: UUID, path: string | null, cancelled?: Promise<void>): Promise<WorkRead> {
+    this.requireReady(); const epoch = this.epoch, catalogue_id = uuid(catalogue), item_id = uuid(item), resource = workResource(path);
+    const value = await this.http('/api/v1/work/read', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'read',catalogue_id,item_id,path:resource})}, cancelled,
+      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
+    const result = await verifiedWorkRead(value);
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    if (result.catalogue_id !== catalogue_id || result.item_id !== item_id || result.path !== resource) throw new ProtocolError(); return result;
   }
   get filesGeneration():number {return this.epoch;}
   private fileError(status:number,raw:string,mutation:boolean):OperationError {

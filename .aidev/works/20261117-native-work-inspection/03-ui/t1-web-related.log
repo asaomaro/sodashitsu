@@ -1,0 +1,14 @@
+$ vitest run
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+
+ Test Files  26 passed (26)
+      Tests  411 passed (411)
+   Start at  04:42:56
+   Duration  3.51s (transform 48%, tests 34%, import 17%, worker 1%)
+
+  Transform  transforming modules took 9.64s · 48% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+

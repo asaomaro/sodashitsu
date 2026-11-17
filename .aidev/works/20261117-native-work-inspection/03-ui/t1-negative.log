@@ -1,0 +1,726 @@
+
+CASE catalogue-workspace-identity
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ × tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion 6ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/work-inspection.test.ts:16:221
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:13
+   Duration  290ms (transform 69%, import 16%, worker 11%, tests 5%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE source-provenance-shape
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+ × tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry 4ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/work-inspection.test.ts:22:253
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:14
+   Duration  257ms (transform 82%, import 13%, tests 3%, worker 2%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE unicode-scalar-metadata-limit
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+ × tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags 8ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/work-inspection.test.ts:28:309
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:15
+   Duration  207ms (transform 74%, import 16%, tests 8%, worker 2%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE unique-item-identity
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+ × tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources 5ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/work-inspection.test.ts:33:308
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:15
+   Duration  210ms (transform 76%, import 16%, tests 5%, worker 2%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE diagnostic-completeness
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+ × tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict 6ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/work-inspection.test.ts:37:490
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:16
+   Duration  319ms (transform 70%, import 16%, worker 10%, tests 4%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE actual-text-hash
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > encodes only the two current requests with explicit null and literal resources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects noncurrent shapes optional fields and UUIDs without coercion
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > requires role/ancestor correspondence with bounded project ancestry
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > checks scalar metadata sizes controls and the nonstandard/default flags
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects duplicate/crossed item ids and Claude engine/admin sources
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > keeps diagnostic completeness/count/type and global entry budgets strict
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > rejects resource traversal managed names implicit self-read and oversized text
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > uses bounded duplicate-rejecting finite JSON for both request and reply
+ × tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization 68ms
+   → promise resolved "{ …(5) }" instead of rejecting
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > returns immutable validated metadata rather than caller-owned objects
+ ↓ tests/work-inspection.test.ts > current readonly inspection wire > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-inspection.test.ts > current readonly inspection wire > checks actual text SHA256 without newline or BOM normalization
+AssertionError: promise resolved "{ …(5) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "catalogue_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
++   "item_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
++   "path": null,
++   "text": "different",
++   "version": "c672f8411d6babcd3d4ff30ef67b2f8a5f841fbd30120645aa724c79c2d86255",
+  }
+
+ ❯ tests/work-inspection.test.ts:52:74
+     50|  it('checks actual text SHA256 without newline or BOM normalization',a…
+     51|   for(const text of ['', '日本語\r\n','\ufeff日本語\n','\u0001'.repeat(512*1…
+     52|   await expect(verifiedWorkRead({...workReadFixture(),text:'different'…
+       |                                                                          ^
+     53|  });
+     54|  it('returns immutable validated metadata rather than caller-owned obj…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  04:45:17
+   Duration  255ms (transform 48%, tests 39%, import 11%, worker 1%)
+
+EXACT_RESTORE fe069b26bde3d4a0c904d672cda35e4eb20999baad0e88d9259e961e8a9e198c
+
+CASE one-actual-request
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > loads only on explicit opening with a project and keeps unrelated publications
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an omitted project rather than using cwd
+ × tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent 7ms
+   → expected [ { kind: 'inspect', …(3) }, …(1) ] to have a length of 1 but got 2
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual selected read and replaces resource intentions without parallel requests
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > keeps an in-flight read and catalogue across unrelated workspace publication
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > invalidates a read on workspace switch and waits for explicit refresh
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not replay on connection loss or recovery even when the project is unchanged
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not adopt after close and serializes a later explicit reopening behind actual settlement
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > dispose retains an unsettled actual promise and forbids any later IO/adoption
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an already expired inspection and exposes no successful catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > discards changed snapshots and sanitizes other read errors without keeping old text current
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different workspace
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different kind
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: item
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: path
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: hash
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: metadata-version
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects unlisted items and rule resources before transport and back discards a delayed body
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent
+AssertionError: expected [ { kind: 'inspect', …(3) }, …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/work-client.test.ts:34:71
+     32|   const f=fixture(),old=held<WorkCatalogue>();f.transport.inspect=()=>…
+     33|   for(let i=0;i<20;i++){f.owner.selectKind(i%2?'codex':'claude');f.own…
+     34|   f.owner.selectKind('claude');await tick();expect(f.transport.calls).…
+       |                                                                       ^
+     35|   f.transport.inspect=async(workspace,kind)=>({...workCatalogueFixture…
+     36|   expect(f.transport.calls).toHaveLength(2);expect(f.transport.calls[1…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  04:45:17
+   Duration  272ms (transform 79%, import 15%, tests 4%, worker 1%)
+
+EXACT_RESTORE b513e1594a6ce08275caa64f22221911f52296eb61122ca2a6e5908f253b633a
+
+CASE final-current-intent
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > loads only on explicit opening with a project and keeps unrelated publications
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an omitted project rather than using cwd
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual selected read and replaces resource intentions without parallel requests
+ × tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project 8ms
+   → expected false to be true // Object.is equality
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > keeps an in-flight read and catalogue across unrelated workspace publication
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > invalidates a read on workspace switch and waits for explicit refresh
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not replay on connection loss or recovery even when the project is unchanged
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not adopt after close and serializes a later explicit reopening behind actual settlement
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > dispose retains an unsettled actual promise and forbids any later IO/adoption
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an already expired inspection and exposes no successful catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > discards changed snapshots and sanitizes other read errors without keeping old text current
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different workspace
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different kind
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: item
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: path
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: hash
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: metadata-version
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects unlisted items and rule resources before transport and back discards a delayed body
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/work-client.test.ts:47:80
+     45|   const f=fixture(),old=held<WorkCatalogue>();f.transport.inspect=()=>…
+     46|   f.owner.observe([{...context(),project_dir:'/project-b'}]);f.owner.o…
+     47|   expect(f.owner.generation).toBeGreaterThan(generation);expect(f.owne…
+       |                                                                                ^
+     48|   f.transport.inspect=async()=>workCatalogueFixture();f.owner.refresh(…
+     49|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  04:45:18
+   Duration  310ms (transform 79%, import 15%, tests 5%, worker 1%)
+
+EXACT_RESTORE b513e1594a6ce08275caa64f22221911f52296eb61122ca2a6e5908f253b633a
+
+CASE manual-project-refresh
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > loads only on explicit opening with a project and keeps unrelated publications
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an omitted project rather than using cwd
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual selected read and replaces resource intentions without parallel requests
+ × tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project 8ms
+   → expected false to be true // Object.is equality
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > keeps an in-flight read and catalogue across unrelated workspace publication
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > invalidates a read on workspace switch and waits for explicit refresh
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not replay on connection loss or recovery even when the project is unchanged
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not adopt after close and serializes a later explicit reopening behind actual settlement
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > dispose retains an unsettled actual promise and forbids any later IO/adoption
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an already expired inspection and exposes no successful catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > discards changed snapshots and sanitizes other read errors without keeping old text current
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different workspace
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different kind
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: item
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: path
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: hash
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: metadata-version
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects unlisted items and rule resources before transport and back discards a delayed body
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/work-client.test.ts:47:80
+     45|   const f=fixture(),old=held<WorkCatalogue>();f.transport.inspect=()=>…
+     46|   f.owner.observe([{...context(),project_dir:'/project-b'}]);f.owner.o…
+     47|   expect(f.owner.generation).toBeGreaterThan(generation);expect(f.owne…
+       |                                                                                ^
+     48|   f.transport.inspect=async()=>workCatalogueFixture();f.owner.refresh(…
+     49|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  04:45:19
+   Duration  288ms (transform 80%, import 14%, tests 4%, worker 1%)
+
+EXACT_RESTORE b513e1594a6ce08275caa64f22221911f52296eb61122ca2a6e5908f253b633a
+
+CASE expiry-timer-no-poll
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > loads only on explicit opening with a project and keeps unrelated publications
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an omitted project rather than using cwd
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual selected read and replaces resource intentions without parallel requests
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > keeps an in-flight read and catalogue across unrelated workspace publication
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > invalidates a read on workspace switch and waits for explicit refresh
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not replay on connection loss or recovery even when the project is unchanged
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not adopt after close and serializes a later explicit reopening behind actual settlement
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > dispose retains an unsettled actual promise and forbids any later IO/adoption
+ × tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection 10ms
+   → expected false to be true // Object.is equality
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an already expired inspection and exposes no successful catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > discards changed snapshots and sanitizes other read errors without keeping old text current
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different workspace
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different kind
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: item
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: path
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: hash
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: metadata-version
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects unlisted items and rule resources before transport and back discards a delayed body
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/work-client.test.ts:74:81
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  04:45:19
+   Duration  300ms (transform 75%, import 18%, tests 5%, worker 1%)
+
+EXACT_RESTORE b513e1594a6ce08275caa64f22221911f52296eb61122ca2a6e5908f253b633a
+
+CASE expiry-final-adoption
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > loads only on explicit opening with a project and keeps unrelated publications
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an omitted project rather than using cwd
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual inspection and only the latest queued kind/refresh intent
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > holds one actual selected read and replaces resource intentions without parallel requests
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > observes project ABA before state coalescing and never auto-loads the returned project
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > keeps an in-flight read and catalogue across unrelated workspace publication
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > invalidates a read on workspace switch and waits for explicit refresh
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not replay on connection loss or recovery even when the project is unchanged
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > does not adopt after close and serializes a later explicit reopening behind actual settlement
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > dispose retains an unsettled actual promise and forbids any later IO/adoption
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > expires the visible catalogue without polling or automatic reinspection
+ × tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending 58ms
+   → expected null to be 'work_not_found' // Object.is equality
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an already expired inspection and exposes no successful catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > discards changed snapshots and sanitizes other read errors without keeping old text current
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different workspace
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects an inspect response correlated to a different kind
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: catalogue
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: item
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: path
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: hash
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects selected body correlation or integrity error: metadata-version
+ ↓ tests/work-client.test.ts > one owned current readonly work inspection > rejects unlisted items and rule resources before transport and back discards a delayed body
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > rejects a selected read whose snapshot expires while actual HTTP is pending
+AssertionError: expected null to be 'work_not_found' // Object.is equality
+
+- Expected:
+"work_not_found"
+
++ Received:
+null
+
+ ❯ tests/work-client.test.ts:79:85
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  04:45:20
+   Duration  363ms (transform 59%, tests 23%, import 11%, worker 6%)
+
+EXACT_RESTORE b513e1594a6ce08275caa64f22221911f52296eb61122ca2a6e5908f253b633a
+
+CASE http-workspace-correlation
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > sends only current POST JSON with same-origin session/no-store and verifies body bytes
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > requires a ready actual connection before sending and rejects invalid requests locally
+ × tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another workspace 30ms
+   → promise resolved "{ …(9) }" instead of rejecting
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another kind
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another catalogue
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another item
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another path
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another hash
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > keeps readonly IO failures definite and accepts only fixed matched error envelopes
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-status
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: error-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: declared-length
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: duplicate
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 200 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 503 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > does not adopt invalid UTF8 as decoded or repaired JSON
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > signals cancellation but keeps the actual fetch promise pending until it settles
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after delayed HTTP completion
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after asynchronous actual SHA256 verification
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another workspace
+AssertionError: promise resolved "{ …(9) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "catalogue_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
++   "diagnostics": [],
++   "duplicates": 0,
++   "expires_at": 4000000000000,
++   "kind": "codex",
++   "partial": false,
++   "rules": [
++     {
++       "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
++       "path": "AGENTS.md",
++       "source": {
++         "ancestor": 1,
++         "role": "project",
++       },
++       "version": "a15deff7c3cf679a60295f8533e70fe9fdf89c80517c2401e913b907a234113c",
++     },
++   ],
++   "skills": [
++     {
++       "description": "private fixture",
++       "description_default": false,
++       "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
++       "name": "example",
++       "name_default": false,
++       "nonstandard_name": false,
++       "path": "example/SKILL.md",
++       "source": {
++         "ancestor": 0,
++         "role": "project",
++       },
++       "version": "c672f8411d6babcd3d4ff30ef67b2f8a5f841fbd30120645aa724c79c2d86255",
++     },
++   ],
++   "workspace_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  }
+
+ ❯ tests/work-transport.test.ts:37:208
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  04:45:21
+   Duration  285ms (transform 68%, tests 16%, import 14%, worker 1%)
+
+EXACT_RESTORE 8fa92c6414d6f8ab611bd207b4fc60f6f8d7989c99593b47e686d0493c2b0ea9
+
+CASE readonly-http-failure
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > sends only current POST JSON with same-origin session/no-store and verifies body bytes
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > requires a ready actual connection before sending and rejects invalid requests locally
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another workspace
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another kind
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another catalogue
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another item
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another path
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another hash
+ × tests/work-transport.test.ts > bounded current work HTTP through the native connection > keeps readonly IO failures definite and accepts only fixed matched error envelopes 29ms
+   → expected a thrown error to be Error: unavailable { code: 'unavaila…' }
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-status
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: error-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: declared-length
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: duplicate
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 200 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 503 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > does not adopt invalid UTF8 as decoded or repaired JSON
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > signals cancellation but keeps the actual fetch promise pending until it settles
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after delayed HTTP completion
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after asynchronous actual SHA256 verification
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-transport.test.ts > bounded current work HTTP through the native connection > keeps readonly IO failures definite and accepts only fixed matched error envelopes
+AssertionError: expected a thrown error to be Error: unavailable { code: 'unavaila…' }
+
+- Expected
++ Received
+
+  OperationError {
+-   "message": "unavailable",
+-   "code": "unavailable",
++   "message": "outcome_unknown",
++   "code": "outcome_unknown",
+  }
+
+ ❯ tests/work-transport.test.ts:46:117
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  04:45:22
+   Duration  286ms (transform 69%, import 15%, tests 15%, worker 1%)
+
+EXACT_RESTORE 8fa92c6414d6f8ab611bd207b4fc60f6f8d7989c99593b47e686d0493c2b0ea9
+
+CASE connection-epoch-final
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > sends only current POST JSON with same-origin session/no-store and verifies body bytes
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > requires a ready actual connection before sending and rejects invalid requests locally
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another workspace
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects inspect result correlated to another kind
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another catalogue
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another item
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another path
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects selected result with another hash
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > keeps readonly IO failures definite and accepts only fixed matched error envelopes
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-status
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: success-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: error-type
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: declared-length
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > rejects invalid response framing: duplicate
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 200 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > bounds actual streamed 503 bytes and cancels the reader on overflow
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > does not adopt invalid UTF8 as decoded or repaired JSON
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > signals cancellation but keeps the actual fetch promise pending until it settles
+ × tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after delayed HTTP completion 28ms
+   → promise resolved "{ …(9) }" instead of rejecting
+ ↓ tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after asynchronous actual SHA256 verification
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-transport.test.ts > bounded current work HTTP through the native connection > checks connection epoch again after delayed HTTP completion
+AssertionError: promise resolved "{ …(9) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "catalogue_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
++   "diagnostics": [],
++   "duplicates": 0,
++   "expires_at": 4000000000000,
++   "kind": "codex",
++   "partial": false,
++   "rules": [
++     {
++       "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
++       "path": "AGENTS.md",
++       "source": {
++         "ancestor": 1,
++         "role": "project",
++       },
++       "version": "a15deff7c3cf679a60295f8533e70fe9fdf89c80517c2401e913b907a234113c",
++     },
++   ],
++   "skills": [
++     {
++       "description": "private fixture",
++       "description_default": false,
++       "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
++       "name": "example",
++       "name_default": false,
++       "nonstandard_name": false,
++       "path": "example/SKILL.md",
++       "source": {
++         "ancestor": 0,
++         "role": "project",
++       },
++       "version": "c672f8411d6babcd3d4ff30ef67b2f8a5f841fbd30120645aa724c79c2d86255",
++     },
++   ],
++   "workspace_id": "33333333-3333-4333-8333-333333333333",
+  }
+
+ ❯ tests/work-transport.test.ts:66:257
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 19 skipped (20)
+   Start at  04:45:22
+   Duration  362ms (transform 70%, tests 14%, import 14%, worker 1%)
+
+EXACT_RESTORE 8fa92c6414d6f8ab611bd207b4fc60f6f8d7989c99593b47e686d0493c2b0ea9
+
+14 variants / 13 policies (expiry lifecycle in two places); named assertion failures, exact source restoration.
