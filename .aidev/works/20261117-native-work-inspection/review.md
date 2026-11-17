@@ -21,3 +21,13 @@ FINDINGS: 2
 - should: 各taskのtaskcheck対象指定を明示する。T1〜T3の子での重要点検、T4単独加算無しとfamily点検を追記。
 - should: 文書参照をpath/節で明示する。正典path/節とresearch A1〜A7/子directoryの参照表を追記。
 - R2: CHECK ok / FINDINGS 0。coverage12/12、struct/cover gaps0、3子の親計画をautonomous承認。
+
+## family cross R1: work_inspection_family_cross
+CHECK: ok
+FINDINGS: 0
+親tasks/設計/構造/決定、全子結果と実Core→runtime→HTTP→App/controller→親family browserを独立点検。global readのphysical PJ、missing engine/priority、accepted IO/record課金/lease/current-check、partial/errorのserved消費、producer境界と受入穴の結合を確認。子の単独task指摘を再掲しない。
+
+## 親最終review R1: work_inspection_family_fresh_final
+CHECK: ok
+FINDINGS: 0
+別fresh contextで親の要件/価値/規約とCore read→actual binding/cache/owned IO→HTTP→App/controller、親browserのproducer/consumer結線・未検証穴を確認。子単独の再reviewを繰返さず、global physical PJ/explicit missing root/rule priorityの全層受入を確認。845 unique（子の既存回帰含む）/72 policies81 variants、committed外部176 unique+binary、12AC coverage gaps0、config exact復元/externaltrackedclean。最終review通算must0/should0/nit0、前段doccheck/taskcheck/cross件数を混ぜない。大きい差分と責務横断のためwalkthroughを作成。上位残機能/他OS/正式性能は未完了として継続。

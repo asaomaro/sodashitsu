@@ -42,20 +42,20 @@
 元repo・固定参照は不変更でread-only調査だけ、稼働server/PTY/実state/実資格情報を不変更。検証はprivate HOME/PATH/cwd/state/PJ/portと専用スキルfixtureを使い、実HOMEのスキルや認証ファイルを走査してテストしない。ログへtoken・本文・自由なOS例外を出さない。数十fileになる場合はtasksで単層分割し、既存の有限FS/認証/Source/IOを調べて再利用する。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: 実認証/current workspace/明示PJ/実体に結び付いた規約・一覧・本文読取を実APIで確認し、別caller/未設定/失効・PJ変更/往復/実体置換の古い要求を拒否する。
-- [ ] AC2: 専用実FSで対応root・重複/優先・不正metadata・symlink/逸脱/特殊file/非UTF-8/過大資料を入力し、安全な結果/拒否と出所・部分結果を確認する。
-- [ ] AC3: 種別に応じた規約・スキルmetadata・SKILL.mdと許可相対資料を読め、catalogue後のsource変更を検出する。収集/表示がscriptやpluginを実行しない。
-- [ ] AC4: 件数/深さ/byte/deadline/同時IO/保持の上限を検証し、遅い読取・取消・接続断・停止で既存PTYや実IO所有を壊さない。
-- [ ] AC5: request/応答の厳密なcurrent契約と有限の固定error、秘密非露出、失効時の閉鎖/後片付けを確認し、旧format reader/兼用台帳/架空の権限を作らない。
-- [ ] AC6: 実server/current API/served Vueから、PJ/種別→一覧/規約→スキル本文→許可資料→戻るが操作でき、失敗/部分結果/更新とlate結果を正しく示す。
-- [ ] AC7: 重要負対照/実build/named failure/exact復元、関連回帰、committed独立target恒久smoke、重要taskcheck/cross/fresh finalが通り、残機能・他OS/正式性能を引き継ぐ。
+- [x] AC1: 実認証/current workspace/明示PJ/実体に結び付いた規約・一覧・本文読取を実APIで確認し、別caller/未設定/失効・PJ変更/往復/実体置換の古い要求を拒否する。
+- [x] AC2: 専用実FSで対応root・重複/優先・不正metadata・symlink/逸脱/特殊file/非UTF-8/過大資料を入力し、安全な結果/拒否と出所・部分結果を確認する。
+- [x] AC3: 種別に応じた規約・スキルmetadata・SKILL.mdと許可相対資料を読め、catalogue後のsource変更を検出する。収集/表示がscriptやpluginを実行しない。
+- [x] AC4: 件数/深さ/byte/deadline/同時IO/保持の上限を検証し、遅い読取・取消・接続断・停止で既存PTYや実IO所有を壊さない。
+- [x] AC5: request/応答の厳密なcurrent契約と有限の固定error、秘密非露出、失効時の閉鎖/後片付けを確認し、旧format reader/兼用台帳/架空の権限を作らない。
+- [x] AC6: 実server/current API/served Vueから、PJ/種別→一覧/規約→スキル本文→許可資料→戻るが操作でき、失敗/部分結果/更新とlate結果を正しく示す。
+- [x] AC7: 重要負対照/実build/named failure/exact復元、関連回帰、committed独立target恒久smoke、重要taskcheck/cross/fresh finalが通り、残機能・他OS/正式性能を引き継ぐ。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: workspaceの規約/スキル操作から開き、閉じる/Escapeで閉じる。PJ未設定は既存設定への案内を示し、勝手に別PJを使わない。
-- [ ] AC-I2 選択/取消: 種別/一覧更新/スキル/相対資料は明示操作。読取失敗や対象変更では更新と再選択を案内し、本文の混在や自動実行・自動再送をしない。
-- [ ] AC-I3 キーボード: Tab/Enterで開く→種別→一覧→本文/資料→戻る/閉じるが完結する。本文の選択/コピー、通常の検索入力とIMEを妨げない。
-- [ ] AC-I4 フォーカス: 開くとツールへ、閉じると現在の可視起点へ戻す。待機/古い結果/種別・PJ切替で現在の入力からfocusを奪わず、削除済み起点へ戻さない。
-- [ ] AC-I5 既存操作: modal上のキー/ホイール/貼付がPTYへ漏れず、開閉/更新/結果表示で端末入力・既存拡張操作を再送しない。
+- [x] AC-I1 開く/閉じる: workspaceの規約/スキル操作から開き、閉じる/Escapeで閉じる。PJ未設定は既存設定への案内を示し、勝手に別PJを使わない。
+- [x] AC-I2 選択/取消: 種別/一覧更新/スキル/相対資料は明示操作。読取失敗や対象変更では更新と再選択を案内し、本文の混在や自動実行・自動再送をしない。
+- [x] AC-I3 キーボード: Tab/Enterで開く→種別→一覧→本文/資料→戻る/閉じるが完結する。本文の選択/コピー、通常の検索入力とIMEを妨げない。
+- [x] AC-I4 フォーカス: 開くとツールへ、閉じると現在の可視起点へ戻す。待機/古い結果/種別・PJ切替で現在の入力からfocusを奪わず、削除済み起点へ戻さない。
+- [x] AC-I5 既存操作: modal上のキー/ホイール/貼付がPTYへ漏れず、開閉/更新/結果表示で端末入力・既存拡張操作を再送しない。
 
 ## 未確定事項 / researchで解消すること
 対応するAgent Skills metadata/種別固有の規約・探索root/優先/symlinkの公式仕様、既存Rust file provider/Source/CallerGrant/operation leaseの再利用境界、有限catalogueと本文読取の間で固定する情報を一次source/専用probeで確認する。ユーザーの製品方針判断が必要な事案は現時点でない。

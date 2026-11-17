@@ -47,3 +47,7 @@
 ## D9: runtime shutdownの故障判定は実settlementと故障元を区別する
 
 T3必須結線後の全server libで、既存CAS保存失敗2件がPersistenceではなくShutdownIncompleteとなる退行を検出。work ownerの全Clients::Fault→Internal変換を廃し、自身のworkerがInternalを返したときだけactual joinの結果に保持する。外部faultで受けたstopはactual IOをjoinしてOkを返し、transportが他サービスと従来のFault/Persistenceを判断する。自身のworker/owner故障はInternal、actual namespace lease/cleanup ownerは保持。新規利用の通常終了動作であり互換fallbackではない。
+
+## D10: familyはlocal deliverで着地し全移行へ継続する
+
+利用者のtask local commit・最後に履歴維持push・確認不要なら停止しない指示を正典とする。tracker:none/remote無し、途中push/PR無し、人間reviewは未実施で最終時へ集約。全12AC/子+親cross/fresh final/committed独立target恒久smokeを受入し、本familyを作業branchへlocal commitする。共通PJ規約・スキル候補のreadonly producerだけを上位T8へ反映し、T7 operator/task.prompt/desktop routingと上位残機能/otherOS/正式性能は未完了のまま次workへ進む。原Node repo/固定参照/稼働stateを変更しない。

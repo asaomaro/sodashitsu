@@ -57,7 +57,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T5, T6, T7（共通PJサービスのproducerはT7 operator/desktopの前提として先行可。T8の完了判定はT7完了後）
       AC: AC1, AC2, AC3, AC4, AC8, AC9, AC11, AC15, AC16, AC17
       点検: 各機能の所有/権限/保存/イベントと必要な最小UI導線。全Vue完成はT13で判定。API総数や旧response文字列一致ではなく通常機能を検証
-      進捗: 20261117-native-workspace-filesで共通localPJの一覧/名前・本文検索/閲覧/編集/一回保存と最小Vueを親受入（813unique/113logicalnegative、committed92d907d外部files/production起動、freshfinal0）。T8全体とGit/agent/work/ask/schedules/machines/remoteは未完了のまま。
+      進捗: 20261117-native-workspace-filesで共通localPJの一覧/名前・本文検索/閲覧/編集/一回保存と最小Vueを親受入（813unique/113logicalnegative、committed92d907d外部files/production起動、freshfinal0）。続く20261117-native-work-inspectionでactual session/PJ/opaque catalogue/有限IO/strict2HTTP/候補参照Vueを親受入（子既存回帰含む845unique/72policies81variants、committed189732d外部176unique+binary、全子/親cross/freshfinal0）。global readのPJ物理差替えとmissing engine/priority後出現も実API/served Vueで拒否・manual refreshを確認。T8全体と残work binding/メモ/会話転送、Git/agent/ask/schedules/machines/remoteは未完了のまま。
 - [ ] T9: current CLI/TUIを完成する（N6）
       対象: soda/sodactl/TUI、current protocol、terminal描画/キー/質問/通知
       依存: T5, T7, T8

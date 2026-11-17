@@ -32,7 +32,7 @@ root実装/一次source照合、重要protocol/FS/state/権限/IO taskcheck、�
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: strict client/one owned request/latest/current publication、served dialogのkind/list/rules/body/resource/back、late/PJ/focus/IME/PTY、関連回帰。
-- [ ] T4: 親全結合/独立最終review/local deliverを行い後続へ進む
+- [x] T4: 親全結合/独立最終review/local deliverを行い後続へ進む
   点検: 自前product差分の無い統合test/review/deliver確認なのでタスク単独taskcheckへ加算しない。family cross/fresh finalを行う。
   対象: 全12AC/子未結合一覧、actual FS/Source/API/served Vue、独立target smoke、docs/migration/progress.md
   依存: T1, T2, T3
