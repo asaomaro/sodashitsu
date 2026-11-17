@@ -22,7 +22,7 @@ strict shape／exact decimal／canonical UUID／path／secret redaction、実Lin
   依存: T2
   AC: AC2, AC3, AC4, AC5, AC7
   検証: Open／Stat／Read、queue8／実行4／deadline、caller取消とlatecompletionのFD／buffer回収、started blocking jobがshutdown後も所有されること、再受付拒否／panic、実workerを使う。taskcheck対象。
-- [ ] T4: 子のscoped test／cross／fresh finalと親への引継ぎを完了する
+- [x] T4: 子のscoped test／cross／fresh finalと親への引継ぎを完了する
   対象: 本tasks／親継承AC、Core全差分／test-result／review／walkthrough
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC7

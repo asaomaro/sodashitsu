@@ -13,7 +13,7 @@ strict current値／OS FS race／FIFO／FD／read offset／metadata、owned IO c
 一保護だけの負対照／実build／指定FAILED／exact sourceとassets復元。負対照中に他edit／build／reviewを重ねない。runner skip／filter／Node別version／同case再実行をpassedへ加算しない。committed外部targetの恒久入口へ成果物を加え、同じ全suiteを理由なく重複しない。
 
 ## タスク
-- [ ] T1: current値／Linux FD／owned IO producerを子reviewまで受け入れる
+- [x] T1: current値／Linux FD／owned IO producerを子reviewまで受け入れる
   対象: research A4／F5,F6、architecture Core、crates/artifacts、Cargo.toml／lock、01-core
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7
