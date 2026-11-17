@@ -1,0 +1,14 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.96s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 6 tests
+test auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown ... ok
+test runtime::files::tests::inspection::inspection_bridge_rejects_project_aba_but_retains_unrelated_publications ... ok
+test runtime::files::tests::inspection::inspection_bridge_requires_actual_same_runtime_and_same_owner ... ok
+test runtime::files::tests::inspection::inspection_bridge_revocation_and_stop_never_enter_the_adoption_closure ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.01s
+

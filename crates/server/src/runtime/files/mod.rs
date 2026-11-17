@@ -1,5 +1,7 @@
 //! Actual-session project files. Scope/document UUIDs are not bearer authority.
+mod inspection;
 mod owner;
+pub(in crate::runtime) use inspection::InspectionBinding;
 mod records;
 mod scope;
 mod write;

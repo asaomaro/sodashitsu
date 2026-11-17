@@ -1,0 +1,170 @@
+
+CASE actual-owner-match
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.35s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::inspection::inspection_bridge_requires_actual_same_runtime_and_same_owner' (3555326) panicked at crates/server/src/runtime/files/tests/inspection.rs:14:5:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(NotFound)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::inspection::inspection_bridge_requires_actual_same_runtime_and_same_owner ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::inspection::inspection_bridge_requires_actual_same_runtime_and_same_owner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 9fb97455569afdbbfb7bd52e68f62983a107371d574367c74d04d9af5aa42e84
+
+CASE actual-pj-binding-gate
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.35s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::inspection::inspection_bridge_rejects_project_aba_but_retains_unrelated_publications' (3555845) panicked at crates/server/src/runtime/files/tests/inspection.rs:44:5:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Stale)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::inspection::inspection_bridge_rejects_project_aba_but_retains_unrelated_publications ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::inspection::inspection_bridge_rejects_project_aba_but_retains_unrelated_publications
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 9fb97455569afdbbfb7bd52e68f62983a107371d574367c74d04d9af5aa42e84
+
+CASE nonrefreshing-cleanup
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.34s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session' (3556298) panicked at crates/server/src/auth/state/inspection_tests.rs:69:5:
+assertion `left == right` failed
+  left: 1701209600000
+ right: 1700000000000
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session ... FAILED
+
+failures:
+
+failures:
+    auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 5c5dc1301e239b6faa64f5b667e7efcc02728e99015128f5c6c97e5575a0a420
+
+CASE cleanup-session-expiry
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `memo`
+   --> crates/server/src/auth/state.rs:236:31
+    |
+236 |                 .is_some_and(|memo| true)
+    |                               ^^^^ help: if this is intentional, prefix it with an underscore: `_memo`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `now`
+   --> crates/server/src/auth/state.rs:225:16
+    |
+225 |         let Ok(now) = self.0.env.now_ms() else {
+    |                ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session' (3556791) panicked at crates/server/src/auth/state/inspection_tests.rs:76:5:
+assertion failed: !auth.session_owner_current(&owner)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session ... FAILED
+
+failures:
+
+failures:
+    auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 5c5dc1301e239b6faa64f5b667e7efcc02728e99015128f5c6c97e5575a0a420
+
+CASE cleanup-closing-status
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.70s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted' (3557236) panicked at crates/server/src/auth/state/inspection_tests.rs:137:5:
+assertion failed: !auth.session_owner_current(&owner)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted ... FAILED
+
+failures:
+
+failures:
+    auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 5c5dc1301e239b6faa64f5b667e7efcc02728e99015128f5c6c97e5575a0a420
+
+CASE cleanup-specific-owner
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `owner`
+   --> crates/server/src/auth/state.rs:224:48
+    |
+224 |     pub(crate) fn session_owner_current(&self, owner: &Verifier) -> bool {
+    |                                                ^^^^^ help: if this is intentional, prefix it with an underscore: `_owner`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown' (3557720) panicked at crates/server/src/auth/state/inspection_tests.rs:104:5:
+assertion failed: !auth.session_owner_current(&owner)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown ... FAILED
+
+failures:
+
+failures:
+    auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+EXACT_RESTORE 5c5dc1301e239b6faa64f5b667e7efcc02728e99015128f5c6c97e5575a0a420
+
+ALL 6 GUARDS: actual compile, named FAILED, exact restored
+5c5dc1301e239b6faa64f5b667e7efcc02728e99015128f5c6c97e5575a0a420 crates/server/src/auth/state.rs
+9fb97455569afdbbfb7bd52e68f62983a107371d574367c74d04d9af5aa42e84 crates/server/src/runtime/files/inspection.rs
+96608be4f9e5d14bfe06c0128351243674a43659861355b0bc377d7501cd8906 crates/server/src/runtime/files/mod.rs
+b5ec24a1e9e0cbd387d49e0a79f5039fd00d2e79b1fcc804227bf9dfceb77b88 crates/server/src/runtime/files/tests.rs
+0ca348b6e9ee5b2a1ef5e8f271c0dc00aabff2de280adb4b7fc568df93496d44 crates/server/src/runtime/files/tests/inspection.rs
+8a11d4e0f59bb8a457ad20f1261fc935cee98fc30868eccbf2cb6e8e2915d673 crates/server/src/auth/state/inspection_tests.rs

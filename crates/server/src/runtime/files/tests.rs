@@ -661,6 +661,7 @@ async fn actual_logout_during_blocking_read_never_publishes_private_data_or_tick
     f.finish().await;
 }
 
+mod inspection;
 mod writes;
 
 impl Broker {

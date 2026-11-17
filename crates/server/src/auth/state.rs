@@ -219,6 +219,22 @@ impl AuthService {
         memo.last_seen = memo.last_seen.max(now);
         true
     }
+    /// Cleanup observation only: no grant, session touch, or live-secret tracking.
+    #[cfg(feature = "runtime")]
+    pub(crate) fn session_owner_current(&self, owner: &Verifier) -> bool {
+        let Ok(now) = self.0.env.now_ms() else {
+            return false;
+        };
+        let Ok(state) = self.0.shared.state.lock() else {
+            return false;
+        };
+        state.loaded
+            && !state.blocked()
+            && state
+                .memo
+                .get(owner)
+                .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+    }
     pub fn credential_version(&self) -> Option<Uuid> {
         self.0.shared.state.lock().ok().and_then(|s| s.version())
     }
@@ -256,6 +272,9 @@ impl AuthService {
             .map_err(|_| Error::Internal)
     }
 }
+
+#[cfg(all(test, feature = "runtime"))]
+mod inspection_tests;
 
 #[cfg(test)]
 mod worker_join_tests {
