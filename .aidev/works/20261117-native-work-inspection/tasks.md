@@ -20,7 +20,7 @@ root実装/一次source照合、重要protocol/FS/state/権限/IO taskcheck、�
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7
   検証: strict DTO、bounded YAML、fixed roots/規約/同名/部分結果、実FS version/link/UTF8/上限、selected read/resourceとPJ/root/metadata変更。実認証/HTTP/DOMは親へ残す。
-- [ ] T2: actual caller/PJ/IO owner/HTTPを子reviewまで実装する
+- [x] T2: actual caller/PJ/IO owner/HTTPを子reviewまで実装する
   点検: 認証/状態/実所有/公開protocolを扱う。子の該当taskでtaskcheck、子cross/fresh final、親family cross/fresh finalの対象。
   対象: research A3,A4,A7、architecture runtime、02-runtime、runtime/files/inspection.rs（新）、runtime/work（新）、http/work.rs（新）、Shared/transport
   依存: T1

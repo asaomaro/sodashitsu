@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "21a35e45479107b31e2e78181ffb5439a572bd39",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "committed independent release target: permanent work inspection Core/auth/bridge/runtime/HTTP/private binary smoke and related workspace-files Core; served Vue remains 03/parent",
+  "config_original_sha256": "0bfcfe84e0adb6292d7235a70a8eab557dfdd439d5c0900e813e346a41b3e8d3",
+  "exit": 0,
+  "status": "pass",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "0bfcfe84e0adb6292d7235a70a8eab557dfdd439d5c0900e813e346a41b3e8d3",
+  "external_tracked_clean": true,
+  "private_raw_sha256": "b5d5485bf697c4800918fb8b2704f7294a6c8d7402a7fa8b1afeb278c482743d"
+}
