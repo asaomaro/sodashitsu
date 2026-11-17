@@ -14,7 +14,7 @@ DTO/transport/ownerはvitestで厳密shape/UTF8 byte/depth/node/decoded limit/nu
 重要guard一箇所変異→actual build/named FAILED→source/bundle exact復元。変異中の別edit/build/review無し。実model/実credentials/稼働server/元repo/固定参照は不変更。Node26でpnpm、web/distはtrackedなのでVue変更後buildしserverもrebuildして埋込一致を確認する。関連display/app/terminalだけの回帰とcommitted外部targetの恒久smoke、重複除外uniqueを記録する。Git/remote/operator/desktop/上位全機能/他OS/性能は未完了のまま。
 
 ## タスク
-- [ ] T1: strict file DTO/JSON budgetとcurrent有界HTTP transportを接続する
+- [x] T1: strict file DTO/JSON budgetとcurrent有界HTTP transportを接続する
   対象: research A6/A7、architecture web/API、crates/workspace-files/src/{values,replies,requests,status,limits}.rs、web/src/client.ts::http/appRead、protocol.ts::object/text/uuid、apps.ts::appJSON、new files.ts/必要なshared json helper、files DTO/client unit tests
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7

@@ -1,0 +1,10 @@
+$ vue-tsc --noEmit
+tests/client.test.ts(564,120): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(565,133): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(566,134): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(567,128): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(568,180): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(569,122): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(582,85): error TS2304: Cannot find name 'ProtocolError'.
+tests/client.test.ts(589,114): error TS2304: Cannot find name 'ProtocolError'.
+[ELIFECYCLE] Command failed with exit code 2.

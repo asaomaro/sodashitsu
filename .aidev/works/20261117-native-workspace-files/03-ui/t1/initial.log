@@ -1,0 +1,101 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (69 tests | 3 failed) 401ms
+   ❯ current native file transport (8)
+     × rejects wrong response scope path search mode and document instead of accepting another target 9ms
+     × enforces declared and cumulative reply limits including small error bodies before an unfinished stream can hang 1ms
+     × does not send locally invalid input or replay a save after a lost response and reconnect 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > current native file transport > rejects wrong response scope path search mode and document instead of accepting another target
+ReferenceError: ProtocolError is not defined
+ ❯ tests/client.test.ts:564:120
+    562|  it('rejects wrong response scope path search mode and document instea…
+    563|   const f=fixture();await f.ready();
+    564|   f.setHttp(()=>Response.json({...fileScopeFixture(),workspace_id:FD})…
+       |                                                                                                                        ^
+    565|   f.setHttp(()=>Response.json({path:'other',entries:[],limited:false,s…
+    566|   f.setHttp(()=>Response.json({...fileReadFixture(),text:'wrong bytes'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/client.test.ts > current native file transport > enforces declared and cumulative reply limits including small error bodies before an unfinished stream can hang
+ReferenceError: ProtocolError is not defined
+ ❯ tests/client.test.ts:582:85
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/client.test.ts > current native file transport > does not send locally invalid input or replay a save after a lost response and reconnect
+ReferenceError: ProtocolError is not defined
+ ❯ tests/client.test.ts:589:114
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 3 unhandled errors during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: invalid current protocol
+ ❯ Client.fileScope src/client.ts:556:39
+    554|   async fileScope(workspace:UUID,cancelled?:Promise<void>):Promise<Fil…
+    555|     const id=uuid(workspace),result=await this.fileObservation({kind:'…
+    556|     if(result.workspace_id!==id)throw new ProtocolError();return resul…
+       |                                       ^
+    557|   }
+    558|   async fileList(scope:UUID,path:string,cancelled?:Promise<void>):Prom…
+
+This error originated in "tests/client.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "reads the maximum escaped text and verifies its actual SHA rather than truncating to a generic app limit". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: invalid current protocol
+ ❯ Client.http src/client.ts:153:59
+    151|       const declared=response.headers.get('content-length');
+    152|       if(observation.parse&&declared!==null&&(!/^[0-9]+$/.test(declare…
+    153|         await response.body?.cancel().catch(()=>{});throw new Protocol…
+       |                                                           ^
+    154|       }
+    155|       const reader = response.body?.getReader(); if (!reader) throw ne…
+ ❯ Client.fileObservation src/client.ts:550:15
+ ❯ Client.fileScope src/client.ts:555:37
+
+This error originated in "tests/client.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "reads the maximum escaped text and verifies its actual SHA rather than truncating to a generic app limit". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: invalid current protocol
+ ❯ fail src/protocol.ts:3:35
+      1| /** One current native contract. No old wire/state readers or coercion…
+      2| export class ProtocolError extends Error { constructor() { super('inva…
+      3| const fail = (): never => { throw new ProtocolError(); };
+       |                                   ^
+      4| const encoder = new TextEncoder();
+      5| const FRAME = 1024 * 1024;
+ ❯ text src/protocol.ts:69:60
+ ❯ bounded src/files.ts:28:60
+ ❯ fileText src/files.ts:34:52
+ ❯ fileBody src/files.ts:88:111
+ ❯ Client.fileSave src/client.ts:575:71
+ ❯ tests/client.test.ts:589:54
+ ❯ node_modules/.pnpm/vitest@5.0.1_@types+node@24.13.5_vite@8.3.0_@types+node@24.13.5_/node_modules/vitest/dist/chunks/run.C5UmxDPh.js:2783:20
+
+This error originated in "tests/client.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  3 failed | 84 passed (87)
+     Errors  3 errors
+   Start at  23:11:34
+   Duration  772ms (tests 50%, transform 42%, import 6%, worker 1%)
+

@@ -1,0 +1,50 @@
+$ pnpm --dir web exec vitest run tests/files.test.ts -t 'verifies SHA256 against actual bytes and rejects a read whose version belongs to different text' --reporter=verbose
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/files.test.ts > current file values and wire contract > uses the exact six current request shapes with explicit nulls and no old aliases
+ ↓ tests/files.test.ts > current file values and wire contract > bounds decoded UTF8 bytes and preserves BOM CRLF empty text and control text without normalization
+ ↓ tests/files.test.ts > current file values and wire contract > rejects traversal links to managed names and oversized path structure before sending
+ ↓ tests/files.test.ts > current file values and wire contract > checks directory-first unique byte ordering and bounded listing names
+ ↓ tests/files.test.ts > current file values and wire contract > requires paired nullable search fields and bounded matches lines snippets and skipped counts
+ ↓ tests/files.test.ts > current file values and wire contract > keeps real effect cleanup and uncertainty separate in write receipts
+ ↓ tests/files.test.ts > current file values and wire contract > rejects decoded duplicate keys finite grammar and per-surface JSON budgets
+ × tests/files.test.ts > current file values and wire contract > verifies SHA256 against actual bytes and rejects a read whose version belongs to different text 13ms
+   → promise resolved "{ …(6) }" instead of rejecting
+ ↓ tests/files.test.ts > current file values and wire contract > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/files.test.ts > current file values and wire contract > verifies SHA256 against actual bytes and rejects a read whose version belongs to different text
+AssertionError: promise resolved "{ …(6) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "document_id": "b0b0b0b0-b0b0-40b0-80b0-b0b0b0b0b0b0",
++   "expires_at": 4000000000000,
++   "path": "notes.txt",
++   "text": "different",
++   "version": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
++   "writable": true,
+  }
+
+ ❯ tests/files.test.ts:58:74
+     56|    const version=createHash('sha256').update(text).digest('hex');expec…
+     57|   }
+     58|   await expect(verifiedFileRead({...fileReadFixture(),text:'different'…
+       |                                                                          ^
+     59|  });
+     60|  it('accepts only fixed status-matched error envelopes',()=>{
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  23:18:21
+   Duration  244ms (transform 74%, import 14%, tests 10%, worker 2%)
+

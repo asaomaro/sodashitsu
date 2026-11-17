@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "case": "read-sha",
+      "test": "verifies SHA256 against actual bytes and rejects a read whose version belongs to different text",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "decoded-text",
+      "test": "bounds decoded UTF8 bytes and preserves BOM CRLF empty text and control text without normalization",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "exact-fields",
+      "test": "uses the exact six current request shapes with explicit nulls and no old aliases",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "listing-order",
+      "test": "checks directory-first unique byte ordering and bounded listing names",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "late-sha-epoch",
+      "test": "rechecks connection after asynchronous SHA verification and cancels explicit owned readonly requests",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "save-protocol-unknown",
+      "test": "keeps fixed readonly failures and treats server or malformed save replies as uncertain",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "error-body-bound",
+      "test": "enforces declared and cumulative reply limits including small error bodies before an unfinished stream can hang",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "cumulative-body-bound",
+      "test": "enforces declared and cumulative reply limits including small error bodies before an unfinished stream can hang",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "save-server-unknown",
+      "test": "keeps fixed readonly failures and treats server or malformed save replies as uncertain",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "error-status-code",
+      "test": "accepts only fixed status-matched error envelopes",
+      "exit": 1,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "web/src/files.ts": "989539d2b7f0430f053803cc4e8306cf690381d14f61c2a9dbadf9e47ae35b97",
+    "web/src/protocol.ts": "bd69859ad30dedac667addd547e53528ad5a661cb9ba95c4e8f1063bd43c9dac",
+    "web/src/client.ts": "f774bf3ea91f50a178788c6602e4f8653e750fd60a90b0148f6ccb925a182bc4"
+  }
+}

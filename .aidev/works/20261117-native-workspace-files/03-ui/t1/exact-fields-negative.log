@@ -1,0 +1,30 @@
+$ pnpm --dir web exec vitest run tests/files.test.ts -t 'uses the exact six current request shapes with explicit nulls and no old aliases' --reporter=verbose
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ × tests/files.test.ts > current file values and wire contract > uses the exact six current request shapes with explicit nulls and no old aliases 6ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/files.test.ts > current file values and wire contract > bounds decoded UTF8 bytes and preserves BOM CRLF empty text and control text without normalization
+ ↓ tests/files.test.ts > current file values and wire contract > rejects traversal links to managed names and oversized path structure before sending
+ ↓ tests/files.test.ts > current file values and wire contract > checks directory-first unique byte ordering and bounded listing names
+ ↓ tests/files.test.ts > current file values and wire contract > requires paired nullable search fields and bounded matches lines snippets and skipped counts
+ ↓ tests/files.test.ts > current file values and wire contract > keeps real effect cleanup and uncertainty separate in write receipts
+ ↓ tests/files.test.ts > current file values and wire contract > rejects decoded duplicate keys finite grammar and per-surface JSON budgets
+ ↓ tests/files.test.ts > current file values and wire contract > verifies SHA256 against actual bytes and rejects a read whose version belongs to different text
+ ↓ tests/files.test.ts > current file values and wire contract > accepts only fixed status-matched error envelopes
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/files.test.ts > current file values and wire contract > uses the exact six current request shapes with explicit nulls and no old aliases
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/files.test.ts:12:204
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  23:18:22
+   Duration  190ms (transform 74%, import 16%, tests 7%, worker 2%)
+

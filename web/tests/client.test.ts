@@ -1,8 +1,11 @@
+import {FS,FD,fileScopeFixture,fileReadFixture,fileStatusFixture} from './file-fixtures';
+import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,FILE_TEXT_BYTES} from '../src/files';
+import {createHash} from 'node:crypto';
 import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSelectionFixture,I,V} from './app-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { commit, domain, C, header, P, R, rows, W } from './fixtures';
-import { TerminalModel, type PaneStatus } from '../src/protocol';
+import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
@@ -545,5 +548,58 @@ describe('current authenticated app API consumer',()=>{
   let finish!:(r:Response)=>void;f.setHttp(()=>new Promise<Response>(resolve=>{finish=resolve;}));
   const change=f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'close_pane',pane_id:P}}),result=expect(change).rejects.toEqual(new OperationError('outcome_unknown'));
   await tick();f.c.dispose();finish(Response.json(rawAppOperationFixture(),{status:202}));await result;
+ });
+});
+
+
+describe('current native file transport',()=>{
+ it('calls all six session endpoints without synthetic screen grants and binds returned IDs and paths',async()=>{
+  const f=fixture();await f.ready();f.setHttp(path=>Response.json(path.endsWith('/scope')?fileScopeFixture():path.endsWith('/list')?{path:'',entries:[{name:'notes.txt',kind:'file'}],limited:false,skipped:0}:path.endsWith('/read')?fileReadFixture():path.endsWith('/search')?{matches:[{path:'notes.txt',line:null,snippet:null}],limited:false,skipped:0}:path.endsWith('/save')?fileStatusFixture('queued'):fileStatusFixture('saved')));
+  await f.c.fileScope(W);await f.c.fileList(FS,'');await f.c.fileRead(FS,'notes.txt');await f.c.fileSearch(FS,'','notes','name',true);await f.c.fileSave(FD,'');await f.c.fileStatus(FD);
+  const requests=f.fetches.filter(r=>r.path.startsWith('/api/v1/files/'));expect(requests).toHaveLength(6);
+  for(const request of requests){expect(request.init).toMatchObject({method:'POST',credentials:'same-origin',cache:'no-store'});expect(new Headers(request.init?.headers).has('Soda-Connection-Id')).toBe(false);expect(JSON.parse(String(request.init?.body))).not.toHaveProperty('kind');}
+ });
+ it('rejects wrong response scope path search mode and document instead of accepting another target',async()=>{
+  const f=fixture();await f.ready();
+  f.setHttp(()=>Response.json({...fileScopeFixture(),workspace_id:FD}));await expect(f.c.fileScope(W)).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({path:'other',entries:[],limited:false,skipped:0}));await expect(f.c.fileList(FS,'')).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({...fileReadFixture(),text:'wrong bytes'}));await expect(f.c.fileRead(FS,'notes.txt')).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({...fileReadFixture(),path:'other'}));await expect(f.c.fileRead(FS,'notes.txt')).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({matches:[{path:'notes.txt',line:null,snippet:null}],limited:false,skipped:0}));await expect(f.c.fileSearch(FS,'','x','text',false)).rejects.toThrow(ProtocolError);
+  f.setHttp(()=>Response.json({...fileStatusFixture(),document_id:FS}));await expect(f.c.fileStatus(FD)).rejects.toThrow(ProtocolError);await expect(f.c.fileSave(FD,'')).rejects.toEqual(new OperationError('outcome_unknown'));
+ });
+ it('keeps fixed readonly failures and treats server or malformed save replies as uncertain',async()=>{
+  const f=fixture();await f.ready();f.setHttp(()=>Response.json({error:{code:'file_io'}},{status:503}));await expect(f.c.fileRead(FS,'notes.txt')).rejects.toEqual(new OperationError('file_io'));await expect(f.c.fileSave(FD,'')).rejects.toEqual(new OperationError('outcome_unknown'));
+  f.setHttp(()=>Response.json({error:{code:'file_changed'}},{status:409}));await expect(f.c.fileRead(FS,'notes.txt')).rejects.toEqual(new OperationError('file_changed'));
+  f.setHttp(()=>Response.json({error:{code:'authentication_required'}},{status:401}));await expect(f.c.fileRead(FS,'notes.txt')).rejects.toEqual(new OperationError('unauthorized'));
+  f.setHttp(()=>Response.json({unexpected:true}));await expect(f.c.fileSave(FD,'')).rejects.toEqual(new OperationError('outcome_unknown'));
+ });
+ it('enforces declared and cumulative reply limits including small error bodies before an unfinished stream can hang',async()=>{
+  const f=fixture();await f.ready();
+  for(const [status,declared,read] of [[200,true,false],[200,false,false],[503,false,true]] as const){
+   let cancelled=false,stream!:ReadableStreamDefaultController<Uint8Array>;
+   f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){stream=c;if(!declared)c.enqueue(new Uint8Array(FILE_SMALL_BYTES+1).fill(32));},cancel(){cancelled=true;}}),{status,headers:{'Content-Type':'application/json',...(declared?{'Content-Length':String(FILE_LARGE_BYTES+1)}:{})}}));
+   const request=(read?f.c.fileRead(FS,'notes.txt'):f.c.fileScope(W)).catch(error=>error);
+   try{await tick();expect(cancelled).toBe(true);expect(await request).toBeInstanceOf(ProtocolError);}
+   finally{try{stream.close();}catch{/* Product already cancelled this bounded response. */}await request;}
+  }
+ });
+ it('reads the maximum escaped text and verifies its actual SHA rather than truncating to a generic app limit',async()=>{
+  const f=fixture();await f.ready();const text='\u0001'.repeat(FILE_TEXT_BYTES),version=createHash('sha256').update(text).digest('hex');f.setHttp(()=>Response.json({...fileReadFixture(),text,version}));expect((await f.c.fileRead(FS,'notes.txt')).text).toBe(text);
+ });
+ it('does not send locally invalid input or replay a save after a lost response and reconnect',async()=>{
+  const f=fixture();await f.ready();await expect(f.c.fileSave(FD,'x'.repeat(FILE_TEXT_BYTES+1))).rejects.toThrow(ProtocolError);expect(f.fetches.filter(r=>r.path.endsWith('/save'))).toHaveLength(0);
+  f.setHttp(()=>{throw new TypeError('private network fixture');});await expect(f.c.fileSave(FD,'')).rejects.toEqual(new OperationError('outcome_unknown'));expect(f.fetches.filter(r=>r.path.endsWith('/save'))).toHaveLength(1);
+  f.setHttp(()=>Response.json({authenticated:true}));f.sockets[0]!.drop();await tick();f.sockets[1]!.frame({event:'welcome',connection_id:R});await tick();expect(f.fetches.filter(r=>r.path.endsWith('/save'))).toHaveLength(1);
+ });
+ it('discards a late read and a late save response from an earlier connection generation',async()=>{
+  const f=fixture();await f.ready();let read!: (response:Response)=>void,save!:(response:Response)=>void;
+  f.setHttp(path=>new Promise<Response>(resolve=>{if(path.endsWith('/save'))save=resolve;else read=resolve;}));const reading=f.c.fileScope(W),writing=f.c.fileSave(FD,'');const readResult=expect(reading).rejects.toEqual(new OperationError('stale_connection')),writeResult=expect(writing).rejects.toEqual(new OperationError('outcome_unknown'));await tick();f.c.dispose();read(Response.json(fileScopeFixture()));save(Response.json(fileStatusFixture('queued')));await Promise.all([readResult,writeResult]);
+ });
+ it('rechecks connection after asynchronous SHA verification and cancels explicit owned readonly requests',async()=>{
+  const f=fixture();await f.ready();let complete!:(value:ArrayBuffer)=>void;const digest=vi.spyOn(crypto.subtle,'digest').mockImplementationOnce(()=>new Promise<ArrayBuffer>(resolve=>{complete=resolve;}));
+  try{f.setHttp(()=>Response.json(fileReadFixture()));const reading=f.c.fileRead(FS,'notes.txt');const observed=expect(reading).rejects.toEqual(new OperationError('stale_connection'));await tick();expect(digest).toHaveBeenCalledOnce();f.c.dispose();complete(Uint8Array.from(Buffer.from(fileReadFixture().version,'hex')).buffer);await observed;}finally{digest.mockRestore();}
+  const next=fixture();await next.ready();let abort!:()=>void;const cancelled=new Promise<void>(resolve=>{abort=resolve;});let aborted=false;
+  next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init?.signal?.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=next.c.fileScope(W,cancelled),observed=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();abort();await observed;expect(aborted).toBe(true);
  });
 });

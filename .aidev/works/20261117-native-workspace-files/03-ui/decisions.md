@@ -5,3 +5,9 @@
 - 決定: 親の凍結scopeどおり、5taskでstrict transport/readonly owner/document-save owner/native modal/actual DOM検証を直列実装する。rootが実装し独立contextは点検だけ。
 - 理由 / 代替案: 初回移行/Node API alias/新しいPJ設定保存やGUI grantを作らず、actual current値と既存AppManagerを使う。単層子なので再splitしない。
 - 影響: 重要T1〜T4をtaskcheck、T5がdoc/test-onlyならcrossに集約。JS拡張Node/Python音声/上位残機能の扱いは変更しない。ユーザー確認不要のautonomous方針を継承する。
+
+## D2: 標準JSON grammarを共有し、fileごとの上限と不確定保存を明示する
+- 背景: 既存appJSONは標準grammar/decoded duplicate keys/有限depth-node-byteを検査し、Client.httpはbounded stream/fatal UTF8/取消を所有する。
+- 決定: fileJSONは既存のpure appJSONへsmall3/64・large6/20000を明示して委譲し、新しい同機能parserを複製しない。既存app既定は変更しない。HTTPのfinite error decoderはfile観測でのみ指定し、他のendpointの既定処理を維持する。
+- 理由 / 代替案: API間のgrammar差や無制限error読込を避ける。saveの5xx/失われた応答/不正成功DTOはeffectを断定できないのでoutcome_unknownにし、既知文書IDのstatusへ委ねる。read replyはWebCryptoのSHA256で実bytesとversionを検査し、その非同期完了後もconnection世代を確認する。
+- 影響: 新Files codec/Client6methodsとscoped testsだけをT1に追加。公開APIのGUI grantは作らずsession-only。未接続UIなのでbundle/served DOMの受入はT4/T5へ残す。scope/document ownerはT2/T3で実装する。

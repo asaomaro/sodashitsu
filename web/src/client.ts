@@ -1,3 +1,5 @@
+import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
+  type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
@@ -134,15 +136,16 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number } = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
-    const maximum=observation.maximum??65536, mutating=Boolean(init.method)&&!observation.readOnly;
+    const mutating=Boolean(init.method)&&!observation.readOnly;
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) { await response.body?.cancel().catch(()=>{}); throw httpError(response.status, mutating); }
-      if (observation.expectedStatus!==undefined && (response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
+      if (!response.ok&&!observation.error) { await response.body?.cancel().catch(()=>{}); throw httpError(response.status, mutating); }
+      const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??65536);
+      if (observation.expectedStatus!==undefined && (response.ok&&response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
         await response.body?.cancel().catch(()=>{});throw new ProtocolError();
       }
       const declared=response.headers.get('content-length');
@@ -159,6 +162,7 @@ export class Client {
         }
         raw += decoder.decode();
       } finally { await reader.cancel(); }
+      if(!response.ok&&observation.error)throw observation.error(response.status,raw);
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
@@ -535,6 +539,45 @@ export class Client {
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
     const record = displayOperation(result, intent.kind);
     if (record.operation_id !== key) throw new ProtocolError(); return record;
+  }
+  get filesGeneration():number {return this.epoch;}
+  private fileError(status:number,raw:string,mutation:boolean):OperationError {
+    const code=fileErrorCode(status,raw);return new OperationError(mutation&&status>=500?'outcome_unknown':code);
+  }
+  private async fileObservation<T>(request:Exclude<FileRequest,{kind:'save'}>,decode:(value:unknown)=>T|Promise<T>,cancelled?:Promise<void>):Promise<T> {
+    this.requireReady();const epoch=this.epoch,body=fileBody(request);
+    const maximum=request.kind==='scope'||request.kind==='status'?FILE_SMALL_BYTES:FILE_LARGE_BYTES;
+    const raw=await this.http(`/api/v1/files/${request.kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum,readOnly:true,parse:fileJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,error:(status,raw)=>this.fileError(status,raw,false)});
+    const result=await decode(raw);
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
+  }
+  async fileScope(workspace:UUID,cancelled?:Promise<void>):Promise<FileScope> {
+    const id=uuid(workspace),result=await this.fileObservation({kind:'scope',workspace_id:id},fileScope,cancelled);
+    if(result.workspace_id!==id)throw new ProtocolError();return result;
+  }
+  async fileList(scope:UUID,path:string,cancelled?:Promise<void>):Promise<FileList> {
+    const result=await this.fileObservation({kind:'list',scope_id:scope,path},fileList,cancelled);
+    if(result.path!==path)throw new ProtocolError();return result;
+  }
+  async fileRead(scope:UUID,path:string,cancelled?:Promise<void>):Promise<FileRead> {
+    const result=await this.fileObservation({kind:'read',scope_id:scope,path},verifiedFileRead,cancelled);
+    if(result.path!==path)throw new ProtocolError();return result;
+  }
+  async fileSearch(scope:UUID,path:string,query:string,mode:FileSearchMode,caseSensitive:boolean,cancelled?:Promise<void>):Promise<FileSearch> {
+    const result=await this.fileObservation({kind:'search',scope_id:scope,path,query,mode,case_sensitive:caseSensitive},fileSearch,cancelled);
+    if(result.matches.some(m=>(path!==''&&!m.path.startsWith(path+'/'))||(mode==='name')!==(m.line===null)))throw new ProtocolError();return result;
+  }
+  async fileStatus(document:UUID,cancelled?:Promise<void>):Promise<FileWriteStatus> {
+    const id=uuid(document),result=await this.fileObservation({kind:'status',document_id:id},fileWriteStatus,cancelled);
+    if(result.document_id!==id)throw new ProtocolError();return result;
+  }
+  async fileSave(document:UUID,text:string):Promise<FileWriteStatus> {
+    this.requireReady();const id=uuid(document),epoch=this.epoch,body=fileBody({kind:'save',document_id:id,text});
+    try {
+      const raw=await this.http('/api/v1/files/save',{method:'POST',headers:{'Content-Type':'application/json'},body},undefined,{maximum:FILE_SMALL_BYTES,parse:fileJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,error:(status,raw)=>this.fileError(status,raw,true)});
+      if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+      const result=fileWriteStatus(raw);if(result.document_id!==id)throw new ProtocolError();return result;
+    }catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
   }
   get appGeneration():number { return this.epoch; }
   private async appRead(path:string,body:unknown,maximum:number,connectionRequired:boolean,cancelled?:Promise<void>):Promise<unknown> {
