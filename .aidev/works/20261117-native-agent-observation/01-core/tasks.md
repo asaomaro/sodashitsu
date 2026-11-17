@@ -4,7 +4,7 @@
 親requirements/design/architectureを継承しscopeを再決定しない。対象は親T1/research A1,A2,A3のOS所有/有限snapshot/DTO/判定/Tracker。actual認証/Hub/runtime/API/Vue/正式性能/他OSの受入は親と後続兄弟へ残す。重要3taskはtaskcheck、恒久smoke/docs/tests-onlyはcross。Root一次照合/実装、private fixture、実変異/named failure/exact復元、各task local commit/途中push無し。全差分cross/fresh finalと修正再点検を行う。
 
 ## タスク
-- [ ] T1: strict観測schema/有限active screen/限定state規則を実装する
+- [x] T1: strict観測schema/有限active screen/限定state規則を実装する
   点検: 公開protocol/状態判定/budgetのためtaskcheck。
   対象: 親research A2,A4、architecture core、crates/agent-observation/src/{lib,model,limits,screen,detect}.rs（新）、Cargo.toml/lock、terminal View
   依存: なし

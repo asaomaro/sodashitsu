@@ -1,0 +1,23 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/fe8984ad32448f0e/out/sodashitsu_agent_observation-fe8984ad32448f0e)
+
+running 1 test
+
+thread 'detect::tests::generic_yes_no_prose_and_incomplete_dialogs_are_unknown' (4088946) panicked at crates/agent-observation/src/detect/tests.rs:171:9:
+assertion `left == right` failed
+  left: ScreenIdle
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test detect::tests::generic_yes_no_prose_and_incomplete_dialogs_are_unknown ... FAILED
+
+failures:
+
+failures:
+    detect::tests::generic_yes_no_prose_and_incomplete_dialogs_are_unknown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: b71bc36316e067a570d4e0aee7a836eea7a53cdc281b553160f5a78f23a0d72f

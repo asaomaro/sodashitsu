@@ -1,0 +1,21 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/fe8984ad32448f0e/out/sodashitsu_agent_observation-fe8984ad32448f0e)
+
+running 1 test
+
+thread 'detect::tests::sync_update_width_wrap_and_offscreen_cursor_are_unavailable' (4088762) panicked at crates/agent-observation/src/detect/tests.rs:200:5:
+assertion failed: matches!(Screen::capture(&t), Err(Error::Unavailable))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test detect::tests::sync_update_width_wrap_and_offscreen_cursor_are_unavailable ... FAILED
+
+failures:
+
+failures:
+    detect::tests::sync_update_width_wrap_and_offscreen_cursor_are_unavailable
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: ba37785518062d5c4c1556a8a77abc97196f03fb2919bb93d4a05f24f86792fc

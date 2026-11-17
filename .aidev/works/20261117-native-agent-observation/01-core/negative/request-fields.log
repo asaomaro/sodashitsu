@@ -1,0 +1,21 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/fe8984ad32448f0e/out/sodashitsu_agent_observation-fe8984ad32448f0e)
+
+running 1 test
+
+thread 'model::tests::request_rejects_arbitrary_pid_paths_aliases_arrays_and_missing_fields' (4087430) panicked at crates/agent-observation/src/model/tests.rs:41:9:
+pid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test model::tests::request_rejects_arbitrary_pid_paths_aliases_arrays_and_missing_fields ... FAILED
+
+failures:
+
+failures:
+    model::tests::request_rejects_arbitrary_pid_paths_aliases_arrays_and_missing_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: ec3f013f2fbecb0af8c2546a87596eabac8674c8429ebd6044cba3fa35c3bc2e

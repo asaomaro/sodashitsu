@@ -1,0 +1,40 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+warning: variable `bytes` is assigned to, but never used
+  --> crates/agent-observation/src/screen.rs:31:13
+   |
+31 |         let mut bytes = 0;
+   |             ^^^^^^^^^
+   |
+   = note: consider using `_bytes` instead
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `bytes` is never read
+  --> crates/agent-observation/src/screen.rs:44:21
+   |
+44 |                     bytes += ch.len_utf8();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: maybe it is overwritten before being read?
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-agent-observation` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/fe8984ad32448f0e/out/sodashitsu_agent_observation-fe8984ad32448f0e)
+
+running 1 test
+
+thread 'detect::tests::combining_bytes_are_counted_without_copying_hyperlinks_or_screen_debug' (4088262) panicked at crates/agent-observation/src/detect/tests.rs:217:5:
+assertion failed: matches!(Screen::capture(&t), Err(Error::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test detect::tests::combining_bytes_are_counted_without_copying_hyperlinks_or_screen_debug ... FAILED
+
+failures:
+
+failures:
+    detect::tests::combining_bytes_are_counted_without_copying_hyperlinks_or_screen_debug
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+
+exact-source-sha256: ba37785518062d5c4c1556a8a77abc97196f03fb2919bb93d4a05f24f86792fc
