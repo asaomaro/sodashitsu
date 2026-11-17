@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:314316) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:56:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside
+  1) tests/apps-ui.spec.ts:56:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 2
+    + Received  + 2
+
+      Object {
+        "keys": 0,
+    -   "paste": 0,
+    -   "wheel": 0,
+    +   "paste": 1,
+    +   "wheel": 1,
+      }
+
+      56 | test('late public list after closing does not steal focus or survive reopening, and modal keys stay inside',async({page,soda})=>{
+      57 |  await prepare(page,soda);await call(page,'holdPublic');const dialog=await openManager(page);await dialog.getByRole('button',{name:'操作を選ぶ 66666666',exact:true}).click();await expect.poll(()=>tape(page,'publicReads')).toHaveLength(1);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.locator('#apps-opener')).toBeFocused();await openManager(page);await call(page,'releasePublic');await expect(dialog.getByLabel('引数（JSON object）')).toHaveCount(0);
+    > 58 |  const before=await tape(page,'boundary');await dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true}).focus();await page.keyboard.press('Shift+Tab');const last=dialog.getByRole('button').last();await expect(last).toBeFocused();await page.keyboard.press('Tab');await expect(dialog.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await dialog.dispatchEvent('paste');await dialog.dispatchEvent('wheel');expect(await tape(page,'boundary')).toEqual(before);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^
+      59 | });
+      60 | test('current source change discards an unsubmitted confirmation and invalid JSON never reaches the owner',async({page,soda})=>{
+      61 |  await prepare(page,soda);const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await call(page,'sourceChange');await expect(dialog.getByRole('button',{name:'確認した操作を実行',exact:true})).toHaveCount(0);await expect(dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true})).toBeFocused();expect(await tape(page,'submitted')).toEqual([]);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:58:450
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-late-public-list-a-91562--and-modal-keys-stay-inside/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-late-public-list-a-91562--and-modal-keys-stay-inside/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:56:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside 

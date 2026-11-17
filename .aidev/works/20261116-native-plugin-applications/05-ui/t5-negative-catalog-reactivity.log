@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:312014) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener
+  1) tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true })
+
+
+      40 | async function openManager(page:Page){await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();const dialog=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(dialog).toBeVisible();return dialog;}
+      41 | test('named native dialog cancels without a mutation and returns focus to its live opener',async({page,soda})=>{
+    > 42 |  await prepare(page,soda);const dialog=await openManager(page);await expect(dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true})).toBeFocused();await expect(dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true})).toBeVisible();await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await expect(dialog.getByRole('button',{name:'取消',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();expect(await tape(page,'submitted')).toEqual([]);await expect(page.locator('#apps-opener')).toBeFocused();
+         |                                                                                                                                                                                                                              ^
+      43 | });
+      44 | test('main, view target placement and project changes require explicit single confirmation',async({page,soda})=>{
+      45 |  await prepare(page,soda);let dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(1);await expect(dialog.locator('[data-app-operation]')).toHaveCount(1);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:42:222
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-named-native-dialo-c1cda-ns-focus-to-its-live-opener/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-named-native-dialo-c1cda-ns-focus-to-its-live-opener/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener 

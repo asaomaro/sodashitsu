@@ -29,3 +29,15 @@
 - 決定: app-viewsで実workspace/tab/pane/binding/key/run/nameとkindを照合し、未選択main名・全追加view名を通常面から除外する。inactive/unknown mainでは一般面も閉じ、既存DisplayFrame/FrameHost/DisplayFocusの一leaseを使う。閉じるボタンはbinding閉鎖要求をemitしdisplay dismissは発行しない。
 - 理由 / 代替案: 本文やEntryのshadowを持たず、current catalogと永続bindingを消費するだけにする。7配置はCSS固定regionとし自由D&D/resizeを加えない。既知の不許可/停止/読み込み失敗は理由を示し、不明な未提供理由は推測しない。
 - 影響: T4はpure projection 5unit/実DOM4契約試験と4selected negativeを追加。fake transportは認証受入と区別し、実SDK/API/servedVue結合は親T6へ残す。新fixtureと既存PlaywrightのtestMatch登録はT4 browser起動に必要な範囲で、追加探索0。
+
+## D6: dialogは未送信選択と取り消せる公開操作一覧readだけを所有する
+- 背景: 表示候補の現在版と実接続世代を確認し、modal取消で変更やaccepted ownerを失わない入口が必要。
+- 決定: AppManagerはnamed native dialog、heading/Tab循環/確認cancel初期focus/生存opener復帰を持ち、Source/catalog/current選択/実epoch変化で未送信確認を破棄する。create/add/remove/move/project/公開操作をtyped intentとして一度だけ外部AppOperationsへ渡す。schema/resultをtextで示しraw paramsを保持する。公開操作一覧readは一つをsettlementまで所有し、取消とlate generation/target/runの照合を行う。
+- 理由 / 代替案: AppClientはVue非依存ownerなので、compositionから明示revisionを渡して現在getterを再評価する。最初のDOM試験でこの反応性接続不足を検出し修正した。暗黙labelのselectはoption名がaccessible nameへ混ざるため明示for/idにした。accepted操作はdialog閉鎖時に捨てず、結果表示だけがreadonly known readを要求する。
+- 影響: T4の4DOMにT5の7DOMを追加（合計11unique）。current確認/取消/実行/保持/u64/late read/モーダル境界/Source変化/invalid params/狭幅を確認。4selected negativeは実SFC再buildと指定Playwright expect失敗、exact SHA復元。最初のmodal境界negativeは構文失敗となり未計上、正しい単一境界除去へ直して実expect失敗を採用。追加探索0、累計3。実App compositionはT6、実SDK/authority結合は親へ残す。
+
+## D7: pending公開操作readも現在stamp変更で失効する
+- 背景: T5 R1で、一覧取得中のstamp変更が案内とcancelへ接続されないshouldを検出。
+- 決定: pending readingもstamp watchへ含めてcancelし、実settlementまでone-read所有を保ったまま再選択を案内する。
+- 理由 / 代替案: late結果を捨てるだけでは取得中の表示が残るため、利用者が見る現在状態も更新する。
+- 影響: pending current epochのDOM回帰1と単一保護除去negativeを追加しexact SHA復元・positive/typecheck・R2ゼロ。T5新規8、T4込み12unique DOM、negative5（D6の件数から各1増加）。

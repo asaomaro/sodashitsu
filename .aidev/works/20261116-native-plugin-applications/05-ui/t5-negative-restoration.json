@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "case": "catalog-reactivity",
+      "exit": 1,
+      "restored_sha256": "765748e63021298e08158a5e7d2bbd71b76093eda3eb40ed2549d7835746fa05"
+    },
+    {
+      "case": "cancel-focus",
+      "exit": 1,
+      "restored_sha256": "765748e63021298e08158a5e7d2bbd71b76093eda3eb40ed2549d7835746fa05"
+    },
+    {
+      "case": "current-confirmation",
+      "exit": 1,
+      "restored_sha256": "765748e63021298e08158a5e7d2bbd71b76093eda3eb40ed2549d7835746fa05"
+    },
+    {
+      "case": "modal-boundary",
+      "exit": 1,
+      "restored_sha256": "765748e63021298e08158a5e7d2bbd71b76093eda3eb40ed2549d7835746fa05"
+    }
+  ],
+  "exact_restored": true
+}

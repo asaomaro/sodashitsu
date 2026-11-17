@@ -1,0 +1,39 @@
+
+Running 1 test using 1 worker
+
+(node:322128) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:67:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction
+  1) tests/apps-ui.spec.ts:67:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByText('現在の接続または対象が変わりました。選択内容を確認し直してください。', { exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByText('現在の接続または対象が変わりました。選択内容を確認し直してください。', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByText('現在の接続または対象が変わりました。選択内容を確認し直してください。', { exact: true })
+
+
+      66 | });
+      67 | test('pending public list is cancelled on a current epoch change and gives a new selection instruction',async({page,soda})=>{
+    > 68 |  await prepare(page,soda);await call(page,'holdPublic');const dialog=await openManager(page);await dialog.getByRole('button',{name:'操作を選ぶ 66666666',exact:true}).click();await expect(dialog.getByText('公開操作を取得しています。',{exact:true})).toBeVisible();await call(page,'advanceEpoch');await expect(dialog.getByText('現在の接続または対象が変わりました。選択内容を確認し直してください。',{exact:true})).toBeVisible();await expect(dialog.getByText('公開操作を取得しています。',{exact:true})).toHaveCount(0);await call(page,'releasePublic');await expect(dialog.getByLabel('引数（JSON object）')).toHaveCount(0);expect(await tape(page,'submitted')).toEqual([]);
+         |                                                                                                                                                                                                                                                                                                                                                                       ^
+      69 | });
+      70 |
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:68:359
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-pending-public-lis-f75a5-a-new-selection-instruction/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-pending-public-lis-f75a5-a-new-selection-instruction/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:67:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction 

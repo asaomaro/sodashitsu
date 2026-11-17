@@ -1,0 +1,104 @@
+
+Running 9 tests using 1 worker
+
+(node:299594) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/9] tests/apps-ui.spec.ts:16:1 › selected main and UUID view mount once; unselected mobile never reads or becomes ready
+[2/9] tests/apps-ui.spec.ts:22:1 › disclosure releases the frame and explicit opening reads it again; inactive closes all resources
+[3/9] tests/apps-ui.spec.ts:27:1 › all fixed placements keep headings and the center reachable at desktop and narrow widths
+[4/9] tests/apps-ui.spec.ts:34:1 › script engagement uses the shared trusted focus owner and Escape restores its live heading
+[5/9] tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener
+  1) tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true })
+
+
+      40 | async function openManager(page:Page){await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();const dialog=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(dialog).toBeVisible();return dialog;}
+      41 | test('named native dialog cancels without a mutation and returns focus to its live opener',async({page,soda})=>{
+    > 42 |  await prepare(page,soda);const dialog=await openManager(page);await expect(dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true})).toBeFocused();await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await expect(dialog.getByRole('button',{name:'取消',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();expect(await tape(page,'submitted')).toEqual([]);await expect(page.locator('#apps-opener')).toBeFocused();
+         |                                                                                                                                                                                                                      ^
+      43 | });
+      44 | test('main, view target placement and project changes require explicit single confirmation',async({page,soda})=>{
+      45 |  await prepare(page,soda);let dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(1);await expect(dialog.locator('[data-app-operation]')).toHaveCount(1);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:42:214
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-named-native-dialo-c1cda-ns-focus-to-its-live-opener/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-named-native-dialo-c1cda-ns-focus-to-its-live-opener/error-context.md
+
+
+(node:301186) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[6/9] tests/apps-ui.spec.ts:44:1 › main, view target placement and project changes require explicit single confirmation
+  2) tests/apps-ui.spec.ts:44:1 › main, view target placement and project changes require explicit single confirmation 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true })
+
+
+      43 | });
+      44 | test('main, view target placement and project changes require explicit single confirmation',async({page,soda})=>{
+    > 45 |  await prepare(page,soda);let dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(1);await expect(dialog.locator('[data-app-operation]')).toHaveCount(1);
+         |                                                                                                                                ^
+      46 |  await dialog.getByRole('radio',{name:'タブ',exact:true}).check();await dialog.getByLabel('配置',{exact:true}).selectOption('band-top');await dialog.getByRole('button',{name:'ビューを追加: 詳細',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(2);expect((await tape(page,'submitted'))[1].intent.change).toMatchObject({kind:'add_view',target:'tab',placement:'band-top'});
+      47 |  await dialog.getByLabel('プロジェクトフォルダ（空欄で解除）',{exact:true}).fill('/private/project');await dialog.getByRole('button',{name:'プロジェクトの変更を確認',exact:true}).click();await expect(dialog.getByRole('button',{name:'取消',exact:true})).toBeFocused();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(3);expect((await tape(page,'submitted'))[2].intent.change).toMatchObject({kind:'set_project',project_dir:'/private/project'});
+      48 |  await dialog.getByRole('button',{name:'閉じる',exact:true}).click();dialog=await openManager(page);await expect(dialog.locator('[data-app-operation]')).toHaveCount(3);expect(await tape(page,'submitted')).toHaveLength(3);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:45:128
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-main-view-target-p-06703-xplicit-single-confirmation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-main-view-target-p-06703-xplicit-single-confirmation/error-context.md
+
+
+(node:302114) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[7/9] tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading
+  3) tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading 
+
+    Test was interrupted.
+
+    Error: locator.click: Test ended.
+    Call log:
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: 'アプリを開く: アプリ例', exact: true })
+
+
+      49 | });
+      50 | test('actual connection generation rejects a confirmation and focuses the live heading',async({page,soda})=>{
+    > 51 |  await prepare(page,soda);const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await call(page,'advanceEpoch');await expect(dialog.getByRole('button',{name:'確認した操作を実行',exact:true})).toHaveCount(0);await expect(dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true})).toBeFocused();expect(await tape(page,'submitted')).toEqual([]);
+         |                                                                                                                                  ^
+      52 | });
+      53 | test('public operation schemas stay text and exact integer JSON survives explicit confirmation',async({page,soda})=>{
+      54 |  await prepare(page,soda);const dialog=await openManager(page);await dialog.getByRole('button',{name:'操作を選ぶ 66666666',exact:true}).click();await expect(dialog.getByLabel('引数（JSON object）')).toBeVisible();await expect(dialog.locator('pre')).toContainText('18446744073709551615');await dialog.getByLabel('引数（JSON object）').fill('{"large":18446744073709551615}');await dialog.getByRole('button',{name:'公開操作の実行を確認',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(1);expect((await tape(page,'submitted'))[0].intent.params_json).toBe('{"large":18446744073709551615}');
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:51:130
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-actual-connection--93783-nd-focuses-the-live-heading/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-actual-connection--93783-nd-focuses-the-live-heading/error-context.md
+
+
+  2 failed
+    tests/apps-ui.spec.ts:41:1 › named native dialog cancels without a mutation and returns focus to its live opener 
+    tests/apps-ui.spec.ts:44:1 › main, view target placement and project changes require explicit single confirmation 
+  1 interrupted
+    tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading 
+  2 did not run
+  4 passed (1.2m)

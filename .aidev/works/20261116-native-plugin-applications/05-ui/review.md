@@ -12,3 +12,7 @@ plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/�
 - T3 R1: plugin_ui_operations_taskcheck CHECK: ok/FINDINGS: 0。immutable intent/known UUID・actual epoch・32枠/累計30read・no replay・post-attempt unknown・reset/dispose所有を独立点検。13unit、7selected negative/Vitest指定FAIL・AssertionError/exact復元、typecheck pass。追加探索1（親D4へ記録済）。
 
 - T4 R1: plugin_ui_faces_taskcheck CHECK: ok/FINDINGS: 0。current binding/run/anchor/name・重複除外・既存FrameHost/Focus・固定7配置と狭幅/closeを点検。5unit＋4実DOM契約、4selected negativeの指定FAIL/AssertionError/exact復元、typecheck pass。追加探索0。
+
+- [should][conv:-] AppManager.vue:43,46,60 公開操作一覧read中はconfirmation/publicListがnullでstamp失効watchが動かず、返答破棄後も取得中メッセージが残る。/ 対応: T5 R1で検出。pending readも失効判定へ含め、cancel後settlementまでの所有を維持し現在対象への再選択を案内する。回帰DOMと単一保護negativeを追加しR2へ。
+
+- T5 R2: plugin_ui_dialog_taskcheck CHECK: ok/FINDINGS: 0。pending read失効の修正差分を再点検。T4込み12unique DOM（T5新規8）、5valid selected negative/SFC再build・指定expect失敗/exact復元、typecheck pass。追加探索0。

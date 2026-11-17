@@ -27,7 +27,7 @@
   依存: T3
   AC: AC1, AC2, AC3, AC6, AC7, AC-I1, AC-I4, AC-I5
   検証: catalog current run＋実anchor＋完全表示名/mobile名/UUID32名・kind/format、inactive/未提供/禁止/停止理由、一mount・一般面との重複除外・未選択fetch/ready無し。既存FrameHost/DisplayFocusを共有しlate focusを拒否、7配置/狭幅/terminal最小/close到達をDOMで確認。binding閉鎖とdisplay dismissを混同しない。
-- [ ] T5: アプリ/ビュー・project・公開操作の選択確認dialogを実装する
+- [x] T5: アプリ/ビュー・project・公開操作の選択確認dialogを実装する
   対象: components/new AppManager.vue/AppOperationStatus.vue、AppClient/AppOperations、components/{ExtensionManager,RegistrationEditor,DisplaySettings}.vueのnative dialog規範、new apps-ui.spec.ts/fixture
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

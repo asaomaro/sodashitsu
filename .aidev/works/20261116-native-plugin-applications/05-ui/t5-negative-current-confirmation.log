@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:312999) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading
+  1) tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: '確認した操作を実行', exact: true })
+    Expected: 0
+    Received: 1
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: '確認した操作を実行', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('button', { name: '確認した操作を実行', exact: true })
+        20 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      49 | });
+      50 | test('actual connection generation rejects a confirmation and focuses the live heading',async({page,soda})=>{
+    > 51 |  await prepare(page,soda);const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await call(page,'advanceEpoch');await expect(dialog.getByRole('button',{name:'確認した操作を実行',exact:true})).toHaveCount(0);await expect(dialog.getByRole('heading',{name:'アプリ/ビュー',exact:true})).toBeFocused();expect(await tape(page,'submitted')).toEqual([]);
+         |                                                                                                                                                                                                                                                 ^
+      52 | });
+      53 | test('public operation schemas stay text and exact integer JSON survives explicit confirmation',async({page,soda})=>{
+      54 |  await prepare(page,soda);const dialog=await openManager(page);await dialog.getByRole('button',{name:'操作を選ぶ 66666666',exact:true}).click();await expect(dialog.getByLabel('引数（JSON object）')).toBeVisible();await expect(dialog.locator('pre')).toContainText('18446744073709551615');await dialog.getByLabel('引数（JSON object）').fill('{"large":18446744073709551615}');await dialog.getByRole('button',{name:'公開操作の実行を確認',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect.poll(()=>tape(page,'submitted')).toHaveLength(1);expect((await tape(page,'submitted'))[0].intent.params_json).toBe('{"large":18446744073709551615}');
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:51:241
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-actual-connection--93783-nd-focuses-the-live-heading/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-actual-connection--93783-nd-focuses-the-live-heading/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:50:1 › actual connection generation rejects a confirmation and focuses the live heading 
