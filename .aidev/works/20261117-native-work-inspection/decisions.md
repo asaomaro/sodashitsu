@@ -1,5 +1,10 @@
 # 決定記録
 
+## D5: Core実装時の狭い補足
+- workspace-filesの既存readは512KiB固定だったため、同じdescriptor/stable/parent検査を保って上限だけ下げるread_boundedを追加。既存readは512KiBで呼ぶ。metadata用128KiBをstat段階から適用し、write文書登録はしない。無関係なFS frameworkや旧format readerは追加しない。
+- catalogueはrootだけでなくsource/skillの親chain identityと固定rule priorityの存在/版を保持する。nearest Git markerの存在/identityも固定し、途中で近い.gitが出現して祖先の参照範囲が変わればchangedとする。これらのpath/metadataもlogical byte予算へ課金し、global itemでもPJを最初と最後に再検査する。
+- explicitly invalid CODEX_HOME/CLAUDE_CONFIG_DIRは固定診断で不採用にし、missingの通常defaultと区別する。別rootへ無断fallbackしない。YAMLはlibrary仕様どおり標準string tagをinertに扱い、独自tag/includeは拒否する。
+
 ## D4: 単層3子と親統合の計画
 - 決定: architectureのCore/runtime/UI境界を3子として直列に進める。各子の詳細tasksは当該工程で作る。親T4はcodingでなく統合test/review/deliverで消化する。
 - 理由: 全体数十fileを一度にレビューせず、利用者価値を共同検証する高結合機能として段階点検する。独立refactor workへの分離や多段splitは行わない。

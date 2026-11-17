@@ -18,7 +18,7 @@ strict JSON/type/UUID/ID重複/shape/byte/depth、YAML型/duplicate/tag/alias/un
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7
   検証: exact fields/null/enum/UUID/source role/ancestor/count/ID uniqueness/hash、unknown/duplicate/deep/large JSON、typed YAML/default/duplicate/tag/alias/unknown depth/Unicode limits/no snippets。protocolとparserなのでtaskcheck対象。
-- [ ] T2: 固定source/規約/有限catalogueと実FS metadata収集を実装する
+- [x] T2: 固定source/規約/有限catalogueと実FS metadata収集を実装する
   対象: research A1,A2,A7、architecture sources/catalogue、crates/work-inspection/src/{sources,catalogue}.rs（新）、workspace-files::project/read/list、persist::ParentDir
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7

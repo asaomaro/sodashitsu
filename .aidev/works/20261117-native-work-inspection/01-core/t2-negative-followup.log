@@ -1,0 +1,93 @@
+
+CASE soft-cutoff
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3394065) panicked at crates/work-inspection/src/catalogue/tests.rs:363:9:
+assertion failed: reply(&c).rules().is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success' (3394064) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE 382506e906e5dd3c7d3dd164e79cf9685ad035e31016604c22b6f6b0810a6298
+
+CASE nofollow-notdirectory-classification
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.68s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3394337) panicked at crates/work-inspection/src/catalogue/tests.rs:249:9:
+assertion failed: r.diagnostics().iter().any(|d| *d.code() == DiagnosticCode::Unsupported)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::source_alias_and_bad_metadata_are_explicit_partial_results' (3394336) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::source_alias_and_bad_metadata_are_explicit_partial_results ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::source_alias_and_bad_metadata_are_explicit_partial_results
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21
+
+BOTH FOLLOWUP MUTATIONS: compiled, named FAILED, exact restored
+c2df72f15c97eb78664e39798ed5e15490d06a02cd272e227cb8547c2410c45b crates/work-inspection/src/limits.rs
+382506e906e5dd3c7d3dd164e79cf9685ad035e31016604c22b6f6b0810a6298 crates/work-inspection/src/catalogue.rs
+2b8c6d3fe4576b7f3fdf623190510da7a146dbcff205c730ef0e954f07b64d99 crates/work-inspection/src/lib.rs
+ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21 crates/work-inspection/src/io.rs
+c198ed437d925e6f7f81b9dfa7d7e3383b562fadcebcb0bb86e59598d102ee65 crates/work-inspection/src/metadata.rs
+36ef20fa170d5d5328f90ef020dea7fef5a6f443629df041a25792207b7642fd crates/work-inspection/src/contract.rs
+f034d3186dbfc300b24ff42a0a4ef023f5fffde313a667606f96ba08379c2c48 crates/work-inspection/src/sources.rs
+53f138611954ea30b510dfd06ba2c311f7f0c7b687ed0e3e663da663fbef7b16 crates/work-inspection/src/codec.rs
+e99801f90c0a78ba79f7c9ef679f6085bf364ef9a81fd7e469e3a79403c02987 crates/work-inspection/src/contract/tests.rs
+1eb0aea2456cbd135f0cb74c5c574ffb7f27ccbb86700c75d3aaa62faa8eadc9 crates/work-inspection/src/catalogue/tests.rs
+5a2f03af8a655347b543d24d3be9ee20ec1658996f08e16bc30ab4a985bc87c3 crates/work-inspection/src/metadata/tests.rs
+cbe824aff2a85290bed029eacd21dc4aa9eea5fff808f1583a1ddb8ba884b11f crates/workspace-files/src/fs.rs
+b38b7d4bcd40073de8b3155bd1ccdeda776b38b57e0bf49b59a63ea3b85cc8b4 crates/workspace-files/src/lib.rs

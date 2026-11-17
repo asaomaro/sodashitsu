@@ -1,0 +1,43 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+test catalogue::tests::full_relative_path_order_controls_quota_admission ... FAILED
+
+failures:
+
+---- catalogue::tests::full_relative_path_order_controls_quota_admission stdout ----
+
+thread 'tokio-rt-worker' (3414341) panicked at crates/work-inspection/src/catalogue/tests.rs:654:9:
+assertion `left == right` failed
+  left: "a/z000/SKILL.md"
+ right: "a-b/SKILL.md"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::full_relative_path_order_controls_quota_admission' (3414340) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+
+
+failures:
+    catalogue::tests::full_relative_path_order_controls_quota_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+
+EXACT_RESTORE 4818ba719072ae89c207bc796484b6360af3bace770e35afa013b8c55adfcb93

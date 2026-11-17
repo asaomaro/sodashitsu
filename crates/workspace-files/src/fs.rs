@@ -98,6 +98,18 @@ pub struct ReadData {
 }
 /// Return the text and ticket from one stable descriptor read.
 pub fn read(context: &Context, project: &ProjectSpec, path: &FilePath) -> Result<ReadData> {
+    read_bounded(context, project, path, limits::TEXT_BYTES)
+}
+/// Readonly consumers may lower the byte cap without creating a write document.
+pub fn read_bounded(
+    context: &Context,
+    project: &ProjectSpec,
+    path: &FilePath,
+    max_bytes: usize,
+) -> Result<ReadData> {
+    if max_bytes > limits::TEXT_BYTES {
+        return Err(Error::Limit);
+    }
     let mut parts: Vec<_> = path.as_str().split('/').collect();
     let name = parts.pop().ok_or(Error::Invalid)?;
     let parents = parents(context, project, &parts)?;
@@ -107,7 +119,7 @@ pub fn read(context: &Context, project: &ProjectSpec, path: &FilePath) -> Result
         parent,
         Path::new(name),
         ReadPolicy {
-            max_bytes: limits::TEXT_BYTES,
+            max_bytes,
             expected_uid: None,
             forbidden_mode: 0,
         },

@@ -1,0 +1,23 @@
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.33s
+   Doc-tests sodashitsu_work_inspection
+
+running 1 test
+test crates/work-inspection/src/catalogue.rs - catalogue::Catalogue (line 28) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

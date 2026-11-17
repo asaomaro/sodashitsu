@@ -1,0 +1,480 @@
+
+CASE lowered-descriptor-byte-cap
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3386063) panicked at crates/work-inspection/src/catalogue/tests.rs:497:52:
+called `Result::unwrap_err()` on an `Ok` value: ReadData { ticket: ReadTicket([redacted]), text: Text { bytes: 5 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::lowered_read_budget_rejects_before_loading_and_keeps_normal_read' (3386052) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::lowered_read_budget_rejects_before_loading_and_keeps_normal_read ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::lowered_read_budget_rejects_before_loading_and_keeps_normal_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE cbe824aff2a85290bed029eacd21dc4aa9eea5fff808f1583a1ddb8ba884b11f
+
+CASE configured-codex-no-fallback
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `codex_default` is never read
+  --> crates/work-inspection/src/sources.rs:18:5
+   |
+12 | pub struct TrustedSources {
+   |            -------------- field in this struct
+...
+18 |     codex_default: bool,
+   |     ^^^^^^^^^^^^^
+
+warning: `sodashitsu-work-inspection` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.05s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3386615) panicked at crates/work-inspection/src/catalogue/tests.rs:529:13:
+assertion failed: reply(&c).skills().is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root' (3386614) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f034d3186dbfc300b24ff42a0a4ef023f5fffde313a667606f96ba08379c2c48
+
+CASE configured-claude-no-fallback
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `claude_default` is never read
+  --> crates/work-inspection/src/sources.rs:19:5
+   |
+12 | pub struct TrustedSources {
+   |            -------------- field in this struct
+...
+19 |     claude_default: bool,
+   |     ^^^^^^^^^^^^^^
+
+warning: `sodashitsu-work-inspection` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3386926) panicked at crates/work-inspection/src/catalogue/tests.rs:529:13:
+assertion failed: reply(&c).skills().is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root' (3386925) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f034d3186dbfc300b24ff42a0a4ef023f5fffde313a667606f96ba08379c2c48
+
+CASE physical-pj-identity
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.80s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3387218) panicked at crates/work-inspection/src/catalogue/tests.rs:451:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::global_only_catalogue_still_rejects_physical_pj_replacement' (3387217) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::global_only_catalogue_still_rejects_physical_pj_replacement ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::global_only_catalogue_still_rejects_physical_pj_replacement
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21
+
+CASE source-parent-identities
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: unused variable: `dirs`
+  --> crates/work-inspection/src/io.rs:72:13
+   |
+72 |         let dirs = chain(ctx, p, &self.path).map_err(changed)?;
+   |             ^^^^ help: if this is intentional, prefix it with an underscore: `_dirs`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-work-inspection --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.91s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3387509) panicked at crates/work-inspection/src/catalogue/tests.rs:432:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::source_directory_replacement_cannot_rebind_the_same_skill_inode' (3387508) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::source_directory_replacement_cannot_rebind_the_same_skill_inode ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::source_directory_replacement_cannot_rebind_the_same_skill_inode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21
+
+CASE listed-file-metadata
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: unused variable: `meta`
+   --> crates/work-inspection/src/io.rs:124:13
+    |
+124 |         let meta = dirs
+    |             ^^^^ help: if this is intentional, prefix it with an underscore: `_meta`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-work-inspection --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3387814) panicked at crates/work-inspection/src/catalogue/tests.rs:408:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected' (3387813) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE ec352a296f4fa56edc70b923b6c42a131be370ebb8f131de56288b27681ead21
+
+CASE fixed-rule-priority
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3388102) panicked at crates/work-inspection/src/catalogue/tests.rs:405:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected' (3388101) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE 382506e906e5dd3c7d3dd164e79cf9685ad035e31016604c22b6f6b0810a6298
+
+CASE git-boundary-currentness
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: unused variable: `actual`
+  --> crates/work-inspection/src/sources.rs:72:13
+   |
+72 |         let actual = match d.entry_metadata(ctx, Path::new(".git")) {
+   |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_actual`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `observed` is never read
+  --> crates/work-inspection/src/sources.rs:67:9
+   |
+65 | pub(crate) struct Marker {
+   |                   ------ field in this struct
+66 |     pub project: ProjectSpec,
+67 |     pub observed: Option<(Identity, FileType)>,
+   |         ^^^^^^^^
+
+warning: `sodashitsu-work-inspection` (lib test) generated 3 warnings (run `cargo fix --lib -p sodashitsu-work-inspection --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.87s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3388393) panicked at crates/work-inspection/src/catalogue/tests.rs:550:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::a_new_git_boundary_does_not_keep_ancestor_authority' (3388392) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::a_new_git_boundary_does_not_keep_ancestor_authority ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::a_new_git_boundary_does_not_keep_ancestor_authority
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE f034d3186dbfc300b24ff42a0a4ef023f5fffde313a667606f96ba08379c2c48
+
+CASE physical-candidate-dedupe
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3388686) panicked at crates/work-inspection/src/catalogue/tests.rs:184:9:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::duplicate_physical_candidates_do_not_hide_distinct_names' (3388685) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::duplicate_physical_candidates_do_not_hide_distinct_names ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::duplicate_physical_candidates_do_not_hide_distinct_names
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE 382506e906e5dd3c7d3dd164e79cf9685ad035e31016604c22b6f6b0810a6298
+
+CASE retained-logical-byte-budget
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+
+thread 'tokio-rt-worker' (3388983) panicked at crates/work-inspection/src/catalogue/tests.rs:339:9:
+assertion failed: c.logical_bytes() <= limits::CATALOGUE_BYTES
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'catalogue::tests::catalogue_byte_item_and_depth_limits_remain_partial' (3388977) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+test catalogue::tests::catalogue_byte_item_and_depth_limits_remain_partial ... FAILED
+
+failures:
+
+failures:
+    catalogue::tests::catalogue_byte_item_and_depth_limits_remain_partial
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.33s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+EXACT_RESTORE 382506e906e5dd3c7d3dd164e79cf9685ad035e31016604c22b6f6b0810a6298
+
+CASE soft-cutoff
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+warning: fields `id` and `skill` are never read
+  --> crates/work-inspection/src/catalogue.rs:17:9
+   |
+16 | pub(crate) struct Item {
+   |                   ---- fields in this struct
+17 |     pub id: Id,
+   |         ^^
+18 |     pub guard: Guard,
+19 |     pub skill: bool,
+   |         ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-work-inspection` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-work-inspection/f6ac05ea7db4a5ac/out/sodashitsu_work_inspection-f6ac05ea7db4a5ac)
+
+running 1 test
+test catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
