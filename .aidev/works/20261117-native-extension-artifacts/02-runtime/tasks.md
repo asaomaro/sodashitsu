@@ -22,7 +22,7 @@ actual Controller採用RunContext／Authority、Source現在document、同じglo
   依存: T2
   AC: AC4, AC5, AC6, AC7
   検証: kind固定MIME／no-store-no-referrer-nosniff／Permissions-Policy／opaque sandbox、artifact default-src none／connect-frame-worker禁止、script frameだけvalidated current scheme-origin/pathへ限定frame-src、本体／staticのpolicy保持、Host注入／別API／外部は非許可。known bearer自己navigationを禁止と誤説明しない。taskcheck対象。実DOMは後続。
-- [ ] T4: 子scoped test／外部smoke／cross／fresh finalと親引継ぎ
+- [x] T4: 子scoped test／外部smoke／cross／fresh finalと親引継ぎ
   対象: 本tasks／親design、runtime全差分／test-result／review／walkthrough、private native server起動試験
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2

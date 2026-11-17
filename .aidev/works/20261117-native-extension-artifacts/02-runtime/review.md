@@ -11,3 +11,8 @@ T1 R2 artifact_runtime_admission_taskcheck: CHECK: ok / FINDINGS: 0。R1 must解
 T2 artifact_http_taskcheck R1: CHECK: ok / FINDINGS: 0。stat後header前／pread後chunk前の現在再検査、Entry UUID、4streamとdrop／expiry／stop／strict bearer routeを点検。T3の隔離header／CSPと両SDK／全ブラウザは未結合と区別。23 scoped PASS／6実build負対照・exact復元後23再PASS。
 
 T3 artifact_csp_taskcheck R1: CHECK: ok / FINDINGS: 0。成功・失敗応答の隔離header、script frameだけのsingle validated Host／scheme／artifact path、main／static維持、opaque／固定MIMEを点検。assets5＋実nativeHTTP1 PASS、6一保護負対照／exact復元。WebRTC未遮断を合格扱いせず、後続の実DOMと区別した。
+
+cross R1 artifact_runtime_cross: CHECK: ok / FINDINGS: 0。Source／script世代→open/stat/read後の現在検査、entry UUIDとFD無しlease、stop／Core join／StateFiles所有、現在origin/pathと全応答CSPを横断点検。局所指摘は再掲せず、SDK／servedブラウザとWebRTC限界を未結合／非保証へ残した。
+
+## 最終review R1
+artifact_runtime_final_review（fresh/read-only）: CHECK: ok / FINDINGS: 0。3a7b532..0a0a8fe＋工程記録を親の現在要件／design／architectureと照合。actual run、Source/script往復世代、IO後guard、FD無しBody、GET/HEAD、限定CSP、Core joinとStateFiles leaseが凍結runtime範囲に整合。D6の非保証範囲はrequirements/design/docsへ反映。201／18負対照／外部2入口と未結合穴も確認。test/build/編集/外部照合無し。final review通算must0/should0/nit0、taskcheckのmust1を再計上しない。

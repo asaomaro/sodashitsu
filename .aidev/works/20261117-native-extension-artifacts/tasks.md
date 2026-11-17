@@ -18,7 +18,7 @@ strict current値／OS FS race／FIFO／FD／read offset／metadata、owned IO c
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: strict shape／exact整数／secret redaction、path／symlink／FIFO／race／metadata／pread、finite queue／caller drop／started join。actual認可とHTTPは親へ残す。
-- [ ] T2: actual runtime／HTTP／CSP producerを子reviewまで受け入れる
+- [x] T2: actual runtime／HTTP／CSP producerを子reviewまで受け入れる
   対象: research A1〜A5、server/runtime/artifacts／apps/targets／displays／ScreenPorts／startup／transport／http／assets、02-runtime
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2

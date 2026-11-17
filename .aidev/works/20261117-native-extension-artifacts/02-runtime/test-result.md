@@ -606,3 +606,65 @@ WebRTCはCSP directive付き／controlともloopback UDP到達。全ネットワ
 ```text
 {"browser":"153.0.8010.12","results":[{"policy":"webrtc-block","loopbackSTUNPackets":4,"constructorDenied":false},{"policy":"control","loopbackSTUNPackets":4,"constructorDenied":false}]}
 ```
+
+## 正式testの合否と受入範囲
+server lib201 unique passed／0 failed／0 ignored／0 filtered。以前のscoped、別release再実行、別子Core36を足さない。Coreは不変更で前子の証拠を再利用。alltargets clippy -D warnings／workspace fmt check PASS。T1〜T3のtaskcheck／crossの未解消指摘0、Runtimeの有効負対照18。
+
+## 受け入れ基準ごとの判定
+- AC1: runtime範囲pass — production採用のactual RunContext／Authorityと現在Source／UUID main-view／明示project／実script設定の拒否とowner close。実Rust-Node作者のNDJSON consumer結合は親へ残す。
+- AC2: runtime範囲pass — Coreの実FS／FD producerと接続、actual pending／selected FDとmetadata変更後409→404、IO後current再検査。RootFS race／FIFO等は前子の実試験を再利用し、mockだけで置き換えない。
+- AC3: runtime範囲pass — actual Source／settings往復・view削除／project変更／controller stop／manual expiry／server停止とreader dropを通し、entry／pending／streamの失効、Core joinまでStateFiles lease所有を確認。
+- AC4: runtime範囲pass — actual native HTTP GET／HEAD／method／token namespace／Host／Origin、kind／length／header、5MiB超を64KiB単位で照合。4stream／5秒進行待ち／15秒寿命／既存20秒接続制限。
+- AC5: runtime範囲pass — 128entry／run8／open4／rate10とCore4＋queue8の接点、4stream／TTL／取消・失効、error非漏洩と回収。global128の分岐は値とコード読解、実run8／open4／rate／stream4はactual fixtureで確認。
+- AC6: header producer範囲pass — opaque／MIME／CSP／Permissions／現在origin-artifact path限定とmain-static維持。HTTP／WebSocket／DOM等の実ブラウザ拒否は03／親へ残す。WebRTCは現Chromeで未遮断であり合格を主張しない。
+- AC7: runtime範囲test pass — 下記外部2入口GO、18負対照とexact復元、3重要taskcheck＋cross。fresh finalは次工程。実SDK／served全結合は親へ残す。
+- AC-I2: service範囲pass — TargetのSource世代／script version／実runを固定し、中間失効とcaller drop後のlate open／late chunkから復活しない。mutationの自動再送無し。GUI確定／取消は03／親へ残す。
+
+## 未検証の穴（skip / 環境不足）
+本子はactual runtime／HTTP／headerのproducerまで。実Rust／Node SDKのcurrent artifact DTO／stamp／作者例、実NDJSON open-close／served Vue内のopaque nested artifact、HTTP-WebSocket-frame-DOM拒否、keyboard／focus／paste／PTY byte不変／late displayは03と親の全結合で閉じる。unitの実ClientLeaseやcaptured actual Contextは、実ブラウザの同session WebSocket-GUI結合の代替にはしない。WebRTCは実測で未遮断、信頼したscript-htmlのみを許可する既存境界と全経路遮断非保証をdocsへ引き継いだ。OS実機／正式資源比較／残task-desktop等は上位へ残す。runner skip0であり、未結合項目をpassへ加算しない。
+
+## 起動確認（committed外部）
+external-env.jsonのworktree @0a0a8fe／独立Cargo target、release artifact23と本番soda＋sodactlのHTTP／WebSocket／TLS実process smokeが2入口ともGO。恒久23configはfinally exact bytes／SHA739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cfへ復元、外部tracked clean。以下raw。
+```text
+smoke: 20261117-native-extension-artifacts/02-runtime
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-artifacts に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked -p sodashitsu-server --lib runtime::artifacts -- --test-threads=4
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/artifacts)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 57.29s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/d164b4619c52f180/out/sodashitsu_server-d164b4619c52f180)
+
+running 23 tests
+test runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open ... ok
+test runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close ... ok
+test runtime::artifacts::tests::async_head_stat_rechecks_script_revocation_before_headers ... ok
+test runtime::artifacts::tests::additional_view_uses_its_actual_instance_and_loses_access_after_removal ... ok
+test runtime::artifacts::tests::caller_drop_after_real_file_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::changing_or_closing_a_selected_file_terminates_existing_bodies ... ok
+test runtime::artifacts::tests::final_admission_rechecks_source_after_real_file_open ... ok
+test runtime::artifacts::tests::expiry_and_current_project_change_invalidate_without_rebinding ... ok
+test runtime::artifacts::tests::four_open_reservations_bound_accepted_work_before_file_publication ... ok
+test runtime::artifacts::tests::final_chunk_admission_discards_bytes_after_a_project_round_trip ... ok
+test runtime::artifacts::tests::get_body_and_head_validate_metadata_without_holding_stream_fds ... ok
+test runtime::artifacts::tests::four_streams_are_bounded_and_body_drop_or_idle_expiry_returns_the_slot ... ok
+test runtime::artifacts::tests::global_script_off_rejects_new_opens_and_reclaims_current_entries ... ok
+test runtime::artifacts::tests::project_round_trip_before_sweep_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::project_round_trip_while_file_is_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::large_file_is_read_in_bounded_chunks_with_an_absolute_stream_lifetime ... ok
+test runtime::artifacts::tests::real_connected_ports_advertise_only_their_current_artifact_provider ... ok
+test runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries ... ok
+test runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::stopped_actual_authority_cannot_reopen_or_keep_a_reference ... ok
+test runtime::artifacts::tests::unrelated_labels_and_saved_focus_do_not_expire_the_ownership_generation ... ok
+test runtime::artifacts::tests::wrong_owner_instance_terminal_and_missing_project_never_issue_a_reference ... ok
+test runtime::artifacts::tests::real_native_http_bearer_get_head_namespace_and_changed_file ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 178 filtered out; finished in 12.19s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
+
+Runtime fresh final R1 CHECK: ok/FINDINGS: 0を完了。03-sdk-browserへ自動継続し、親全12AC／T7／上位移行は未完了として保持する。

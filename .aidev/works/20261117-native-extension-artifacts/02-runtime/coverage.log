@@ -1,0 +1,17 @@
+coverage: 20261117-native-extension-artifacts/02-runtime
+ac     design  tasks
+AC1    yes     T1,T2,T3,T4,01-core/T1,01-core/T4,02-runtime/T1,02-runtime/T4
+AC2    yes     T1,T2,T4,01-core/T1,01-core/T2,01-core/T3,01-core/T4,02-runtime/T1,02-runtime/T2,02-runtime/T4
+AC3    yes     T1,T2,T3,T4,01-core/T2,01-core/T3,01-core/T4,02-runtime/T1,02-runtime/T2,02-runtime/T4
+AC4    yes     T1,T2,T3,T4,01-core/T1,01-core/T2,01-core/T3,01-core/T4,02-runtime/T2,02-runtime/T3,02-runtime/T4
+AC5    yes     T1,T2,T3,T4,01-core/T1,01-core/T2,01-core/T3,01-core/T4,02-runtime/T1,02-runtime/T2,02-runtime/T3,02-runtime/T4
+AC6    yes     T2,T3,T4,02-runtime/T3,02-runtime/T4
+AC7    yes     T1,T2,T3,T4,01-core/T1,01-core/T2,01-core/T3,01-core/T4,02-runtime/T1,02-runtime/T2,02-runtime/T3,02-runtime/T4
+AC-I1  yes     T3,T4
+AC-I2  yes     T2,T3,T4,02-runtime/T1,02-runtime/T4
+AC-I3  yes     T3,T4
+AC-I4  yes     T3,T4
+AC-I5  yes     T3,T4
+coverage-summary: ac=12 design=12/12(100%) tasks=12/12(100%) task_rows=12 no_ac=0 ac_none=0 gaps=0
+coverage-gaps: struct=0 cover=0
+note: tasks 未実施の subtask があります。cover の gap は全 subtask の tasks が済むまで致命にしません
