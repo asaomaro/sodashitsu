@@ -207,3 +207,4 @@ impl Broker {
 mod tests;
 
 pub(in crate::runtime) use targets::face_binding;
+pub(in crate::runtime) use targets::{ArtifactBinding, artifact_binding};

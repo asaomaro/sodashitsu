@@ -1,0 +1,33 @@
+
+running 1 test
+test runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open stdout ----
+
+thread 'runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open' (860913) panicked at crates/server/src/runtime/artifacts/tests.rs:451:5:
+assertion `left == right` failed
+  left: Ok(Object {"expires_in_ms": Number(900000), "path": String("/display-artifacts/5dfa7739b5330a3cb3937117ab8e669897dec624a1c1ec8c8bfd4e50387d2b43"), "token": String("5dfa7739b5330a3cb3937117ab8e669897dec624a1c1ec8c8bfd4e50387d2b43")})
+ right: Err(Unauthorized)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `registration::Allow`
+  --> crates/server/src/runtime/artifacts/mod.rs:18:5
+   |
+18 |     registration::Allow,
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.48s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

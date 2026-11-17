@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+
+running 1 test
+test runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target stdout ----
+
+thread 'runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target' (852230) panicked at crates/server/src/runtime/artifacts/tests.rs:583:5:
+current script true must not revive a target admitted before disable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 190 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

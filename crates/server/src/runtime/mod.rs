@@ -1,5 +1,6 @@
 //! One native owner of current state, authentication and bounded native transport.
 mod apps;
+mod artifacts;
 mod assets;
 mod displays;
 mod extensions;

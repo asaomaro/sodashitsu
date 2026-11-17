@@ -1943,6 +1943,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sodashitsu-apps",
+ "sodashitsu-artifacts",
  "sodashitsu-display",
  "sodashitsu-domain",
  "sodashitsu-extension-host",

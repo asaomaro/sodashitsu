@@ -23,3 +23,9 @@
 決定: 01-core→02-runtime→03-sdk-browserに凍結分割する。親coding無し、子は単独契約までreview、親で12ACの全結合とdeliverを行う。
 理由・代替案: filesystemが開けることと製品権限を混ぜず、実装順に小さい差分で点検できる。過剰な細分化や多段子はしない。
 影響: 各子tasksで凍結範囲内だけ分解。親T4はtest/review/deliverで消化しcoding/check件数に加えない。
+
+## D5: T1の中間失効を世代で追跡
+背景: 02-runtime T1独立点検でproject／scriptの往復変更により古い参照が復活するmustを修正前3caseで実再現。
+決定: current TargetにSource instance別ownership世代と実script設定versionを含め、最後のguardで比較する。Source indexは固定32byte fingerprint＋revisionだけ、永続保存しない。
+理由・代替案: watch coalescingを権限失効の履歴に使わず、全Source revisionで無関係focusまで失効させることも避ける。
+影響: 親designの復活禁止を具体化。詳細は02-runtime/decisions D2と16runtime／Source21／6負対照、T1再点検R2=0。Core契約や保存schemaは変えない。

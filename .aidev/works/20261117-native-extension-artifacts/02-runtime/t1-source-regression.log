@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+
+running 21 tests
+test runtime::panes::render::tests::unchanged_ticks_have_no_sequence_increment_and_resume_never_rewinds_a_run ... ok
+test runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views ... ok
+test runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions ... ok
+test runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication ... ok
+test runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive ... ok
+test runtime::panes::render::tests::observation_budget_failure_closes_only_observers_and_parser_keeps_query_ownership ... ok
+test runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents ... ok
+test runtime::panes::source::tests::stopping_accepts_only_document_completion_while_running_or_fault_rejects_dead_scope ... ok
+test runtime::panes::render::tests::observers_share_latest_rows_and_last_unsubscribe_releases_cache_without_pty_activity ... ok
+test runtime::panes::hub::app_tests::trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slot ... ok
+test runtime::panes::owner::tests::unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends ... ok
+test runtime::panes::hub::app_tests::restored_app_has_no_terminal_slot_and_closes_and_restarts_with_current_ids ... ok
+test runtime::panes::hub::app_tests::total_pane_budget_counts_apps_even_with_zero_terminal_slots ... ok
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... ok
+test runtime::panes::hub::app_tests::closing_app_reanchors_tab_view_without_retiring_live_terminal ... ok
+test runtime::panes::hub::topology::tests::queued_close_checks_latest_pane_set_before_any_process_cleanup ... ok
+test runtime::panes::hub::topology::tests::failed_add_save_reaps_spawn_without_publishing_candidate ... ok
+test runtime::panes::hub::topology::tests::accepted_add_and_close_survive_callers_cancelled_while_saving ... ok
+test runtime::panes::hub::topology::tests::failed_close_save_does_not_publish_deleted_structure ... ok
+test runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 171 filtered out; finished in 2.09s
+

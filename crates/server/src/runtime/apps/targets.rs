@@ -206,6 +206,38 @@ pub(in crate::runtime) struct FaceBinding {
     pub instance: Id,
     pub available: bool,
 }
+/// Current values only. Actual Authority and Source guards remain mandatory.
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct ArtifactBinding {
+    pub workspace: uuid::Uuid,
+    pub tab: uuid::Uuid,
+    pub pane: uuid::Uuid,
+    pub instance: uuid::Uuid,
+    pub project: String,
+}
+pub(in crate::runtime) fn artifact_binding(
+    document: &SessionDocument,
+    context: &RunContext,
+    pane: uuid::Uuid,
+    instance: uuid::Uuid,
+) -> Result<ArtifactBinding> {
+    let binding = bindings(document)?
+        .into_iter()
+        .find(|binding| binding.pane.id == pane && binding.instance().as_uuid() == instance)
+        .ok_or(Error::NotFound)?;
+    binding.permitted(context)?;
+    Ok(ArtifactBinding {
+        workspace: binding.workspace.id,
+        tab: binding.tab.id,
+        pane,
+        instance,
+        project: binding
+            .workspace
+            .project_dir
+            .clone()
+            .ok_or(Error::NotFound)?,
+    })
+}
 /// This performs no Registry lookup; callers hold their own current Source guard.
 pub(in crate::runtime) fn face_binding(
     document: &SessionDocument,

@@ -15,9 +15,11 @@ use std::sync::{
 use tokio::sync::watch;
 
 const MAX_SOURCE_REVISION: u64 = sodashitsu_apps::limits::SOURCE_REVISION_MAX;
+mod artifacts;
 struct DocumentState {
     document: Arc<SessionDocument>,
     revision: u64,
+    artifacts: artifacts::Versions,
 }
 struct Inner {
     current: RwLock<DocumentState>,
@@ -42,11 +44,13 @@ impl Drop for Publishing<'_> {
 pub(in crate::runtime) struct Source(Arc<Inner>);
 impl Source {
     pub(in crate::runtime) fn new(document: Arc<SessionDocument>) -> Self {
+        let artifacts = artifacts::next(&document, &Default::default(), 1);
         let (changed, _) = watch::channel(document.clone());
         Self(Arc::new(Inner {
             current: RwLock::new(DocumentState {
                 document,
                 revision: 1,
+                artifacts,
             }),
             publisher: Mutex::new(None),
             changed,
@@ -66,6 +70,20 @@ impl Source {
     }
     pub(in crate::runtime) fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
         self.0.changed.subscribe()
+    }
+    /// Same-read snapshot plus the last ownership change for this instance.
+    /// Unrelated focus/layout publications do not advance this version.
+    pub(in crate::runtime) fn artifact_version(
+        &self,
+        instance: uuid::Uuid,
+    ) -> Result<(Arc<SessionDocument>, u64)> {
+        let current = self.0.current.read().map_err(|_| Error::Internal)?;
+        let epoch = current
+            .artifacts
+            .get(&instance)
+            .ok_or(Error::NotFound)?
+            .epoch;
+        Ok((current.document.clone(), epoch))
     }
     /// 呼出側はRegistry guardを先に取得する。callback内では再入/await/通知をしない。
     pub(in crate::runtime) fn with_current<T>(
@@ -140,6 +158,10 @@ impl Source {
     ) -> Result<()> {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;
         let revision = self.next_revision(expected)?;
+        let artifacts = {
+            let current = self.0.current.read().map_err(|_| Error::Internal)?;
+            artifacts::next(&document, &current.artifacts, revision)
+        };
         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
         let publishing = Publishing::begin(&self.0.publishing);
         if link.publish_snapshot(scope_snapshot(&document)).is_err()
@@ -158,6 +180,7 @@ impl Source {
             *current = DocumentState {
                 document: document.clone(),
                 revision,
+                artifacts,
             };
         }
         drop(publishing);

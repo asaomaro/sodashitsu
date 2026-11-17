@@ -20,6 +20,7 @@ sodashitsu-persist = { path = "crates/persist" }
 sodashitsu-domain = { path = "crates/domain" }
 sodashitsu-display = { path = "crates/display" }
 sodashitsu-apps = { path = "crates/apps" }
+sodashitsu-artifacts = { path = "crates/artifacts" }
 sodashitsu-pty = { path = "crates/pty" }
 sodashitsu-terminal = { path = "crates/terminal" }
 

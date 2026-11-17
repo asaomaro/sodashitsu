@@ -152,6 +152,23 @@ fn workspace(document: &sodashitsu_domain::SessionDocument, pane: Id) -> Busines
         .ok_or_else(|| BusinessError::new("not_found", "pane not found"))
 }
 impl Broker {
+    /// Called only after Registry and Source guards, before Artifact state.
+    pub(in crate::runtime) fn with_script_enabled<T>(
+        &self,
+        operation: impl FnOnce(sodashitsu_display::Id) -> Result<T>,
+    ) -> Result<T> {
+        let state = self.state.lock().map_err(|_| Error::Internal)?;
+        if !state.model.script_enabled() || self.clients.status() != Status::Running {
+            return Err(Error::Unauthorized);
+        }
+        let policy = state
+            .preferences
+            .as_ref()
+            .ok_or(Error::Unauthorized)?
+            .document
+            .version;
+        operation(policy)
+    }
     pub fn new(source: Source, clients: Arc<Clients>, clock: Arc<dyn Clock>) -> Result<Arc<Self>> {
         let broker = Arc::new(Self {
             source,

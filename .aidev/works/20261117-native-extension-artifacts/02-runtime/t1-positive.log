@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.27s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+
+running 16 tests
+test runtime::artifacts::tests::caller_drop_after_real_file_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::final_admission_rechecks_source_after_real_file_open ... ok
+test runtime::artifacts::tests::additional_view_uses_its_actual_instance_and_loses_access_after_removal ... ok
+test runtime::artifacts::tests::real_connected_ports_advertise_only_their_current_artifact_provider ... ok
+test runtime::artifacts::tests::project_round_trip_before_sweep_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::stopped_actual_authority_cannot_reopen_or_keep_a_reference ... ok
+test runtime::artifacts::tests::project_round_trip_while_file_is_open_cannot_publish_a_late_reference ... ok
+test runtime::artifacts::tests::unrelated_labels_and_saved_focus_do_not_expire_the_ownership_generation ... ok
+test runtime::artifacts::tests::a_valid_binding_without_actual_script_allow_still_cannot_open ... ok
+test runtime::artifacts::tests::expiry_and_current_project_change_invalidate_without_rebinding ... ok
+test runtime::artifacts::tests::four_open_reservations_bound_accepted_work_before_file_publication ... ok
+test runtime::artifacts::tests::wrong_owner_instance_terminal_and_missing_project_never_issue_a_reference ... ok
+test runtime::artifacts::tests::script_round_trip_never_revalidates_an_old_target ... ok
+test runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close ... ok
+test runtime::artifacts::tests::global_script_off_rejects_new_opens_and_reclaims_current_entries ... ok
+test runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 176 filtered out; finished in 2.15s
+

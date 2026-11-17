@@ -1,0 +1,24 @@
+
+running 1 test
+test runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close stdout ----
+
+thread 'runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close' (861659) panicked at crates/server/src/runtime/artifacts/tests.rs:300:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::actual_run_binding_and_selected_file_open_with_owner_only_close
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.20s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

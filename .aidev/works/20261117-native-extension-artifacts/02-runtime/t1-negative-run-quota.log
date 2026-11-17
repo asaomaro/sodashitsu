@@ -1,0 +1,33 @@
+
+running 1 test
+test runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries ... FAILED
+
+failures:
+
+---- runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries stdout ----
+
+thread 'runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries' (862093) panicked at crates/server/src/runtime/artifacts/tests.rs:369:5:
+assertion `left == right` failed
+  left: Ok(Object {"expires_in_ms": Number(900000), "path": String("/display-artifacts/86a1a9e338ac82457a65908277564368b773317cf311c8474c1c3b5f6c08e7ef"), "token": String("86a1a9e338ac82457a65908277564368b773317cf311c8474c1c3b5f6c08e7ef")})
+ right: Err(Busy)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::artifacts::tests::run_quota_and_rate_are_non_destructive_and_owner_close_releases_entries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `owner_count`
+  --> crates/server/src/runtime/artifacts/open.rs:88:17
+   |
+88 |             let owner_count = state
+   |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_owner_count`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.45s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dab6cc7e3b972dcb/out/sodashitsu_server-dab6cc7e3b972dcb)
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -40,6 +40,7 @@ pub(in crate::runtime) struct ScreenPorts {
     base: NoServices,
     displays: Arc<Broker>,
     apps: Option<Arc<crate::runtime::apps::Broker>>,
+    artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
 }
 impl ScreenPorts {
     pub fn new(
@@ -51,8 +52,13 @@ impl ScreenPorts {
             clients,
             displays,
             apps,
+            artifacts: None,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
+    }
+    pub fn with_artifacts(mut self, artifacts: Arc<crate::runtime::artifacts::Broker>) -> Self {
+        self.artifacts = Some(artifacts);
+        self
     }
 }
 impl Ports for ScreenPorts {
@@ -68,6 +74,11 @@ impl Ports for ScreenPorts {
                 .extend(["app.register".into(), "app.result".into()]);
             features.events.push("app.call".into());
         }
+        if cfg!(target_os = "linux") && self.artifacts.is_some() {
+            features
+                .methods
+                .extend(["artifact.open".into(), "artifact.close".into()]);
+        }
         Ok(features)
     }
     fn handle<'a>(
@@ -76,6 +87,11 @@ impl Ports for ScreenPorts {
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
         Box::pin(async move {
+            if let Some(artifacts) = &self.artifacts
+                && let Some(value) = artifacts.handle(c, r).await?
+            {
+                return Ok(Some(value));
+            }
             if let Some(apps) = &self.apps
                 && let Some(value) = apps.handle_app(c, r)?
             {
@@ -88,6 +104,9 @@ impl Ports for ScreenPorts {
         self.displays.stopped(c);
         if let Some(apps) = &self.apps {
             apps.stopped(c);
+        }
+        if let Some(artifacts) = &self.artifacts {
+            artifacts.stopped(c);
         }
     }
     fn owned_panes(&self, c: &RunContext) -> Vec<String> {

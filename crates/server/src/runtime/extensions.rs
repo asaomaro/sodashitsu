@@ -73,6 +73,7 @@ pub(super) struct Host {
     controller: Controller,
     displays: Arc<Broker>,
     apps: Arc<crate::runtime::apps::Broker>,
+    artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
@@ -184,13 +185,21 @@ impl Host {
         displays.start_preferences(files.clone(), preferences)?;
         let apps =
             crate::runtime::apps::Broker::new(source.clone(), clients.clone(), auth.clone())?;
-        let ports = Arc::new(control::ScreenPorts::new(
+        let artifacts = crate::runtime::artifacts::Broker::new(
+            source.clone(),
             clients.clone(),
             displays.clone(),
-            Some(apps.clone()),
-        )?);
+            options.clock.clone(),
+            files.clone(),
+        )?;
+        let ports = Arc::new(
+            control::ScreenPorts::new(clients.clone(), displays.clone(), Some(apps.clone()))?
+                .with_artifacts(artifacts.clone()),
+        );
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
-        Self::own(controller, files, clients, auth, source, displays, apps)
+        let mut host = Self::own(controller, files, clients, auth, source, displays, apps)?;
+        host.artifacts = Some(artifacts);
+        Ok(host)
     }
     fn own(
         controller: Controller,
@@ -218,6 +227,7 @@ impl Host {
             controller,
             displays,
             apps,
+            artifacts: None,
             send,
             startup,
             journal,
@@ -299,7 +309,11 @@ impl Host {
         join.take();
         let result = result.unwrap_or(Err(Error::ShutdownIncomplete));
         let apps = self.apps.shutdown().await;
-        result.and(apps)
+        let artifacts = match &self.artifacts {
+            Some(artifacts) => artifacts.shutdown().await,
+            None => Ok(()),
+        };
+        result.and(apps).and(artifacts)
     }
 }
 async fn run(
