@@ -1,0 +1,58 @@
+
+Running 1 test using 1 worker
+
+(node:3846546) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY
+  1) tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator: getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true })
+    Timeout: 8000ms
+    - Expected  - 1
+    + Received  + 1
+
+    @@ -2,6 +2,6 @@
+      name: example
+      description: private example
+      ---
+      日本語本文
+      <script>globalThis.__workScript=1</script>
+    -
+    + x
+
+    Call log:
+      - Expect "toHaveValue" getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true })
+        20 × locator resolved to <textarea rows="14" data-v-9979cc2e="" spellcheck="false" value="---↵name: example↵description: private example↵---↵日本語本文
+    ↵<script>globalThis.__workScript=1</script>↵"></textarea>
+           - unexpected value "---
+    name: example
+    description: private example
+    ---
+    日本語本文
+    <script>globalThis.__workScript=1</script>
+    x"
+
+
+      19 |  const wire=frames(page);await configuredWork(page,soda);const d=workDialog(page);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await tabTo(page,exampleButton(page));await page.keyboard.press('Enter');const body=d.getByLabel('参照本文',{exact:true});await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));await tabTo(page,body);
+      20 |  const before=wire.bytes().length;await context.grantPermissions(['clipboard-read','clipboard-write']);await body.press('ControlOrMeta+a');await body.press('ControlOrMeta+c');expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(workText.replace(/\r\n/g,'\n'));
+    > 21 |  await body.dispatchEvent('compositionstart',{data:'あ'});await body.dispatchEvent('keydown',{key:'Escape',code:'Escape',isComposing:true});await expect(d).toBeVisible();await body.dispatchEvent('compositionend',{data:'あ'});await body.press('ControlOrMeta+v');await body.press('x');await body.hover();await page.mouse.wheel(0,120);await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));expect(wire.bytes().length).toBe(before);
+         |                                                                                                                                                                                                                                                                                                                                                              ^
+      22 |  await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(page.getByRole('button',{name:'規約・スキル',exact:true})).toBeFocused();expect(wire.bytes().length).toBe(before);
+      23 | });
+      24 |
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-ui.spec.ts:21:350
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-ui-keyboar-a35df-log-and-never-enter-the-PTY/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-ui-keyboar-a35df-log-and-never-enter-the-PTY/error-context.md
+
+
+  1 failed
+    tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY 

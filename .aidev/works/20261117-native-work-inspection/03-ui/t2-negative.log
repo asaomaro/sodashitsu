@@ -1,0 +1,156 @@
+
+CASE readonly-text
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 75 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.50 kB │ gzip:   5.29 kB
+dist/assets/app.js   656.07 kB │ gzip: 184.26 kB
+
+✓ built in 1.18s
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 31.41s
+
+Running 1 test using 1 worker
+
+(node:3846546) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY
+  1) tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator: getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true })
+    Timeout: 8000ms
+    - Expected  - 1
+    + Received  + 1
+
+    @@ -2,6 +2,6 @@
+      name: example
+      description: private example
+      ---
+      日本語本文
+      <script>globalThis.__workScript=1</script>
+    -
+    + x
+
+    Call log:
+      - Expect "toHaveValue" getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('参照本文', { exact: true })
+        20 × locator resolved to <textarea rows="14" data-v-9979cc2e="" spellcheck="false" value="---↵name: example↵description: private example↵---↵日本語本文
+    ↵<script>globalThis.__workScript=1</script>↵"></textarea>
+           - unexpected value "---
+    name: example
+    description: private example
+    ---
+    日本語本文
+    <script>globalThis.__workScript=1</script>
+    x"
+
+
+      19 |  const wire=frames(page);await configuredWork(page,soda);const d=workDialog(page);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await tabTo(page,exampleButton(page));await page.keyboard.press('Enter');const body=d.getByLabel('参照本文',{exact:true});await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));await tabTo(page,body);
+      20 |  const before=wire.bytes().length;await context.grantPermissions(['clipboard-read','clipboard-write']);await body.press('ControlOrMeta+a');await body.press('ControlOrMeta+c');expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(workText.replace(/\r\n/g,'\n'));
+    > 21 |  await body.dispatchEvent('compositionstart',{data:'あ'});await body.dispatchEvent('keydown',{key:'Escape',code:'Escape',isComposing:true});await expect(d).toBeVisible();await body.dispatchEvent('compositionend',{data:'あ'});await body.press('ControlOrMeta+v');await body.press('x');await body.hover();await page.mouse.wheel(0,120);await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));expect(wire.bytes().length).toBe(before);
+         |                                                                                                                                                                                                                                                                                                                                                              ^
+      22 |  await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(page.getByRole('button',{name:'規約・スキル',exact:true})).toBeFocused();expect(wire.bytes().length).toBe(before);
+      23 | });
+      24 |
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-ui.spec.ts:21:350
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-ui-keyboar-a35df-log-and-never-enter-the-PTY/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-ui-keyboar-a35df-log-and-never-enter-the-PTY/error-context.md
+
+
+  1 failed
+    tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY 
+EXACT_SOURCE_AND_ASSETS_RESTORED
+40973e7649121f9d22a23246b945335832ea03f98633ccc5f80e6248dae09675 web/src/components/WorkInspection.vue
+659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d web/dist/index.html
+4cf41e858d27496d472a50352f50860e4286b108e7abc4ca14b276918318f771 web/dist/assets/app.css
+5fe82dcf63524a26175243411e9d665b3e27688b79259bae0247a3a72b4745b9 web/dist/assets/app.js
+b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8 web/dist/assets/display-static.js
+03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9 web/dist/display/static.html
+adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c web/dist/display/script.html
+
+CASE open-heading-focusability
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 75 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.50 kB │ gzip:   5.29 kB
+dist/assets/app.js   656.07 kB │ gzip: 184.27 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 884ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 29.03s
+
+Running 1 test using 1 worker
+
+(node:3856071) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd
+  1) tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true })
+        20 × locator resolved to <h2 data-v-c50189e4="" id="work-inspection-title">規約・スキルの参照</h2>
+           - unexpected value "inactive"
+
+
+      14 | });
+      15 | test('unset project shows only the configuration guide and close without inspecting cwd',async({page,soda})=>{
+    > 16 |  const requests:string[]=[];page.on('request',r=>{if(r.url().includes('/api/v1/work/'))requests.push(r.url());});await login(page,soda);await create(page,soda,'/bin/cat');await page.getByRole('button',{name:'規約・スキル',exact:true}).click();const d=workDialog(page);await expect(d.getByRole('heading',{name:'規約・スキルの参照',exact:true})).toBeFocused();await expect(d).toContainText('プロジェクトフォルダを設定');await expect(d.getByRole('button')).toHaveCount(1);await expect(d.getByRole('combobox')).toHaveCount(0);expect(requests).toHaveLength(0);await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(page.getByRole('button',{name:'規約・スキル',exact:true})).toBeFocused();
+         |                                                                                                                                                                                                                                                                                                                                          ^
+      17 | });
+      18 | test('keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY',async({page,context,soda})=>{
+      19 |  const wire=frames(page);await configuredWork(page,soda);const d=workDialog(page);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await tabTo(page,exampleButton(page));await page.keyboard.press('Enter');const body=d.getByLabel('参照本文',{exact:true});await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));await tabTo(page,body);
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-ui.spec.ts:16:330
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-ui-unset-p-9bcf2-lose-without-inspecting-cwd/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-ui-unset-p-9bcf2-lose-without-inspecting-cwd/error-context.md
+
+
+  1 failed
+    tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd 
+EXACT_SOURCE_AND_ASSETS_RESTORED
+40973e7649121f9d22a23246b945335832ea03f98633ccc5f80e6248dae09675 web/src/components/WorkInspection.vue
+659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d web/dist/index.html
+4cf41e858d27496d472a50352f50860e4286b108e7abc4ca14b276918318f771 web/dist/assets/app.css
+5fe82dcf63524a26175243411e9d665b3e27688b79259bae0247a3a72b4745b9 web/dist/assets/app.js
+b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8 web/dist/assets/display-static.js
+03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9 web/dist/display/static.html
+adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c web/dist/display/script.html

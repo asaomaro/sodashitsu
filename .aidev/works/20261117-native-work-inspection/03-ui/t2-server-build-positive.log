@@ -1,0 +1,16 @@
+   Compiling rustversion v1.0.23
+   Compiling num-traits v0.2.19
+   Compiling simdutf8 v0.1.5
+   Compiling core_detect v1.0.0
+   Compiling multiversion_no_op v1.0.0
+   Compiling arraydeque v0.5.1
+   Compiling anstyle v1.0.14
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling annotate-snippets v0.12.18
+   Compiling granit-parser v2.2.0
+   Compiling encoding_rs v0.8.44
+   Compiling encoding_rs_io v0.1.8
+   Compiling serde-saphyr v2.1.1
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 31.14s

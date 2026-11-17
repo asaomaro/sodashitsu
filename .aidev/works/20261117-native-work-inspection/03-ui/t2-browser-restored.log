@@ -1,0 +1,11 @@
+
+Running 3 tests using 1 worker
+
+(node:3863427) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/work-inspection-ui.spec.ts:5:1 › actual served readonly work dialog selects rule skill literal resource and kind without evaluating text
+[2/3] tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd
+[3/3] tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY
+  3 passed (5.5s)

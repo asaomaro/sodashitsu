@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3856071) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd
+  1) tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('heading', { name: '規約・スキルの参照', exact: true })
+        20 × locator resolved to <h2 data-v-c50189e4="" id="work-inspection-title">規約・スキルの参照</h2>
+           - unexpected value "inactive"
+
+
+      14 | });
+      15 | test('unset project shows only the configuration guide and close without inspecting cwd',async({page,soda})=>{
+    > 16 |  const requests:string[]=[];page.on('request',r=>{if(r.url().includes('/api/v1/work/'))requests.push(r.url());});await login(page,soda);await create(page,soda,'/bin/cat');await page.getByRole('button',{name:'規約・スキル',exact:true}).click();const d=workDialog(page);await expect(d.getByRole('heading',{name:'規約・スキルの参照',exact:true})).toBeFocused();await expect(d).toContainText('プロジェクトフォルダを設定');await expect(d.getByRole('button')).toHaveCount(1);await expect(d.getByRole('combobox')).toHaveCount(0);expect(requests).toHaveLength(0);await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(page.getByRole('button',{name:'規約・スキル',exact:true})).toBeFocused();
+         |                                                                                                                                                                                                                                                                                                                                          ^
+      17 | });
+      18 | test('keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY',async({page,context,soda})=>{
+      19 |  const wire=frames(page);await configuredWork(page,soda);const d=workDialog(page);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await tabTo(page,exampleButton(page));await page.keyboard.press('Enter');const body=d.getByLabel('参照本文',{exact:true});await expect(body).toHaveValue(workText.replace(/\r\n/g,'\n'));await tabTo(page,body);
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-ui.spec.ts:16:330
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-ui-unset-p-9bcf2-lose-without-inspecting-cwd/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-ui-unset-p-9bcf2-lose-without-inspecting-cwd/error-context.md
+
+
+  1 failed
+    tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd 

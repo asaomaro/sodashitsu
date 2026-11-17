@@ -18,8 +18,8 @@ root実装/一次既存source読解、重要protocol/非同期状態/操作はta
   依存: なし
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I2, AC-I4
   検証: strict current request/reply/optional/duplicate/source/件数/metadata/hash/ID/path correlation/fixed error、bounded real fetchとepoch、latest intent/one actual promise/close/dispose/current PJ publication/ABA/無関係更新/expiry/no auto resend。公開protocol/非同期状態なのでtaskcheck対象。
-- [ ] T2: native dialogとAppの現在PJ・publication・focus・PTY境界を接続する
-  対象: research A6/A7、architecture WorkInspection.vue（新）、web/src/App.vue::managementOpen/state hook/syncFiles/phase watch/導線、components/WorkspaceFiles.vueのnative dialog focus pattern、対応component/App unit
+- [x] T2: native dialogとAppの現在PJ・publication・focus・PTY境界を接続する
+  対象: research A6/A7、architecture WorkInspection.vue（新）、web/src/App.vue::managementOpen/state hook/syncFiles/phase watch/導線、components/WorkspaceFiles.vueのnative dialog focus pattern、対応実browser smoke（work-inspection-ui.spec.ts/専用harness/config新、T3で拡充）
   依存: T1
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: workspace/PJ/種別/出所/期限/partial、規約/skill選択/plain body/resource/back/明示refresh、PJ未設定案内、native keyboard/IMEとfocus復帰、late focus非奪取、open/close/auth/disconnect/PJ変更時のcurrentness、管理画面中のPTY/input/paste/wheel/shortcuts隔離。操作/非同期状態なのでtaskcheck対象。served実挙動はT3でも検証する。

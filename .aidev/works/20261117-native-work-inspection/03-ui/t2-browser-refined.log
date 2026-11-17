@@ -1,0 +1,49 @@
+
+Running 3 tests using 1 worker
+
+(node:3818852) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/work-inspection-ui.spec.ts:5:1 › actual served readonly work dialog selects rule skill literal resource and kind without evaluating text
+  1) tests/work-inspection-ui.spec.ts:5:1 › actual served readonly work dialog selects rule skill literal resource and kind without evaluating text 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('エージェント種別', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('エージェント種別', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByLabel('エージェント種別', { exact: true })
+        20 × locator resolved to <select id="work-kind" value="claude" data-v-c82418ef="" aria-disabled="false">…</select>
+           - unexpected value "inactive"
+
+
+      10 |  await d.getByLabel('スキル内の相対資料パス',{exact:true}).fill('resource.md');await d.getByRole('button',{name:'資料を読む',exact:true}).click();await expect(text).toHaveValue(resourceText);expect(await page.evaluate(()=>(globalThis as any).__workScript)).toBeUndefined();expect(await page.evaluate(()=>(globalThis as any).__workResource)).toBeUndefined();
+      11 |  await d.getByRole('button',{name:'一覧に戻る',exact:true}).click();await d.getByLabel('候補を絞り込む',{exact:true}).fill('no matching candidate');await expect(exampleButton(page)).toHaveCount(0);await expect(d.getByText('一致するスキル候補はありません。',{exact:true})).toBeVisible();await d.getByLabel('候補を絞り込む',{exact:true}).clear();await expect(exampleButton(page)).toBeVisible();
+    > 12 |  await d.getByLabel('エージェント種別',{exact:true}).selectOption('claude');const claude=d.getByRole('button',{name:/^スキル: claude · 現在のプロジェクト/});await expect(claude).toBeVisible();await expect(d.getByLabel('エージェント種別',{exact:true})).toBeFocused();await claude.click();await expect(text).toHaveValue(/Claude本文/);expect(calls.filter(c=>c.path.endsWith('/inspect')).map(c=>c.body)).toEqual([{workspace_id:(calls[0]!.body as any).workspace_id,kind:'codex'},{workspace_id:(calls[0]!.body as any).workspace_id,kind:'claude'}]);
+         |                                                                                                                                                                                                                                 ^
+      13 |  await d.getByRole('button',{name:'閉じる',exact:true}).click();await expect(d).not.toBeVisible();await expect(page.getByRole('button',{name:'規約・スキル',exact:true})).toBeFocused();
+      14 | });
+      15 | test('unset project shows only the configuration guide and close without inspecting cwd',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-ui.spec.ts:12:225
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-ui-actual--69c3a-ind-without-evaluating-text/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-ui-actual--69c3a-ind-without-evaluating-text/error-context.md
+
+
+(node:3819192) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/3] tests/work-inspection-ui.spec.ts:15:1 › unset project shows only the configuration guide and close without inspecting cwd
+[3/3] tests/work-inspection-ui.spec.ts:18:1 › keyboard focus copy IME and modal input stay within the work dialog and never enter the PTY
+  1 failed
+    tests/work-inspection-ui.spec.ts:5:1 › actual served readonly work dialog selects rule skill literal resource and kind without evaluating text 
+  2 passed (13.9s)

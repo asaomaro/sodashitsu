@@ -13,6 +13,8 @@ import RegistrationEditor from './components/RegistrationEditor.vue';
 import DisplaySettings from './components/DisplaySettings.vue';
 import AppManager from './components/AppManager.vue';
 import WorkspaceFiles from './components/WorkspaceFiles.vue';
+import WorkInspection from './components/WorkInspection.vue';
+import {WorkClient} from './work-client';
 import {FileClient} from './file-client';
 import {FileOperations} from './file-operations';
 import AppViewHost from './components/AppViewHost.vue';
@@ -30,7 +32,8 @@ const appRevision=ref(0),appCatalog=shallowRef<AppCatalog|null>(null),appRecords
 const pageVisible=ref(document.visibilityState==='visible');
 const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
 const filesOpen=ref(false),filesRevision=ref(0);
-const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value||appOpen.value||filesOpen.value);
+const workOpen=ref(false),workRevision=ref(0);
+const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value||appOpen.value||filesOpen.value||workOpen.value);
 type Modal='create'|'delete'|'stop'|'add_tab'|'split_right'|'split_down'|'rename_tab'|'rename_pane'|'close_tab'|'close_pane';
 interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean;appRevision:number|null;appEpoch:number}
 const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false);
@@ -43,7 +46,7 @@ let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRev
 const messages:Record<string,string>={view_changed:'表示するペインが変わりました。入力先を確認し、端末を選んでから入力してください。',target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
-const client:Client=new Client({displays:packet=>displays.receive(packet),displayReset:()=>displays.reset(),phase:value=>{phase.value=value;syncFiles();},state:value=>{files.observe(value.snapshot.workspaces);state.value=value;syncFiles();apps.refresh();},status:(pane,value)=>{if(value)statuses.set(pane,value);else{statuses.delete(pane);titles.delete(pane);}},notice:show,render:async snapshot=>{
+const client:Client=new Client({displays:packet=>displays.receive(packet),displayReset:()=>displays.reset(),phase:value=>{phase.value=value;syncFiles();syncWork();},state:value=>{files.observe(value.snapshot.workspaces);work.observe(value.snapshot.workspaces);state.value=value;syncFiles();syncWork();apps.refresh();},status:(pane,value)=>{if(value)statuses.set(pane,value);else{statuses.delete(pane);titles.delete(pane);}},notice:show,render:async snapshot=>{
  const pane=snapshot.header.pane_id;await nextTick();const view=views.get(pane);if(!view)return false;
  titles.set(pane,snapshot.header.metadata.title);return view.apply(snapshot);
 }});
@@ -55,6 +58,11 @@ const fileOps=new FileOperations(client,()=>{filesRevision.value++;});
 const files=new FileClient(client,()=>{fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;});
 function syncFiles(){const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;files.view(workspace,filesOpen.value&&pageVisible.value);fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;}
 watch(()=>[selected.value,filesOpen.value,pageVisible.value],syncFiles,{flush:'sync'});
+const work=new WorkClient(client,()=>{workRevision.value++;});
+// Logical modal visibility is independent of a browser tab being backgrounded:
+// returning to a tab is not an explicit new inspect request.
+function syncWork(){const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;work.view(workspace,workOpen.value);workRevision.value++;}
+watch(()=>[selected.value,workOpen.value],syncWork,{flush:'sync'});
 function beforeUnload(event:BeforeUnloadEvent){if(fileOps.document?.dirty){event.preventDefault();event.returnValue='';}}
 const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
@@ -150,7 +158,7 @@ watch(items,(values,before)=>{
  void choose(next,!preserveFocus,false).then(()=>{if(!next&&!preserveFocus)focusUI();});
 });
 watch(phase,value=>{
- if(value==='auth_required'){filesOpen.value=false;appOpen.value=false;extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
+ if(value==='auth_required'){workOpen.value=false;filesOpen.value=false;appOpen.value=false;extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
  if(value==='reconnecting'&&selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
  if(value==='ready'&&reconnectFocus){const intent=reconnectFocus;reconnectFocus=null;if(selected.value===intent.pane&&focusRevision===intent.revision)void choose(intent.pane,true,false);}
 });
@@ -245,12 +253,12 @@ async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.val
 async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
 const focusChanged=()=>{focusRevision++;};
 const visibilityChanged=()=>{pageVisible.value=document.visibilityState==='visible';};
-onMounted(()=>{window.addEventListener('beforeunload',beforeUnload);document.addEventListener('visibilitychange',visibilityChanged);document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{window.removeEventListener('beforeunload',beforeUnload);void files.dispose();void fileOps.dispose();document.removeEventListener('visibilitychange',visibilityChanged);document.removeEventListener('focusin',focusChanged);void apps.dispose();void appOps.dispose();void appManager.value?.dispose();resizeQueue.dispose();displayFocus.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
+onMounted(()=>{window.addEventListener('beforeunload',beforeUnload);document.addEventListener('visibilitychange',visibilityChanged);document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{window.removeEventListener('beforeunload',beforeUnload);void work.dispose();void files.dispose();void fileOps.dispose();document.removeEventListener('visibilitychange',visibilityChanged);document.removeEventListener('focusin',focusChanged);void apps.dispose();void appOps.dispose();void appManager.value?.dispose();resizeQueue.dispose();displayFocus.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
 </script>
 <template>
   <LoginView v-if="phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
@@ -275,6 +283,7 @@ onMounted(()=>{window.addEventListener('beforeunload',beforeUnload);document.add
         </section>
       </main>
     </div>
+    <WorkInspection :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" @close="workOpen=false" />
     <WorkspaceFiles :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" />
     <AppManager ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
     <ExtensionManager :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
