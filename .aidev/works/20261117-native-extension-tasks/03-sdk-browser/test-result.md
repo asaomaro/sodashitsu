@@ -32,3 +32,16 @@ Node26 full SDK64 unique passed/0failed/0cancelled/0skipped（既存53＋task11�
 9論理負対照（t2/negative.jsonと各raw）: knownID/kind/path、bounded input clone前のaccessor不実行、request16KiB、cancel state、未告知method、start自動再送、kinds固定順。全てactual Node読込/named not ok/nonzero、finally source byte/SHA完全復元。変異中の他edit/build/review無し。
 
 初回input-snapshot変異は10秒のtestTimeout/cancelled1となったため、有効な負対照数から除外しt2/input-snapshot-timeout-initial.logに保持。getter観測を先に置いて直後にreads=0を検査し、invalid inputにも40ms CallOptionsを渡すfixtureへ改めた。同じclone guardの変異はreads1対0でnamed assertion failure（input-snapshot.log）、request予算だけの変異もInvalidInput対OutcomeUnknownでnamed assertion failure（request-budget.log）を確認。test runner timeoutを成功証拠へ混ぜない。
+
+## T3: actual Rust/Node static作者例
+current actual例process5シナリオ×2言語＝10 unique passed（t3/primary-current.log）、all-targets clippy -D warnings（clippy-current.log）/global fmt/Node syntax/Python AST pass。SDK source不変更なのでT1の49とT2の64を再実行せず利用し、現03は113＋10＝123 unique。初回8casesや復元後8cases、修正途中のR2にあるpassを重複加算しない。共通task.htmlはstatic native formでscript-html権限不要。Rustはtemplateを一回走査して置換文字列中のliteral markerを展開しない。
+
+実SDKを使うauthor executable自身にprivate stdioで、own view→main/explicit project、種類の明示選択/選択無しdefault、prepare確認前非起動、入力reset/準備cancel、新しい依頼への明示入力、start→手動status、既知ID保持、同対象の無関係pane通知で再render無し、old display version/入力generation拒否、project変更中の遅い準備を旧faceへ限定、実SDK10秒timeout後のstart非再送、取消timeout→手動status ReadyでもStart抑止/明示再取消→Cancelled、未告知非作用を確認。5kind availabilityはstdio fixture値で、actual CLI/providerの証拠ではない。native DOM/keyboard/focus/wheel/pasteはT4/親へ残す。
+
+12論理変異のraw log/negative.json: 各言語confirmation、display version、入力generation、completionの対象、known ID保持、start一回。Rustは変異ごとactual build、Nodeはsyntax確認後actual新process、選択したnamed scenarioのFAILED/非zero/Assertionを確認しfinally source byte/SHA完全復元。復元後にRust例を再buildし8casesを再確認したrawはprimary-restored.logへ保持。変異中の別edit/build/review無し。
+
+R1独立点検must1の取消未確定Startは、追加cancel-lossで両言語の修正前named FAILEDをrust-cancel-before.log/node-cancel-before.logへ保存後に修正。これを2論理保護としT3負対照は14、現03はT1 6＋T2 9＋T3 14＝29。取消intentと応答待ちを分けた新しい規則はR2で独立再点検0。修正途中のRust取消ボタンがstatus後もdisabledなfailureはprimary-r2.logへ保持し、同じ規則のrender条件を直した。全10casesとclippyが最後に通った。
+
+実装中のcompile試行はstring pattern直後に空白無しのifと、apps/artifactsの別Id型比較を直した。どちらも機能testの合格数へ混ぜない。clippy-initial.logのValue/String比較は、Stringの世代を数値へ変える誤修正を避け、as_strで厳密に照合する形へ修正した。raw compile失敗の完全logは残っていないため、再現済みのunit/negative証拠だとは扱わない。
+
+作者例は現在own mainまたはnon-band viewの先頭一面を選ぶ。複数を同時に表示する例ではない。面/明示project変更は別local generationになり、古いTask IDは最大8件の最後に確認した結果として保持する。開始/cancelのunknownを受付取消/rollbackと断定せず、自動retry/自動poll/既存PTY入力を行わない。外部provider/servedbrowserの結合はまだT4/親の未検証穴。

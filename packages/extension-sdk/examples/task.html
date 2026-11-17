@@ -1,0 +1,23 @@
+<h2>新しい作業ペインへ依頼</h2>
+<p>起動先: サーバのプロジェクト <code>{{project}}</code></p>
+<p role="status">{{message}}</p>
+<form data-soda-action="prepare">
+<input type="hidden" name="generation" value="{{generation}}">
+<fieldset {{inputDisabled}}><legend>指示の準備</legend>
+<label for="task-kind">エージェントの種類</label><select id="task-kind" name="kind" required>{{options}}</select>
+<label for="task-file">指示ファイル（プロジェクト相対）</label><input id="task-file" name="task_file" value="{{file}}" maxlength="4096" required>
+<button type="submit">指示を準備</button>
+<button type="button" data-soda-action="reset" value="{{generation}}">入力を取り消す</button>
+</fieldset></form>
+<section aria-label="準備した依頼">
+<p>担当: <code>{{kind}}</code> / 指示: <code>{{file}}</code></p>
+<p>確認した指示を、同じタブの新しい作業ペインへ渡します。</p>
+<button type="button" data-soda-action="start" value="{{generation}}" {{startDisabled}}>新しい作業ペインで開始</button>
+<button type="button" data-soda-action="cancel" value="{{generation}}" {{cancelDisabled}}>準備を取り消す</button>
+<button type="button" data-soda-action="status" value="{{generation}}" {{statusDisabled}}>状態を確認</button>
+<button type="button" data-soda-action="new" value="{{generation}}" {{newDisabled}}>新しい依頼を入力</button>
+</section>
+<p>依頼ID: <code>{{taskId}}</code></p><p>作業ペイン: <code>{{paneId}}</code></p>
+<p>{{save}}</p><p>起動指示の成功は、エージェントの準備や作業完了を保証しません。</p>
+<button type="button" data-soda-action="kinds" value="{{generation}}" {{kindsDisabled}}>種類を確認</button>
+<details><summary>最近の依頼ID（最大8件）</summary><p>最後に確認した結果です。面を閉じても、受付済みの仕事を取り消したことにはなりません。</p>{{history}}</details>

@@ -26,7 +26,7 @@ browserは実Rust/Node作者→native Server/Controller→同session WebSocket g
   依存: なし
   AC: AC1, AC4, AC5, AC6, AC7
   検証: 5methods/DTOの同契約、bounded cloneとaccessor/proxy拒否、厳格reply/result対応、無効値はtransport前拒否、OutcomeUnknown単送信/CallOptions、Node26標準codecと型check。Node24再実行をuniqueへ加算しない。protocolなのでtaskcheck対象。
-- [ ] T3: Rust/Node作者例に準備・確認・開始・取消・状態確認のstatic formを実装する
+- [x] T3: Rust/Node作者例に準備・確認・開始・取消・状態確認のstatic formを実装する
   対象: research A6、parent design UI/SDK、crates/extension-sdk/examples/app.rs／artifact.rs、packages/extension-sdk/examples/app.mjsのcurrent main/view解決と表示action、両examples/taskの新規実装、web/src/display-frame/static.ts／sanitize.ts／protocol.tsとFrameHost/FocusLeaseの既存接点、scripts/check_task_examples.py（新規）
   依存: T1, T2
   AC: AC1, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

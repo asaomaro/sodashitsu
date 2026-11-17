@@ -1,0 +1,17 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.67s
+task example Rust flow: FAILED
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 134, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 129, in main
+    Peer.__init__(p,command,private,name,features=name!='unavailable');scenario(p);print(f'task example {language} {name}: pass',flush=True)
+                                                                       ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 88, in flow
+    _,first=p.prepare();stale=p.current;p.op('cancel',first['task_id'],{**first,'state':'cancelled','error':'task_cancelled','cancel_allowed':False});assert'取消済み'in p.current['source']
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 79, in op
+    self.action(action);self.display();r=self.read();assert r['method']=='task.'+action and r['params']=={'task_id':task};self.reply(r,value);self.display();return value
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

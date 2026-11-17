@@ -17,3 +17,16 @@ CHECK: ok
 FINDINGS: 0
 
 Node current5helpers/Core一致の値/入力snapshot/accessor・proxy拒否/16KiB・32KiB/strict status/既知IDと選択照合/no retry/TypeScriptとfreezeを独立点検。実SDKstreamの証拠とactual provider/browser未結合を分けた。
+
+### T3 R1: task_authors_taskcheck
+CHECK: findings
+FINDINGS: 1
+- [must] 取消要求がtimeout等で未確定になると、cached Readyのまま開始ボタンとStart送信が有効になる — 根拠: crates/extension-sdk/examples/task.rs:357、packages/extension-sdk/examples/task.mjs:56 [conv:-]
+
+report後に両actual例processのcancel-lossを追加し、修正前named FAILEDをrust-cancel-before.log/node-cancel-before.logへ保存。Startの表示/送信にsticky取消intentを加え、手動statusでReadyならStartを抑止したまま取消の明示再要求だけを許す。取消intentと応答待ちを別flagにする。最初の修正はRustの取消ボタン判定を置換し損ね、status後も再取消を選べない実failure（primary-r2.log）を保持し、同じ意図の全条件を列挙してcancelDisabledを応答待ちへ修正した。R2で規則全体を再点検する。
+
+### T3 R2: task_authors_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+sticky取消intent/応答待ち、render/実送信/手動status/再取消/文言/new resetの全規則を再点検。親design UI明確化も含む。must1は修正済みで最終reviewの件数へ混ぜない。

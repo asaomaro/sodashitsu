@@ -50,7 +50,7 @@ directory FDは3以上/CLOEXECとし、initial SpawnSpec.cwdは `/proc/self/fd/N
 - エラー診断は固定code/message、prompt/spec/env/資格情報/実file内容をDebug/traceに出さない。argvは同一OS利用者に見え得る。状態lost/期限切れは再start/newprepareを自動実行せず不明として表示する。
 
 ## UI / SDK
-作者例は既存static display formとcurrent display/versionを使い、種類select、相対指示file input、準備、確認したkind/path/サーバの新作業pane、開始、準備の取消、状態確認をlabelで識別する。prepare後は確認段階、開始は一回、送信中はdisable。取消は未commit intent、commit後は起動を取り消したと表示しない。自動poll無し、明示状態確認のみ。手動確認も同時1件。
+作者例は既存static display formとcurrent display/versionを使い、種類select、相対指示file input、準備、確認したkind/path/サーバの新作業pane、開始、準備の取消、状態確認をlabelで識別する。prepare後は確認段階、開始は一回、送信中はdisable。取消は未commit intent、commit後は起動を取り消したと表示しない。取消要求済みの依頼はcached Readyでも開始を抑止し、手動statusで確認する。statusがReadyなら開始抑止を維持したまま取消の明示再要求を許す。自動poll無し、明示状態確認のみ。手動確認も同時1件。
 
 native select/input/buttonのTab/Enter/Spaceを用いる。段階切替でautofocusせず、取消は同面の入力へ戻す。閉じても受付済みの仕事は消えず、既知ID/結果はextension側に保持する。新frame/旧versionへの遅いreplyは既存display guardとローカルgenerationで抑制し、別focusを奪わない。startのlost replyは同ID statusへ誘導し、再prepare/startを自動実行しない。instanceが失効してstatus不可なら不明とし、存在するpaneを削除しない。
 

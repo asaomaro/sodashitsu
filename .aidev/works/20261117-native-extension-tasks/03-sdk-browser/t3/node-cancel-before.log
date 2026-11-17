@@ -1,0 +1,12 @@
+task example Node cancel-loss: FAILED
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 141, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 136, in main
+    Peer.__init__(p,command,private,name,features=name!='unavailable');scenario(p);print(f'task example {language} {name}: pass',flush=True)
+                                                                       ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 118, in cancel_loss
+    assert p.current['form'].disabled('新しい作業ペインで開始'),'uncertain cancellation must block start'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: uncertain cancellation must block start

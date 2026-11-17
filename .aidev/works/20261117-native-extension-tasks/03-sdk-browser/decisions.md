@@ -8,3 +8,6 @@ RustはCore DTOを再exportし、private IO/AuthorityをSDKへ公開しない。
 
 ## D3: Nodeでもbounded plain snapshotを作ってから値を検査する
 既存duplicate-rejecting codecを通し、getter/proxyを呼ばずcallerの後続変更から分離する。freeze済みsnapshotで送信と応答照合を行う。入力の不正は送信前InvalidInput、hostの不正replyはProtocol、transport/business/unknownはそのまま単送信で伝える。Coreと同じstate/effect/cancel/cleanup関係を検査し、任意methodや旧aliasへのfallback無し。
+
+## D4: 取消intentと応答待ちを分離し、取消後ReadyからStartへ戻さない
+T3独立点検must1で、Cancel timeout後のcached ReadyからStartを許せると判明。両言語でbefore-fix actual process失敗を保持して修正。cancelRequestedは新しい依頼を明示入力するまでStartを抑止し、cancelAwaitingはstatus成功時にだけ外す。statusがReadyでも取消intentは維持し、利用者の明示再取消を許して行き止まりを作らない。自動retry/自動pollやserver契約の変更ではない。UIのボタン状態/実送信/メッセージ/新規入力時reset全てへ同じ規則を当てる。親design UI節を明確化し、上流doccheck上限はリセットせずtaskcheck/cross/fresh finalで照合する。

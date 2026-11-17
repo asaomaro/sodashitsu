@@ -1,0 +1,14 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.80s
+task example Rust flow: FAILED
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 134, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 129, in main
+    Peer.__init__(p,command,private,name,features=name!='unavailable');scenario(p);print(f'task example {language} {name}: pass',flush=True)
+                                                                       ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 97, in flow
+    cached=p.cached();assert cached['task']is None and set(cached['retained_task_ids'])=={first['task_id'],second['task_id']}
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

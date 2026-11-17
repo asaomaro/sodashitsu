@@ -1,0 +1,15 @@
+task example Rust flow: pass
+task example Rust late: pass
+task example Rust loss: pass
+task example Rust cancel-loss: FAILED
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 142, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 137, in main
+    Peer.__init__(p,command,private,name,features=name!='unavailable');scenario(p);print(f'task example {language} {name}: pass',flush=True)
+                                                                       ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 120, in cancel_loss
+    p.op('status',value['task_id'],value);assert p.current['form'].disabled('新しい作業ペインで開始')and not p.current['form'].disabled('準備を取り消す')
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

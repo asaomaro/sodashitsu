@@ -1,0 +1,15 @@
+task example Node late: FAILED
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 134, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 129, in main
+    Peer.__init__(p,command,private,name,features=name!='unavailable');scenario(p);print(f'task example {language} {name}: pass',flush=True)
+                                                                       ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 102, in late
+    p.reply(r,value);p.display();p.load_kinds();cached=p.cached();assert cached['task']is None and value['task_id']in cached['retained_task_ids']
+                                 ^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_task_examples.py", line 60, in load_kinds
+    assert not self.current['form'].disabled('指示を準備') and self.current['form'].disabled('新しい作業ペインで開始')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
