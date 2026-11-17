@@ -1,0 +1,24 @@
+   Compiling tokio v1.54.1
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.6
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling tokio-tungstenite v0.29.0
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.21
+   Compiling axum v0.8.9
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 40.45s
+     Running tests/extension_packages.rs (target/release/build/sodashitsu-server/fd30fd6de8d59394/out/extension_packages-fd30fd6de8d59394)
+
+running 2 tests
+test actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup ... ok
+test actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.57s
+

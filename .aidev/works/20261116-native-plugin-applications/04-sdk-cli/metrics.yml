@@ -40,3 +40,7 @@ events:
   - { ts: 2026-11-17T01:28:25Z, phase: test, event: approved, metrics: { passed: 139, failed: 0 } }
   - { ts: 2026-11-17T01:28:25Z, phase: review, event: start, metrics: { marks: 3 } }
   - { ts: 2026-11-17T01:30:33Z, phase: review, event: approved, metrics: { must: 0, should: 0, nit: 0 } }
+  - { ts: 2026-11-17T01:45:27Z, phase: review, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-17T01:45:27Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-17T01:45:27Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-17T01:45:27Z, phase: coding, event: start }

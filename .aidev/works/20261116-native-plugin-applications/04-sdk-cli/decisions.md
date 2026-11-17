@@ -59,3 +59,9 @@
 - 決定: callを試行した後のnon-success HTTPは4xxを含めunknownとし、known IDを保持する。参照済み実recordのeffectは変更しない。presend入力/CA/session作成失敗とknown readの既存区別、409のread-only候補ヒントとno replay/no proxy/redirectは維持する。
 - 理由 / 代替案: HTTP statusは受付前/後の証拠にならない。actual producer control.rs/semantic.rsのsubmit→Journal.get順をrootが照合し、既存literal HTTP consumer試験を全9 statusのunknown期待へ更新した。新たなfake grantや許可を作らない。
 - 影響: CLI全52pass、単一HTTP効果保護の除去で指定Rust FAILED/exact SHA復元→対象再pass。既存T4/crossは上限2をリセットせず、新しいfake taskも追加しない。正式reviewの修正差分R3へ渡す。固有139件の内訳は変わらず、selectednegativeは22へ更新。上流SDK/Node/stdio/CAはcode不変更で再全体実行せず、committed CLI差分だけ外部smokeする。追加探索0、累計2。
+
+## D11: 配布SDKの既存結合fixtureへ現在のapp moduleを同梱する
+- 背景: 親全23smokeの16番extensionsでpackaged SDK2件がtimeout。Node SDK indexがapp.mjsをimport/exportするが、既存bundle fixtureの明示ファイル一覧に新moduleが含まれていなかった。前ラウンドのHTTP効果修正とは独立であり、元のT2 SDK公開面と既存配布consumerの割れ目の見落とし。
+- 決定: 親に修正前raw→test sent_back→04review/test/coding取消→coding start。既存extension_packages.rs::bundleの一覧へsrc/app.mjsだけを追加する。SDKやruntimeのfallback/互換処理を作らず、実同梱物を現在の依存関係へ揃える。
+- 理由 / 代替案: src/index.mjsのactual importと、SDK同梱リストの全探索をrootが照合。明示リストはこの1箇所だけで、package-format helperは別途全ファイルを扱う。テストfixtureの不足を製品のlegacy回避で隠さない。
+- 影響: 実Rust/Nodeのuser/project配布・enable/承認・通常restart/更新/失効2ケースpass。139＋当該2=141uniqueとし、negative22は増やさない（fixtureを壊すだけの不要なnegativeは足さず、修正前rawを保持）。test-only修正でtaskcheckは増やさず、正式修正review R4へ。committed外部で同じ2ケースを起動確認後、親smokeは既にGOの1〜15を再実行せず16〜23へ再開する。追加探索1、累計3。

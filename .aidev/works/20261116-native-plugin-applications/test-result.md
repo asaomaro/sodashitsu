@@ -33,3 +33,44 @@ error: test failed, to rerun pass `-p sodactl --test plugin_operations`
 ```
 
 この失敗を理由として04 codingへ正式差し戻し、修正・negative・再test/reviewを経て親統合を再開する。家族全23smoke/全12ACは未受入。
+
+## 全恒久smoke R1: SDK配布fixtureの欠落
+独立worktree @90e7b06で23入口を起動し、1〜15はGO、16 extensionsのpackaged SDK2ケースがtimeoutでNO-GO、17〜23は未実行。src/index.mjsが新しいapp.mjsをexport/importするが、extension_packages.rs::bundleのNode SDK同梱リストにapp.mjsがない。配布fixtureだけを現在SDKへ更新し、本体fallbackや互換処理で隠さない。
+
+```
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extensions
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.30s
+
+
+running 2 tests
+actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup --- FAILED
+actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation --- FAILED
+
+failures:
+
+---- actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup stdout ----
+
+thread 'actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup' (531783) panicked at crates/server/tests/extension_packages.rs:163:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation stdout ----
+
+thread 'actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation' (531782) panicked at crates/server/tests/extension_packages.rs:163:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation
+    actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.18s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_packages`
+smoke: fail (exit 101, 23 本)
+```
+
+04のSDK producer/配布consumer結合へ正式差し戻し、修正/実起動再確認/独立再review後、最初の15件を無理由に繰り返さずextensions以降の恒久入口を再開する。全23設定はfinally exact復元・外部tracked clean（full-external-env.json）。

@@ -195,3 +195,37 @@ $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_a
 semantic CLI TLS contract: verified owned CA and hostname, unknown/wrong CA and hostname rejected, unsafe/oversized/invalid CA rejected before send, fixed ID/outcome retained, only one request: pass
 smoke: pass (exit 0, 2 本)
 ```
+
+## 親全smokeの配布consumer fixture修正
+SDK indexからapp.mjsが必要になった現在依存を、既存packaged SDK fixtureへ1ファイル追加。製品SDK/許可/hostには変更を入れない。親rawと正式sent_backを経た修正前出力。
+
+```
+running 2 tests
+actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup --- FAILED
+actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation --- FAILED
+
+failures:
+
+---- actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup stdout ----
+
+thread 'actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup' (531783) panicked at crates/server/tests/extension_packages.rs:163:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation stdout ----
+
+thread 'actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation' (531782) panicked at crates/server/tests/extension_packages.rs:163:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    actual_packaged_project_code_obeys_current_screen_approval_update_and_revocation
+    actual_packaged_rust_and_node_user_code_requires_enable_and_rechecks_restart_and_startup
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.18s
+
+error: test failed, to rerun pass `-p sodashitsu-server --test extension_packages`
+smoke: fail (exit 101, 23 本)
+```
+
+修正後の実user/project packaged Rust/Node2ケースpass（package-fixture-repair-positive.log）。以前の139＋追加確認2=141unique、negative22（このtest-only fixture修正に不要な実装mirror negativeは追加しない）。同じ2ケースのexternal再実行を重複加算しない。前15入口は製品不変更でGOを再利用する。
