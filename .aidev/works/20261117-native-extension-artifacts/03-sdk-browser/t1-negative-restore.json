@@ -1,0 +1,23 @@
+[
+  {
+    "name": "rust-path",
+    "sha256": "7ee3f85f3ebca3e888f5d8761f6e24f5df31f90a48f0bd19264e0901d8f6c9e6",
+    "restored": true
+  },
+  {
+    "name": "node-path",
+    "sha256": "2c65e09b4a346292a59d4bf888f049ef7844c5d0a9b645ff245060bceb288557",
+    "restored": true
+  },
+  {
+    "name": "node-negative-epoch",
+    "sha256": "2c65e09b4a346292a59d4bf888f049ef7844c5d0a9b645ff245060bceb288557",
+    "restored": true
+  },
+  {
+    "name": "node-negative-zero",
+    "sha256": "cd80fc6cf57468aa6c2c58e3e29f761fe317af5036454f486698076638840648",
+    "restored": true,
+    "diagnostic": "named test failed at calls=0 assertion, rather than Missing expected rejection"
+  }
+]

@@ -1,0 +1,84 @@
+✔ app call preserves typed immutable target and exact u64 without changing caller data (4.779771ms)
+✔ app call rejects missing unknown alias duplicate and noncanonical identity (15.953724ms)
+✔ app call enforces byte depth node key and object bounds (58.58668ms)
+✔ public accessor never executes getters or proxy traps and validates current values again (0.932632ms)
+✔ current host escaped strings and short float notation retain their original bounded wire sizes (17.486699ms)
+✔ exact BigIntStats and negative subsecond epochs (3.368995ms)
+✔ known reference open close preserves exact values and hides bearer diagnostics (4.319396ms)
+✔ invalid selection is rejected before transport and getters are not evaluated (5.970471ms)
+✔ strict reference rejects changed path lifetime and additional fields (2.5302ms)
+✔ unknown result is never retried or converted to successful open (0.792458ms)
+✔ standard values preserve Unicode, keys, i64/u64 and finite float bits (6.586443ms)
+✔ duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics (3.04356ms)
+✔ outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps (1.681687ms)
+✔ depth and node budgets stop before parsing invalid large tails (234.696733ms)
+✔ directional exact byte budgets stay separate (534.325862ms)
+✔ current hello is strict immutable metadata with user and project scope (8.480285ms)
+✔ requests use fresh SDK UUIDs and replies preserve absent and explicit null (11.32464ms)
+✔ current event shapes reject malformed data instead of treating it as a reply (1.668793ms)
+✔ framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF (3.601995ms)
+✔ framing accepts its exact line limit and releases storage on overrun (71.983495ms)
+✔ current closed preserves targets and accepts only native reasons (6.193695ms)
+✔ current action preserves target operation and optional string data (1.971973ms)
+✔ missing legacy alias unknown fields and bad target IDs fail (2.220556ms)
+✔ display names actions times and string data have current bounds (87.671375ms)
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: build native codec peer; set SODA_NODE_CODEC_BIN (scripts/smoke --node-sdk)
+    at file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/native-codec.test.mjs:9:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: undefined,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1
+✖ packages/extension-sdk/tests/native-codec.test.mjs (63.82347ms)
+✔ a small hello arrives without filling 8192 bytes or ending the stream (20.444767ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (11.040281ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (3.10692ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (3.062445ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (9.200207ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (106.728311ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (422.042337ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (330.329423ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (15.65996ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (2.945444ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (346.41481ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (4.204323ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (3.339279ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (12.824198ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5016.133512ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (2.665876ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (4.586004ms)
+✔ invalid transport mode or options reject before taking ownership (0.797717ms)
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (4.29871ms)
+✔ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (4.390721ms)
+✔ actual process stdio close (109.464397ms)
+✔ actual process stdio retry (126.132583ms)
+✔ actual process stdio eof (122.571856ms)
+✔ actual process stdio slow (5270.587317ms)
+✔ actual process stdio broken (178.845017ms)
+✔ actual process stdio worker (75.051255ms)
+✔ actual process stdio unsupported (40.760493ms)
+ℹ tests 52
+ℹ suites 0
+ℹ pass 51
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6460.832016
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/native-codec.test.mjs:1:1
+✖ packages/extension-sdk/tests/native-codec.test.mjs (63.82347ms)
+  'test failed'

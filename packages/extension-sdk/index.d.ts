@@ -40,3 +40,18 @@ export interface AppCall {
 }
 /** Returns a strict immutable current DTO; non-app events return undefined. */
 export function appCall(event:Event):AppCall|undefined;
+
+export interface ArtifactStamp {
+ readonly size:string; readonly device:string; readonly inode:string;
+ readonly modified_seconds:string; readonly modified_nanos:number;
+}
+export interface ArtifactOpen {
+ readonly pane_id:string; readonly instance_id:string; readonly path:string;
+ readonly kind:'html'|'text'|'image'; readonly stamp:ArtifactStamp;
+}
+/** Bearer path is secret. Automatic diagnostics redact it. */
+export interface ArtifactReference { readonly path:string; readonly expires_in_ms:900000 }
+export function artifactStamp(stat:import('node:fs').BigIntStats):ArtifactStamp;
+/** One call; never automatically retries an unknown outcome. */
+export function artifactOpen(session:Session,params:ArtifactOpen,options?:CallOptions):Promise<ArtifactReference>;
+export function artifactClose(session:Session,reference:ArtifactReference,options?:CallOptions):Promise<void>;

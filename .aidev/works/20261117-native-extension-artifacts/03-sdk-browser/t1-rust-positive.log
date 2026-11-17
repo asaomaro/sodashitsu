@@ -1,0 +1,12 @@
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.70s
+     Running tests/artifacts.rs (target/debug/build/sodashitsu-extension-sdk/ead2809f5efc1bad/out/artifacts-ead2809f5efc1bad)
+
+running 3 tests
+test actual_filesystem_stamp_uses_exact_linux_metadata ... ok
+test reference_requires_exact_current_shape_and_redacts_bearer ... ok
+test request_preserves_exact_stamp_and_rejects_old_or_escaping_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

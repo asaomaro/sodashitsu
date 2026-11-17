@@ -1891,6 +1891,7 @@ dependencies = [
  "nix",
  "serde_json",
  "sodashitsu-apps",
+ "sodashitsu-artifacts",
  "sodashitsu-extension-host",
  "sodashitsu-protocol",
  "tokio",

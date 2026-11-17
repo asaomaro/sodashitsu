@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix="soda-package-format-") as directory:
             files = ["package.json", "index.d.ts", "examples/observer.mjs"]
             files += ["src/" + name for name in
                       ("index.mjs", "error.mjs", "json.mjs", "wire.mjs",
-                       "session.mjs", "stdio.mjs")]
+                       "session.mjs", "stdio.mjs", "app.mjs", "artifact.mjs")]
             for name in files:
                 target = source / name
                 target.parent.mkdir(parents=True, exist_ok=True)

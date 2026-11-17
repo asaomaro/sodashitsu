@@ -45,6 +45,7 @@ fn bundle(root: &Temp, id: &str, native: bool, version: &str) -> PathBuf {
             "examples/observer.mjs",
             "src/index.mjs",
             "src/app.mjs",
+            "src/artifact.mjs",
             "src/error.mjs",
             "src/json.mjs",
             "src/wire.mjs",

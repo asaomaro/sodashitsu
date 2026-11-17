@@ -1,0 +1,13 @@
+✔ exact BigIntStats and negative subsecond epochs (1.470227ms)
+✔ known reference open close preserves exact values and hides bearer diagnostics (1.739606ms)
+✔ invalid selection is rejected before transport and getters are not evaluated (2.181772ms)
+✔ strict reference rejects changed path lifetime and additional fields (0.913025ms)
+✔ unknown result is never retried or converted to successful open (0.340814ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.165466

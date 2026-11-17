@@ -1,0 +1,84 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-extension-sdk/d6444d8a9619a58d/out/sodashitsu_extension_sdk-d6444d8a9619a58d)
+
+running 7 tests
+test runtime::tests::closed_writer_is_known_closed_before_send ... ok
+test stdio::linux::tests::aliased_descriptors_capture_original_flags_before_either_mutation ... ok
+test stdio::linux::tests::actual_pipes_read_write_backpressure_and_restore_flags ... ok
+test runtime::tests::dropped_coordinator_and_cancelled_finish_retain_join_owners_until_actual_end ... ok
+test stdio::linux::tests::constructor_cancel_ends_pending_pipe_read_and_restores_both_fd_flags ... ok
+test stdio::linux::tests::constructor_failure_restores_input_and_releases_claim_after_adapters_drop ... ok
+test stdio::linux::tests::successful_session_close_restores_flags_and_preserves_original_descriptors ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/app_events.rs (target/debug/build/sodashitsu-extension-sdk/85b9a1197161f28a/out/app_events-85b9a1197161f28a)
+
+running 6 tests
+test app_event_exposes_exact_typed_target_and_u64_without_debug_payload ... ok
+test other_current_events_do_not_produce_app_dto ... ok
+test app_event_individual_wire_byte_budget_applies_before_whitespace_is_discarded ... ok
+test app_event_rejects_missing_unknown_alias_and_invalid_target_ids ... ok
+test current_host_wire_uses_short_escapes_and_exponents_within_the_same_app_budgets ... ok
+test app_event_enforces_native_params_and_target_budgets ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/artifacts.rs (target/debug/build/sodashitsu-extension-sdk/ead2809f5efc1bad/out/artifacts-ead2809f5efc1bad)
+
+running 3 tests
+test actual_filesystem_stamp_uses_exact_linux_metadata ... ok
+test reference_requires_exact_current_shape_and_redacts_bearer ... ok
+test request_preserves_exact_stamp_and_rejects_old_or_escaping_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/codec.rs (target/debug/build/sodashitsu-extension-sdk/c4fe36f2e8f3dbe6/out/codec-c4fe36f2e8f3dbe6)
+
+running 6 tests
+test framing_handles_split_utf8_crlf_blanks_and_poisoned_partial_eof ... ok
+test current_hello_metadata_and_strict_invalid_envelopes ... ok
+test host_producer_roundtrip_preserves_missing_null_and_service_error ... ok
+test structural_limits_apply_inside_events_and_outbound_params ... ok
+test framing_exact_line_budget_and_overflow_release_partial_storage ... ok
+test direction_limits_accept_host_large_reply_but_keep_requests_at_four_mib ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests/display_events.rs (target/debug/build/sodashitsu-extension-sdk/70d14216fc7efc6a/out/display_events-70d14216fc7efc6a)
+
+running 4 tests
+test current_action_preserves_target_operation_and_optional_string_data ... ok
+test current_closed_preserves_target_and_accepts_only_native_reasons ... ok
+test missing_legacy_alias_unknown_fields_and_bad_target_ids_fail ... ok
+test display_names_actions_times_and_data_have_current_bounds ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/runtime.rs (target/debug/build/sodashitsu-extension-sdk/b50d7f872a873d93/out/runtime-b50d7f872a873d93)
+
+running 14 tests
+test close_drops_actual_io_and_wakes_pending_event_readers ... ok
+test concurrent_calls_correlate_out_of_order_and_preserve_missing_null ... ok
+test dropped_sent_future_keeps_slot_until_late_reply_or_eof ... ok
+test eof_partial_tail_fault_and_hello_order_are_strict ... ok
+test panicking_io_owner_triggers_cleanup_and_publishes_closed_after_actual_drop ... ok
+test unpolled_ready_responses_keep_all_eight_admission_slots ... ok
+test unknown_or_duplicate_response_is_terminal_and_never_matches_another_call ... ok
+test pane_events_coalesce_and_required_events_overflow_explicitly_after_drain ... ok
+test handshake_timeout_or_cancel_releases_actual_transport ... ok
+test sent_timeouts_keep_tombstones_and_late_replies_do_not_mix_calls ... ok
+test blocked_partial_writer_keeps_read_and_deadlines_live_and_discards_queued_cancel ... ok
+test artifact_calls_use_current_transport_and_unknown_open_is_not_replayed ... ok
+test encoded_bytes_are_bounded_even_when_request_slots_are_available ... ok
+test large_pane_coalescing_releases_reader_budget_but_required_event_bytes_overflow ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+   Doc-tests sodashitsu_extension_sdk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

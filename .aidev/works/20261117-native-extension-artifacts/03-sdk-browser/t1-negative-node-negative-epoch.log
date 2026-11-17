@@ -1,0 +1,23 @@
+✖ exact BigIntStats and negative subsecond epochs (0.98454ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 81.211657
+
+✖ failing tests:
+
+test at packages/extension-sdk/tests/artifacts.test.mjs:11:1
+✖ exact BigIntStats and negative subsecond epochs (0.98454ms)
+  Error [SdkError]: extension SDK: InvalidInput
+      at fail (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/error.mjs:18:45)
+      at validateStamp (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/artifact.mjs:15:89)
+      at artifactStamp (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/src/artifact.mjs:22:9)
+      at TestContext.<anonymous> (file:///workspaces/sodashiitsu-rust/packages/extension-sdk/tests/artifacts.test.mjs:12:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)

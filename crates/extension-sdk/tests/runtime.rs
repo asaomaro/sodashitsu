@@ -609,3 +609,59 @@ async fn panicking_io_owner_triggers_cleanup_and_publishes_closed_after_actual_d
         0
     );
 }
+
+#[tokio::test]
+async fn artifact_calls_use_current_transport_and_unknown_open_is_not_replayed() {
+    use sodashitsu_extension_sdk::artifact::Open;
+    let (session, mut reader, mut writer) = connected(16384).await;
+    let request_value = json!({"pane_id":"9909396f-0463-4099-82af-95ac6815ec65","instance_id":"9909396f-0463-4099-82af-95ac6815ec66","path":"report.html","kind":"html","stamp":{"size":"7","device":"18446744073709551615","inode":"18446744073709551615","modified_seconds":"-1","modified_nanos":999999999}});
+    let open = Open::from_value(request_value.clone()).unwrap();
+    let client = session.client();
+    let job =
+        tokio::spawn(async move { client.artifact_open(&open, CallOptions::default()).await });
+    let wire = request(&mut reader).await;
+    assert_eq!(wire["method"], "artifact.open");
+    assert_eq!(wire["params"], request_value);
+    let token = "a".repeat(64);
+    send(&mut writer,json!({"type":"ext.result","id":wire["id"],"ok":true,"result":{"token":token,"path":format!("/display-artifacts/{token}"),"expires_in_ms":900000}})).await;
+    let reference = job.await.unwrap().unwrap();
+    let client = session.client();
+    let close = tokio::spawn(async move {
+        client
+            .artifact_close(&reference, CallOptions::default())
+            .await
+    });
+    let wire = request(&mut reader).await;
+    assert_eq!(wire["method"], "artifact.close");
+    assert_eq!(wire["params"], json!({"token":token}));
+    send(
+        &mut writer,
+        json!({"type":"ext.result","id":wire["id"],"ok":true,"result":{}}),
+    )
+    .await;
+    close.await.unwrap().unwrap();
+    let client = session.client();
+    let open = Open::from_value(request_value).unwrap();
+    let unknown = tokio::spawn(async move {
+        client
+            .artifact_open(
+                &open,
+                CallOptions {
+                    timeout: Duration::from_millis(100),
+                },
+            )
+            .await
+    });
+    assert_eq!(request(&mut reader).await["method"], "artifact.open");
+    assert_eq!(
+        unknown.await.unwrap().unwrap_err().kind(),
+        ErrorKind::OutcomeUnknown
+    );
+    let mut extra = String::new();
+    assert!(
+        timeout(Duration::from_millis(100), reader.read_line(&mut extra))
+            .await
+            .is_err()
+    );
+    session.close().await.unwrap();
+}

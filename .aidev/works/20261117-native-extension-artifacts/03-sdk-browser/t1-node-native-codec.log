@@ -1,0 +1,10 @@
+✔ actual native parser and reply producer preserve Node values and SDK correlation IDs (30.910701ms)
+✔ native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply (575.439221ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 663.520876

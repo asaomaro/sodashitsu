@@ -1,0 +1,22 @@
+   Compiling sodashitsu-extension-sdk v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-sdk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.28s
+     Running tests/artifacts.rs (target/debug/build/sodashitsu-extension-sdk/ead2809f5efc1bad/out/artifacts-ead2809f5efc1bad)
+
+running 1 test
+test reference_requires_exact_current_shape_and_redacts_bearer ... FAILED
+
+failures:
+
+---- reference_requires_exact_current_shape_and_redacts_bearer stdout ----
+
+thread 'reference_requires_exact_current_shape_and_redacts_bearer' (1075147) panicked at crates/extension-sdk/tests/artifacts.rs:24:40:
+called `Result::unwrap_err()` on an `Ok` value: ArtifactReference([redacted])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reference_requires_exact_current_shape_and_redacts_bearer
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-extension-sdk --test artifacts`

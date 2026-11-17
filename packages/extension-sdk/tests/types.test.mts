@@ -24,3 +24,15 @@ async function typedApp(session:Session){
  const invalid:AppCall={type:'app.call',call_id:'x',operation:'echo',params:[],target};void invalid;
 }
 void typedApp;
+import {artifactStamp,artifactOpen,artifactClose,type ArtifactReference} from '@sodashitsu/extension-sdk';
+import {statSync} from 'node:fs';
+async function typedArtifact(session:Session){
+ const reference:ArtifactReference=await artifactOpen(session,{pane_id:'id',instance_id:'id',path:'report.html',kind:'html',stamp:artifactStamp(statSync('report.html',{bigint:true}))});
+ const expiry:900000=reference.expires_in_ms;void expiry;
+ await artifactClose(session,reference);
+ // @ts-expect-error stamp must use BigIntStats.
+ artifactStamp(statSync('report.html'));
+ // @ts-expect-error caller cannot change the bearer path.
+ reference.path='/ws';
+}
+void typedArtifact;
