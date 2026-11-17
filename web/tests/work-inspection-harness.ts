@@ -35,3 +35,22 @@ export async function configuredWork(page:Page,soda:Harness,open=true){
  await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();const manager=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await manager.getByLabel('プロジェクトフォルダ（空欄で解除）',{exact:true}).fill(soda.project);await manager.getByRole('button',{name:'プロジェクトの変更を確認',exact:true}).click();await expect(manager.getByRole('button',{name:'取消',exact:true})).toBeFocused();await manager.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect(manager.getByText('ワークスペース:',{exact:false})).toContainText('プロジェクト: '+soda.project);await manager.getByRole('button',{name:'閉じる',exact:true}).click();if(open)await openWork(page);
 }
 export async function openWork(page:Page){await page.getByRole('button',{name:'規約・スキル',exact:true}).click();await expect(workDialog(page).getByRole('heading',{name:'規約・スキルの参照',exact:true})).toBeFocused();await expect(exampleButton(page)).toBeVisible();}
+export async function projectChange(page:Page,soda:Harness,connection:string,workspace:string,project:string|null){
+ const headers={'Soda-Connection-Id':connection},catalog=await page.request.post(soda.url+'/api/v1/apps/catalog',{headers,data:{workspace_id:workspace}});expect(catalog.status()).toBe(200);const current=await catalog.json(),id=crypto.randomUUID();
+ const accepted=await page.request.post(soda.url+'/api/v1/apps/change',{headers,data:{operation_id:id,expected_revision:current.source_revision,change:{kind:'set_project',workspace_id:workspace,project_dir:project}}});expect(accepted.status()).toBe(202);
+ // This confirms actual setup settlement. Each caller separately waits for the
+ // browser DOM publication before using its next UI state.
+ await expect.poll(async()=>{const reply=await page.request.post(soda.url+'/api/v1/apps/operation',{headers,data:{operation_id:id}});expect(reply.status()).toBe(200);return(await reply.json()).status;},{intervals:[10,20,50]}).toBe('succeeded');
+}
+export async function heldWorkResponse(page:Page,method:'inspect'|'read'){
+ let release!:()=>void,entered!:(v:{request:Record<string,unknown>;result:Record<string,unknown>})=>void,finished!:()=>void,captured=false;
+ const held=new Promise<void>(yes=>{release=yes;}),started=new Promise<{request:Record<string,unknown>;result:Record<string,unknown>}>(yes=>{entered=yes;}),done=new Promise<void>(yes=>{finished=yes;});
+ const pattern=`**/api/v1/work/${method}`;
+ const handler=async(route:import('@playwright/test').Route)=>{
+  if(captured){await route.continue();return;}captured=true;
+  try{const response=await route.fetch();entered({request:route.request().postDataJSON(),result:await response.json()});await held;try{await route.fulfill({response});}catch{/* Browser cancellation settles its observation; do not retry. */}}
+  finally{finished();}
+ };
+ await page.route(pattern,handler);
+ return {started,release,async close(){release();await page.unroute(pattern,handler);if(captured)await done;}};
+}

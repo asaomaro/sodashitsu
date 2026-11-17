@@ -1,0 +1,41 @@
+
+Running 2 tests using 1 worker
+
+(node:3890481) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/work-inspection-integration.spec.ts:49:1 › close restores a visible current action when the original opener is hidden
+  1) tests/work-inspection-integration.spec.ts:49:1 › close restores a visible current action when the original opener is hidden 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.evaluate: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '規約・スキル', exact: true })
+
+
+      48 | });
+      49 | test('close restores a visible current action when the original opener is hidden',async({page,soda})=>{
+    > 50 |  await configuredWork(page,soda);const opener=page.getByRole('button',{name:'規約・スキル',exact:true});await opener.evaluate(element=>{(element as HTMLElement).style.display='none';});await workDialog(page).getByRole('button',{name:'閉じる',exact:true}).click();await expect(workDialog(page)).not.toBeVisible();await expect(page.locator('.app-header button:visible:enabled').first()).toBeFocused();expect(await opener.evaluate(element=>document.activeElement===element)).toBe(false);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                           ^
+      51 | });
+      52 | test('narrow viewport keeps long candidate metadata and readonly body within the dialog width',async({page,soda})=>{
+      53 |  await page.setViewportSize({width:390,height:740});await configuredWork(page,soda,false);await writeFile(join(soda.project,'.agents/skills/example/SKILL.md'),workText.replace('private example','長'.repeat(1024)));await openWork(page);const d=workDialog(page);await expect(d.getByText('長'.repeat(1024),{exact:true})).toBeVisible();await exampleButton(page).click();const body=d.getByLabel('参照本文',{exact:true});await expect(body).toHaveValue(/長{100}/);await body.scrollIntoViewIfNeeded();const box=await d.boundingBox();expect(box!.width).toBeLessThanOrEqual(390-16);expect(await d.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);expect(await d.locator('button,input,select,textarea').evaluateAll(elements=>{const parent=elements[0]!.closest('dialog')!.getBoundingClientRect();return elements.every(element=>{const box=element.getBoundingClientRect();return box.left>=parent.left-1&&box.right<=parent.right+1;});})).toBe(true);
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-integration.spec.ts:50:411
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-integratio-a04f5-e-original-opener-is-hidden/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-integratio-a04f5-e-original-opener-is-hidden/error-context.md
+
+
+(node:3891366) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/work-inspection-integration.spec.ts:52:1 › narrow viewport keeps long candidate metadata and readonly body within the dialog width
+  1 failed
+    tests/work-inspection-integration.spec.ts:49:1 › close restores a visible current action when the original opener is hidden 
+  1 passed (33.1s)

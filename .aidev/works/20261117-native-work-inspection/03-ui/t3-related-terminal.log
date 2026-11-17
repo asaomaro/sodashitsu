@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:3927477) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/4] tests/browser.spec.ts:118:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[3/4] tests/browser.spec.ts:192:1 › keyboard alone manages tabs and panes in a narrow viewport without leaking UI keys
+[4/4] tests/browser.spec.ts:394:1 › pane mouse and paste ownership survives remote focus, remote zoom and narrow keyboard selection
+  4 passed (25.9s)

@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3911536) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project
+  1) tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '規約・スキルの参照', exact: true })
+    Expected substring: "一覧を更新して選び直してください。"
+    Received string:    "規約・スキルの参照閉じるワークスペース:  · プロジェクト: /tmp/soda-work-browser-0X2KW5/other-projectここに表示するものは参照候補です。エージェントでの有効化や実行許可を示すものではありません。スクリプトやインポートは実行しません。エージェント種別CodexClaude一覧を更新参照内容を確認しています。確認結果の期限: 11/18/2026, 5:36:51 AM候補を絞り込む規約の候補規約: AGENTS.md · エージェント設定規約: AGENTS.md · 現在のプロジェクトスキルの候補スキル: example · 現在のプロジェクト · example/SKILL.mdprivate exampleexample出所: 現在のプロジェクト · example/SKILL.md一覧に戻るスキル内の相対資料パス資料を読む"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '規約・スキルの参照', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true })
+        20 × locator resolved to <dialog open="" data-v-c82418ef="" aria-labelledby="work-inspection-title" class="extension-manager work-inspection">…</dialog>
+           - unexpected value "規約・スキルの参照閉じるワークスペース:  · プロジェクト: /tmp/soda-work-browser-0X2KW5/other-projectここに表示するものは参照候補です。エージェントでの有効化や実行許可を示すものではありません。スクリプトやインポートは実行しません。エージェント種別CodexClaude一覧を更新参照内容を確認しています。確認結果の期限: 11/18/2026, 5:36:51 AM候補を絞り込む規約の候補規約: AGENTS.md · エージェント設定規約: AGENTS.md · 現在のプロジェクトスキルの候補スキル: example · 現在のプロジェクト · example/SKILL.mdprivate exampleexample出所: 現在のプロジェクト · example/SKILL.md一覧に戻るスキル内の相対資料パス資料を読む"
+
+
+      28 | test('actual project ABA and removal reject an old delayed read without automatically inspecting a new project',async({page,soda})=>{
+      29 |  const wire=frames(page);let inspections=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/work/inspect'))inspections++;});await configuredWork(page,soda);const gate=await heldWorkResponse(page,'read');
+    > 30 |  try{await exampleButton(page).click();await expect(workDialog(page).getByText('参照内容を確認しています。',{exact:true})).toBeVisible();await gate.started;const document=await state(page,soda),workspace=document.snapshot.workspaces[0]!.id,connection=String(wire.received.find(f=>f.event==='welcome')!.connection_id),other=join(soda.directory,'other-project');await mkdir(other);await projectChange(page,soda,connection,workspace,other);const d=workDialog(page);await expect(d).toContainText('プロジェクト: '+other);await expect(d).toContainText('一覧を更新して選び直してください。');await expect(exampleButton(page)).toHaveCount(0);await projectChange(page,soda,connection,workspace,soda.project);await expect(d).toContainText('プロジェクト: '+soda.project);gate.release();await gate.close();await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);await expect(exampleButton(page)).toHaveCount(0);expect(inspections).toBe(1);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^
+      31 |   await d.getByRole('button',{name:'一覧を更新',exact:true}).click();await expect(exampleButton(page)).toBeVisible();expect(inspections).toBe(2);await exampleButton(page).click();await expect(d.getByLabel('参照本文',{exact:true})).toHaveValue(workText.replace(/\r\n/g,'\n'));await projectChange(page,soda,connection,workspace,null);await expect(d).toContainText('プロジェクトフォルダを設定してください');await expect(d.getByRole('button')).toHaveCount(1);await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);expect(inspections).toBe(2);
+      32 |  }finally{await gate.close();}
+      33 | });
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-integration.spec.ts:30:514
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-integratio-71763-ly-inspecting-a-new-project/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-integratio-71763-ly-inspecting-a-new-project/error-context.md
+
+
+  1 failed
+    tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project 

@@ -1,0 +1,149 @@
+
+CASE actual-source-publication-consumer
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 75 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.50 kB │ gzip:   5.29 kB
+dist/assets/app.js   656.04 kB │ gzip: 184.26 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 726ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 25.51s
+
+Running 1 test using 1 worker
+
+(node:3900263) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project
+  1) tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '規約・スキルの参照', exact: true })
+    Expected substring: "一覧を更新して選び直してください。"
+    Received string:    "規約・スキルの参照閉じるワークスペース:  · プロジェクト: /tmp/soda-work-browser-oim3uA/other-projectここに表示するものは参照候補です。エージェントでの有効化や実行許可を示すものではありません。スクリプトやインポートは実行しません。エージェント種別CodexClaude一覧を更新参照内容を確認しています。確認結果の期限: 11/18/2026, 5:32:20 AM候補を絞り込む規約の候補規約: AGENTS.md · エージェント設定規約: AGENTS.md · 現在のプロジェクトスキルの候補スキル: example · 現在のプロジェクト · example/SKILL.mdprivate exampleexample出所: 現在のプロジェクト · example/SKILL.md一覧に戻るスキル内の相対資料パス資料を読む"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '規約・スキルの参照', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true })
+        20 × locator resolved to <dialog open="" data-v-c82418ef="" aria-labelledby="work-inspection-title" class="extension-manager work-inspection">…</dialog>
+           - unexpected value "規約・スキルの参照閉じるワークスペース:  · プロジェクト: /tmp/soda-work-browser-oim3uA/other-projectここに表示するものは参照候補です。エージェントでの有効化や実行許可を示すものではありません。スクリプトやインポートは実行しません。エージェント種別CodexClaude一覧を更新参照内容を確認しています。確認結果の期限: 11/18/2026, 5:32:20 AM候補を絞り込む規約の候補規約: AGENTS.md · エージェント設定規約: AGENTS.md · 現在のプロジェクトスキルの候補スキル: example · 現在のプロジェクト · example/SKILL.mdprivate exampleexample出所: 現在のプロジェクト · example/SKILL.md一覧に戻るスキル内の相対資料パス資料を読む"
+
+
+      28 | test('actual project ABA and removal reject an old delayed read without automatically inspecting a new project',async({page,soda})=>{
+      29 |  const wire=frames(page);let inspections=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/work/inspect'))inspections++;});await configuredWork(page,soda);const gate=await heldWorkResponse(page,'read');
+    > 30 |  try{await exampleButton(page).click();await expect(workDialog(page).getByText('参照内容を確認しています。',{exact:true})).toBeVisible();await gate.started;const document=await state(page,soda),workspace=document.snapshot.workspaces[0]!.id,connection=String(wire.received.find(f=>f.event==='welcome')!.connection_id),other=join(soda.directory,'other-project');await mkdir(other);await projectChange(page,soda,connection,workspace,other);const d=workDialog(page);await expect(d).toContainText('プロジェクト: '+other);await expect(d).toContainText('一覧を更新して選び直してください。');await expect(exampleButton(page)).toHaveCount(0);await projectChange(page,soda,connection,workspace,soda.project);await expect(d).toContainText('プロジェクト: '+soda.project);gate.release();await gate.close();await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);await expect(exampleButton(page)).toHaveCount(0);expect(inspections).toBe(1);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^
+      31 |   await d.getByRole('button',{name:'一覧を更新',exact:true}).click();await expect(exampleButton(page)).toBeVisible();expect(inspections).toBe(2);await exampleButton(page).click();await expect(d.getByLabel('参照本文',{exact:true})).toHaveValue(workText.replace(/\r\n/g,'\n'));await projectChange(page,soda,connection,workspace,null);await expect(d).toContainText('プロジェクトフォルダを設定してください');await expect(d.getByRole('button')).toHaveCount(1);await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);expect(inspections).toBe(2);
+      32 |  }finally{await gate.close();}
+      33 | });
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-integration.spec.ts:30:514
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-integratio-71763-ly-inspecting-a-new-project/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-integratio-71763-ly-inspecting-a-new-project/error-context.md
+
+
+  1 failed
+    tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project 
+EXACT_SOURCE_AND_ASSETS_RESTORED
+882cb27206b9efc1fb528fbc0a294abfe6794fd9cda38f28ec0955a6f8c87595 web/src/App.vue
+40973e7649121f9d22a23246b945335832ea03f98633ccc5f80e6248dae09675 web/src/components/WorkInspection.vue
+659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d web/dist/index.html
+4cf41e858d27496d472a50352f50860e4286b108e7abc4ca14b276918318f771 web/dist/assets/app.css
+5fe82dcf63524a26175243411e9d665b3e27688b79259bae0247a3a72b4745b9 web/dist/assets/app.js
+b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8 web/dist/assets/display-static.js
+03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9 web/dist/display/static.html
+adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c web/dist/display/script.html
+
+CASE actual-phase-readiness-consumer
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 75 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.50 kB │ gzip:   5.29 kB
+dist/assets/app.js   656.08 kB │ gzip: 184.27 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 928ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 24.73s
+
+Running 1 test using 1 worker
+
+(node:3902375) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/work-inspection-integration.spec.ts:38:1 › real websocket reconnection invalidates the visible snapshot and needs an explicit inspect
+  1) tests/work-inspection-integration.spec.ts:38:1 › real websocket reconnection invalidates the visible snapshot and needs an explicit inspect 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: '規約・スキルの参照', exact: true }).getByRole('button', { name: '一覧を更新', exact: true })
+        - locator resolved to <button type="button" data-v-c82418ef="" aria-disabled="true">一覧を更新</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        54 × waiting for element to be visible, enabled and stable
+           - element is not enabled
+         - retrying click action
+           - waiting 500ms
+
+
+      39 |  let disconnect:(()=>void)|null=null;
+      40 |  await page.routeWebSocket('**/api/v1/ws',socket=>{socket.connectToServer();if(!disconnect)disconnect=()=>socket.close({code:1001,reason:'private test reconnect'});});
+    > 41 |  let inspections=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/work/inspect'))inspections++;});await configuredWork(page,soda);await exampleButton(page).click();const d=workDialog(page);await expect(d.getByLabel('参照本文',{exact:true})).toHaveValue(workText.replace(/\r\n/g,'\n'));expect(disconnect).not.toBeNull();disconnect!();await expect(d).toContainText('一覧を更新して選び直してください。');await expect(page.locator('.connection')).toHaveText('接続済み');await expect(exampleButton(page)).toHaveCount(0);await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);expect(inspections).toBe(1);await d.getByRole('button',{name:'一覧を更新',exact:true}).click();await expect(exampleButton(page)).toBeVisible();expect(inspections).toBe(2);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^
+      42 | });
+      43 | test('visible snapshot expiry marks it stale without polling or replay while connection stays ready',async({page,soda})=>{
+      44 |  await page.clock.install();let inspections=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/work/inspect'))inspections++;});await configuredWork(page,soda);await exampleButton(page).click();const d=workDialog(page);await expect(d.getByLabel('参照本文',{exact:true})).toHaveValue(workText.replace(/\r\n/g,'\n'));await page.clock.fastForward(15*60*1000+1000);await expect(d).toContainText('一覧を更新して選び直してください。');await expect(d.getByRole('alert')).toContainText('work_not_found');await expect(page.locator('.connection')).toHaveText('接続済み');await expect(exampleButton(page)).toHaveCount(0);await expect(d.getByLabel('参照本文',{exact:true})).toHaveCount(0);expect(inspections).toBe(1);
+        at /workspaces/sodashiitsu-rust/web/tests/work-inspection-integration.spec.ts:41:640
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/work-inspection-integratio-e012e-d-needs-an-explicit-inspect/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/work-inspection-integratio-e012e-d-needs-an-explicit-inspect/error-context.md
+
+
+  1 failed
+    tests/work-inspection-integration.spec.ts:38:1 › real websocket reconnection invalidates the visible snapshot and needs an explicit inspect 
+EXACT_SOURCE_AND_ASSETS_RESTORED
+882cb27206b9efc1fb528fbc0a294abfe6794fd9cda38f28ec0955a6f8c87595 web/src/App.vue
+40973e7649121f9d22a23246b945335832ea03f98633ccc5f80e6248dae09675 web/src/components/WorkInspection.vue
+659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d web/dist/index.html
+4cf41e858d27496d472a50352f50860e4286b108e7abc4ca14b276918318f771 web/dist/assets/app.css
+5fe82dcf63524a26175243411e9d665b3e27688b79259bae0247a3a72b4745b9 web/dist/assets/app.js
+b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8 web/dist/assets/display-static.js
+03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9 web/dist/display/static.html
+adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c web/dist/display/script.html

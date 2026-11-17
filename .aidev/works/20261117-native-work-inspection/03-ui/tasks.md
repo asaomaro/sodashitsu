@@ -23,7 +23,7 @@ root実装/一次既存source読解、重要protocol/非同期状態/操作はta
   依存: T1
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: workspace/PJ/種別/出所/期限/partial、規約/skill選択/plain body/resource/back/明示refresh、PJ未設定案内、native keyboard/IMEとfocus復帰、late focus非奪取、open/close/auth/disconnect/PJ変更時のcurrentness、管理画面中のPTY/input/paste/wheel/shortcuts隔離。操作/非同期状態なのでtaskcheck対象。served実挙動はT3でも検証する。
-- [ ] T3: actual served browserの受入・回帰・恒久smokeと利用文書を追加する
+- [x] T3: actual served browserの受入・回帰・恒久smokeと利用文書を追加する
   対象: research A6/A7、web/tests/harness.ts/files-harness.tsのprivate fixture pattern、新work-inspection-harness/spec/config、scripts/smoke --work-inspection、docs/work-inspection.md（新）/必要な既存利用手順リンク、web/dist（actual build生成物）
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

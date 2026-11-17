@@ -1,0 +1,23 @@
+
+Running 15 tests using 1 worker
+
+(node:3926246) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/15] tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results
+[2/15] tests/files-ui.spec.ts:22:1 › dirty read refresh and Escape require cancellation-first confirmation and keep the exact draft
+[3/15] tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog
+[4/15] tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document
+[5/15] tests/files-ui.spec.ts:31:1 › unknown save retains its draft and ending observation requires explicit confirmation without replay
+[6/15] tests/files-ui.spec.ts:34:1 › post-save external update preserves draft until an explicit user choice
+[7/15] tests/files-ui.spec.ts:37:1 › current project change retains old draft and known status while refusing stale save
+[8/15] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+[9/15] tests/files-ui.spec.ts:43:1 › narrow file dialog keeps dirty confirmation reachable without horizontal overflow
+[10/15] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+[11/15] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+[12/15] tests/files-ui.spec.ts:53:1 › selected content-search line is revealed without moving focus from the chosen result
+[13/15] tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup
+[14/15] tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request
+[15/15] tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft
+  15 passed (10.6s)

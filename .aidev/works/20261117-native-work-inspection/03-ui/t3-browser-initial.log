@@ -1,0 +1,17 @@
+
+Running 9 tests using 1 worker
+
+(node:3881396) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/9] tests/work-inspection-integration.spec.ts:7:1 › partial invalid metadata is fixed diagnostic text and changed bytes require explicit refresh
+[2/9] tests/work-inspection-integration.spec.ts:15:1 › delayed actual inspect cannot overwrite a newer kind or steal its current select focus
+[3/9] tests/work-inspection-integration.spec.ts:19:1 › late actual read after close never reopens the tool or moves focus from another dialog input
+[4/9] tests/work-inspection-integration.spec.ts:23:1 › unrelated actual publication preserves the snapshot input focus clipboard and running terminal
+[5/9] tests/work-inspection-integration.spec.ts:28:1 › actual project ABA and removal reject an old delayed read without automatically inspecting a new project
+[6/9] tests/work-inspection-integration.spec.ts:34:1 › actual session logout closes the tool and late read cannot revive it after login
+[7/9] tests/work-inspection-integration.spec.ts:38:1 › real websocket reconnection invalidates the visible snapshot and needs an explicit inspect
+[8/9] tests/work-inspection-integration.spec.ts:43:1 › visible snapshot expiry marks it stale without polling or replay while connection stays ready
+[9/9] tests/work-inspection-integration.spec.ts:46:1 › keyboard alone reads a literal resource and returns to the candidate list and current opener
+  9 passed (18.9s)
