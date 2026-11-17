@@ -11,4 +11,3 @@ serde_json.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-terminal.workspace = true
-
