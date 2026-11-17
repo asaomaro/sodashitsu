@@ -1,0 +1,17 @@
+# 点検記録
+
+## requirements R1
+artifact_requirements_doccheck: CHECK: ok / FINDINGS: 0。requirementsのみの内部一貫性を点検。権限／IO／CSPと現在SDKの不確実性があるためresearchへ進む。
+
+## design R1
+- [must] 別artifactの通信禁止という記述が、known bearer URLへの自己navigationまで禁止できるように読める。CSPの子frame／fetch拒否とbearer所持者のnavigationを区別する。report後に設計を明確化する。[conv:-]
+- [must] HEADのasync fstat後のcurrent再検査が明示されず、IO中の失効後もheader成功になり得る。GET／HEAD共通のheader確定前再検査を明記する。[conv:-]
+
+## design R2
+artifact_design_doccheck: CHECK: ok / FINDINGS: 0。R1の2点と差分の内部整合を再点検。start直後のroot自身によるlock順明確化はagent委譲前に行ったためR1 CLIのbyte差警告に残るが、finding修正はreport後に行った。
+
+## architecture R1
+artifact_architecture_doccheck: CHECK: ok / FINDINGS: 0。architecture単独の責務／利用方向／guard順／accepted IO／停止の内部整合を確認。
+
+## 親tasks R1
+artifact_parent_tasks_doccheck: CHECK: ok / FINDINGS: 0。3子の凍結境界／直列依存／親結合／ACの内部整合を点検。coverage struct0／cover0。
