@@ -147,3 +147,35 @@ $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_a
 app SDK stdio contract: actual example process; register key/version; main and UUID panel/band; shared visible/semantic increment; exact u64 echo/result; invalid input; stale action; current panes removal and clean EOF: pass
 smoke: pass (exit 0, 2 本)
 ```
+
+## 親統合D4からの差し戻し後
+親のnative producer順とCLI効果分類の不整合を、現consumerの全9 non-success status期待へ反映した修正前の実出力。親test sent_back→04review/test/coding取消→coding startを記録。
+
+```
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.44s
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/dbfbdfe6868048d7/out/plugin_operations-dbfbdfe6868048d7)
+
+running 1 test
+test post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers ... FAILED
+
+failures:
+
+---- post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers stdout ----
+
+thread 'post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers' (478369) panicked at crates/sodactl/tests/plugin_operations.rs:134:5:
+assertion `left == right` failed
+  left: String("none")
+ right: "unknown"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_operations`
+```
+
+callの試行後HTTP失敗は4xxもunknownへ。実recordのeffectとpresend入力/CA失敗を混同せず、known readと同じIDを保持する。CLI全52pass（parent-repair-cli-positive.log）、他のRust SDK36/Node48/stdio2/TLS1はproduct不変更で前回結果を再利用し、合計139uniqueのまま。HTTP unknown保護1つを外す実Rust rebuildで同じ指定FAILED/exact SHA復元→対象再pass（parent-negative-*.log/JSON）。negative合計22。T4/cross上限をリセットせず正式修正再review R3で受け入れる。

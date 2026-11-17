@@ -321,12 +321,12 @@ fn response_header_status_duplicates_and_declared_or_streamed_caps_close_without
     }
 }
 #[test]
-fn non_success_http_keeps_id_distinguishes_rejection_and_never_echoes_author_or_headers() {
+fn post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers() {
     for status in [400, 401, 403, 404, 409, 413, 429, 500, 503] {
         let out = once("call", move |s, _, _| {
             respond(s, status, "application/json", b"DO_NOT_ECHO_ME")
         });
-        let value = failure(&out, true, status >= 500);
+        let value = failure(&out, true, true);
         assert_eq!(out.status.code(), Some(if status == 401 { 3 } else { 1 }));
         assert!(value["operation_id"].is_string());
     }

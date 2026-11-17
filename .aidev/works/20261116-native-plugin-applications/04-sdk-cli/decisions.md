@@ -53,3 +53,9 @@
 - 決定: SDK/CLIの139unique/21selected negativesとtaskcheck/cross/fresh final、外部6入口＋修正2入口GOを子scopeとして受入し05へ進む。
 - 理由 / 代替案: 現在手順と未結合scopeをtest-result/walkthrough/docsへ記録し、親のactual SDK/native Authority/API/CLI/served Vue全結合を単独fixtureで代替しない。
 - 影響: 恒久22設定exact維持、途中push無し、UI/残provider/全体移行・他OS・正式資源は引き続き未完了。
+
+## D10: 親D4の受付後HTTP失敗をCLIでもunknownとして保持する
+- 背景: 親統合で、native queue受付後のJournal.getがCallerGrant失効によりHTTP401を返し得る一方、CLIの明示4xx分類がnoneとなる不整合を再現した。親testに修正前の実FAILEDを記録しsent_back→本子review/test/coding取消→coding startで戻った。
+- 決定: callを試行した後のnon-success HTTPは4xxを含めunknownとし、known IDを保持する。参照済み実recordのeffectは変更しない。presend入力/CA/session作成失敗とknown readの既存区別、409のread-only候補ヒントとno replay/no proxy/redirectは維持する。
+- 理由 / 代替案: HTTP statusは受付前/後の証拠にならない。actual producer control.rs/semantic.rsのsubmit→Journal.get順をrootが照合し、既存literal HTTP consumer試験を全9 statusのunknown期待へ更新した。新たなfake grantや許可を作らない。
+- 影響: CLI全52pass、単一HTTP効果保護の除去で指定Rust FAILED/exact SHA復元→対象再pass。既存T4/crossは上限2をリセットせず、新しいfake taskも追加しない。正式reviewの修正差分R3へ渡す。固有139件の内訳は変わらず、selectednegativeは22へ更新。上流SDK/Node/stdio/CAはcode不変更で再全体実行せず、committed CLI差分だけ外部smokeする。追加探索0、累計2。

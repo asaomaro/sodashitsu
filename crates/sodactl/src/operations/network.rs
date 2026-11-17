@@ -185,17 +185,14 @@ pub(super) async fn execute(parsed: &Parsed) -> Result<Value, Failed> {
         .map_err(|_| uncertain(client::network()))?;
     if !response.status().is_success() {
         let code = if response.status() == 401 { 3 } else { 1 };
-        let rejected = matches!(
-            response.status().as_u16(),
-            400 | 401 | 403 | 404 | 409 | 413 | 429
-        );
         return Err(Failed {
             candidates: if response.status() == 409 {
                 candidates(parsed, &http, &session).await
             } else {
                 None
             },
-            unknown: known_read || is_call && !rejected,
+            // Admission may precede this HTTP error; only a record proves the effect.
+            unknown: is_call || known_read,
             error: Failure {
                 name: if code == 3 {
                     "AuthenticationError"
