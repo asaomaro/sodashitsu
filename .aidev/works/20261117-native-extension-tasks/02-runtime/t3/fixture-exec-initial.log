@@ -1,0 +1,7 @@
+実装中のtool出力から保持した生の失敗抜粋（完全logではない）。regular+xのENOEXEC fixtureにOS/Rustのshell fallbackが起き、spawn acknowledgementの期待が誤っていた。修正は実装ではなく、存在しないshebang interpreterを指定するprivate fixtureへの変更。
+
+thread 'runtime::tasks::hub_tests::failed_exec_after_save_keeps_existing_pane_and_reports_spawn_failure' (1775924) panicked at crates/server/src/runtime/tasks/hub_tests.rs:715:5:
+assertion `left == right` failed
+  left: Started
+ right: Failed
+test result: FAILED. 16 passed; 1 failed; ... finished in 19.73s

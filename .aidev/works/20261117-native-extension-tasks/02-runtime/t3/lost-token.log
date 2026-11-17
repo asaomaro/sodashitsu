@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.90s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'runtime::tasks::start::tests::dropped_metadata_token_is_unknown_even_after_prepare_worker_shutdown' (1828248) panicked at crates/server/src/runtime/tasks/start.rs:326:9:
+assertion `left == right` failed
+  left: Queued
+ right: Unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::tasks::start::tests::dropped_metadata_token_is_unknown_even_after_prepare_worker_shutdown ... FAILED
+
+failures:
+
+failures:
+    runtime::tasks::start::tests::dropped_metadata_token_is_unknown_even_after_prepare_worker_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 2.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

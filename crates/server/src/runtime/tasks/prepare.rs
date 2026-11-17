@@ -144,6 +144,9 @@ impl Broker {
                     .ok_or(Error::Internal)?,
                 cancelled: false,
                 prepared: None,
+                start_deadline: None,
+                cancel_reason: None,
+                delivery_lost: None,
             };
             let status = record.status()?;
             let (done, receive) = oneshot::channel();

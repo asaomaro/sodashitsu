@@ -1,0 +1,74 @@
+[
+  {
+    "name": "cancel-intent",
+    "test": "cancel_during_saved_pane_creation_preserves_unstarted_pane_and_no_agent",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "80c25d02b3e0f44e24a9e2cd86a9f6c79be0d2b4b1fe9b2be02781b1b17820ae",
+    "restored": true
+  },
+  {
+    "name": "start-deadline",
+    "test": "start_deadline_during_save_prevents_activation_after_publication",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "80c25d02b3e0f44e24a9e2cd86a9f6c79be0d2b4b1fe9b2be02781b1b17820ae",
+    "restored": true
+  },
+  {
+    "name": "unknown-save",
+    "test": "unknown_atomic_replace_keeps_unknown_result_and_never_launches_agent",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "deb34a79701abab1c390a1af80f7d7144fb5f3147852563b8652c4555148c902",
+    "restored": true
+  },
+  {
+    "name": "cleanup-report",
+    "test": "replaced_save_with_cleanup_failure_keeps_published_unstarted_pane",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "deb34a79701abab1c390a1af80f7d7144fb5f3147852563b8652c4555148c902",
+    "restored": true
+  },
+  {
+    "name": "publication-busy",
+    "test": "normal_source_publication_race_is_busy_not_missing_task",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "c37e8019d2b1d2cbf48fd5a9f41c6eb33b9b10de134e9bcaea2113822bc1e46f",
+    "restored": true
+  },
+  {
+    "name": "uncertain-namespace",
+    "test": "unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "80e74f345ae7e4940aa3f9c5c6c205feeff6e09e17257ec46f4050b774d1cc5f",
+    "restored": true
+  },
+  {
+    "name": "lost-token",
+    "test": "dropped_metadata_token_is_unknown_even_after_prepare_worker_shutdown",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "624feabf8aa318ed04bab2a94dfd5e42719bdc227d15f4cad860f3925c1d8bb2",
+    "restored": true
+  },
+  {
+    "name": "late-cancel",
+    "test": "committed_activation_survives_late_cancel_and_actual_permission_revocation",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "624feabf8aa318ed04bab2a94dfd5e42719bdc227d15f4cad860f3925c1d8bb2",
+    "restored": true
+  },
+  {
+    "name": "commit-order",
+    "test": "permission_revocation_after_resource_preparation_is_checked_at_final_commit",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "deb34a79701abab1c390a1af80f7d7144fb5f3147852563b8652c4555148c902",
+    "restored": true
+  }
+]

@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'runtime::tasks::hub_tests::cancel_during_saved_pane_creation_preserves_unstarted_pane_and_no_agent' (1808312) panicked at crates/server/src/runtime/tasks/hub_tests.rs:456:5:
+assertion `left == right` failed
+  left: Started
+ right: Cancelled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::tasks::hub_tests::cancel_during_saved_pane_creation_preserves_unstarted_pane_and_no_agent ... FAILED
+
+failures:
+
+failures:
+    runtime::tasks::hub_tests::cancel_during_saved_pane_creation_preserves_unstarted_pane_and_no_agent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 2.22s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

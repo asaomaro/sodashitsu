@@ -263,3 +263,44 @@ async fn caller_drop_before_actual_spawn_keeps_directory_and_namespace_until_set
         "blocking activation lost StateFiles lease before actual spawn settled"
     );
 }
+
+#[test]
+fn unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("state");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let files = fixture.files().await;
+        let unknown = tokio::task::spawn_blocking(move || {
+            guard_spawn(files, |_| panic!("private spawn uncertainty fixture"))
+        })
+        .await
+        .unwrap();
+        assert!(matches!(unknown, Err(Error::OutcomeUnknown)));
+        let mut released = false;
+        for _ in 0..20 {
+            match StateFiles::open(path.clone(), Clients::new()).await {
+                Ok(files) => {
+                    released = true;
+                    drop(files);
+                    break;
+                }
+                Err(Error::StateInUse) => tokio::time::sleep(Duration::from_millis(5)).await,
+                Err(error) => panic!("unexpected namespace result: {error:?}"),
+            }
+        }
+        assert!(!released, "uncertain spawn must retain the state namespace");
+    });
+    drop(runtime);
+    let fresh = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    fresh.block_on(async {
+        drop(reopen(&path).await);
+    });
+}

@@ -11,12 +11,17 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
+pub(super) struct GuardPause {
+    pub thread: std::thread::ThreadId,
+    pub entered: oneshot::Sender<()>,
+    pub release: std::sync::mpsc::Receiver<()>,
+}
 pub(super) struct Gate {
     pub entered: AtomicUsize,
     pub release: watch::Sender<bool>,
 }
 impl Gate {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         let (release, _) = watch::channel(false);
         Arc::new(Self {
             entered: AtomicUsize::new(0),
@@ -54,14 +59,14 @@ impl Ports for Capture {
         self.broker.stopped(c);
     }
 }
-struct Fixture {
+pub(super) struct Fixture {
     path: PathBuf,
     files: Arc<StateFiles>,
     clients: Arc<Clients>,
     source: Source,
-    broker: Arc<Broker>,
+    pub(super) broker: Arc<Broker>,
     controller: Controller,
-    contexts: Vec<RunContext>,
+    pub(super) contexts: Vec<RunContext>,
     clock: Arc<TestClock>,
     pane: Uuid,
     instance: Uuid,
@@ -69,7 +74,7 @@ struct Fixture {
     tab: Uuid,
 }
 impl Fixture {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self::with_runs(3).await
     }
     async fn with_runs(count: usize) -> Self {
@@ -184,7 +189,7 @@ impl Fixture {
             tab,
         }
     }
-    fn input(&self) -> Prepare {
+    pub(super) fn input(&self) -> Prepare {
         Prepare::new(
             sodashitsu_tasks::Target::new(
                 Id::parse(&self.pane.to_string()).unwrap(),
@@ -255,7 +260,7 @@ impl Fixture {
         .await
         .unwrap();
     }
-    async fn close(self) {
+    pub(super) async fn close(self) {
         if let Some(gate) = self.broker.prepared_gate.lock().unwrap().as_ref() {
             gate.release.send_replace(true);
         }
@@ -822,4 +827,93 @@ async fn cancelled_prepare_cannot_become_ready_after_owned_job_settles() {
         .is_none();
     f.close().await;
     assert!(accepted && cancelled && payload_absent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_source_publication_race_is_busy_not_missing_task() {
+    let f = Fixture::new().await;
+    let ready = f.broker.prepare(&f.contexts[0], f.input()).await.unwrap();
+    let (entered, wait_entered) = oneshot::channel();
+    let (release, wait_release) = std::sync::mpsc::channel();
+    let broker = f.broker.clone();
+    let context = f.contexts[0].clone();
+    let id = ready.task_id().as_uuid();
+    let status = tokio::task::spawn_blocking(move || {
+        *broker.guard_pause.lock().unwrap() = Some(GuardPause {
+            thread: std::thread::current().id(),
+            entered,
+            release: wait_release,
+        });
+        broker.status(&context, id)
+    });
+    wait_entered.await.unwrap();
+    let current = f.source.current().unwrap();
+    let change = current
+        .plan_task_pane(
+            sodashitsu_domain::TaskPane {
+                workspace_id: f.workspace,
+                tab_id: f.tab,
+                pane_id: f.pane,
+                project_dir: f.path.join("project").to_str().unwrap().into(),
+            },
+            3,
+        )
+        .unwrap();
+    f.source
+        .publish_fixture(&current, Arc::new(change.document), &f.clients)
+        .unwrap();
+    release.send(()).unwrap();
+    let busy = matches!(status.await.unwrap(), Err(Error::Busy));
+    let recovered = f.broker.status(&f.contexts[0], id).unwrap().state() == TaskState::Ready;
+    f.close().await;
+    assert!(busy && recovered);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sweep_defers_transient_publication_without_recording_stale_intent() {
+    let f = Fixture::new().await;
+    let ready = f.broker.prepare(&f.contexts[0], f.input()).await.unwrap();
+    let (entered, wait_entered) = oneshot::channel();
+    let (release, wait_release) = std::sync::mpsc::channel();
+    let broker = f.broker.clone();
+    let id = ready.task_id().as_uuid();
+    let status = tokio::task::spawn_blocking(move || {
+        *broker.guard_pause.lock().unwrap() = Some(GuardPause {
+            thread: std::thread::current().id(),
+            entered,
+            release: wait_release,
+        });
+        broker.sweep()
+    });
+    wait_entered.await.unwrap();
+    let current = f.source.current().unwrap();
+    let change = current
+        .plan_task_pane(
+            sodashitsu_domain::TaskPane {
+                workspace_id: f.workspace,
+                tab_id: f.tab,
+                pane_id: f.pane,
+                project_dir: f.path.join("project").to_str().unwrap().into(),
+            },
+            3,
+        )
+        .unwrap();
+    f.source
+        .publish_fixture(&current, Arc::new(change.document), &f.clients)
+        .unwrap();
+    release.send(()).unwrap();
+    status.await.unwrap().unwrap();
+    let recovered = f.broker.status(&f.contexts[0], id).unwrap();
+    let intent = f
+        .broker
+        .records
+        .lock()
+        .unwrap()
+        .values
+        .get(&id)
+        .unwrap()
+        .cancel_reason;
+    f.close().await;
+    assert_eq!(recovered.state(), TaskState::Ready);
+    assert!(intent.is_none());
 }

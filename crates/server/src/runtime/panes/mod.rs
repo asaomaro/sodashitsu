@@ -42,10 +42,36 @@ pub(super) enum Operation {
         oneshot::Sender<Result<render::Receiver>>,
     ),
 }
-struct Job {
+struct AuthenticatedJob {
     secret: Secret,
     operation: Operation,
     reply: oneshot::Sender<Result<serde_json::Value>>,
+}
+enum Job {
+    Authenticated(AuthenticatedJob),
+    ExtensionTask(crate::runtime::tasks::TaskJob),
+}
+#[derive(Clone)]
+pub(in crate::runtime) struct TaskHandle {
+    send: mpsc::Sender<Job>,
+}
+pub(in crate::runtime) struct TaskPermit(mpsc::OwnedPermit<Job>);
+impl TaskHandle {
+    pub fn reserve(&self) -> Result<TaskPermit> {
+        self.send
+            .clone()
+            .try_reserve_owned()
+            .map(TaskPermit)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })
+    }
+}
+impl TaskPermit {
+    pub fn submit(self, job: crate::runtime::tasks::TaskJob) {
+        self.0.send(Job::ExtensionTask(job));
+    }
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct AppHandle {
@@ -67,11 +93,11 @@ impl AppHandle {
 impl AppPermit {
     pub fn submit(self, secret: Secret, job: crate::runtime::apps::control::AppJob) {
         let (reply, _) = oneshot::channel();
-        self.0.send(Job {
+        self.0.send(Job::Authenticated(AuthenticatedJob {
             secret,
             operation: Operation::App(job),
             reply,
-        });
+        }));
     }
 }
 pub(in crate::runtime) struct AppReport {
@@ -130,6 +156,11 @@ impl Hub {
             join: Mutex::new(Some(tokio::spawn(future))),
         })
     }
+    pub(in crate::runtime) fn task_handle(&self) -> TaskHandle {
+        TaskHandle {
+            send: self.send.clone(),
+        }
+    }
     pub(in crate::runtime) fn app_handle(&self) -> AppHandle {
         AppHandle {
             send: self.send.clone(),
@@ -153,11 +184,11 @@ impl Hub {
         }
         let (reply, receive) = oneshot::channel();
         self.send
-            .try_send(Job {
+            .try_send(Job::Authenticated(AuthenticatedJob {
                 secret,
                 operation,
                 reply,
-            })
+            }))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Error::Busy,
                 mpsc::error::TrySendError::Closed(_) => Error::Closed,

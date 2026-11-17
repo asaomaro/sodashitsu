@@ -13,18 +13,35 @@ pub(super) struct Record {
     pub expires: u64,
     pub cancelled: bool,
     pub prepared: Option<Prepared>,
+    pub start_deadline: Option<u64>,
+    pub cancel_reason: Option<ErrorCode>,
+    pub delivery_lost: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 impl Record {
     pub fn status(&self) -> Result<TaskStatus> {
+        if !self.state.terminal()
+            && self
+                .delivery_lost
+                .as_ref()
+                .is_some_and(|lost| lost.load(std::sync::atomic::Ordering::Acquire))
+        {
+            return self.status_values(TaskState::Unknown, Some(ErrorCode::TaskResultUnknown));
+        }
+        self.status_at(self.state)
+    }
+    pub fn status_at(&self, state: TaskState) -> Result<TaskStatus> {
+        self.status_values(state, self.error)
+    }
+    fn status_values(&self, state: TaskState, error: Option<ErrorCode>) -> Result<TaskStatus> {
         let id = |v: Uuid| Id::parse(&v.to_string()).map_err(|_| Error::Internal);
         TaskStatus::new(StatusInput {
             task_id: id(self.id)?,
             kind: self.kind,
             task_file: self.path.clone(),
-            state: self.state,
+            state,
             pane_id: self.pane.map(id).transpose()?,
             run_id: self.run.map(id).transpose()?,
-            error: self.error,
+            error,
             save_effect: self.effect,
             cleanup_incomplete: self.cleanup_incomplete,
         })
@@ -33,6 +50,10 @@ impl Record {
     pub fn cancel(&mut self, reason: ErrorCode) -> Option<Prepared> {
         if self.state.cancel_allowed() {
             self.cancelled = true;
+            self.cancel_reason = Some(reason);
+            if matches!(self.state, TaskState::Queued | TaskState::Creating) {
+                return None;
+            }
             self.state = if reason == ErrorCode::TaskCancelled {
                 TaskState::Cancelled
             } else {

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.95s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'tokio-rt-worker' (1827768) panicked at crates/server/src/runtime/panes/owner/task_tests.rs:279:36:
+private spawn uncertainty fixture
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::panes::owner::task_tests::unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends' (1827765) panicked at crates/server/src/runtime/panes/owner/task_tests.rs:296:9:
+uncertain spawn must retain the state namespace
+test runtime::panes::owner::task_tests::unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends ... FAILED
+
+failures:
+
+failures:
+    runtime::panes::owner::task_tests::unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

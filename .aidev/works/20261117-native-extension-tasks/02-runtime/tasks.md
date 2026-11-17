@@ -25,7 +25,7 @@ actual Controller/RunContext/AgentStart/main・view/明示project/Source世代�
   依存: なし
   AC: AC2, AC3, AC5, AC7
   検証: prepared resourcesはchild無し、permit/terminal reclaim、directory FDのactual spawn closureへのmove、actual nativePTYのcwd/argv、normal ownerの同じExitObserver/StateFiles leaseとcancel/shutdown回帰。new unsafe/pre_exec変更無し。taskcheck対象。
-- [ ] T3: typed Hubの未起動保存とcurrent activation commitを実装する
+- [x] T3: typed Hubの未起動保存とcurrent activation commitを実装する
   対象: research A2,A3、architecture TaskJob/Hub/Slot、panes/mod.rs／hub.rs／tasks.rs（新規）、runtime/tasksとdomain::TaskPane
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC7, AC-I2, AC-I4

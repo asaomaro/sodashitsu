@@ -1,7 +1,7 @@
 # 設計: 拡張タスクの準備・保存・起動の所有
 
 ## アーキテクチャ概要
-current wireの値とsafe file IOをcore、実run/instance/保存/processをserver、作者の操作と観測をSDK/UIへ分ける。task IDはserver recordの名前であり、起動権限を持つbearerではない。保存と初回起動はHubの単一ownerが順に所有する。
+current wireの値とsafe file IOをcore、実run/instance/保存/processをserver、作者の操作と観測をSDK/UIへ分ける。task IDはserver recordの名前であり、起動権限を持つbearerではない。通常Source publicationとの競合はbusyとして返し、実owner/binding不在のnot_foundと区別する。保存と初回起動はHubの単一ownerが順に所有する。
 
 ```mermaid
 flowchart LR
@@ -24,19 +24,19 @@ flowchart LR
 - `artifacts::SelectedFile::project_identity()`: Linuxの(root dev, inode)を値で返す非認可API。raw FDやtokenは返さない。Coreの既存read/HTTP処理は同じ。
 - `domain::SessionDocument::plan_task_pane(...)`: actual resolved workspace/tab/anchor pane、server指定project/shell、現在時刻から背景splitのChangeを返す非Deserialize API。new paneはUUID、通常layout/pane boundsを再利用。focus/active workspace/tab不変、zoomは新paneを見えるよう対象tabで解除する。public Editのwire shapeを広げない。
 - `runtime/panes/source/instances.rs` と `apps::InstanceBinding`: artifact固有のprivate名を所有instanceへ一般化するだけ。instance epochはmain/viewのowner/project/key/target changesで進み、unrelated focus/labelやtask自身の通常terminal追加では進まない。Sourceから同readのdocument/epochを取得する。
-- `runtime/tasks/{mod,targets,prepare,records,owner}.rs`: Brokerがactual RunContext＋Sourceに結んだrecordを所有する。Core IO、run停止、期限/Clients停止、reserve/start/status/cancelをまとめる。recordは値metadataとready時だけのPreparedを持ち、startでPreparedをHubへ一度moveする。cancel/expiry/target失効で取り外したpayloadのdropはguard外。
+- `runtime/tasks/{mod,targets,prepare,records,owner}.rs`: Brokerがactual RunContext＋Sourceに結んだrecordを所有する。Core IO、run停止、期限/Clients停止、reserve/start/status/cancelをまとめる。recordは値metadataとready/queued時のPreparedを持ち、Hubがdequeue/current確認後にPreparedをguard外へ一度moveする。cancel/expiry/target失効で取り外したpayloadのdropはguard外。queued/creatingの取消はintentだけを記録し、受理済みjobの完了までphaseを保持する。delivery lossはobserverでもunknownとして読み、workerが既に停止していても取消済み／未実行とは断定しない。
 - `runtime/panes/tasks.rs`: Hub側task creation/activation。既存topologyのlaunch-before-saveを使用せず、pure Changeをpreflight→save/publish→Slot::newで適用する。生成されたpaneは失敗時に勝手にrollback削除しない。保存effect/cleanup/publication結果をrecordへ一度ずつ戻す。
 - `panes::Job`: `Authenticated{secret,operation,reply}` と `ExtensionTask(TaskJob)` のprivate enum。通常HTTP/WSのauth検査は前者へ維持。後者はactual Authorityを持つTaskJob固有検査だけで扱い、public OperationやDeserializeへTaskJobを出さない。両方が同じ32 queue枠を使う。
-- `panes/owner.rs`: 共通 `PreparedStart` がLiveSession/2-spawn枠/必要な描画資源を非起動で用意し、`activate`がSpawnSpecと任意のowned directory leaseをactual blocking closureへmoveする。通常startも同じlease/reap処理を利用する。new unsafe/pre_exec処理は追加せず、既存PTY所有kernelは不変更。
+- `panes/owner.rs`: 共通 `PreparedStart` がLiveSession/2-spawn枠/必要な描画資源を非起動で用意し、`activate`がSpawnSpecと任意のowned directory leaseをactual blocking closureへmoveする。通常startも同じlease/reap処理を利用する。new unsafe/pre_exec処理は追加せず、既存PTY所有kernelは不変更。blocking spawnのpanicを未知結果として扱い、信頼できるchild outcomeが無ければnamespace leaseをruntime終了まで保持する。
 - `extensions::Host/ScreenPorts`: Task Brokerをnative providerへ実際に渡したときだけtaskを扱う。featuresは実runのAgentStart許可を照合する。stoppedは当該runの未commit recordへcancel intent。shutdownはIOとHub受理済みjobをsettleする。
 - SDKとexamples: public5methods/strict values/固定enumを両言語で対応。既存static formの通常label/controlsを使用。ローカルgenerationとcurrent display versionで古い結果を拒否する。GUIへ新しいarbitrary-command機能は足さない。
 
 ## インターフェース / データモデル
 wire正典はdesignの5methodsとTaskStatus。型の重複を避け、Rust SDKはCore DTOをre-exportする。Nodeは同契約のbounded clone/validationとtyped public helperにし、raw caller objectを後から読み直さない。business errorsのcode/messageは固定。
 
-内部 `Target` はactual RunContext、InstanceBinding、owning epochと実workspace scope値のsnapshot。`Record` はtask UUID、Target、kind/path、state、有限expires、cancel intent、nullable生成pane/run、save effect/cleanup、固定error、Option<Prepared>。serialized statusへAuthority/内部path/promptを含めない。
+内部 `Target` はactual RunContext、InstanceBinding、owning epochと実workspace scope値のsnapshot。`Record` はtask UUID、Target、kind/path、state、有限expires、start deadline/cancel intent、nullable pane/run、save effect/cleanup、固定error、Option<Prepared>、atomic delivery-loss flag。creatingのpaneは保存予定UUIDで、未決着のeffectはunknown。実reportがNoneなら最終結果のpaneはnull、replaced/unknownなら既知UUIDを残す。serialized statusへAuthority/内部path/promptを含めない。
 
-`TaskJob` はrecord identity/Target/owned PreparedとBrokerへの弱いcompletion linkを保持し、record削除でactual jobやpayloadを失わない。job自体はactual StateFiles leaseも保持する。Brokerは独立owner/IO join handleをshutdownまで保つ。記録側の喪失はsuccessに変換しない。
+`TaskJob` のqueue tokenはrecord identity/Target/Brokerへの弱いcompletion link/atomic delivery-loss flagだけとactual StateFiles leaseを保持する。Preparedは受付guardでrecordから外さず、Hubがdequeueして現在性を確認してからguard外へmoveする。queue受け手の消失時にtokenがguard内でdropされても最後のdirectory FDを閉じないためである。dequeue後のactual IO/activationはHub/IO ownerがpayloadを所有する。Brokerは独立owner/IO join handleをshutdownまで保つ。記録側の喪失はsuccessに変換しない。
 
 `PreparedStart` は非Clone。取得にawaitを要するspawn枠とLiveSessionをguard外で用意し、まだOS childは無い。Hubはその後current guardでactivation committedを記録する。guardを抜けた後はawaitによる外部caller lifetimeから独立した同Hubのowned flowがactivateし、結果が出るまでjobを捨てない。通常shutdownはHubのqueue drainingとactual owner/reapを待つ。
 
@@ -56,7 +56,7 @@ sequenceDiagram
   B-->>A: known task ID / ready or preparing
   A->>B: start(known ID)
   B->>B: actual guard + reserve queue + ready→queued
-  B->>H: typed TaskJob (owned payload)
+  B->>H: typed TaskJob (metadata token)
   B-->>A: accepted status
   H->>H: reauthorize / background plan
   H->>S: save / publish unstarted pane

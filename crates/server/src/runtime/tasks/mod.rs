@@ -2,6 +2,7 @@
 mod owner;
 mod prepare;
 mod records;
+mod start;
 mod targets;
 use super::{
     Error, Result,
@@ -22,6 +23,7 @@ use sodashitsu_tasks::{
     ErrorCode, Id, IoOwner, Kind, Prepare, Prepared, SaveEffect, State as TaskState,
     Status as TaskStatus, StatusInput, TaskRef, limits,
 };
+pub(in crate::runtime) use start::{Completion, TaskJob};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -37,11 +39,19 @@ pub(super) struct Broker {
     records: Mutex<Records>,
     io: Arc<IoOwner>,
     search_path: OsString,
+    agent_env: BTreeMap<OsString, OsString>,
     send: mpsc::Sender<prepare::Job>,
     owner: OnceLock<owner::Owner>,
     files: Arc<StateFiles>,
+    hub: OnceLock<super::panes::TaskHandle>,
     #[cfg(all(test, target_os = "linux"))]
     prepared_gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    guard_pause: Mutex<Option<tests::GuardPause>>,
+    #[cfg(all(test, target_os = "linux"))]
+    commit_gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    before_commit_gate: Mutex<Option<Arc<tests::Gate>>>,
 }
 fn business(error: Error) -> BusinessError {
     let (code, message) = match error {
@@ -77,6 +87,20 @@ impl Broker {
         files: Arc<StateFiles>,
         search_path: OsString,
     ) -> Result<Arc<Self>> {
+        let agent_env = std::env::vars_os()
+            .filter(|(key, _)| !matches!(key.to_str(), Some("SODA_TOKEN" | "SODA_SESSION")))
+            .chain([("TERM".into(), "xterm-256color".into())])
+            .collect();
+        Self::new_with_environment(source, clients, clock, files, search_path, agent_env)
+    }
+    fn new_with_environment(
+        source: Source,
+        clients: Arc<Clients>,
+        clock: Arc<dyn Clock>,
+        files: Arc<StateFiles>,
+        search_path: OsString,
+        agent_env: BTreeMap<OsString, OsString>,
+    ) -> Result<Arc<Self>> {
         let (send, receive) = mpsc::channel(limits::IO_QUEUE);
         let broker = Arc::new(Self {
             source,
@@ -85,11 +109,19 @@ impl Broker {
             records: Mutex::new(Records::default()),
             io: IoOwner::new().map_err(|_| Error::Internal)?,
             search_path,
+            agent_env,
             send,
             owner: OnceLock::new(),
             files,
+            hub: OnceLock::new(),
             #[cfg(all(test, target_os = "linux"))]
             prepared_gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            guard_pause: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            commit_gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            before_commit_gate: Mutex::new(None),
         });
         broker
             .owner
@@ -107,7 +139,7 @@ impl Broker {
     ) -> std::result::Result<Option<Value>, BusinessError> {
         if !matches!(
             request.method(),
-            "task.kinds" | "task.prepare" | "task.status" | "task.cancel"
+            "task.kinds" | "task.prepare" | "task.status" | "task.cancel" | "task.start"
         ) {
             return Ok(None);
         }
@@ -136,6 +168,11 @@ impl Broker {
                 let input =
                     Prepare::from_value(params).map_err(|_| business(Error::InvalidInput))?;
                 self.prepare(context, input).await.and_then(value)
+            }
+            "task.start" => {
+                let input =
+                    TaskRef::from_value(params).map_err(|_| business(Error::InvalidInput))?;
+                return self.start(context, input.task_id().as_uuid()).map(Some);
             }
             "task.status" | "task.cancel" => {
                 let input =
@@ -185,13 +222,36 @@ impl Broker {
             records
                 .values
                 .values_mut()
-                .filter_map(|r| r.cancel(ErrorCode::TaskCancelled))
+                .filter_map(|r| {
+                    let retired = r.cancel(ErrorCode::TaskCancelled);
+                    retired.or_else(|| r.prepared.take())
+                })
                 .collect::<Vec<_>>()
         };
         drop(retired);
         Ok(())
     }
     fn sweep(&self) -> Result<()> {
+        let retired = {
+            let mut records = self.records.lock().map_err(|_| Error::Internal)?;
+            let mut retired = Vec::new();
+            for record in records.values.values_mut() {
+                if !record.state.terminal()
+                    && record
+                        .delivery_lost
+                        .as_ref()
+                        .is_some_and(|lost| lost.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    record.state = TaskState::Unknown;
+                    record.error = Some(ErrorCode::TaskResultUnknown);
+                    if let Some(payload) = record.prepared.take() {
+                        retired.push(payload);
+                    }
+                }
+            }
+            retired
+        };
+        drop(retired);
         let candidates = {
             let records = self.records.lock().map_err(|_| Error::Internal)?;
             records
@@ -202,7 +262,11 @@ impl Broker {
         };
         for (id, target, expires) in candidates {
             let expired = expires <= self.now();
-            let stale = self.with_target(&target, |_| Ok(())).is_err();
+            let stale = match self.with_target(&target, |_| Ok(())) {
+                Ok(()) | Err(Error::Busy) => false,
+                Err(Error::Internal) => return Err(Error::Internal),
+                Err(_) => true,
+            };
             if !expired && !stale {
                 continue;
             }
@@ -245,3 +309,6 @@ impl Broker {
 }
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+mod hub_tests;

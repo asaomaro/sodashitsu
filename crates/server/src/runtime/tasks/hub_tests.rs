@@ -1,0 +1,859 @@
+//! Private real Hub/Controller fixtures. SDK/browser transport is covered later.
+use super::*;
+use crate::{
+    auth::{AuthService, Command, Reply, Secret},
+    runtime::{
+        auth_command,
+        panes::{Hub, Operation},
+    },
+};
+use serde_json::json;
+use sodashitsu_domain::{AppEdit, SessionDocument, Snapshot, Workspace};
+use sodashitsu_extension_host::controller::{
+    Controller, Options,
+    ports::{Features, HandlerFuture, NoServices, Ports},
+    runtime::Clock,
+};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+struct TestClock(AtomicU64);
+impl Clock for TestClock {
+    fn monotonic_ms(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+    fn utc_ms(&self) -> u64 {
+        self.monotonic_ms() + 10000
+    }
+}
+struct Capture {
+    base: NoServices,
+    broker: Arc<Broker>,
+    send: mpsc::Sender<RunContext>,
+}
+impl Ports for Capture {
+    fn features(&self, c: &RunContext) -> std::result::Result<Features, BusinessError> {
+        let _ = self.send.try_send(c.clone());
+        self.base.features(c)
+    }
+    fn handle<'a>(
+        &'a self,
+        c: &'a RunContext,
+        r: &'a sodashitsu_extension_host::request::Request,
+    ) -> HandlerFuture<'a> {
+        Box::pin(async move { self.broker.handle(c, r).await })
+    }
+    fn stopped(&self, c: &RunContext) {
+        self.broker.stopped(c);
+    }
+}
+struct Fixture {
+    path: PathBuf,
+    files: Arc<StateFiles>,
+    clients: Arc<Clients>,
+    auth: AuthService,
+    secret: Secret,
+    hub: Hub,
+    broker: Arc<Broker>,
+    controller: Controller,
+    context: RunContext,
+    input: Prepare,
+    clock: Arc<TestClock>,
+}
+impl Fixture {
+    async fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "soda-task-hub-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        for name in ["project", "bin", "home"] {
+            fs::create_dir(path.join(name)).unwrap();
+        }
+        fs::write(
+            path.join("project/task.md"),
+            "literal ' $(touch NEVER) 日本語",
+        )
+        .unwrap();
+        fs::write(path.join("expected.txt"), "literal ' $(touch NEVER) 日本語").unwrap();
+        for kind in Kind::ALL {
+            let program = path.join("bin").join(kind.name());
+            fs::write(&program,r##"#!/usr/bin/python3
+from pathlib import Path
+import os,sys,json
+root=Path(__file__).parent.parent
+kind=Path(__file__).name
+flags={'agy':'--prompt-interactive','copilot':'-i'}
+args=sys.argv[1:]
+valid_flag=(len(args)==2 and args[0]==flags[kind]) if kind in flags else len(args)==1
+message=args[-1] if args else ''
+result={'kind':kind,'flag':valid_flag,'snapshot':message.startswith('Carry out') and message.endswith((root/'expected.txt').read_text()),'cwd':os.path.samefile('.',root/'project'),'tty':all(os.isatty(i) for i in range(3)),'home':os.environ.get('HOME')==str(root/'home'),'no_soda_secret':'SODA_TOKEN' not in os.environ and 'SODA_SESSION' not in os.environ}
+with (root/'runs.jsonl').open('a') as output:output.write(json.dumps(result)+'\n')
+print('TASK_RUN')
+"##).unwrap();
+            fs::set_permissions(program, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let config = json!({"schema_version":1,"extensions":[{"id":"fixture","allow":["agent-start"],"execution":{"kind":"native","program":"/bin/sleep","args":["60"]},"main_view":{"title":"Task","display":"main","requires_project":true}}]});
+        fs::write(
+            path.join("extensions.json"),
+            serde_json::to_vec(&config).unwrap(),
+        )
+        .unwrap();
+        fs::set_permissions(
+            path.join("extensions.json"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        let clients = Clients::new();
+        let (files, existing) = StateFiles::open(path.clone(), clients.clone())
+            .await
+            .unwrap();
+        let disk = files.initialize_domain(existing).await.unwrap();
+        let mut workspace = Workspace::single(
+            path.join("project").to_str().unwrap().into(),
+            "/bin/sh".into(),
+        )
+        .unwrap();
+        workspace.project_dir = Some(path.join("project").to_str().unwrap().into());
+        let wid = workspace.id;
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces.push(workspace);
+        let change = SessionDocument::new(snapshot)
+            .unwrap()
+            .plan_app(
+                AppEdit::Create {
+                    workspace_id: wid,
+                    extension_key: "user:fixture".into(),
+                },
+                1,
+            )
+            .unwrap();
+        let pane = change.added[0].id;
+        let instance = match &change.added[0].content {
+            sodashitsu_domain::PaneContent::App { binding } => binding.id,
+            _ => panic!("app"),
+        };
+        let document = Arc::new(change.document);
+        assert_eq!(
+            files
+                .save_domain(disk, document.clone())
+                .await
+                .unwrap()
+                .result,
+            Ok(())
+        );
+        let auth = AuthService::start(
+            files.clone(),
+            crate::auth::Options::default(),
+            clients.clone(),
+        )
+        .unwrap();
+        auth_command(&auth, Command::Initialize).await.unwrap();
+        let Reply::TokenIssue {
+            token: Some(token), ..
+        } = auth_command(&auth, Command::EnsureToken).await.unwrap()
+        else {
+            panic!("token")
+        };
+        let Reply::Login {
+            session_id: Some(secret),
+        } = auth_command(&auth, Command::Login { token }).await.unwrap()
+        else {
+            panic!("login")
+        };
+        let hub = Hub::start(document, files.clone(), auth.clone(), clients.clone()).unwrap();
+        let clock = Arc::new(TestClock(AtomicU64::new(0)));
+        let env = [
+            ("HOME".into(), path.join("home").into_os_string()),
+            ("PATH".into(), path.join("bin").into_os_string()),
+            ("TERM".into(), "xterm-256color".into()),
+        ]
+        .into();
+        let broker = Broker::new_with_environment(
+            hub.source(),
+            clients.clone(),
+            clock.clone(),
+            files.clone(),
+            path.join("bin").into_os_string(),
+            env,
+        )
+        .unwrap();
+        broker.bind(hub.task_handle()).unwrap();
+        let (send, mut receive) = mpsc::channel(8);
+        let mut options = Options::new(path.clone(), path.clone(), path.clone());
+        options.clock = clock.clone();
+        options
+            .base_env
+            .insert("HOME".into(), path.join("home").into_os_string());
+        let controller = Controller::with_ports(
+            options,
+            Arc::new(Capture {
+                base: NoServices::new().unwrap(),
+                broker: broker.clone(),
+                send,
+            }),
+        )
+        .unwrap();
+        hub.source().bind_scope(controller.link()).unwrap();
+        controller.start().await.unwrap();
+        let context = tokio::time::timeout(Duration::from_secs(5), receive.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(context.app_declarations().key(), "user:fixture");
+        let input = Prepare::new(
+            sodashitsu_tasks::Target::new(
+                Id::parse(&pane.to_string()).unwrap(),
+                Id::parse(&instance.to_string()).unwrap(),
+            ),
+            Kind::Codex,
+            sodashitsu_tasks::RelativePath::parse("task.md").unwrap(),
+        );
+        Self {
+            path,
+            files,
+            clients,
+            auth,
+            secret,
+            hub,
+            broker,
+            controller,
+            context,
+            input,
+            clock,
+        }
+    }
+    async fn prepare(&self) -> TaskStatus {
+        self.broker
+            .prepare(&self.context, self.input.clone())
+            .await
+            .unwrap()
+    }
+    fn start(&self, id: Id) -> std::result::Result<TaskStatus, BusinessError> {
+        let value = self.broker.start(&self.context, id.as_uuid())?;
+        Ok(TaskStatus::from_value(value).unwrap())
+    }
+    async fn settled(&self, id: Id) -> TaskStatus {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let status=match self.broker.status(&self.context,id.as_uuid()) {
+                    Ok(status)=>status,
+                    Err(Error::Busy)=>{tokio::time::sleep(Duration::from_millis(1)).await;continue;},
+                    Err(error)=>{
+                        let records=self.broker.records.lock().unwrap();let record=records.values.get(&id.as_uuid());
+                        panic!("private fixture status: {error:?}; clients={:?}; record={:?}; scope={}",self.clients.status(),record.map(|r|(r.state,r.error,r.effect,r.cleanup_incomplete)),self.context.authority.with_run(||()).is_ok());
+                    }
+                };
+                if status.state().terminal() {
+                    return status;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+    async fn exited(&self, pane: Uuid) -> Value {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let info = self
+                    .hub
+                    .call(self.secret.clone(), Operation::Info(pane))
+                    .await
+                    .unwrap();
+                if info["status"] == "exited" {
+                    return info;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+    async fn audit_settled(&self, id: Id) -> TaskStatus {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let status = {
+                    let records = self.broker.records.lock().unwrap();
+                    records.values.get(&id.as_uuid()).unwrap().status().unwrap()
+                };
+                if status.state().terminal() {
+                    return status;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+    async fn reload(&self) {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                match self.controller.reload().await {
+                    Ok(()) => return,
+                    Err(sodashitsu_extension_host::controller::Error::Busy) => {
+                        tokio::time::sleep(Duration::from_millis(1)).await
+                    }
+                    Err(error) => panic!("private reload category {error:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+    async fn close(self) {
+        self.clients.stop();
+        self.hub.wait_stopped().await.unwrap();
+        let report = self.controller.stop().await;
+        self.broker.shutdown().await.unwrap();
+        let _ = auth_command(&self.auth, Command::Shutdown).await;
+        self.auth.wait_stopped().await.unwrap();
+        drop(self.broker);
+        drop(self.controller);
+        drop(self.hub);
+        drop(self.auth);
+        drop(self.files);
+        fs::remove_dir_all(self.path).unwrap();
+        assert!(report.complete);
+    }
+    fn count(&self) -> usize {
+        fs::read_to_string(self.path.join("runs.jsonl"))
+            .map(|text| text.lines().count())
+            .unwrap_or(0)
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_start_persists_background_shell_then_runs_one_checked_agent() {
+    let f = Fixture::new().await;
+    let before = f.hub.current().unwrap();
+    let prepared = f.prepare().await;
+    fs::write(
+        f.path.join("project/task.md"),
+        "changed after snapshot, must not reread",
+    )
+    .unwrap();
+    let queued = f.start(prepared.task_id()).unwrap();
+    assert_eq!(queued.state(), TaskState::Queued);
+    let started = f.settled(prepared.task_id()).await;
+    assert_eq!(started.state(), TaskState::Started);
+    let pane = started.pane_id().unwrap().as_uuid();
+    let info = f.exited(pane).await;
+    assert_eq!(info["exit"]["code"], json!(0));
+    let after = f.hub.current().unwrap();
+    assert_eq!(before.snapshot().focus, after.snapshot().focus);
+    let persisted =
+        SessionDocument::parse(&fs::read(f.path.join("session.json")).unwrap()).unwrap();
+    assert_eq!(persisted, *after);
+    let p = persisted
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .find(|p| p.id == pane)
+        .unwrap();
+    assert_eq!(p.content.terminal().unwrap().1, "/bin/sh");
+    assert!(
+        !String::from_utf8_lossy(&fs::read(f.path.join("session.json")).unwrap())
+            .contains("literal '")
+    );
+    let body = fs::read_to_string(f.path.join("runs.jsonl")).unwrap();
+    let result: Value = serde_json::from_str(body.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        result,
+        json!({"kind":"codex","flag":true,"snapshot":true,"cwd":true,"tty":true,"home":true,"no_soda_secret":true})
+    );
+    assert_eq!(f.count(), 1);
+    assert_eq!(
+        f.start(prepared.task_id()).unwrap().state(),
+        TaskState::Started
+    );
+    assert_eq!(f.count(), 1);
+    f.close().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_cancelled_and_not_ready_ids_never_create_panes_or_agents() {
+    let f = Fixture::new().await;
+    let before = f.hub.current().unwrap();
+    let unknown = Id::parse(&sodashitsu_domain::new_id().unwrap().to_string()).unwrap();
+    assert_eq!(f.start(unknown).unwrap_err().code, "task_not_found");
+    let ready = f.prepare().await;
+    f.broker
+        .cancel(&f.context, ready.task_id().as_uuid())
+        .unwrap();
+    assert_eq!(
+        f.start(ready.task_id()).unwrap().state(),
+        TaskState::Cancelled
+    );
+    assert_eq!(*f.hub.current().unwrap(), *before);
+    assert_eq!(f.count(), 0);
+    f.close().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_restart_opens_shell_without_replaying_task_arguments() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    f.start(ready.task_id()).unwrap();
+    let started = f.settled(ready.task_id()).await;
+    let pane = started.pane_id().unwrap().as_uuid();
+    let _ = f.exited(pane).await;
+    assert_eq!(f.count(), 1);
+    f.hub
+        .call(f.secret.clone(), Operation::Start(pane))
+        .await
+        .unwrap();
+    let info = f
+        .hub
+        .call(f.secret.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    assert_eq!(info["status"], "running");
+    assert_eq!(f.count(), 1);
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ready_expiry_rejects_start_without_mutating_saved_domain() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let before = f.hub.current().unwrap();
+    f.clock.0.store(limits::RECORD_TTL_MS, Ordering::Release);
+    let rejected = f.start(ready.task_id()).is_err();
+    let unchanged = *f.hub.current().unwrap() == *before;
+    let empty = f.count() == 0;
+    f.close().await;
+    assert!(rejected && unchanged && empty);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_during_saved_pane_creation_preserves_unstarted_pane_and_no_agent() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    let no_early_agent = f.count() == 0;
+    let ack = f
+        .broker
+        .cancel(&f.context, ready.task_id().as_uuid())
+        .unwrap();
+    assert_eq!(ack.state(), TaskState::Creating);
+    release.send(()).unwrap();
+    let status = f.settled(ready.task_id()).await;
+    let pane = status.pane_id().unwrap().as_uuid();
+    let info = f
+        .hub
+        .call(f.secret.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    let no_agent = f.count() == 0;
+    f.close().await;
+    assert!(no_early_agent && no_agent);
+    assert_eq!(status.state(), TaskState::Cancelled);
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert_eq!(info["status"], "not_running");
+    assert!(status.run_id().is_none());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_deadline_during_save_prevents_activation_after_publication() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    f.clock.0.store(limits::START_TIMEOUT_MS, Ordering::Release);
+    release.send(()).unwrap();
+    let status = f.settled(ready.task_id()).await;
+    let no_agent = f.count() == 0;
+    f.close().await;
+    assert!(no_agent);
+    assert_eq!(status.state(), TaskState::Cancelled);
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert!(status.pane_id().is_some());
+    assert!(status.run_id().is_none());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_save_before_replacement_never_launches_or_publishes_pane() {
+    let f = Fixture::new().await;
+    let before = f.hub.current().unwrap();
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_save();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    fs::rename(
+        f.path.join("session.json"),
+        f.path.join("original-session.json"),
+    )
+    .unwrap();
+    fs::create_dir(f.path.join("session.json")).unwrap();
+    release.send(()).unwrap();
+    let status = f.audit_settled(ready.task_id()).await;
+    let unchanged = *f.hub.current().unwrap() == *before;
+    let no_agent = f.count() == 0;
+    f.close().await;
+    assert!(unchanged && no_agent);
+    assert_eq!(status.state(), TaskState::Failed);
+    assert_eq!(status.error(), Some(ErrorCode::TaskSaveFailed));
+    assert_eq!(status.save_effect(), SaveEffect::None);
+    assert!(status.run_id().is_none());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_atomic_replace_keeps_unknown_result_and_never_launches_agent() {
+    let f = Fixture::new().await;
+    let before = f.hub.current().unwrap();
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    fs::rename(
+        f.path.join("session.json"),
+        f.path.join("original-session.json"),
+    )
+    .unwrap();
+    fs::create_dir(f.path.join("session.json")).unwrap();
+    release.send(()).unwrap();
+    let status = f.audit_settled(ready.task_id()).await;
+    let unchanged = *f.hub.current().unwrap() == *before;
+    let no_agent = f.count() == 0;
+    f.close().await;
+    assert!(unchanged && no_agent);
+    assert_eq!(status.state(), TaskState::Unknown);
+    assert_eq!(status.error(), Some(ErrorCode::TaskResultUnknown));
+    assert_eq!(status.save_effect(), SaveEffect::Unknown);
+    assert!(status.run_id().is_none());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn replaced_save_with_cleanup_failure_keeps_published_unstarted_pane() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    let temporary = fs::read_dir(&f.path)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".soda-tmp-")
+                && fs::read(path.join("data"))
+                    .ok()
+                    .is_some_and(|bytes| SessionDocument::parse(&bytes).is_ok())
+        })
+        .unwrap();
+    fs::write(temporary.join("foreign"), "owned fixture only").unwrap();
+    release.send(()).unwrap();
+    let status = f.audit_settled(ready.task_id()).await;
+    let pane = status.pane_id().unwrap().as_uuid();
+    let published = f
+        .hub
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .any(|p| p.id == pane);
+    let saved = SessionDocument::parse(&fs::read(f.path.join("session.json")).unwrap()).unwrap();
+    let saved_pane = saved
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .any(|p| p.id == pane);
+    let no_agent = f.count() == 0;
+    f.close().await;
+    assert!(published && saved_pane && no_agent);
+    assert_eq!(status.state(), TaskState::Failed);
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert!(status.cleanup_incomplete());
+    assert!(status.run_id().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preparing_id_rejects_start_and_records_no_execution() {
+    let f = Fixture::new().await;
+    let gate = super::tests::Gate::new();
+    *f.broker.prepared_gate.lock().unwrap() = Some(gate.clone());
+    let broker = f.broker.clone();
+    let context = f.context.clone();
+    let input = f.input.clone();
+    let caller = tokio::spawn(async move { broker.prepare(&context, input).await });
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while gate.entered.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let id = Id::parse(
+        &f.broker
+            .records
+            .lock()
+            .unwrap()
+            .values
+            .keys()
+            .next()
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
+    let code = f.start(id).unwrap_err().code;
+    gate.release.send_replace(true);
+    caller.await.unwrap().unwrap();
+    let count = f.count();
+    f.close().await;
+    assert_eq!(code, "task_not_ready");
+    assert_eq!(count, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ignored_start_receipt_and_repeat_known_id_never_replays_creation() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    // A lost response after enqueue cannot cancel the already-owned Hub operation.
+    let broker = f.broker.clone();
+    let context = f.context.clone();
+    let id = ready.task_id();
+    let caller = tokio::spawn(async move { broker.start(&context, id.as_uuid()) });
+    let _ = caller.await.unwrap().unwrap();
+    entered.await.unwrap();
+    let repeated = f.start(id).unwrap();
+    assert_eq!(repeated.state(), TaskState::Creating);
+    release.send(()).unwrap();
+    let started = f.settled(id).await;
+    f.exited(started.pane_id().unwrap().as_uuid()).await;
+    let again = f.start(id).unwrap();
+    let count = f.count();
+    f.close().await;
+    assert_eq!(again.state(), TaskState::Started);
+    assert_eq!(count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_hub_queue_32_busy_keeps_prepared_task_ready_and_auth_path_intact() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let mut permits = Vec::new();
+    for _ in 0..32 {
+        permits.push(f.hub.task_handle().reserve().unwrap());
+    }
+    let busy = f.start(ready.task_id()).unwrap_err().code;
+    let authenticated_busy = matches!(
+        f.hub
+            .call(
+                f.secret.clone(),
+                Operation::Info(f.input.target().pane_id().as_uuid())
+            )
+            .await,
+        Err(Error::Busy)
+    );
+    let still_ready = f
+        .broker
+        .status(&f.context, ready.task_id().as_uuid())
+        .unwrap()
+        .state();
+    drop(permits);
+    f.start(ready.task_id()).unwrap();
+    let status = f.settled(ready.task_id()).await;
+    f.exited(status.pane_id().unwrap().as_uuid()).await;
+    let count = f.count();
+    f.close().await;
+    assert_eq!(busy, "task_busy");
+    assert!(authenticated_busy);
+    assert_eq!(still_ready, TaskState::Ready);
+    assert_eq!(count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_supported_kind_uses_its_interactive_argv_on_actual_pty() {
+    let f = Fixture::new().await;
+    for kind in Kind::ALL {
+        let input = Prepare::new(f.input.target(), kind, f.input.task_file().clone());
+        let ready = f.broker.prepare(&f.context, input).await.unwrap();
+        f.start(ready.task_id()).unwrap();
+        let started = f.settled(ready.task_id()).await;
+        assert_eq!(started.state(), TaskState::Started);
+        f.exited(started.pane_id().unwrap().as_uuid()).await;
+    }
+    let results = fs::read_to_string(f.path.join("runs.jsonl")).unwrap();
+    let valid = results.lines().all(|line| {
+        let value: Value = serde_json::from_str(line).unwrap();
+        ["flag", "snapshot", "cwd", "tty", "home", "no_soda_secret"]
+            .iter()
+            .all(|field| value[field] == true)
+    });
+    let count = f.count();
+    f.close().await;
+    assert!(valid);
+    assert_eq!(count, 5);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_exec_after_save_keeps_existing_pane_and_reports_spawn_failure() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    fs::write(f.path.join("bin/codex"), "#!/no-soda-fixture-interpreter\n").unwrap();
+    f.start(ready.task_id()).unwrap();
+    let status = f.settled(ready.task_id()).await;
+    let pane = status.pane_id().unwrap().as_uuid();
+    let info = f
+        .hub
+        .call(f.secret.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    let count = f.count();
+    f.close().await;
+    assert_eq!(status.state(), TaskState::Failed);
+    assert_eq!(status.error(), Some(ErrorCode::TaskSpawnFailed));
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert_eq!(info["status"], "not_running");
+    assert_eq!(count, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_directory_replacement_during_save_prevents_agent_activation() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    fs::rename(f.path.join("project"), f.path.join("retired-project")).unwrap();
+    fs::create_dir(f.path.join("project")).unwrap();
+    release.send(()).unwrap();
+    let status = f.settled(ready.task_id()).await;
+    let count = f.count();
+    f.close().await;
+    assert_eq!(status.state(), TaskState::Failed);
+    assert_eq!(status.error(), Some(ErrorCode::TaskChanged));
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert!(status.pane_id().is_some());
+    assert!(status.run_id().is_none());
+    assert_eq!(count, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_run_permission_revocation_during_save_blocks_old_activation() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    let path = f.path.join("extensions.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["extensions"][0]["allow"] = json!([]);
+    fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    f.reload().await;
+    release.send(()).unwrap();
+    let status = f.audit_settled(ready.task_id()).await;
+    let count = f.count();
+    f.close().await;
+    assert_ne!(status.state(), TaskState::Started);
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert!(status.run_id().is_none());
+    assert_eq!(count, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_waits_for_accepted_save_and_cancels_uncommitted_activation() {
+    let f = Fixture::new().await;
+    let ready = f.prepare().await;
+    let (entered, release) = f.files.pause_next_domain_prepared();
+    f.start(ready.task_id()).unwrap();
+    entered.await.unwrap();
+    f.clients.stop();
+    let waiting = tokio::time::timeout(Duration::from_millis(30), f.hub.wait_stopped())
+        .await
+        .is_err();
+    let owned = f.files.in_flight() > 0;
+    release.send(()).unwrap();
+    let status = f.audit_settled(ready.task_id()).await;
+    let count = f.count();
+    f.close().await;
+    assert!(waiting && owned);
+    assert_eq!(status.state(), TaskState::Cancelled);
+    assert_eq!(status.save_effect(), SaveEffect::Replaced);
+    assert!(status.run_id().is_none());
+    assert_eq!(count, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn committed_activation_survives_late_cancel_and_actual_permission_revocation() {
+    let f = Fixture::new().await;
+    let gate = super::tests::Gate::new();
+    *f.broker.commit_gate.lock().unwrap() = Some(gate.clone());
+    let ready = f.prepare().await;
+    f.start(ready.task_id()).unwrap();
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while gate.entered.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let pane = f
+        .broker
+        .status(&f.context, ready.task_id().as_uuid())
+        .unwrap()
+        .pane_id()
+        .unwrap()
+        .as_uuid();
+    let committed = f.broker.cancel(&f.context, ready.task_id().as_uuid());
+    let no_early_process = f.count() == 0;
+    let path = f.path.join("extensions.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["extensions"][0]["allow"] = json!([]);
+    fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    f.reload().await;
+    gate.release.send_replace(true);
+    f.exited(pane).await;
+    let started = f.audit_settled(ready.task_id()).await;
+    let count = f.count();
+    f.close().await;
+    let committed = committed.unwrap();
+    assert_eq!(committed.state(), TaskState::Committed);
+    assert!(!committed.cancel_allowed());
+    assert!(no_early_process);
+    assert_eq!(started.state(), TaskState::Started);
+    assert_eq!(count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn permission_revocation_after_resource_preparation_is_checked_at_final_commit() {
+    let f = Fixture::new().await;
+    let gate = super::tests::Gate::new();
+    *f.broker.before_commit_gate.lock().unwrap() = Some(gate.clone());
+    let ready = f.prepare().await;
+    f.start(ready.task_id()).unwrap();
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while gate.entered.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let phase = f
+        .broker
+        .status(&f.context, ready.task_id().as_uuid())
+        .unwrap()
+        .state();
+    let path = f.path.join("extensions.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["extensions"][0]["allow"] = json!([]);
+    fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    f.reload().await;
+    gate.release.send_replace(true);
+    let status = f.audit_settled(ready.task_id()).await;
+    let count = f.count();
+    f.close().await;
+    assert_eq!(phase, TaskState::Creating);
+    assert_eq!(status.state(), TaskState::Failed);
+    assert_eq!(status.error(), Some(ErrorCode::TaskStale));
+    assert!(status.run_id().is_none());
+    assert_eq!(count, 0);
+}

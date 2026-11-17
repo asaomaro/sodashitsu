@@ -26,3 +26,12 @@ pure値/IO/domain、actual runtime/Hub、SDK/browserの順とする。各層は�
 
 ## D8: 受理したpathを結果でも読めるようreply予算を分ける
 02-runtime producer/consumer境界のroot点検で、16KiB以内のprepareに収まるJSON-escaped relative pathでも、TaskStatusの追加fieldで16KiBを越えることを実roundtrip testで確認した。params16KiBは維持し、Status replyを32KiB（path4096Bの最悪escape24576B＋固定fieldを覆う）へ分離する。旧形式救済や無制限化ではない。失敗生ログを02/t1/status-budget-before.logへ保存し、Core DTOの変更も02/T1の独立点検に含める。既受入01の記録を後から改変せず、consumer接続時に発見した修正として履歴を残す。固定promptに相対名は不要なので、Core実装どおり相対名は結果/UIで表示する点もdesign本文へ明記した。
+
+## D9: queueにはmetadata tokenだけを渡し、FDをguard内で破棄しない
+Tokioの受け手が消える境界でmessageがdropされ得るため、TaskJobへPreparedを受付guard内でmoveする案を具体化し直した。directoryはrecordに保持し、実Hubがdequeue/current確認後に取り出す。token Dropはatomic loss flagだけを立て、status observerもunknownを読む。actual job/IO/activationは別途所有し、最後のFile dropはguard外。architectureの責務境界は変わらず、資源lifetimeを明記した。
+
+## D10: 保存・起動の未決着をnone/失敗と断定しない
+creatingのpane UUIDは予定値で、save effectは実reportまでunknown。report noneなら最終paneをnullにし、replaced/unknownなら既知UUIDを残す。保存report喪失・blocking spawn panicもunknownとし、child outcomeが無いpanicではStateFiles leaseをruntime終了まで保持する。Sourceの通常publicationに重なるstatus読出しはtask_busyに分け、not_foundによる偽のlookup消失を避ける。追加変更は未決着の表現と所有の具体化で、利用者判断を要する方針変更ではない。design doccheckは2巡実施済みの上限を増やさず、更新した表現はarchitecture再点検と各task/cross/finalで照合する。
+
+## D11: architecture所有記述の残った2箇所を統一
+ownership再点検R2でshould1件（コンポーネントとsequence図にstart時payload移動の古い記述が残存）を修正前にreportした。queuedもrecordがPreparedを保持し、dequeue/current確認後にguard外へ移す記述へ最小修正。doccheck上限2巡は増やさず、修正箇所は02/T3 taskcheckとcross/fresh finalでsourceとの対応を再点検する。大規模な設計改稿やscope変更は行わない。

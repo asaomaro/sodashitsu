@@ -48,6 +48,24 @@ impl Broker {
             cwd: workspace.cwd.clone(),
             project_dir: workspace.project_dir.clone(),
         };
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            let pause = {
+                let mut pause = self.guard_pause.lock().unwrap();
+                if pause
+                    .as_ref()
+                    .is_some_and(|pause| pause.thread == std::thread::current().id())
+                {
+                    pause.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(pause) = pause {
+                let _ = pause.entered.send(());
+                let _ = pause.release.recv();
+            }
+        }
         context
             .authority
             .with_pane_binding(
@@ -73,12 +91,10 @@ impl Broker {
                                 },
                             )
                         })
-                        .map_err(|error| {
-                            if error == Error::Internal {
-                                error
-                            } else {
-                                Error::NotFound
-                            }
+                        .map_err(|error| match error {
+                            Error::Conflict => Error::Busy,
+                            Error::Internal => Error::Internal,
+                            _ => Error::NotFound,
                         })?
                 },
             )
@@ -107,7 +123,7 @@ impl Broker {
     ) -> Result<Target> {
         self.with_binding(Arc::new(context.clone()), input, |_, target| Ok(target))
     }
-    fn record_target(&self, context: &RunContext, id: Uuid) -> Result<Target> {
+    pub(super) fn record_target(&self, context: &RunContext, id: Uuid) -> Result<Target> {
         let records = self.records.lock().map_err(|_| Error::Internal)?;
         let record = records.values.get(&id).ok_or(Error::NotFound)?;
         if record.target.run() != context.authority.run_id().as_str()

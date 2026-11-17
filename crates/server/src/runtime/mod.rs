@@ -179,6 +179,7 @@ impl Server {
             panes.source(),
             &access.origin,
             preferences,
+            panes.task_handle(),
         )?;
         let displays = extensions.displays();
         let apps = extensions.apps();

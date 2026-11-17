@@ -467,6 +467,12 @@ impl State {
         }
     }
     async fn job(&mut self, job: Job) {
+        match job {
+            Job::Authenticated(job) => self.authenticated_job(job).await,
+            Job::ExtensionTask(job) => self.extension_task(job).await,
+        }
+    }
+    async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
         if let Operation::App(app) = &job.operation
             && (self.clients.status() != Status::Running
                 || !self.auth.verify_session(Some(&job.secret)))
@@ -532,3 +538,6 @@ pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> R
 #[cfg(all(test, target_os = "linux"))]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[path = "task_jobs.rs"]
+mod task_jobs;

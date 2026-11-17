@@ -186,7 +186,7 @@ impl PreparedStart {
             spawn_owned(spec, files, permit, initial)
         })
         .await
-        .map_err(|_| Error::SpawnFailed)??;
+        .map_err(|_| Error::OutcomeUnknown)??;
         let pid = started.pty.pid();
         let (send, receive) = mpsc::channel(32);
         let (stop, stopping) = watch::channel(false);
@@ -211,6 +211,30 @@ impl PreparedStart {
     }
 }
 fn spawn_owned(
+    spec: SpawnSpec,
+    files: Arc<StateFiles>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    initial: Option<sodashitsu_tasks::InitialLaunch>,
+) -> Result<Started> {
+    guard_spawn(files, move |files| {
+        spawn_inner(spec, files, permit, initial)
+    })
+}
+fn guard_spawn(
+    files: Arc<StateFiles>,
+    spawn: impl FnOnce(Arc<StateFiles>) -> Result<Started>,
+) -> Result<Started> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| spawn(files.clone()))) {
+        Ok(result) => result,
+        Err(_) => {
+            // There is no trustworthy child outcome. Keep this namespace closed
+            // until runtime teardown, including if a child was forked before panic.
+            tokio::spawn(retain_until_reaped(files, None));
+            Err(Error::OutcomeUnknown)
+        }
+    }
+}
+fn spawn_inner(
     mut spec: SpawnSpec,
     files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,

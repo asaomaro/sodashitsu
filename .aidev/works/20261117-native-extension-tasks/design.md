@@ -22,7 +22,7 @@ paramsは16KiB、TaskStatus replyはJSON escapingと追加fieldを含め32KiB、
 - `task.status({task_id})` → TaskStatus。現在実runと同じinstance世代／projectのreadのみ。新paneやprocessを作らない。unknown/別owner/current失効は同じtask_not_found。許可を持つ元ownerでも他runへ引継ぎ無し。
 - `task.cancel({task_id})` → TaskStatus。preparing/ready/queued/creatingは取消intentを設定し、未commitの開始を止める。IO/保存が開始済みならsettleを所有する。committed以後はstateを変えずcancel_allowed=false。process停止は通常pane操作を使い、task cancelから既存paneへ入力/killしない。
 - TaskStatus exact fields = `{task_id,kind,task_file,state,pane_id,run_id,error,save_effect,cleanup_incomplete,cancel_allowed}`。pane_id/run_id/errorは必須nullable。save_effect = none/replaced/unknown（実persistのTargetEffectへ対応、実enum名を実装前照合）。state = preparing/ready/queued/creating/committed/started/failed/cancelled/unknown。startedはPTY作成指示が成功した事実で、CLI認証・モデル処理開始/完了の保証ではない。errorは固定enumのみ（task_file_invalid/task_changed/task_unavailable/task_stale/task_cancelled/task_busy/task_save_failed/task_spawn_failed/task_internal/task_result_unknown）。戻り値に内部project path、body、executable path、PID、env、command全文は含めない。
-- Statusは発行したtaskの生成pane/runだけを示す。元app pane IDとは別。日時やLLM完了推定を追加しない。TTYの最終exit等は通常pane表示へ委ね、task状態をLLM完了に変換しない。
+- Statusのcreatingではpane_idが保存予定UUIDを示し、未決着のsave_effectはunknown。最終reportがnoneならpane_idはnull、replaced/unknownなら既知UUIDを保持する。committedのrun_idも起動intentの識別子であり、startedに至るまではprocess存在を断定しない。元app pane IDとは別。日時やLLM完了推定を追加しない。TTYの最終exit等は通常pane表示へ委ね、task状態をLLM完了に変換しない。
 
 ## 指示file / CLI / cwd
 prepare予約後、bounded workerでproject rootをO_DIRECTORY/NOFOLLOW/CLOEXECでpinし、SelectedFileのproject identityを照合する。expected Stampの採取はmetadataのみで、dataはSelectedFileの全要素NOFOLLOW/read前後検査経由だけ。root選択時の明示symlink解決は既存Core同様canonical identityで固定する。64KiB超過/空file/invalid UTF8/NULを拒否し、snapshotとSHA256、root leaseをrecordへ保持する。Coreの1GiB上限をtask上限の代わりにしない。read後に変更されたpathをagentへ再読させず、snapshotを正とする。
@@ -35,9 +35,9 @@ directory FDは3以上/CLOEXECとし、initial SpawnSpec.cwdは `/proc/self/fd/N
 
 ## 保存 / 認可 / 所有
 1. prepare時、実Authority AgentStart→Source同readのinstance世代→current app/view/key/明示projectを確認し、その世代をrecordへ記録する。kind/path duplicate reservationとbudget計上を同guard内で行う。IO/notify/lastFDdropはguard外。
-2. startは同current guardでready→queuedを一度だけ確定し、容量予約済みtyped TaskJobをHubへ同期enqueueする。Secret/GUI grantは捏造せず、通常認証Jobとは型で分ける。
+2. startは同current guardでready→queuedを一度だけ確定し、容量予約済みtyped TaskJobをHubへ同期enqueueする。このtokenはmetadata/leaseだけを持ち、directory FDはdequeue後にrecordから外して実Hubの所有へ渡す。Secret/GUI grantは捏造せず、通常認証Jobとは型で分ける。
 3. Hubが実行時に再認可し、pure planで元targetに隣接する同tabの背景paneをUUID生成する。focus/active workspace/tabを変更せず、表示領域不足やpane64件なら非破壊拒否。public Editに内部spawn knobsを追加しない。
-4. 作成intentをrecordへ記録し、未起動のpaneだけを通常StateFilesへ保存/publicationする。通常apply_changeの先行launchは使わない。保存のactual effectをrecordへ記録し、保存不明やcleanup失敗ではspawnしない。公開された新paneはSlot::newを登録し、以後失敗/取消でも削除しない。保存されたが公開に失敗した場合も既知の生成pane IDとsave_effectを保持し、通常fault処理へ接続する。
+4. 作成intentをrecordへ記録し、未起動のpaneだけを通常StateFilesへ保存/publicationする。通常apply_changeの先行launchは使わない。保存のactual effectをrecordへ記録し、保存不明やcleanup失敗ではspawnしない。creating中は未決着としてunknown effectを保持し、公開された新paneはSlot::newを登録し、以後失敗/取消でも削除しない。保存されたが公開に失敗した場合も既知の生成pane IDとsave_effectを保持し、通常fault処理へ接続する。
 5. 保存完了後、Hubが最新documentから自分の追加後の対象を再解決し、元instance ownership世代不変、run/allow/target現在性、cancel intent、Clientsが稼働中であることを同guardで確認する。通常document revision変化（自分のpane追加）を失効の代用にしない。
 6. 起動枠とLiveSessionなどの準備をguard外で終えた上で、guard内でcommittedへ一度だけtransitionし、所有するactivationへ渡す。実process IOはguard外。commit後の失効/呼出取消で受理済みjobを捨てたり自動retryしない。worker/Hubはactual spawn結果まで所有し、Handleと独立StateFiles leaseを通常slotへ接続する。spawn失敗は生成済みpane+failed、結果不明はunknown。committedを既にプロセスが実行された証拠として表示しない。
 7. shutdownは新規受付を閉じ、未commitを取消し、queued/active IOと保存をsettleし、accepted activationとPTYを通常停止/reapへ接続してからStateFiles leaseを解放する。guard順Registry→Source→task state。外部IO/await/Source再publishはguard内禁止。最後のFD/buffer dropとnotifyはlock外。caller Dropは所有jobをabortしない。
@@ -45,7 +45,7 @@ directory FDは3以上/CLOEXECとし、initial SpawnSpec.cwdは `/proc/self/fd/N
 ## 上限 / 期限 / 異常系
 - task records global64/run8（preparing/ready/active/terminalの合計）。予約失敗はtask_busy、既存recordを追い出して新規startを通さない。非terminal duplicateは同じslotを再利用。
 - 準備IO active2/queue8、1file64KiB、snapshot合計最大64×64KiB（4MiB、prompt導入文別途最大2KiB/record）。readyのdirectory FDは最大64、実IO中のCore FDはactive分。task leaseの期限15分。各recordの有限expiresを作成時に固定し、statusで延長しない。未commit期限はcancel、terminalは期限で削除、committed jobは完了するまで所有しexpiryを理由にdetachしない。
-- start Hub queueは既存32枠と共有、process spawn並行は既存2枠。enqueue失敗時はreadyを維持し、確定前にtask_busy。startの受付→実起動準備の上限15秒（長いsyscallはowned settleを継続し、期限後は未commitを起動しない）。OS spawnにdeadlineで成功/失敗を捏造しない。
+- start Hub queueは既存32枠と共有、process spawn並行は既存2枠。enqueue失敗時はreadyを維持し、確定前にtask_busy。startの受付→実起動準備の上限15秒（長いsyscallはowned settleを継続し、期限後は未commitを起動しない）。OS spawnにdeadlineで成功/失敗を捏造しない。spawn worker panicの未知結果はruntime終了までnamespace leaseを保持して再利用を防ぐ。
 - fileIO caller deadline5秒、actual syscall中もactive枠とleaseを保持しshutdownはjoinする。無限thread増加を避ける。CLI PATH上限64要素、path総長64KiB、1候補4096B、5種類。探索をGUI/request threadの同期IOで行わない。kindsは同じIO枠を使い、上限超過はtask_unavailable。
 - エラー診断は固定code/message、prompt/spec/env/資格情報/実file内容をDebug/traceに出さない。argvは同一OS利用者に見え得る。状態lost/期限切れは再start/newprepareを自動実行せず不明として表示する。
 

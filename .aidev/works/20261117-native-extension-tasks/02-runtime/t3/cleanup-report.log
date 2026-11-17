@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.81s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'runtime::tasks::hub_tests::replaced_save_with_cleanup_failure_keeps_published_unstarted_pane' (1809881) panicked at crates/server/src/runtime/tasks/hub_tests.rs:577:5:
+assertion failed: status.cleanup_incomplete()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::tasks::hub_tests::replaced_save_with_cleanup_failure_keeps_published_unstarted_pane ... FAILED
+
+failures:
+
+failures:
+    runtime::tasks::hub_tests::replaced_save_with_cleanup_failure_keeps_published_unstarted_pane
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

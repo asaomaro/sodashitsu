@@ -169,6 +169,7 @@ impl Host {
         source: Source,
         url: &str,
         preferences: super::displays::settings::Loaded,
+        task_hub: super::panes::TaskHandle,
     ) -> Result<Self> {
         let directory = files.directory().to_owned();
         let mut options = Options::new(directory.clone(), directory.clone(), directory.clone());
@@ -200,6 +201,7 @@ impl Host {
             files.clone(),
             std::env::var_os("PATH").unwrap_or_default(),
         )?;
+        tasks.bind(task_hub)?;
         let ports = Arc::new(
             control::ScreenPorts::new(clients.clone(), displays.clone(), Some(apps.clone()))?
                 .with_artifacts(artifacts.clone())
