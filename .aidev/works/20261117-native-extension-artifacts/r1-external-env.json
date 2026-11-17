@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "d309234c541ba9efceedb78ec8af75ee1ba1bf77",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5",
+  "scope": "parent integration after all three child reviews: actual Rust/Node SDK -> current grant/Source/CoreIO -> native HTTP -> served Vue; prior child unit/regression acceptance retained",
+  "node_extension_version": "26.13.1",
+  "status": "fail",
+  "exit": 4,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5",
+  "external_clean_after": true
+}

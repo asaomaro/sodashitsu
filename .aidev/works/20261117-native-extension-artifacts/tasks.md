@@ -23,12 +23,12 @@ strict current値／OS FS race／FIFO／FD／read offset／metadata、owned IO c
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I2
   検証: actual current grant／binding／project／script gate、予約とreply取消、stream generation／current HEADとGET／expiry／queued-active shutdown／有限枠、strict bearer routeと限定header。実SDK／全画面は親へ残す。
-- [ ] T3: current SDK／browser consumerと親結合入口を子reviewまで受け入れる
+- [x] T3: current SDK／browser consumerと親結合入口を子reviewまで受け入れる
   対象: research A6,A7、両SDK現在型／新作者例、served browser試験／docs／scripts/smoke、03-sdk-browser
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 両SDK strict入力と正確stamp、named開閉と不明no replay、opaque nestedDOM／fetch-frame拒否／known bearer限界／keyboard／late focus／PTY入力、実結合入口と外部smoke準備。
-- [ ] T4: 親の全結合／独立review／local deliverと次機能継続
+- [x] T4: 親の全結合／独立review／local deliverと次機能継続
   対象: 親12AC、全子test-result未結合、実Rust／Node／Authority／nativeHTTP／servedVue、外部committed smoke／進捗
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

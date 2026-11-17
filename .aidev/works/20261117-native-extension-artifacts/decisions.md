@@ -36,4 +36,14 @@
 理由・代替案: 利用者が選んだ拡張のスクリプト実行を無断で静的HTMLへ変えず、既存の信頼境界を保つ。OS sandboxや通常CSP以上の隔離を承認済みと誤主張しない。
 影響: 現在の実測rawを保持し、docs／設定説明／親testの未遮断限界へ引き継ぐ。利用者の新しい製品方針を必要とする変更は無い。
 
-D6補足: requirements内部点検R2のshould1（機能要件だけ無限定の通信禁止が残存）はreport後、通常HTTP／WebSocketのCSP制限とWebRTC等の非保証へ統一。既存AC12のID／利用価値／承認済み信頼境界は変えない。最終親reviewで補足差分を照合する。
+D6補足: requirements内部点検R2のshould1（機能要件だけ無限定の通信禁止が残存）はreport後、通常HTTP／WebSocketのCSP制限とWebRTC等の非保証へ統一。既存12個のAC ID／利用価値／承認済み信頼境界は変えない。最終親reviewで補足差分を照合する。
+
+## D7: 親統合で三つのproducer/consumerと残穴を閉じる
+全子review完了（01 3a7b532／02 3676a02／03 d309234）。子のCore36／server201／SDK-browser215は別scopeの証拠として保持し、単純加算やfiltered/再実行の水増しをしない。親は全子完了後のcommitted独立targetで恒久--artifactsを実施し、actual SDK/Authority/Source/CoreIO/HTTP/servedVueを再結合して12ACを受入する。CSPと秘密URL、通常通信/WebRTC/known bearerの境界、所有失効とshutdownを子の検証とrootのsource照合で一件ずつ閉じる。
+設計冒頭にarchitecture確定前の「shared crateを増やさない」が残ったため、既承認のCore分離へ文言だけ同期。current API／limits／保存schemaは変更しない。上流doccheckの追加ラウンドは作らず親最終reviewで整合を確認する。
+
+## D8: 親結合R1の失効待ちGETをHEADへ修正する
+committed親smokeでclose直後にGETが200本文配信を開始し、その正常失効中断をPlaywrightがabortedとして返した。03のintegration fixtureの読出し待ちをHEADへ変え、返るstatusだけを明示的に確認する。私的fixtureのURL/sessionがPlaywright失敗詳細へ出たため原本はprivate600で保持し、repo rawは秘密のみ伏字にする。製品のclose/stream cancel/認可は変更しない。
+
+## D9: local deliver後も上位残機能へ継続する
+remote無し／tracker none、製品実装はmainへ未着地でfeature/rust-migration-implementationのtask commitへある。利用者指示に従いこのfamilyもlocal履歴で着地し、途中push/PR/人間reviewを実施済みとは扱わない。最終pushは全task完了後、履歴を維持する。上位T7は未完了のままtask/desktop routingを続け、他OS/正式性能も未受入として進捗へ同期する。

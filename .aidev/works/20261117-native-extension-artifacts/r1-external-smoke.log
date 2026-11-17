@@ -1,0 +1,59 @@
+smoke: 20261117-native-extension-artifacts
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --artifacts
+Rust artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+Node artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+
+Running 2 tests using 1 worker
+
+(node:1241662) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1) tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+
+    Error: apiRequestContext.get: aborted
+    Call log:
+      - → GET http://127.0.0.1:33597/display-artifacts/[fixture-bearer-redacted]
+        - user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36
+        - accept: */*
+        - accept-encoding: gzip,deflate,br
+        - cookie: soda_rust_session=[fixture-session-redacted]
+      - ← 200 OK
+        - content-length: 5243989
+        - content-type: text/html; charset=utf-8
+        - cache-control: no-store
+        - connection: close
+        - content-security-policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; worker-src 'none'; webrtc 'block'
+        - referrer-policy: no-referrer
+        - x-content-type-options: nosniff
+        - permissions-policy: camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()
+        - date: Tue, 17 Nov 2026 05:34:14 GMT
+
+
+      70 |  // Opaque nested Escape cannot bubble. Move out with real keyboard traversal.
+      71 |  await page.keyboard.press('Shift+Tab');await expect(close).toBeFocused();await page.keyboard.press('Space');await expect(outer.locator('iframe[title="成果物"]')).toHaveCount(0);await expect(outer.getByRole('status')).toHaveText('閉じています');
+    > 72 |  await expect.poll(async()=> (await page.request.get(soda.url+path)).status()).toBe(404);
+         |                                                  ^
+      73 |  await page.keyboard.press('Escape');await expect(region.getByRole('button',{name:'操作を始める',exact:true})).toBeVisible();expect(wire.bytes().length).toBe(before);
+      74 |  await input(page).click();await command(page,'printf "ARTIFACT_AFTER\\n"','ARTIFACT_AFTER');
+      75 |  // A current main app uses the same real producer on a different instance.
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/artifacts-integration.spec.ts:72:50
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/artifacts-integration.spec.ts:72:2
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/artifacts-integration-actu-ff1af-tworking-closes-and-revokes/error-context.md
+
+
+(node:1242210) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/artifacts-integration.spec.ts:25:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  1 failed
+    tests/artifacts-integration.spec.ts:25:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes 
+  1 passed (34.7s)
+smoke: fail (exit 1)

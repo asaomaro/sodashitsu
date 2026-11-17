@@ -1,10 +1,10 @@
 # 仕様: native拡張の成果物HTTP配信
 
 ## 概要 / 設計方針
-新規runtime::artifactsにstrict現在契約、実run／UUID bindingの現在認可、有界参照台帳、FD open/readのowned IO managerとHTTP streamを置く。既存app／displayの権限とSourceを参照し、成果物だけの永続設定や別domain台帳は作らない。Nodeの通常拡張とRust拡張は同じNDJSON methodを使う。巨大HTMLをJSON化／全量copyせず、Linuxのpinned directoryとpreadで配信する。
+architectureで確定したcrates/artifactsにstrict現在契約とLinux FD／owned IOを置き、runtime::artifactsに実run／UUID bindingの現在認可、有界参照台帳とHTTP streamを置く。既存app／displayの権限とSourceを参照し、成果物だけの永続設定や別domain台帳は作らない。Nodeの通常拡張とRust拡張は同じNDJSON methodを使う。巨大HTMLをJSON化／全量copyせず、Linuxのpinned directoryとpreadで配信する。
 
 ## 対象範囲
-server runtime/artifacts（DTO、file、owner、broker、HTTPと試験）、appsのread-only認可snapshot helper、displayのcurrent script gate、ScreenPorts／server起動停止、http routing／assets CSP、Rust／Node SDKの現在artifact例／契約型、served browser結合、docsと恒久smoke。shared crate／保存schema／旧readerは増やさない。
+crates/artifacts（DTO、file、有界IO）とserver runtime/artifacts（owner、broker、HTTPと試験）、appsのread-only認可snapshot helper、displayのcurrent script gate、ScreenPorts／server起動停止、http routing／assets CSP、Rust／Node SDKの現在artifact例／契約型、served browser結合、docsと恒久smoke。成果物用の保存schemaや旧readerは増やさない。
 
 ## 依拠する既存の事実
 research F3〜F8／A1〜A7の一次sourceをrootが直読した。ScreenPortsのasync HandlerFuture、Authority→Source→Model guard順、現在bindingとproject、scriptEnabled、fixed assetとHost／Origin検査、Tokio開始済みblocking仕事がabort不能である点を前提とする。`apps/targets.rs:206` face_bindingは権限ではなく、artifact専用の現在instance照合helperを必要とする。`persist/file.rs:358`のprivate mode policyは一般成果物に使わない。Chromium spikeのGOはCSP実現性だけであり、native認可／IOの受入には数えない。
