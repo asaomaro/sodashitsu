@@ -204,3 +204,53 @@ Running 2 tests using 1 worker
   2 passed (13.7s)
 smoke: pass (exit 0)
 ```
+
+## 親AC-I4から: 遅い実state通知と現在focus
+実Node SDK/native/grant/API/配信Vueの既存caseへstate_changed遅延の入力を追加。app閉鎖の受付後に利用者が旧tab controlへfocusを移し、元の実frameを配信してterminal描画完了後もfocusを保つことを確認する。修正前実出力：
+
+```
+
+Running 1 test using 1 worker
+
+(node:609859) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+  1) tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('tab').first()
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('tab').first() with timeout 8000ms
+      - waiting for getByRole('tab').first()
+        20 × locator resolved to <button role="tab" tabindex="0" type="button" aria-selected="true" id="tab-34d39687-4c35-4cdb-96e8-c873dc2ae5ff" aria-controls="panel-34d39687-4c35-4cdb-96e8-c873dc2ae5ff">…</button>
+           - unexpected value "inactive"
+
+
+      89 |  await app.frameLocator('iframe').getByRole('button',{name:'増やす',exact:true}).click();await expect(app.frameLocator('iframe').getByText('SDK app count 1',{exact:true})).toBeVisible();expect(wire.bytes().length).toBe(before);
+      90 |  holdCloseState=true;await app.getByRole('button',{name:'アプリを閉じる',exact:true}).click();await expect(page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true}).getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect.poll(()=>heldState.length).toBeGreaterThan(0);await expect(page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true})).not.toBeVisible();await page.getByRole('tab').first().focus();
+    > 91 |  holdCloseState=false;for(const release of heldState.splice(0))release();await expect(page.getByRole('tab')).toHaveCount(1);await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','false');await expect(page.getByRole('tab').first()).toBeFocused();expect(requests.filter(p=>p==='/api/v1/apps/change')).toHaveLength(4);
+         |                                                                                                                                                                                                                                                           ^
+      92 | });
+      93 |
+      94 | test('composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:91:251
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-served-App-opens-a-f9296-gh-the-guarded-config-owner/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-served-App-opens-a-f9296-gh-the-guarded-config-owner/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner 
+```
+
+旧app/view tabの選択補修が新focusを奪わない条件を追加。保護1個だけ除去したVue/native実buildでも同expect失敗、source/全dist/native binary exact復元（parent-focus-negative-*.log/JSON）。actual対象caseは修正後pass（parent-focus-positive.log）。元の427uniqueの入力拡張として再加算せず、negative35へ更新。Rootの通常terminal初期focus/購読は変更せず、関連実DOMと外部恒久web/apps入口を再検証する。

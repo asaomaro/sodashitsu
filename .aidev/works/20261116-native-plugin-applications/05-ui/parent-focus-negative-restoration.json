@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "case": "late-close-focus",
+      "exit": 1,
+      "actual_build": "native embedded Vue",
+      "source_sha256": {
+        "web/src/App.vue": "7d452e86f643cea2a9afd30c0b532db049ff45a692c5dedc997f2d9763b0b5b2",
+        "web/src/components/PaneView.vue": "06440a13c87b3501d7daf3579d7802d292d00783d1ce522d5d51ffa584349f0f"
+      },
+      "exact_restored": true
+    }
+  ],
+  "source_exact_restored": true,
+  "binary_exact_sha256": "74683735e2f88fafbf1d2e5407ab580df8de711f8190295e5378a644392ebde1",
+  "assets_exact_sha256": {
+    "index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "assets/app.css": "0951da03d741d1fa4418eab38ba8053ec0928e0d6597001a12c7447d4c8e2e16",
+    "assets/app.js": "393b0ed341d371d5220cd01c935c6680410c58a4110e9e0e9f5c264461593015",
+    "assets/display-static.js": "2d444505dc7508ba833d6803dfc7f164d83ca5b3da70cefb1177de5aba2f3020",
+    "display/static.html": "03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9",
+    "display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c"
+  }
+}

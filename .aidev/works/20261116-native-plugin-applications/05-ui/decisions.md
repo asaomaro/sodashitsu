@@ -71,3 +71,9 @@
 - 決定: review理由を先に記録しsent_back→test/coding承認取消→coding start。AppOperationStatusは現在serverの固定codeを利用者向け理由へ対応付け、未知codeは固定一般文へ落とす。actual effect/status/IDとauthor_errorは別に保ち、理由を未実行の保証へ変換しない。
 - 理由 / 代替案: authorやHTTP本文を診断へ反映せず、固定コードだけを使う。Object.hasOwnでprototype名を理由として表示しない。actual非同期rejected config recordを渡すDOM回帰で修正前expect失敗を保存し、理由表示1保護の除去でも実SFC再build/指定expect失敗/exact SHA復元を確認した。
 - 影響: 回帰1で子browser119/unit308=427unique、negative34へ更新。T5のtaskcheck上限2はリセットせず、正式review修正差分のR2へ渡す。primary consumer code/error名はruntime apps/control/worker/journalからrootが照合（追加探索1、累計5）。修正後browser15/build/typecheckとcommitted外部の変更面だけ再smokeし、変更のない全unit/SDK/CLIを理由なく再実行しない。
+
+## D13: 遅いguarded閉鎖のSource更新で新しいfocusを奪わない
+- 背景: 親の追加AC-I4検証で、実Node SDK/native APIによるapp閉鎖のstate_changedだけを保留し、利用者が元タブへfocusを移してから実frameを配信すると、items補修のchoose(next,true,false)が端末へfocusを奪う実DOM失敗を再現した。親にraw→test sent_back→05承認取消→coding start。原因が特定・再現済みなので親debug skipへ明示理由を記録した。
+- 決定: app/viewを持つ旧tabの選択が消失した場合、現在の生存focusが旧paneの外へ既に移っていれば、論理選択/terminal購読を補修しても自動focusを要求しない。最後のworkspaceでのfocusUIも同じ保護を使う。旧pane内やbodyでの通常fallback、初回選択、通常terminalだけの従来flowは維持する。
+- 理由 / 代替案: 実mutation/実state通知を偽成功や別WebSocket受信で置換せず、ブラウザの遅い通知と現在focusの所有を確かめる。現在caller/表示参照とaccepted operationは変更しない。PJのroot実装規約に従いrootが修正し、独立修正reviewへ渡す。
+- 影響: 既存actual caseの入力を拡張したため固有427件のまま。修正前指定expect失敗、focus保護1つの除去によるVue/native実build・同expect失敗・source/全dist/native binary exact復元→actual case pass。negative35。重要T6/crossの上限はresetせず正式review修正R3へ。関連browser15/typecheckと、committed修正の恒久web/apps入口を再検証し、変更のない他21入口のGOは再利用する。追加探索0、累計5。

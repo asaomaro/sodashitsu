@@ -132,10 +132,13 @@ watch(()=>visibleKey.value+';'+terminalVisibleKey.value,()=>{
  const key=terminalVisibleKey.value+'/'+(selected.value??'');if(key===requestedView)return;requestedView=key;
  void client.view(terminalVisible.value,selected.value&&terminalVisible.value.includes(selected.value)?selected.value:null).catch(error=>client.report(error));
 });
-watch(items,values=>{
+watch(items,(values,before)=>{
  if(selected.value&&values.some(i=>i.pane.id===selected.value))return;
+ const removed=before?.find(item=>item.pane.id===selected.value),active=document.activeElement;
+ const guardedRemoval=!!removed&&(removed.tab.views.length>0||removed.tab.panes.some(pane=>pane.content.kind==='app'));
+ const preserveFocus=guardedRemoval&&active instanceof HTMLElement&&active!==document.body&&!active.closest(`[data-pane-id="${removed!.pane.id}"]`);
  const focus=state.value?.snapshot.focus?.pane_id;const next=values.find(i=>i.pane.id===focus)?.pane.id??values[0]?.pane.id??null;
- void choose(next,true,false).then(()=>{if(!next)focusUI();});
+ void choose(next,!preserveFocus,false).then(()=>{if(!next&&!preserveFocus)focusUI();});
 });
 watch(phase,value=>{
  if(value==='auth_required'){appOpen.value=false;extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}

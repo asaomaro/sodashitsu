@@ -37,3 +37,7 @@ events:
   - { ts: 2026-11-17T01:41:49Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
   - { ts: 2026-11-17T01:45:27Z, phase: test, event: sent_back }
   - { ts: 2026-11-17T01:50:51Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
+  - { ts: 2026-11-17T01:53:36Z, phase: test, event: start, metrics: { marks: 4 } }
+  - { ts: 2026-11-17T02:07:47Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 8 } }
+  - { ts: 2026-11-17T02:12:05Z, phase: test, event: sent_back }
+  - { ts: 2026-11-17T02:12:05Z, phase: test, event: debug, metrics: { stage: skip, sent_backs: 3 } }

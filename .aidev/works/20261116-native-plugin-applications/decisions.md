@@ -33,3 +33,8 @@
 - 決定: 親失敗raw→test sent_back→04review/test/coding取消→codingstartで修正し、明示bundle一覧へapp.mjsだけを追加した。本体SDK/hostにfallbackや互換readerを足さない。
 - 理由 / 代替案: 旧fixtureのSDKファイル列挙が新しいindex import依存へ追従していなかった。rootが同梱リスト全検索とactual source importを照合した。
 - 影響: 実packaged2/外部committed同2GO、fresh修正R4=0、strict後親へ復帰。製品不変更なので既にGOの恒久1〜15は再利用し、失敗した16から残23までを確認する。全23一括成功と偽らずraw/実行headと範囲を分けて最終記録する。
+
+## デバッグ D1: test の原因究明を省いた（2026-11-17T02:12:05Z）
+- 背景: test の差し戻しが 3 回（上限 3）。
+- 決定: 原因究明（aidev debug start）の委譲を省いた。
+- 理由: 実state_changedを遅延させた実SDK/native/served VueのDOM試験で再現済み。App.vue watch(items)がguarded app/view選択の消失時もchoose(next,true,false)で自動focusを要求し、既に移った外部controlのfocusを区別しないことを特定。直前2件はHTTP分類と同梱fixtureで独立した原因であり、未知原因の修正反復ではない。
