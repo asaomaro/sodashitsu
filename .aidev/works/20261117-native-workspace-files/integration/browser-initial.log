@@ -1,0 +1,41 @@
+
+Running 2 tests using 1 worker
+
+(node:3138942) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/files-family.spec.ts:8:1 › family unrelated workspace publication keeps the current PJ ticket focus terminal and real clipboard editing
+[2/2] tests/files-family.spec.ts:14:1 › family normal native restart retains PJ and file UUID owners while volatile scope and receipts cannot restart a save
+  1) tests/files-family.spec.ts:14:1 › family normal native restart retains PJ and file UUID owners while volatile scope and receipts cannot restart a save 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+      Object {
+    -   "error": "file_not_found",
+    +   "error": Object {
+    +     "code": "file_not_found",
+    +   },
+      }
+
+      14 | test('family normal native restart retains PJ and file UUID owners while volatile scope and receipts cannot restart a save',async({page,soda})=>{
+      15 |  const requests:{path:string;body:Record<string,string>}[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/v1/files/'))requests.push({path:new URL(r.url()).pathname,body:JSON.parse(r.postData()!)});});await configuredFiles(page,soda);await readNotes(page);const before=await state(page,soda),workspace=before.snapshot.workspaces[0]!,pane=workspace.tabs[0]!.panes[0]!.id,d=fileDialog(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('survived normal restart');await d.getByRole('button',{name:'保存',exact:true}).click();const result=await settleSave(page,'保存済み'),oldDocument=await result.locator('code').innerText(),oldScope=requests.find(r=>r.path.endsWith('/read'))!.body.scope_id!;await d.getByRole('button',{name:'閉じる',exact:true}).click();await expect(d).not.toBeVisible();await soda.stop();await soda.start({HOME:join(soda.directory,'home'),PATH:'/usr/bin:/bin',LANG:'C.UTF-8',TMPDIR:soda.directory},soda.directory);await page.goto(soda.url);await expect(page.locator('.connection')).toHaveText('接続済み');const restored=await state(page,soda);expect(restored.snapshot.workspaces[0]!.id).toBe(workspace.id);expect(restored.snapshot.workspaces[0]!.project_dir).toBe(soda.project);expect(restored.snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id).toBe(pane);expect((await status(page,soda,pane)).status).toBe('not_running');
+    > 16 |  const oldStatus=await page.request.post(soda.url+'/api/v1/files/status',{data:{document_id:oldDocument}});expect(oldStatus.status()).toBe(404);expect(await oldStatus.json()).toEqual({error:'file_not_found'});const staleRead=await page.request.post(soda.url+'/api/v1/files/read',{data:{scope_id:oldScope,path:'notes.txt'}});expect(staleRead.status()).toBe(404);expect(await staleRead.json()).toEqual({error:'file_not_found'});await openFiles(page);await readNotes(page);await expect(text).toHaveValue('survived normal restart');await text.fill('fresh native ticket');await d.getByRole('button',{name:'保存',exact:true}).click();await settleSave(page,'保存済み');const saves=requests.filter(r=>r.path.endsWith('/save'));expect(saves).toHaveLength(2);expect(saves[0]!.body.document_id).not.toBe(saves[1]!.body.document_id);expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('fresh native ticket');
+         |                                                                                                                                                                                ^
+      17 | });
+      18 |
+        at /workspaces/sodashiitsu-rust/web/tests/files-family.spec.ts:16:176
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-family-family-normal-d12d9-eipts-cannot-restart-a-save/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-family-family-normal-d12d9-eipts-cannot-restart-a-save/error-context.md
+
+
+  1 failed
+    tests/files-family.spec.ts:14:1 › family normal native restart retains PJ and file UUID owners while volatile scope and receipts cannot restart a save 
+  1 passed (4.5s)

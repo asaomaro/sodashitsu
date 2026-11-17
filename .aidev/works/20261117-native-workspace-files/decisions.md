@@ -8,3 +8,9 @@ Design R1のreadonly timeout指摘は504/file_timeoutと検査済みsoft部分�
 
 ## D3: 最大pathのJSON envelope予算
 01/T3で4096byte pathのquoteがJSONで2倍になるため、small request/status/scopeの8KiBではID/field分が足りず16KiBへ最小拡大した。3MiB+16KiBのtext envelopeと個別上限/件数/depth/nodesは不変更。taskcheck/cross/finalで新budgetを点検し、上流doccheck上限をresetしない。
+
+## D4: 親の結合testを追加し、期待値の誤記はtest工程で訂正する
+- 背景: 全子完了後、actual Sourceの無関係なworkspace更新とnormal restartをserved Vueまで通す結合2caseを追加した。初回restart caseはerror envelopeをflatと誤記し、actual HTTP/files.rs:100とweb/files.ts:95のcurrent nested契約に対して失敗した。
+- 決定: parent testの新しい期待値だけをcurrent error.codeへ訂正する。子のproduct code/design/承認済みcodecは変更せず、test工程で追加したtestの誤りとしてrawを保持する。productの不具合が出た場合は該当子codingへ正式差し戻す。
+- 理由 / 代替案: 親はcodingを持たず、新規testの正しい契約への訂正で子の全承認を無効化しない。許容shapeを緩めずexact nested DTOを要求する。正常restartの旧scope/ticket拒否は互換読込や移行処理ではない。
+- 影響: 全12ACの既存子証拠と、追加のactual結合2case/committed外部smoke/cross/fresh finalを親で照合する。上位scope/他OS/性能の未完了は維持する。

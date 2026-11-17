@@ -33,20 +33,20 @@
 full/autonomous aidev、rootが実装/一次source照合、重要な状態・権限・保存・所有・protocol taskcheck、cross/fresh final/修正再review、各task local commit、途中push無し。元repo・固定参照は不変更でread-only調査だけ、稼働server/PTY/実state/資格情報に触らない。private HOME/state/PJ/portとfixtureだけで検証する。JS拡張はNode、backendはRust、Vueを維持する。数十fileになる場合はtasksで単層分割。新unsafe依存/独自filesystem抽象を安易に増やさず、既存のcurrent安全な所有/保存機構を調査して使う。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: 実認証/current workspace/明示PJに固定して一覧・検索・閲覧・保存でき、無認証/未設定/別scope/変更・解除・往復/root置換に古い要求で作用しない。
-- [ ] AC2: 実FSでpath逸脱/リンク/特殊file/hardlink/管理領域/無効UTF-8/過大fileを入力し、有限の安全な結果または非破壊拒否を確認する。
-- [ ] AC3: フォルダ展開とファイル名/内容検索で結果path/一致行/上限到達が分かり、巨大tree/遅いIO/過負荷が既存PTYを停止させず、終了時に所有を回収する。
-- [ ] AC4: 実読込versionと内容変更/同時保存/target置換を入力し、競合非上書き・正常置換・実effect/cleanup/unknownを区別する。lookup/lost replyで保存を再実行しない。
-- [ ] AC5: caller取消/PJ失効/停止/通常restartと保存・IOの並行を検証し、accepted処理を実settlementまで所有する。秘密内容やtoken/内部pathを診断へ漏らさない。
-- [ ] AC6: 実server/current APIとserved Vueで一覧→検索→閲覧→編集→保存/競合の最小導線が動く。遅い結果・取消・未保存確認が現在のscope/入力を壊さない。
+- [x] AC1: 実認証/current workspace/明示PJに固定して一覧・検索・閲覧・保存でき、無認証/未設定/別scope/変更・解除・往復/root置換に古い要求で作用しない。
+- [x] AC2: 実FSでpath逸脱/リンク/特殊file/hardlink/管理領域/無効UTF-8/過大fileを入力し、有限の安全な結果または非破壊拒否を確認する。
+- [x] AC3: フォルダ展開とファイル名/内容検索で結果path/一致行/上限到達が分かり、巨大tree/遅いIO/過負荷が既存PTYを停止させず、終了時に所有を回収する。
+- [x] AC4: 実読込versionと内容変更/同時保存/target置換を入力し、競合非上書き・正常置換・実effect/cleanup/unknownを区別する。lookup/lost replyで保存を再実行しない。
+- [x] AC5: caller取消/PJ失効/停止/通常restartと保存・IOの並行を検証し、accepted処理を実settlementまで所有する。秘密内容やtoken/内部pathを診断へ漏らさない。
+- [x] AC6: 実server/current APIとserved Vueで一覧→検索→閲覧→編集→保存/競合の最小導線が動く。遅い結果・取消・未保存確認が現在のscope/入力を壊さない。
 - [ ] AC7: 重要負対照とexact復元、committed独立targetの恒久smoke、関連回帰、独立点検/cross/fresh finalを通し、残Git/remote/T7/T8〜T13/他OS/正式性能を引き継ぐ。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: workspaceのファイル操作から開き、明示閉じる/Escapeで閉じる。未保存時は破棄確認で戻れる。検索から選択したファイルのpathと行を示す。
-- [ ] AC-I2 確定/取り消し: 編集→保存または破棄を明示し、保存unknownを成功にしない。未保存の別file移動/閉鎖には確認、競合時は入力を保持して明示再読込/取消を選べる。
-- [ ] AC-I3 キーボード: Tab/Enterで開く→検索/選択→編集→Ctrl/Cmd+S保存→戻るが完結。textareaの通常改行/選択/貼付を奪わず、独自tree keyboardは必要ならresearchで規範を調べる。
-- [ ] AC-I4 フォーカス: 開くとツール内へ、閉じると現在の起点へ戻す。検索/IOの遅い応答が別入力や別scopeを奪わない。不可視/削除済み起点へ戻さない。
-- [ ] AC-I5 既存操作: ツール上のキー/ホイール/貼付を既存PTYへ漏らさず、開閉・再描画・保存が既存端末の入力や実行を再送しない。
+- [x] AC-I1 開く/閉じる: workspaceのファイル操作から開き、明示閉じる/Escapeで閉じる。未保存時は破棄確認で戻れる。検索から選択したファイルのpathと行を示す。
+- [x] AC-I2 確定/取り消し: 編集→保存または破棄を明示し、保存unknownを成功にしない。未保存の別file移動/閉鎖には確認、競合時は入力を保持して明示再読込/取消を選べる。
+- [x] AC-I3 キーボード: Tab/Enterで開く→検索/選択→編集→Ctrl/Cmd+S保存→戻るが完結。textareaの通常改行/選択/貼付を奪わず、独自tree keyboardは必要ならresearchで規範を調べる。
+- [x] AC-I4 フォーカス: 開くとツール内へ、閉じると現在の起点へ戻す。検索/IOの遅い応答が別入力や別scopeを奪わない。不可視/削除済み起点へ戻さない。
+- [x] AC-I5 既存操作: ツール上のキー/ホイール/貼付を既存PTYへ漏らさず、開閉・再描画・保存が既存端末の入力や実行を再送しない。
 
 ## 未確定事項 / researchで解消すること
 既存SelectedFile/persistのdirectory lease/安全な置換で何を再利用できるか、workspace PJ epochと認証保存のcommit境界、検索の上限/skip/timeout分類、最小UIパターンと既存FocusLeaseの接点を一次source/実probeで確認する。既存外部writerとのrename競合を完全に防げるとの保証は置かない。
