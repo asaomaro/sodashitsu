@@ -35,3 +35,9 @@
 - 決定: compositionの保存/退出guardを追加し、検索行移動はcurrent read採用後のDOM valueで行う。CRLFのtextarea正規化を考慮し、非同期結果でfocusを奪わない。known document IDを結果に表示し、dirty確認取消は元textareaへ戻す。
 - 理由 / 代替案: IME中にショートカットを通常保存と解釈せず、単にpathだけを開いて行番号を無視しない。serverのID/receiptを別UUIDに置き換えず、実値を表示する。
 - 影響: T4にDOM3case/7新logical negativeを追加。T1〜T3/serverの契約や新規利用向け方針は変更しない。
+
+## D7: 実HTTP待機中も操作起点を保持し、T5へ修正の独立点検を加える
+- 背景: T5実FS/API/served Appの初回で、focused検索結果buttonを通信中disabledにするとbrowserがfocusを外す不具合を検出した。高速fake transportではDOMの無効化が同じbatchにまとまり見えなかった。
+- 決定: readonly操作のbuttonはaria-disabledで待機状態を示し、既存readable/current guardで操作を拒否しつつ、同じDOMとfocusを保持する。refreshも待機中は明示guardで拒否する。T5はtest/doc-onlyからproduct修正を含むtaskとなったため独立taskcheckを追加する。
+- 理由 / 代替案: 非同期結果で別inputへfocusを動かして復旧する方法は採らない。DOMの現在focusを保持し、新しい要求を増やさない。実FS/API結合の検証はRoot実装を修正する根拠でありfake ready/権限は作らない。
+- 影響: 修正前のdisabledへの変異はactual bundle/server rebuild/実browser named failureで再確認する。beforeunload試験のnavigation取消後に未成立navigationを待ち続けた問題と、保存結果が未確定の再表示でも一覧buttonをenabledと仮定した問題はtest側だけ修正する。

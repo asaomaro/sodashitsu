@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "named_failure": true,
+  "actual_compile": "fresh fixture Vite compile of before-fix current component",
+  "source_exact_restored": true,
+  "sha256": "50f76968119a1762ca9322fc6e593d2e7676d637fa9dc3c2f59196569267db61"
+}

@@ -32,3 +32,18 @@ T3独立点検R1 should1: check予約直後disposeでもmicrotaskが新statusを
 初回fixture typecheckではskippedをbooleanにした不整合を検出（typecheck-tests.log）。DTOのskipped:numberへfixture修正しpass（typecheck-fixture-fixed.log/build-focus-fixed.log）。actual fileFS/API/App/WS ABA/dirty beforeunloadの全結合はT5/親へ残す。復元後DOM/typecheck/unit全体はbrowser-restored.log/typecheck-restored.log/unit-all.log。
 
 T4 R1 should3はIME guard、本文検索の行移動、既知document_id表示の不足。composition状態/isComposing/keyCodeで保存・closeを抑止し、検索の行はcurrent read採用後のみDOM textareaの正規化済みvalueを使ってselection/scrollへ反映（CRLF対応）、focusは検索結果へ維持する。結果欄へ実IDをplaintext表示。確認取消は仕様どおり元textareaへ戻し、同じDOM/undo対象の保持もassertした。新DOM3caseで計13 unique passed（browser-review-fixed.log）。7新logical guard＋既存live-openerの新版再検出の計8 actual fixture compile/named FAILED/nonzero/exact復元（review-negative.json/各raw）。初回8guardと重複除外してT4は15 logical negatives。復元SHA 0dcc2ebd9b0de071fee88be0e9d9b5fff52fa665542c675915fd5f05870f0438。復元後browser/typecheckはbrowser-review-restored.log/typecheck-review-restored.log。単体358はproduct owner不変更なので理由なく再実行しない。
+
+## T5 実結合の途中結果 / 失敗の記録
+初回実FS/API/served App7caseは4pass/3fail（t5/browser-initial.log）。actual検索結果buttonを待機中disabledにしてfocusを外すproduct問題を検出し、aria-disabled＋既存current/readable guardで起点DOMのfocusを保持するよう修正した。beforeunloadの実確認は表示されたが、取消後もpage.reloadで成立しないnavigationを待ち続けtest timeoutになった。location.reloadのbrowser intentからpromptを観測し、取消後DOMでdraftを確認する形に修正した。known receiptの再表示時に未確定保存で一覧buttonが意図どおり無効なのにenabledを待つtest仮定も修正した。guardを弱めて通していない。
+
+focus修正後の検証をserver build完了前に始めた順序誤りで、7case中4caseはharnessのembedded app.js byte不一致で停止、ビルド完了後の3caseだけ通過（t5/browser-focus-fixed.log）。この実行を受入やnegativeに数えずrawを保持する。ビルド完了後に全7caseを再検証する。
+
+T5正常版の実結合7case pass（browser-build-settled.log）、新aria-disabled無操作caseを含むUI14＋実結合7の21 unique browser pass（browser-positive.log）。実明示PJ設定からfolder/検索/行表示/read/edit/saveと実mode維持、新ticketで次保存、外部変更競合、実受付済みsave応答abort→unknown/manualstatus/no replay、実PJ変更・往復/解除とold draft、遅いread応答/閉鎖/現在focus、実beforeunload取消、close後known receiptを検証。API/setupの別要求は前提作成に限り、画面の合否は実browser DOM/自身requests/framesで判定した。fixture serverはprivate HOME/PATH/cwd/state/PJ/port、実model/資格情報は使わない。
+
+4 logical guardsを単独変異し、web build完了→server release build完了→embedded bundle byte一致→actual browserで1 named FAILED/nonzero→source＋全tracked bundle exact復元→最後に正常版を再buildした（t5/negative.json/各*-negative.log/各build log）。検索結果の待機focus/current rawpublication/beforeunload/aria-disabled無操作。初回のfocus不具合も同じ修正前disabledへの実buildで失敗を確認。compile/test/process timeoutや不一致harnessをnegativeに数えない。復元後21/typecheckと関連app/display/terminal回帰は別rawへ記録する。
+
+恒久--filesは既存Core/provider/HTTP/actual binaryに加えcurrent served browser21を起動する。既存configの--files行を使い、新しい見せかけの入口は増やさない。子と親のcommitted独立target smoke/fresh finalはまだ未実施。
+
+T5独立点検R1 should1: unavailable時のrefreshでdirty確認を開く抜け。開始時available guardを追加し、新DOM1caseの修正前guard除去でfresh Vite fixture compile/1 named FAILED/nonzero/exact復元（unavailable-refresh-negative.log/json）。T5 logical negativeは計5、03-ui全体は50。復元後の全browser22とtypecheckはreview-fixedのrawへ記録する。関連App/native terminal+Unicode/IME/clipboard/narrow/display identity/focusの3caseはprivate HOME/PATH/cwd/Chrome toolcacheでpass（related-browser.log）。重複除外で03-uiはunit358＋browser25（新22＋関連3）=383 uniqueを予定し、実行完了まで確定しない。
+
+T5修正後は正常bundle/server build完了後の全22 browserがpass（browser-review-fixed.log）。buildのvue-tscもpass。全UI重複除外はunit358＋browser25=383 unique（ignored/failed0、前述の履歴failと変異は別単位）。server/Coreの再利用suiteをこの分母へ重ねない。

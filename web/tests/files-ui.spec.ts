@@ -9,7 +9,7 @@ test.beforeAll(async()=>{
  const result=await build({configFile:false,logLevel:'silent',plugins:[vue()],define:{'process.env.NODE_ENV':'"production"'},build:{target:'es2022',lib:{entry:resolve('tests/fixtures/files-ui.ts'),name:'FilesUIFixture',formats:['iife']},write:false}});
  const outputs=(Array.isArray(result)?result:[result]).flatMap(r=>'output' in r?r.output:[]),chunks=outputs.filter(o=>o.type==='chunk');if(chunks.length!==1||chunks[0]?.type!=='chunk')throw Error('single fixture chunk required');code=chunks[0].code;css=outputs.filter(o=>o.type==='asset'&&o.fileName.endsWith('.css')).map(o=>o.type==='asset'?String(o.source):'').join('\n');
 });
-test.beforeEach(async({soda})=>{const home=join(soda.directory,'home');await mkdir(home,{mode:0o700});await soda.stop();await soda.start({HOME:home,PATH:'/usr/bin:/bin',LANG:'C.UTF-8',TMPDIR:soda.directory});});
+test.beforeEach(async({soda})=>{const home=join(soda.directory,'home');await mkdir(home,{mode:0o700});await soda.stop();await soda.start({HOME:home,PATH:'/usr/bin:/bin',LANG:'C.UTF-8',TMPDIR:soda.directory},soda.directory);});
 async function prepare(page:Page,soda:Harness){await page.goto(soda.url);await page.evaluate(()=>{document.body.innerHTML='<div id="fixture"></div>';for(const link of document.querySelectorAll('link[rel=stylesheet]'))link.remove();});await page.addStyleTag({content:css});await page.evaluate(code);}
 const call=(page:Page,method:string,...args:unknown[])=>page.evaluate(({method,args})=>(globalThis as any).filesUI[method](...args),{method,args});
 const tape=(page:Page,key:string)=>page.evaluate(key=>(globalThis as any).filesUI[key],key);
@@ -55,4 +55,11 @@ test('selected content-search line is revealed without moving focus from the cho
 });
 test('uncertain save displays its exact known document ID for manual receipt lookup',async({page,soda})=>{
  await prepare(page,soda);await open(page);await read(page);await call(page,'unknown');const d=modal(page);await d.getByLabel('ファイル本文',{exact:true}).fill('draft');await d.getByRole('button',{name:'保存',exact:true}).click();const record=d.getByRole('region',{name:'ファイル保存の結果'});await expect(record).toContainText('結果不明');const saves=await tape(page,'saves');await expect(record.locator('code')).toHaveText(saves[0].id);
+});
+
+test('aria-disabled navigation remains focusable but does not issue another directory request',async({page,soda})=>{
+ await prepare(page,soda);await open(page);const d=modal(page),root=d.getByRole('button',{name:'プロジェクト直下',exact:true});await expect(root).toHaveAttribute('aria-disabled','true');const before=await tape(page,'lists');await root.focus();await root.press('Enter');await expect(root).toBeFocused();expect(await tape(page,'lists')).toEqual(before);
+});
+test('unavailable refresh never opens a discard prompt for the preserved old draft',async({page,soda})=>{
+ await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('old draft');await call(page,'project',null);const refresh=d.getByRole('button',{name:'一覧を更新',exact:true});await expect(refresh).toHaveAttribute('aria-disabled','true');await refresh.focus();await refresh.press('Enter');await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toHaveCount(0);await expect(text).toHaveValue('old draft');expect(await tape(page,'saves')).toHaveLength(0);
 });

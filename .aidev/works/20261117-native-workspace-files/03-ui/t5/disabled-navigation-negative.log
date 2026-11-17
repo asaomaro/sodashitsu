@@ -1,0 +1,37 @@
+
+Running 1 test using 1 worker
+
+(node:3097227) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request
+  1) tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 0
+    + Received  + 1
+
+      Array [
+        "",
+    +   "",
+      ]
+
+      59 |
+      60 | test('aria-disabled navigation remains focusable but does not issue another directory request',async({page,soda})=>{
+    > 61 |  await prepare(page,soda);await open(page);const d=modal(page),root=d.getByRole('button',{name:'プロジェクト直下',exact:true});await expect(root).toHaveAttribute('aria-disabled','true');const before=await tape(page,'lists');await root.focus();await root.press('Enter');await expect(root).toBeFocused();expect(await tape(page,'lists')).toEqual(before);
+         |                                                                                                                                                                                                                                                                                                                                        ^
+      62 | });
+      63 |
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:61:328
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-aria-disabled-nav-dd6ef-e-another-directory-request/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-aria-disabled-nav-dd6ef-e-another-directory-request/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request 

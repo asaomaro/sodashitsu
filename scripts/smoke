@@ -19,7 +19,9 @@ case "${1:-}" in
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::http::files
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --test workspace_files
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
-    exec python3 scripts/smoke_files.py "$soda_target/release/soda"
+    python3 scripts/smoke_files.py "$soda_target/release/soda"
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.files.config.ts
+    exit 0
     ;;
 
   --tasks)
@@ -198,5 +200,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

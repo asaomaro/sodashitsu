@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3090989) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog
+  1) tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: 'notes.txt:2', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: 'notes.txt:2', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: 'notes.txt:2', exact: true })
+        20 × locator resolved to <button type="button" data-v-ed2b40ef="">notes.txt:2</button>
+           - unexpected value "inactive"
+
+
+       9 | test.beforeEach(async({soda})=>privateFiles(soda));
+      10 | test('actual project file list search read edit save and fresh ticket stay inside the served native dialog',async({page,soda})=>{
+    > 11 |  const wire=frames(page),saves:string[]=[];page.on('request',r=>{if(r.url().endsWith('/api/v1/files/save'))saves.push(r.postData()!);});await configuredFiles(page,soda);const before=wire.bytes().length,d=fileDialog(page);await d.getByRole('button',{name:'フォルダ: folder',exact:true}).click();await expect(d.getByRole('button',{name:'ファイル: second.txt',exact:true})).toBeEnabled();await d.getByRole('button',{name:'プロジェクト直下',exact:true}).click();await expect(d.getByRole('button',{name:'ファイル: notes.txt',exact:true})).toBeEnabled();await d.getByLabel('検索語',{exact:true}).fill('日本語');await d.getByLabel('検索方法',{exact:true}).selectOption('text');await d.getByRole('button',{name:'検索',exact:true}).click();const found=d.getByRole('button',{name:'notes.txt:2',exact:true});await expect(found).toBeEnabled();await found.click();const text=d.getByLabel('ファイル本文',{exact:true});await expect(text).toHaveValue('first\n日本語\n');await expect(found).toBeFocused();await text.fill('saved\n日本語\n');await text.press('ControlOrMeta+s');const record=await settleSave(page,'保存済み');await expect(record).toContainText('処理の反映: replaced');await expect(text).toHaveValue('saved\n日本語\n');await expect(d.getByText('未保存の入力があります。',{exact:true})).toHaveCount(0);expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('saved\n日本語\n');expect((await stat(join(soda.project,'notes.txt'))).mode&0o777).toBe(0o640);expect(saves).toHaveLength(1);await text.fill('second save');await d.getByRole('button',{name:'保存',exact:true}).click();await settleSave(page,'保存済み');expect(saves).toHaveLength(2);expect(JSON.parse(saves[0]!).document_id).not.toBe(JSON.parse(saves[1]!).document_id);expect(wire.bytes().length).toBe(before);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^
+      12 | });
+      13 | test('actual external conflict retains the draft and requires explicit reread before another save',async({page,soda})=>{
+      14 |  await configuredFiles(page,soda);await readNotes(page);const d=fileDialog(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('my draft');await writeFile(join(soda.project,'notes.txt'),'external version');await d.getByRole('button',{name:'保存',exact:true}).click();await settleSave(page,'file_changed');await expect(text).toHaveValue('my draft');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('external version');await d.getByRole('button',{name:'ファイルを再読込',exact:true}).click();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeFocused();await d.getByRole('button',{name:'編集を続ける',exact:true}).click();await expect(text).toBeFocused();await expect(text).toHaveValue('my draft');await d.getByRole('button',{name:'ファイルを再読込',exact:true}).click();await d.getByRole('button',{name:'確認して続行',exact:true}).click();await expect(text).toHaveValue('external version');await text.fill('explicit new draft');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();
+        at /workspaces/sodashiitsu-rust/web/tests/files-integration.spec.ts:11:934
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-integration-actual-p-c4dae-de-the-served-native-dialog/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-integration-actual-p-c4dae-de-the-served-native-dialog/error-context.md
+
+
+  1 failed
+    tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog 

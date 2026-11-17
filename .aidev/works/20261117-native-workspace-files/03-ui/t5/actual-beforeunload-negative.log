@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:3095209) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft
+  1) tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      29 | });
+      30 | test('dirty served editor prompts before page reload and cancellation preserves the actual draft',async({page,soda})=>{
+    > 31 |  await configuredFiles(page,soda);await readNotes(page);const text=fileDialog(page).getByLabel('ファイル本文',{exact:true});await text.fill('unsaved navigation draft');expect(await page.evaluate(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;})).toBe(true);const prompting=page.waitForEvent('dialog');const reload=page.evaluate(()=>location.reload()).catch(()=>{});const prompt=await prompting;expect(prompt.type()).toBe('beforeunload');await prompt.dismiss();await reload;await expect(text).toHaveValue('unsaved navigation draft');expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('first\n日本語\n');
+         |                                                                                                                                                                                                                                                                                                                         ^
+      32 | });
+      33 | test('known real save result remains inspectable after an explicitly confirmed editor close',async({page,soda})=>{
+      34 |  await configuredFiles(page,soda);await readNotes(page);const d=fileDialog(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('retained receipt');await d.getByRole('button',{name:'保存',exact:true}).click();const record=d.getByRole('region',{name:'ファイル保存の結果',exact:true});await expect(record.locator('code')).toHaveText(/[0-9a-f-]{36}/);const id=await record.locator('code').innerText();await d.getByRole('button',{name:'閉じる',exact:true}).click();const proceed=d.getByRole('button',{name:'確認して続行',exact:true});if(await proceed.isVisible())await proceed.click();await expect(d).not.toBeVisible();await openFiles(page,false);await expect(record.locator('code')).toHaveText(id);await settleSave(page,'保存済み');await expect(d.getByLabel('ファイル本文',{exact:true})).toHaveCount(0);expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('retained receipt');
+        at /workspaces/sodashiitsu-rust/web/tests/files-integration.spec.ts:31:313
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-integration-dirty-se-77c66--preserves-the-actual-draft/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-integration-dirty-se-77c66--preserves-the-actual-draft/error-context.md
+
+
+  1 failed
+    tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft 

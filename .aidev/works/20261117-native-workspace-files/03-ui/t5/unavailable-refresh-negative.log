@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:3105822) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft
+  1) tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '編集を続ける', exact: true })
+    Expected: 0
+    Received: 1
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '編集を続ける', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '編集を続ける', exact: true })
+        20 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      62 | });
+      63 | test('unavailable refresh never opens a discard prompt for the preserved old draft',async({page,soda})=>{
+    > 64 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('old draft');await call(page,'project',null);const refresh=d.getByRole('button',{name:'一覧を更新',exact:true});await expect(refresh).toHaveAttribute('aria-disabled','true');await refresh.focus();await refresh.press('Enter');await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toHaveCount(0);await expect(text).toHaveValue('old draft');expect(await tape(page,'saves')).toHaveLength(0);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                     ^
+      65 | });
+      66 |
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:64:421
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-unavailable-refre-58867-for-the-preserved-old-draft/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-unavailable-refre-58867-for-the-preserved-old-draft/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft 

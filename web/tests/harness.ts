@@ -6,13 +6,13 @@ import { resolve, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Document, PaneStatus } from '../src/protocol';
 export const root=resolve(import.meta.dirname,'../..'),binary=process.env.SODA_SERVER_BIN??join(root,'target/release/soda');
-export interface Harness { directory:string;project:string;url:string;token:string;start:(environment?:Readonly<Record<string,string>>)=>Promise<void>;stop:()=>Promise<void> }
+export interface Harness { directory:string;project:string;url:string;token:string;start:(environment?:Readonly<Record<string,string>>,cwd?:string)=>Promise<void>;stop:()=>Promise<void> }
 export const test=base.extend<{soda:Harness}>({soda:async({},use)=>{
  const directory=await mkdtemp(join(tmpdir(),'soda-browser-e2e-'));await chmod(directory,0o700);const project=join(directory,'project');await mkdir(project,{mode:0o700});
  let processHandle:ChildProcessWithoutNullStreams|null=null;
- const soda:Harness={directory,project,url:'',token:'',async start(environment?:Readonly<Record<string,string>>){
+ const soda:Harness={directory,project,url:'',token:'',async start(environment?:Readonly<Record<string,string>>,cwd?:string){
   const env=environment?{...environment}:{...process.env};delete env.SODA_TOKEN;delete env.SODA_SESSION;
-  const child=spawn(binary,['serve','--state-dir',join(directory,'state'),'--listen','127.0.0.1:0'],{env,stdio:['pipe','pipe','pipe']});processHandle=child;
+  const child=spawn(binary,['serve','--state-dir',join(directory,'state'),'--listen','127.0.0.1:0'],{env,cwd:cwd??directory,stdio:['pipe','pipe','pipe']});processHandle=child;
   const ready=new Promise<string>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('isolated server ready timeout')),8000);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const record=JSON.parse(line);if(record.event==='ready'){clearTimeout(timer);resolve(record.url as string);}});child.once('error',reject);child.once('exit',()=>{clearTimeout(timer);reject(Error('isolated server exited before ready'));});});
   // Tokens never enter a URL, trace, screenshot text, console, or failed assertion.
   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});

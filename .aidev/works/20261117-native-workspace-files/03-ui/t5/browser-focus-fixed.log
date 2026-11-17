@@ -1,0 +1,112 @@
+
+Running 7 tests using 1 worker
+
+(node:3081415) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/7] tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog
+  1) tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog 
+
+    Error: embedded browser asset differs from current compiled web/dist
+
+       at harness.ts:20
+
+      18 |   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
+      19 |   soda.url=await ready;
+    > 20 |   const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
+         |                                                                                                                                                                                                                 ^
+      21 |  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
+      22 |  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
+      23 | }});
+        at Object.start (/workspaces/sodashiitsu-rust/web/tests/harness.ts:20:209)
+        at Object.soda (/workspaces/sodashiitsu-rust/web/tests/harness.ts:22:6)
+
+    Error Context: test-results/files-integration-actual-p-c4dae-de-the-served-native-dialog/error-context.md
+
+
+(node:3081597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/7] tests/files-integration.spec.ts:13:1 › actual external conflict retains the draft and requires explicit reread before another save
+  2) tests/files-integration.spec.ts:13:1 › actual external conflict retains the draft and requires explicit reread before another save 
+
+    Error: embedded browser asset differs from current compiled web/dist
+
+       at harness.ts:20
+
+      18 |   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
+      19 |   soda.url=await ready;
+    > 20 |   const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
+         |                                                                                                                                                                                                                 ^
+      21 |  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
+      22 |  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
+      23 | }});
+        at Object.start (/workspaces/sodashiitsu-rust/web/tests/harness.ts:20:209)
+        at Object.soda (/workspaces/sodashiitsu-rust/web/tests/harness.ts:22:6)
+
+    Error Context: test-results/files-integration-actual-e-c827f--reread-before-another-save/error-context.md
+
+
+(node:3081854) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/7] tests/files-integration.spec.ts:16:1 › lost actual save response stays unknown then manual status observes the original operation without replay
+  3) tests/files-integration.spec.ts:16:1 › lost actual save response stays unknown then manual status observes the original operation without replay 
+
+    Error: embedded browser asset differs from current compiled web/dist
+
+       at harness.ts:20
+
+      18 |   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
+      19 |   soda.url=await ready;
+    > 20 |   const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
+         |                                                                                                                                                                                                                 ^
+      21 |  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
+      22 |  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
+      23 | }});
+        at Object.start (/workspaces/sodashiitsu-rust/web/tests/harness.ts:20:209)
+        at Object.soda (/workspaces/sodashiitsu-rust/web/tests/harness.ts:22:6)
+
+    Error Context: test-results/files-integration-lost-act-ae16f-al-operation-without-replay/error-context.md
+
+
+(node:3082164) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[4/7] tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target
+  4) tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target 
+
+    Error: embedded browser asset differs from current compiled web/dist
+
+       at harness.ts:20
+
+      18 |   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
+      19 |   soda.url=await ready;
+    > 20 |   const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
+         |                                                                                                                                                                                                                 ^
+      21 |  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
+      22 |  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
+      23 | }});
+        at Object.start (/workspaces/sodashiitsu-rust/web/tests/harness.ts:20:209)
+        at Object.soda (/workspaces/sodashiitsu-rust/web/tests/harness.ts:22:6)
+
+    Error Context: test-results/files-integration-actual-p-fed05--invalidate-its-save-target/error-context.md
+
+
+(node:3082255) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[5/7] tests/files-integration.spec.ts:26:1 › actual delayed read after close never adopts a document or steals the current opener focus
+[6/7] tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft
+[7/7] tests/files-integration.spec.ts:33:1 › known real save result remains inspectable after an explicitly confirmed editor close
+  4 failed
+    tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog 
+    tests/files-integration.spec.ts:13:1 › actual external conflict retains the draft and requires explicit reread before another save 
+    tests/files-integration.spec.ts:16:1 › lost actual save response stays unknown then manual status observes the original operation without replay 
+    tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target 
+  3 passed (12.0s)

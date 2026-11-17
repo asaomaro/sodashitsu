@@ -27,3 +27,7 @@ T3再点検ラウンド2: CHECK: ok / FINDINGS: 0。
 - [should][conv:-] web/src/components/WorkspaceFiles.vue:79 本文検索の行指定をeditorへ反映しない / 対応: read intentに行番号を保持し、current read採用後だけDOM textareaの対象行を選択/スクロールする。focusは選んだresultに保持。
 - [should][conv:-] web/src/components/WorkspaceFiles.vue:85 known document_idを表示しない / 対応: 保存結果欄へ実IDをplaintext表示しmanual lookupの対象を確認できるよう修正。
 T4再点検ラウンド2: CHECK: ok / FINDINGS: 0。
+
+### T5 R1: workspace_ui_actual_taskcheck
+- [should][conv:-] web/src/components/WorkspaceFiles.vue:36 refreshのaria-disabled化後もunavailable時にdirty破棄確認を開く / 対応: 開始時available guardを追加し、PJ解除＋dirty＋Enterでprompt無しを実DOM回帰と修正前guard除去actual fixture compile/named FAILED/exact復元で確認。
+T5再点検ラウンド2: CHECK: ok / FINDINGS: 0。

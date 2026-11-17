@@ -1,0 +1,7 @@
+
+Running 3 tests using 1 worker
+
+[1/3] tests/apps-ui.spec.ts:43:1 › named native dialog cancels without a mutation and returns focus to its live opener
+[2/3] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[3/3] tests/display-ui.spec.ts:23:1 › static panel and band preserve the terminal widget and focus through metadata and body changes
+  3 passed (8.1s)

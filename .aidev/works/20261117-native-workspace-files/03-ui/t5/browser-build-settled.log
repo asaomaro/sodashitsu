@@ -1,0 +1,15 @@
+
+Running 7 tests using 1 worker
+
+(node:3083131) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/7] tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog
+[2/7] tests/files-integration.spec.ts:13:1 › actual external conflict retains the draft and requires explicit reread before another save
+[3/7] tests/files-integration.spec.ts:16:1 › lost actual save response stays unknown then manual status observes the original operation without replay
+[4/7] tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target
+[5/7] tests/files-integration.spec.ts:26:1 › actual delayed read after close never adopts a document or steals the current opener focus
+[6/7] tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft
+[7/7] tests/files-integration.spec.ts:33:1 › known real save result remains inspectable after an explicitly confirmed editor close
+  7 passed (12.6s)

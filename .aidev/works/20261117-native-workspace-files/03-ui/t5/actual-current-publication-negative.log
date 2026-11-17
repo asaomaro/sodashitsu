@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3093092) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target
+  1) tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: 'プロジェクトのファイル', exact: true })
+    Expected substring: "読込時の対象は現在の対象と異なります。"
+    Received string:    "プロジェクトのファイル閉じるワークスペース:  · プロジェクト: /tmp/soda-browser-e2e-Zt8HNr/other一覧を更新プロジェクト直下上のフォルダ/検索語検索方法ファイル名本文（文字列）大文字・小文字を区別検索フォルダ: folderファイル: notes.txtnotes.txt読込元: /tmp/soda-browser-e2e-Zt8HNr/project未保存の入力があります。ファイル本文保存ファイルを再読込"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true })
+        20 × locator resolved to <dialog open="" data-v-5da01ff8="" aria-labelledby="files-title" class="extension-manager workspace-files">…</dialog>
+           - unexpected value "プロジェクトのファイル閉じるワークスペース:  · プロジェクト: /tmp/soda-browser-e2e-Zt8HNr/other一覧を更新プロジェクト直下上のフォルダ/検索語検索方法ファイル名本文（文字列）大文字・小文字を区別検索フォルダ: folderファイル: notes.txtnotes.txt読込元: /tmp/soda-browser-e2e-Zt8HNr/project未保存の入力があります。ファイル本文保存ファイルを再読込"
+
+
+      22 | }
+      23 | test('actual project ABA and loss retain old draft while browser publications invalidate its save target',async({page,soda})=>{
+    > 24 |  const wire=frames(page);await configuredFiles(page,soda);await readNotes(page);const d=fileDialog(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('old project draft');const workspace=(await state(page,soda)).snapshot.workspaces[0]!.id,connection=wire.received.find(f=>f.event==='welcome')!.connection_id as string,other=join(soda.directory,'other');await mkdir(other);await projectChange(page,soda,connection,workspace,other);await expect(d).toContainText('読込時の対象は現在の対象と異なります。');await expect(text).toHaveValue('old project draft');await projectChange(page,soda,connection,workspace,soda.project);await expect(d.getByRole('button',{name:'ファイル: notes.txt',exact:true})).toBeEnabled();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();await expect(text).toHaveValue('old project draft');await projectChange(page,soda,connection,workspace,null);await expect(d).toContainText('プロジェクトフォルダを設定してください');await expect(text).toHaveValue('old project draft');expect(await readFile(join(soda.project,'notes.txt'),'utf8')).toBe('first\n日本語\n');
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                           ^
+      25 | });
+      26 | test('actual delayed read after close never adopts a document or steals the current opener focus',async({page,soda})=>{
+      27 |  let release!:()=>void,entered!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),started=new Promise<void>(resolve=>{entered=resolve;});await page.route('**/api/v1/files/read',async route=>{const response=await route.fetch();entered();await held;try{await route.fulfill({response});}catch{/* browser cancellation owns no new request */}});
+        at /workspaces/sodashiitsu-rust/web/tests/files-integration.spec.ts:24:459
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-integration-actual-p-fed05--invalidate-its-save-target/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-integration-actual-p-fed05--invalidate-its-save-target/error-context.md
+
+
+  1 failed
+    tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target 

@@ -33,9 +33,9 @@ function currentAction(run:()=>void){const g=props.explorer.generation;return ()
 function openFile(file:string,line:number|null=null){if(!readable.value||composing.value)return;void ask('未保存の入力を破棄してファイルを読み込みますか？',currentAction(()=>{
  resetRead();readStamp=props.owner.beginRead(file);readLine=line;previousDocument=props.explorer.document?.document_id??null;props.explorer.read(file);
 }));}
-function refresh(){if(locked.value)return;void ask('未保存の入力を破棄して一覧を更新しますか？',currentAction(()=>{resetRead();props.owner.clearDocument();props.explorer.refresh();}));}
-function list(file:string){if(!readable.value)return;attempt(()=>{resetRead();props.explorer.list(file);});}
-function search(){if(!readable.value||composing.value)return;attempt(()=>{resetRead();props.explorer.search(path.value,query.value,mode.value,caseSensitive.value);});}
+function refresh(){if(!props.explorer.available||locked.value||props.explorer.waiting)return;void ask('未保存の入力を破棄して一覧を更新しますか？',currentAction(()=>{resetRead();props.owner.clearDocument();props.explorer.refresh();}));}
+function list(file:string){if(!readable.value||file===path.value)return;attempt(()=>{resetRead();props.explorer.list(file);});}
+function search(){if(!readable.value||composing.value||query.value==='')return;attempt(()=>{resetRead();props.explorer.search(path.value,query.value,mode.value,caseSensitive.value);});}
 function edit(event:Event){const input=event.target as HTMLTextAreaElement;try{props.owner.edit(input.value);message.value='';}catch{input.value=doc.value?.draft??'';message.value='本文はUTF-8で512KiB以内、NULなしで入力してください。';}}
 function save(){if(props.owner.canSave&&!composing.value){message.value='';void props.owner.save().catch(()=>{message.value='保存要求を開始できませんでした。';});}}
 function check(){if(props.owner.canCheck)void props.owner.check().catch(()=>{message.value='保存結果を確認できませんでした。';});}
@@ -74,15 +74,15 @@ const stateNames:Record<string,string>={idle:'未受付',queued:'待機中',writ
   <p v-if="!workspace?.project_dir">「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。</p>
   <p v-if="phase!=='ready'" role="status">接続の復旧を待っています。入力と既知の保存結果を保持しています。</p>
   <p v-if="message" role="alert">{{message}}</p><p v-if="explorer.problem" role="alert">ファイル操作を完了できませんでした（{{explorer.problem}}）。自動再試行はしません。</p>
-  <button type="button" :disabled="!explorer.available||locked||explorer.waiting" @click="refresh">一覧を更新</button>
+  <button type="button" :aria-disabled="!explorer.available||locked||explorer.waiting" @click="refresh">一覧を更新</button>
   <p v-if="explorer.waiting" role="status">現在のファイルを確認しています。</p>
-  <nav aria-label="フォルダの移動"><button type="button" :disabled="!readable||path===''" @click="list('')">プロジェクト直下</button><button type="button" :disabled="!readable||path===''" @click="list(path.split('/').slice(0,-1).join('/'))">上のフォルダ</button><span>{{path||'/'}}</span></nav>
-  <form @submit.prevent="search"><label>検索語<input v-model="query" maxlength="256"></label><label for="files-mode">検索方法</label><select id="files-mode" v-model="mode"><option value="name">ファイル名</option><option value="text">本文（文字列）</option></select><label><input v-model="caseSensitive" type="checkbox">大文字・小文字を区別</label><button type="submit" :disabled="!readable||query===''">検索</button></form>
-  <section aria-label="ファイル一覧"><ul><li v-for="entry in listing?.entries??[]" :key="entry.name"><button type="button" :disabled="!readable" @click="entry.kind==='directory'?list(path?path+'/'+entry.name:entry.name):openFile(path?path+'/'+entry.name:entry.name)">{{entry.kind==='directory'?'フォルダ: ':'ファイル: '}}{{entry.name}}</button></li></ul><p v-if="listing?.limited">一覧は上限で打ち切りました。</p><p v-if="listing?.skipped">一覧で読み取れなかった項目があります。</p></section>
-  <section v-if="results" aria-label="検索結果"><h3>「{{results.query}}」の検索結果</h3><ul><li v-for="(match,index) in results.matches" :key="index"><button type="button" :disabled="!readable" @click="openFile(match.path,match.line)">{{match.path}}{{match.line===null?'':':'+match.line}}</button><pre v-if="match.snippet!==null">{{match.snippet}}</pre></li></ul><p v-if="results.limited">検索は上限で打ち切りました。</p><p v-if="results.skipped">検索で読み取れなかった項目があります。</p><p v-if="!results.matches.length">一致するファイルはありません。</p></section>
+  <nav aria-label="フォルダの移動"><button type="button" :aria-disabled="!readable||path===''" @click="list('')">プロジェクト直下</button><button type="button" :aria-disabled="!readable||path===''" @click="list(path.split('/').slice(0,-1).join('/'))">上のフォルダ</button><span>{{path||'/'}}</span></nav>
+  <form @submit.prevent="search"><label>検索語<input v-model="query" maxlength="256"></label><label for="files-mode">検索方法</label><select id="files-mode" v-model="mode"><option value="name">ファイル名</option><option value="text">本文（文字列）</option></select><label><input v-model="caseSensitive" type="checkbox">大文字・小文字を区別</label><button type="submit" :aria-disabled="!readable||query===''">検索</button></form>
+  <section aria-label="ファイル一覧"><ul><li v-for="entry in listing?.entries??[]" :key="entry.name"><button type="button" :aria-disabled="!readable" @click="entry.kind==='directory'?list(path?path+'/'+entry.name:entry.name):openFile(path?path+'/'+entry.name:entry.name)">{{entry.kind==='directory'?'フォルダ: ':'ファイル: '}}{{entry.name}}</button></li></ul><p v-if="listing?.limited">一覧は上限で打ち切りました。</p><p v-if="listing?.skipped">一覧で読み取れなかった項目があります。</p></section>
+  <section v-if="results" aria-label="検索結果"><h3>「{{results.query}}」の検索結果</h3><ul><li v-for="(match,index) in results.matches" :key="index"><button type="button" :aria-disabled="!readable" @click="openFile(match.path,match.line)">{{match.path}}{{match.line===null?'':':'+match.line}}</button><pre v-if="match.snippet!==null">{{match.snippet}}</pre></li></ul><p v-if="results.limited">検索は上限で打ち切りました。</p><p v-if="results.skipped">検索で読み取れなかった項目があります。</p><p v-if="!results.matches.length">一致するファイルはありません。</p></section>
   <section v-if="doc" aria-label="ファイルの編集"><h3>{{doc.read.path}}</h3><p>読込元: {{doc.scope.project_dir}}</p><p v-if="doc.stale" role="status">読込時の対象は現在の対象と異なります。入力を保持しています。保存には明示的な再読込が必要です。</p><p v-if="!doc.read.writable">このファイルは読取専用です。</p><p v-if="doc.dirty">未保存の入力があります。</p><p v-if="doc.external" role="alert">保存後に外部更新を検出しました。入力を保持しています。</p>
    <label>ファイル本文<textarea ref="editor" :value="doc.draft" :readonly="locked||!doc.read.writable" rows="14" spellcheck="false" @input="edit" /></label>
-   <button type="button" :disabled="!owner.canSave||composing" @click="save">保存</button><button type="button" :disabled="!readable" @click="openFile(doc.read.path)">ファイルを再読込</button>
+   <button type="button" :disabled="!owner.canSave||composing" @click="save">保存</button><button type="button" :aria-disabled="!readable" @click="openFile(doc.read.path)">ファイルを再読込</button>
    <template v-if="doc.external"><button type="button" :disabled="locked" @click="owner.keepDraft()">入力を保持して編集を続ける</button><button type="button" :disabled="locked" @click="ask('未保存の入力を破棄し、読み取った外部更新を採用しますか？',()=>owner.discardDraft(),true)">外部更新を採用</button></template>
   </section>
   <section v-if="result" aria-label="ファイル保存の結果"><h3>保存結果: {{result.path}}</h3><p>保存ID: <code>{{result.document_id}}</code></p><p>{{result.project}}</p><p role="status">{{phaseNames[result.phase]}}{{result.receipt?' · '+stateNames[result.receipt.state]:''}}</p><p v-if="result.receipt">処理の反映: {{result.receipt.effect}} · 後片付け未完了: {{result.receipt.cleanup_incomplete?'あり':'なし'}}</p><p v-if="result.receipt?.error">{{result.receipt.error}}</p><p v-if="result.problem">{{result.problem}}</p><p>保存要求は自動再送しません。「結果を確認」は元の保存結果だけを確認します。</p><button type="button" :disabled="!owner.canCheck" @click="check">結果を確認</button><button type="button" :disabled="owner.busy||(owner.locked&&result.phase!=='unknown')" @click="forget">結果の追跡を終了</button></section>
@@ -92,6 +92,7 @@ const stateNames:Record<string,string>={idle:'未受付',queued:'待機中',writ
 .workspace-files{width:min(960px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overflow-wrap:anywhere}
 .workspace-files nav,.workspace-files .dialog-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .workspace-files button{white-space:normal;max-width:100%;overflow-wrap:anywhere;margin:3px}
+.workspace-files button[aria-disabled=true]{opacity:.45;cursor:default}
 .workspace-files ul{list-style:none;padding:0}.workspace-files li{margin:4px 0}
 .workspace-files pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
 .workspace-files textarea{display:block;width:100%;resize:vertical;background:#1d1f2b;color:#f1f2f5;font:14px/1.5 monospace;tab-size:4}

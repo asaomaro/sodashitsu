@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "case": "actual-read-focus",
+      "test": "actual project file list search",
+      "exit": 1,
+      "named_failure": true,
+      "compile": "web build then completed release server build then actual served browser; fixture last case also Vite compiles current component",
+      "source_and_bundle_exact_restored": true
+    },
+    {
+      "case": "actual-current-publication",
+      "test": "actual project ABA and loss",
+      "exit": 1,
+      "named_failure": true,
+      "compile": "web build then completed release server build then actual served browser; fixture last case also Vite compiles current component",
+      "source_and_bundle_exact_restored": true
+    },
+    {
+      "case": "actual-beforeunload",
+      "test": "dirty served editor prompts",
+      "exit": 1,
+      "named_failure": true,
+      "compile": "web build then completed release server build then actual served browser; fixture last case also Vite compiles current component",
+      "source_and_bundle_exact_restored": true
+    },
+    {
+      "case": "disabled-navigation",
+      "test": "aria-disabled navigation remains",
+      "exit": 1,
+      "named_failure": true,
+      "compile": "web build then completed release server build then actual served browser; fixture last case also Vite compiles current component",
+      "source_and_bundle_exact_restored": true
+    }
+  ],
+  "source_sha256": {
+    "web/src/components/WorkspaceFiles.vue": "556120426afda19304316b6e0a837552a7032027066e4837e7916f32d75a352e",
+    "web/src/App.vue": "7bfa44e4fcb2551d5c3dd0863ef153949ac3b5877be4c2b5610d238564a5df27"
+  },
+  "bundle_sha256": {
+    "web/dist/index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+    "web/dist/assets/app.css": "54d2097f07e7f02bbed8469241e41be9c11ea6a73e2540959896305c545a3832",
+    "web/dist/assets/app.js": "a7aa855607ca0106fb3c30c5c94e656a180ed6ad0f3690d1a695ff4a539fe806",
+    "web/dist/assets/display-static.js": "b9a31fe32890e743a4dde08f41e7cd97876350867b5e0ced4ac787982c6fcaa8",
+    "web/dist/display/static.html": "03a8465da774ec1e2c932df890a2d7b8867f9307a1e910424191accbd9199fd9",
+    "web/dist/display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c"
+  },
+  "exact_bytes_restored": true
+}

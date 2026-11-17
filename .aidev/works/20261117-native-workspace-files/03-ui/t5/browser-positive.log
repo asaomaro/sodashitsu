@@ -1,0 +1,29 @@
+
+Running 21 tests using 1 worker
+
+(node:3087987) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/21] tests/files-integration.spec.ts:10:1 › actual project file list search read edit save and fresh ticket stay inside the served native dialog
+[2/21] tests/files-integration.spec.ts:13:1 › actual external conflict retains the draft and requires explicit reread before another save
+[3/21] tests/files-integration.spec.ts:16:1 › lost actual save response stays unknown then manual status observes the original operation without replay
+[4/21] tests/files-integration.spec.ts:23:1 › actual project ABA and loss retain old draft while browser publications invalidate its save target
+[5/21] tests/files-integration.spec.ts:26:1 › actual delayed read after close never adopts a document or steals the current opener focus
+[6/21] tests/files-integration.spec.ts:30:1 › dirty served editor prompts before page reload and cancellation preserves the actual draft
+[7/21] tests/files-integration.spec.ts:33:1 › known real save result remains inspectable after an explicitly confirmed editor close
+[8/21] tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results
+[9/21] tests/files-ui.spec.ts:22:1 › dirty read refresh and Escape require cancellation-first confirmation and keep the exact draft
+[10/21] tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog
+[11/21] tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document
+[12/21] tests/files-ui.spec.ts:31:1 › unknown save retains its draft and ending observation requires explicit confirmation without replay
+[13/21] tests/files-ui.spec.ts:34:1 › post-save external update preserves draft until an explicit user choice
+[14/21] tests/files-ui.spec.ts:37:1 › current project change retains old draft and known status while refusing stale save
+[15/21] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+[16/21] tests/files-ui.spec.ts:43:1 › narrow file dialog keeps dirty confirmation reachable without horizontal overflow
+[17/21] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+[18/21] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+[19/21] tests/files-ui.spec.ts:53:1 › selected content-search line is revealed without moving focus from the chosen result
+[20/21] tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup
+[21/21] tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request
+  21 passed (21.1s)

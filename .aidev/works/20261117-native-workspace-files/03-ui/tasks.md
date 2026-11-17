@@ -34,8 +34,8 @@ DTO/transport/ownerはvitestで厳密shape/UTF8 byte/depth/node/decoded limit/nu
   依存: T3
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: folder button/list/検索path・行/textarea plaintext、未設定案内、dirty移動/再読込/閉じる/Escape確認と初期取消focus、通常改行/貼付/選択とCtrl/Cmd+S/Tab・Enter完結、late結果は入力/focus非奪取、起点消失時の現起点復帰、beforeunload、既存PTYのkey/wheel/paste非漏洩。UI状態/既存共有input所有なのでtaskcheck対象。
-- [ ] T5: 実FS→API→served DOMと恒久files smoke/利用文書を仕上げる
+- [x] T5: 実FS→API→served DOMと恒久files smoke/利用文書を仕上げる
   対象: research A6、architecture tests/docs、web/tests/harness.tsとnew files actual spec/専用config、scripts/smoke::--files、docs/workspace-files.md/web.md/progress.md、committed外部worktree
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-  検証: 実current login/PJ設定/一覧→検索→閲覧→編集→保存/競合・外部更新、実DOMのdirty/世代/focus/PTY非再送、関連app/display/terminal回帰、現bundleと実server一致、恒久--filesへDOMを追加。product規則を追加せずtest/doc-only差分ならAGENTSに従いcrossへ集約。子単独test/cross/fresh final後に親の全結合へ引継ぎ、子deliver無し。
+  検証: 実current login/PJ設定/一覧→検索→閲覧→編集→保存/競合・外部更新、実DOMのdirty/世代/focus/PTY非再送、関連app/display/terminal回帰、現bundleと実server一致、恒久--filesへDOMを追加。実結合で検出した通信待ちfocus喪失の修正を含むためT5もtaskcheck対象（D7）。子単独test/cross/fresh final後に親の全結合へ引継ぎ、子deliver無し。
