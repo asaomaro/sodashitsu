@@ -5,3 +5,6 @@
 
 ## D2: 読取deadlineとAC対応の表記
 Design R1のreadonly timeout指摘は504/file_timeoutと検査済みsoft部分結果に分離しR2zero。親tasks coverage初回でinline AC対応が機械検出されずdesign0/12だったため、同じ対応をCLIが認識する1ID1行の箇条書きに整えた（途中のtable表記も機械検出されなかった）。scope/API/値/意味は変更していない。上流doccheck上限をresetせず、後続cross/finalで整合を確認する。
+
+## D3: 最大pathのJSON envelope予算
+01/T3で4096byte pathのquoteがJSONで2倍になるため、small request/status/scopeの8KiBではID/field分が足りず16KiBへ最小拡大した。3MiB+16KiBのtext envelopeと個別上限/件数/depth/nodesは不変更。taskcheck/cross/finalで新budgetを点検し、上流doccheck上限をresetしない。

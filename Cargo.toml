@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/extension-sdk", "crates/extension-package", "crates/persist", "crates/terminal", "crates/pty", "crates/domain", "crates/display", "crates/apps", "crates/artifacts", "crates/tasks", "crates/server"]
+members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/extension-sdk", "crates/extension-package", "crates/persist", "crates/terminal", "crates/pty", "crates/domain", "crates/display", "crates/apps", "crates/artifacts", "crates/tasks", "crates/server", "crates/workspace-files"]
 exclude = ["third_party/alacritty_terminal", "third_party/vte"]
 resolver = "3"
 

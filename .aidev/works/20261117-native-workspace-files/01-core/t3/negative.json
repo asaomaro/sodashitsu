@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "case": "duplicate-keys",
+      "test": "duplicate_unknown_missing_and_wrong_types_are_rejected",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "mandatory-nullable",
+      "test": "optional_status_fields_are_mandatory_nullable_and_unknown_fields_fail",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "management-path",
+      "test": "paths_have_explicit_root_and_file_forms_and_exclude_management_names",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "nul-text",
+      "test": "text_query_snippet_and_expiry_limits_use_bytes_without_normalization",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "saved-version",
+      "test": "write_status_distinguishes_success_unknown_and_independent_cleanup",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "cleanup-independent",
+      "test": "write_status_distinguishes_success_unknown_and_independent_cleanup",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "text-version",
+      "test": "read_reply_requires_version_of_the_exact_text",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "escaped-envelope",
+      "test": "full_escaped_path_and_text_fit_their_envelopes",
+      "exit": 101,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/workspace-files/src/codec.rs": "78c049974c1915a54150fd0c4e43a37c0a9fb91ec5cfd0f1a2664ba33527e3b4",
+    "crates/workspace-files/src/values.rs": "d5ade0c524d669ad3ae394238cdc653cd4ca2b8dea1b7f6aeb6aeb3403dbb133",
+    "crates/workspace-files/src/status.rs": "657d6dcd601b66bbf962e74d59952c251bdefb24cbc90c969fa43aff826be69e",
+    "crates/workspace-files/src/replies.rs": "9a2c0505773bd4044f4f5dd2d8c0ab7b972fbe1146123d1ec419727c81c7e356",
+    "crates/workspace-files/src/limits.rs": "2633835f116320b4e51cc0aff3b13d2c74acd302152bc05c54b490cc69dab540"
+  }
+}

@@ -1989,6 +1989,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-workspace-files"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sodashitsu-persist",
+ "sodashitsu-protocol",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

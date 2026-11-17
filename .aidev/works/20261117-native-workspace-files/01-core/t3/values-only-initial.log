@@ -1,0 +1,33 @@
+warning: unused workspace dependency `sodashitsu-workspace-files`
+  --> Cargo.toml:25:1
+   |
+25 | sodashitsu-workspace-files = { path = "crates/workspace-files" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-workspace-files`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+warning: unused dependency `sodashitsu-persist`
+  --> crates/workspace-files/Cargo.toml:12:1
+   |
+12 | sodashitsu-persist = { workspace = true, features = ["io"] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `sodashitsu-persist`
+warning: `sodashitsu-workspace-files` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-workspace-files/cc2d17b5cb1d4304/out/sodashitsu_workspace_files-cc2d17b5cb1d4304)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_workspace_files
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -18,3 +18,14 @@ T2元mode atomic prepare/T3 DTO/T4 actual Core FSは未実装。actual auth/Sour
 private prepare0600、explicit0755をactual rename後も維持、0770 parent非chmod、特殊/未知bitsをtemp作成前に拒否、predicate拒否時の元bytes/mode/no replacement/cleanupを確認。ordinary mode指定は認可/owned file判定ではなく、T4/02で対象を確認する。
 
 3論理負対照（default0600 forwarding/explicit chmod/special-bit guard）はactual rebuild/named FAILED/nonzeroとsource byte/SHA完全復元をt2/negative.json/rawへ記録。変異中の他edit/build/review無し。T1と合わせ11論理保護。新規失敗やskipは無し。
+
+## T3: current file values / strict DTO / opaque ticket
+最終sourceはvalues16＋非Deserialize compile-fail2＝18 unique passed/0failed/0ignored（t3/shape-r2.log）。all-targets clippy -D warnings/global fmt成功。source不変更のpersist65はT2結果を利用、現01 unionは83。旧14/16や修正再実行を別加算しない。small16KiB/large3MiB+16KiBで4096quote pathと512KiBの6倍escape本文を実encode/parseした（親D3）。
+
+6request/strict unknown・missing・duplicate/UUID/rootとfile path/管理領域/UTF8 byte・NUL/expiry/nullable/state/effect/cleanup/version、read text SHA対応、有限ordered unique一覧/検索match/paired nullable、redacted debug、opaque ProjectSpec/ReadTicketのDeserialize禁止を確認。新crateは認証/実FS実装/作用を持たず、T4と02/03/親に未結合を残す。
+
+8論理変異はt3/negative.jsonと各rawにactual Cargo rebuild/named FAILED/nonzero/byte・SHA完全復元。duplicate parser、mandatory nullable、管理path、NUL text、saved version、cleanup独立、read text/version、escape envelope。変異中の他edit/build/review無し。
+
+R1点検must2: serde deriveがRaw配列/enum外部tag objectを受理していた。追加regressionの修正前named FAILEDをobject-shape-before.log/enum-shape-before.logへ保存してから、全DTOをdeserialize_map限定Visitor→strict Rawにし、全5wire enumをString限定の手動literal decodeへ変更。書き直した規則全体をR2zeroで再点検。追加2論理保護によりT3は10、現01全体はT1 8＋T2 3＋T3 10＝21有効負対照。最終review件数へtaskcheck must2を混ぜない。
+
+最初のtest生成PythonがRust Unicode escapeでSyntaxErrorとなり、filesを書かずに終わった（test-generation-initial.logは抜粋）。続いた旧values-only0case実行はvalues-only-initial.logへ退避しT3合格数にしない。RawVisitor初回compileのtrait解決13件はshape-current.log/shape-clippy.logへ保持してfully-qualified callへ修正。shape-r2が現在の成功。未使用workspace dependency aliasのmanifest警告はconsumer追加の02までalias宣言を遅らせて除去し、member自体を維持した。どのcompile失敗/0case/warning修正も合格やnegative数へ混ぜない。

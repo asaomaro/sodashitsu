@@ -1,0 +1,304 @@
+    Checking sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::ScopeReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::ScopeReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:5:1
+   |
+ 5 | dto!(ScopeReply,limits::SMALL_BYTES,{scope_id:Id,workspace_id:Id,project_dir:ProjectDirectory,expires_at:Expiry},|_:&ScopeReply| Ok(()));
+   | ---------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::ReadReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::ReadReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:6:1
+   |
+ 6 | dto!(ReadReply,limits::LARGE_BYTES,{document_id:Id,path:FilePath,text:Text,version:Version,writable:bool,expires_at:Expiry},|v:&ReadReply| {if Version::of(v.text.as_str().as_bytes())!=v.version{return Err(Error::Invalid);}Ok(())});
+   | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::Entry as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::Entry as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:11:1
+   |
+11 | dto!(Entry,limits::SMALL_BYTES,{name:Name,kind:EntryKind},|_:&Entry| Ok(()));
+   | ---------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::ListReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::ListReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:34:1
+   |
+34 | dto!(ListReply,limits::LARGE_BYTES,{path:RelativePath,entries:Vec<Entry>,limited:bool,skipped:u32},list);
+   | -------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::Match as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::Match as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:35:1
+   |
+35 | dto!(Match,limits::SMALL_BYTES,{path:FilePath,line:Option<u32>,snippet:Option<Snippet>},|v:&Match| {if v.line.is_some()!=v.snippet.is_some()||v.line.is_some_and(|l|l==0||l as usize>limits::TEXT_BYTES+1){return Err(Error::Invalid);}Ok(())});
+   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<replies::SearchReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<replies::SearchReply as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/replies.rs:36:1
+   |
+36 | dto!(SearchReply,limits::LARGE_BYTES,{matches:Vec<Match>,limited:bool,skipped:u32},|v:&SearchReply|{if v.matches.len()>limits::SEARCH_MATCHES||v.skipped>limits::VISITS as u32{return Err(Error::Limit);}Ok(())});
+   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/replies.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::ScopeRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::ScopeRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:6:1
+   |
+ 6 | dto!(ScopeRequest,limits::SMALL_BYTES,{workspace_id:Id},|_:&ScopeRequest| Ok(()));
+   | --------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::ListRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::ListRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:7:1
+   |
+ 7 | dto!(ListRequest,limits::SMALL_BYTES,{scope_id:Id,path:RelativePath},|_:&ListRequest| Ok(()));
+   | --------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::ReadRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::ReadRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:8:1
+   |
+ 8 | dto!(ReadRequest,limits::SMALL_BYTES,{scope_id:Id,path:FilePath},|_:&ReadRequest| Ok(()));
+   | ----------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::SearchRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::SearchRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:9:1
+   |
+ 9 | dto!(SearchRequest,limits::SMALL_BYTES,{scope_id:Id,path:RelativePath,query:Query,mode:SearchMode,case_sensitive:bool},|_:&SearchRequest| Ok(()));
+   | ------------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::SaveRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::SaveRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:10:1
+   |
+10 | dto!(SaveRequest,limits::LARGE_BYTES,{document_id:Id,text:Text},|_:&SaveRequest| Ok(()));
+   | ---------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<requests::StatusRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<requests::StatusRequest as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/requests.rs:11:1
+   |
+11 | dto!(StatusRequest,limits::SMALL_BYTES,{document_id:Id},|_:&StatusRequest| Ok(()));
+   | ---------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/requests.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+error[E0599]: no associated function or constant named `deserialize` found for struct `<status::WriteStatus as replies::_::_serde::Deserialize<'de>>::deserialize::Raw` in the current scope
+  --> crates/workspace-files/src/codec.rs:85:12
+   |
+64 | macro_rules! dto {
+...
+79 |     struct Raw {$(#[serde(deserialize_with="crate::codec::field")] $field:$ty),*}
+   |     ---------- associated function or constant `deserialize` not found for this struct
+...
+85 |       Raw::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+   |            ^^^^^^^^^^^ associated function or constant not found in `<status::WriteStatus as replies::_::_serde::Deserialize<'de>>::deserialize::Raw`
+   |
+  ::: crates/workspace-files/src/status.rs:67:1
+   |
+67 | dto!(WriteStatus,limits::SMALL_BYTES,{document_id:Id,path:FilePath,state:State,effect:Effect,cleanup_incomplete:bool,error:Option<ErrorCode>,version:Option<Version>},validate);
+   | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Deserialize` which provides `deserialize` is implemented but not in scope; perhaps you want to import it
+  --> crates/workspace-files/src/status.rs:1:1
+   |
+ 1 + use crate::replies::_::_serde::Deserialize;
+   |
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `sodashitsu-workspace-files` (lib) due to 13 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-workspace-files` (lib test) due to 13 previous errors

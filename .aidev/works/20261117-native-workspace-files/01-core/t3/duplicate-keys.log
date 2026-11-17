@@ -1,0 +1,38 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-workspace-files --test values duplicate_unknown_missing_and_wrong_types_are_rejected -- --nocapture
+warning: unused workspace dependency `sodashitsu-workspace-files`
+  --> Cargo.toml:25:1
+   |
+25 | sodashitsu-workspace-files = { path = "crates/workspace-files" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-workspace-files`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+warning: unused variable: `max`
+  --> crates/workspace-files/src/codec.rs:24:68
+   |
+24 | pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
+   |                                                                    ^^^ help: if this is intentional, prefix it with an underscore: `_max`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-workspace-files` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-workspace-files` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.85s
+     Running tests/values.rs (target/debug/build/sodashitsu-workspace-files/3c5ae3f18d98b6df/out/values-3c5ae3f18d98b6df)
+
+running 1 test
+
+thread 'duplicate_unknown_missing_and_wrong_types_are_rejected' (2354884) panicked at crates/workspace-files/tests/values.rs:36:5:
+assertion failed: ScopeRequest::parse(format!("{{\"workspace_id\":\"{ID}\",\"workspace_id\":\"{ID}\"}}").as_bytes()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test duplicate_unknown_missing_and_wrong_types_are_rejected ... FAILED
+
+failures:
+
+failures:
+    duplicate_unknown_missing_and_wrong_types_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --test values`

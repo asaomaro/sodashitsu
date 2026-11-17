@@ -1,0 +1,29 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-workspace-files --test values paths_have_explicit_root_and_file_forms_and_exclude_management_names -- --nocapture
+warning: unused workspace dependency `sodashitsu-workspace-files`
+  --> Cargo.toml:25:1
+   |
+25 | sodashitsu-workspace-files = { path = "crates/workspace-files" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-workspace-files`
+warning: workspace (manifest) generated 1 warning
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.35s
+     Running tests/values.rs (target/debug/build/sodashitsu-workspace-files/3c5ae3f18d98b6df/out/values-3c5ae3f18d98b6df)
+
+running 1 test
+
+thread 'paths_have_explicit_root_and_file_forms_and_exclude_management_names' (2355409) panicked at crates/workspace-files/tests/values.rs:91:9:
+".git/config"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test paths_have_explicit_root_and_file_forms_and_exclude_management_names ... FAILED
+
+failures:
+
+failures:
+    paths_have_explicit_root_and_file_forms_and_exclude_management_names
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --test values`

@@ -1,0 +1,50 @@
+//! Current project file values and operation-bound IO. A ticket is not authority.
+mod codec;
+pub mod limits;
+mod replies;
+mod requests;
+mod status;
+mod ticket;
+mod values;
+pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
+pub use requests::{
+    ListRequest, ReadRequest, SaveRequest, ScopeRequest, SearchMode, SearchRequest, StatusRequest,
+};
+pub use status::{Effect, ErrorCode, State, WriteStatus};
+pub use ticket::{ProjectSpec, ReadTicket};
+pub use values::{
+    Expiry, FilePath, Id, Name, ProjectDirectory, Query, RelativePath, Snippet, Text, Version,
+};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Limit,
+    Unsupported,
+    Changed,
+    Stale,
+    NotFound,
+    Busy,
+    Cancelled,
+    TimedOut,
+    Io,
+    Internal,
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Invalid => "invalid file value",
+            Self::Limit => "file budget exceeded",
+            Self::Unsupported => "file operation unsupported",
+            Self::Changed => "file changed",
+            Self::Stale => "file scope changed",
+            Self::NotFound => "file target not found",
+            Self::Busy => "file service busy",
+            Self::Cancelled => "file operation cancelled",
+            Self::TimedOut => "file operation timed out",
+            Self::Io => "file IO failed",
+            Self::Internal => "file worker failed",
+        })
+    }
+}
+impl std::error::Error for Error {}
+pub type Result<T> = std::result::Result<T, Error>;

@@ -20,7 +20,7 @@ current private UID/mode/defaultが維持され、group writableな明示project
   依存: T1
   AC: AC2, AC4, AC5, AC7
   検証: 既存prepare0600、新明示mode0777、invalid特殊bit拒否、実renameで0755維持、parent非chmod、effect/cleanup/current predicate/Context所有を不変更。保存なのでtaskcheck対象。
-- [ ] T3: workspace-files crateへstrictcurrent DTO/path/version/status/limitsを定義する
+- [x] T3: workspace-files crateへstrictcurrent DTO/path/version/status/limitsを定義する
   対象: research A7、architecture Core、crates/workspace-files/src/lib.rs/values.rs/requests.rs/status.rs/limits.rs（新）、root Cargo.toml/lockと既存protocol boundedJSON
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7

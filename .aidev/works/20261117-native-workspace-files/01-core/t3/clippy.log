@@ -1,0 +1,13 @@
+warning: unused workspace dependency `sodashitsu-workspace-files`
+  --> Cargo.toml:25:1
+   |
+25 | sodashitsu-workspace-files = { path = "crates/workspace-files" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `sodashitsu-workspace-files`
+warning: workspace (manifest) generated 1 warning
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.93s

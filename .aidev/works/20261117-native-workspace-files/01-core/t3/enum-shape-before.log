@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/values.rs (target/debug/build/sodashitsu-workspace-files/3c5ae3f18d98b6df/out/values-3c5ae3f18d98b6df)
+
+running 1 test
+test string_enums_reject_external_tag_objects ... FAILED
+
+failures:
+
+---- string_enums_reject_external_tag_objects stdout ----
+
+thread 'string_enums_reject_external_tag_objects' (2371074) panicked at crates/workspace-files/tests/values.rs:269:5:
+assertion failed: SearchRequest::from_value(json!({"scope_id":ID,"path":"","query":"x","mode":{"name":null},"case_sensitive":false})).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    string_enums_reject_external_tag_objects
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --test values`

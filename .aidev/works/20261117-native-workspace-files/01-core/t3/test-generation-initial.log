@@ -1,0 +1,1 @@
+Python generation attempt failed at parsing Rust Unicode escapes in a non-raw triple-quoted string (truncated \uXXXX escape). No files in that command were written. The following Cargo invocation tested the previous values-only source with zero cases; it is not accepted as T3 validation.
