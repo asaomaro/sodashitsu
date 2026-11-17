@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:1099777) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus
+  1) tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  locator('iframe').contentFrame().getByRole('status')
+    Expected: "閉じています"
+    Received: "表示中"
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveText" locator('iframe').contentFrame().getByRole('status') with timeout 8000ms
+      - waiting for locator('iframe').contentFrame().getByRole('status')
+        20 × locator resolved to <p id="status" role="status">表示中</p>
+           - unexpected value "表示中"
+
+
+      212 |  expect(await deliver(valid)).toBe(true);
+      213 |  // The synchronous bridge data is observed through DOM, not a fixed sleep.
+    > 214 |  await expect(frame.getByRole('status')).toHaveText('閉じています');
+          |                                          ^
+      215 |  await expect(frame.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
+      216 |  await open.press('Enter');await expect.poll(async()=> (await events(page)).length).toBe(4);
+      217 |  const current=(await events(page))[3] as typeof action;
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:214:42
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-artifact-exa-9b466-lies-without-stealing-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-artifact-exa-9b466-lies-without-stealing-focus/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus 

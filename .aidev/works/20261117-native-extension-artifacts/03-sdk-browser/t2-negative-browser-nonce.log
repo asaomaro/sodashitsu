@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:1123393) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus
+  1) tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('iframe').contentFrame().locator('iframe')
+    Expected: 0
+    Received: 1
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('iframe').contentFrame().locator('iframe') with timeout 8000ms
+      - waiting for locator('iframe').contentFrame().locator('iframe')
+        20 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      218 |  expect(await deliver({...valid,...current.data,nonce:'c'.repeat(32)})).toBe(true);
+      219 |  expect(await deliver({...valid,...current.data,path:'/api/v1/state'})).toBe(true);
+    > 220 |  await expect(frame.locator('iframe')).toHaveCount(0);
+          |                                        ^
+      221 |  await close.focus();
+      222 |  expect(await deliver({...current.data,status:'error'})).toBe(true);
+      223 |  await expect(frame.getByRole('status')).toHaveText('成果物を開けませんでした');
+        at /workspaces/sodashiitsu-rust/web/tests/display-frame.spec.ts:220:40
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-frame-artifact-exa-9b466-lies-without-stealing-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-frame-artifact-exa-9b466-lies-without-stealing-focus/error-context.md
+
+
+  1 failed
+    tests/display-frame.spec.ts:198:1 › artifact example discards late closed epochs and old frame replies without stealing focus 

@@ -2,6 +2,7 @@ import { test, type Harness } from './harness';
 import { expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import type { FrameHost } from '../src/display-frame/host';
 
 interface Fixture { host: FrameHost; events: unknown[]; frameFactory(mode: 'static' | 'script', dropPing?: boolean, holdHello?: boolean): void; tape: { type: string; id: string }[];
@@ -189,4 +190,40 @@ test('visible unanswered ping closes after the real deadline while hidden host k
   await page.evaluate(() => (window as unknown as Fixture).host.setVisible(true));
   await expect.poll(() => events(page), { timeout: 14000 }).toEqual(['ready', 'unresponsive']); await expect(page.locator('iframe')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as Fixture).tape.filter(e => e.type === 'ping').length)).toBe(1);
+});
+
+// Consumer-only timing proof: actual current FrameHost and served opaque script
+// page, with explicit simulated author data. Actual SDK/Authority/artifact content
+// acceptance is owned by artifacts-integration.spec.ts, not this fixture.
+test('artifact example discards late closed epochs and old frame replies without stealing focus', async ({page,soda})=>{
+ await prepare(page,soda,'script');
+ await render(page,await readFile(resolve('../packages/extension-sdk/examples/artifact.html'),'utf8'),'script-html');
+ const frame=page.frameLocator('iframe');
+ const open=frame.getByRole('button',{name:'成果物を開く',exact:true}),close=frame.getByRole('button',{name:'成果物を閉じる',exact:true});
+ await open.press('Enter');
+ await expect.poll(async()=> (await events(page)).length).toBe(2);
+ const action=(await events(page))[1] as {action:string;data:{nonce:string;epoch:string}};
+ expect(action.action).toBe('open');
+ await close.press('Space');
+ await expect.poll(async()=> (await events(page)).length).toBe(3);
+ await page.locator('#head').focus();
+ const deliver=async(data:unknown)=>page.evaluate(data=>(window as unknown as Fixture).host.data(JSON.stringify(data)),data);
+ const valid={...action.data,status:'opened',path:'/display-artifacts/'+'a'.repeat(64)};
+ expect(await deliver(valid)).toBe(true);
+ // The synchronous bridge data is observed through DOM, not a fixed sleep.
+ await expect(frame.getByRole('status')).toHaveText('閉じています');
+ await expect(frame.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
+ await open.press('Enter');await expect.poll(async()=> (await events(page)).length).toBe(4);
+ const current=(await events(page))[3] as typeof action;
+ expect(await deliver({...valid,...current.data,nonce:'c'.repeat(32)})).toBe(true);
+ expect(await deliver({...valid,...current.data,path:'/api/v1/state'})).toBe(true);
+ await expect(frame.locator('iframe')).toHaveCount(0);
+ await close.focus();
+ expect(await deliver({...current.data,status:'error'})).toBe(true);
+ await expect(frame.getByRole('status')).toHaveText('成果物を開けませんでした');
+ await expect(frame.locator('iframe')).toHaveCount(0);await expect(close).toBeFocused();
+ await close.press('Enter');await expect(frame.getByRole('status')).toHaveText('閉じています');
+ await page.keyboard.press('Escape');await expect(page.locator('#head')).toBeFocused();
+ await page.evaluate(()=>(window as unknown as Fixture).host.close());
+ expect(await deliver(valid)).toBe(false);await expect(page.locator('iframe')).toHaveCount(0);await expect(page.locator('#head')).toBeFocused();
 });

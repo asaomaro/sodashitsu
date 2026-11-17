@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/check_artifact_examples.py", line 46, in <module>
+    action('open',3,uid());action('open',4);opening(4,False)
+                                            ^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/check_artifact_examples.py", line 38, in opening
+    v=read();assert v['method']=='display.send';assert v['params']['data']==dict(nonce=nonce,epoch=str(epoch),status='opened',path='/display-artifacts/'+'a'*64) if success else v['params']['data']==dict(nonce=nonce,epoch=str(epoch),status='error')
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

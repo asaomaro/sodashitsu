@@ -18,7 +18,7 @@ SDK strict shape／stamp／応答／redactionと実stdio、実current grant／HT
   依存: なし
   AC: AC1, AC3, AC5, AC7, AC-I2
   検証: exact整数／負mtime、strict path／UUID／shape、response token/path/TTL一致、redaction、不明no replay、両言語scoped test。protocol／秘密所有のtaskcheckを掛ける。
-- [ ] T2: 実bindingを使う両言語作者例とnamed成果物表示を接続する
+- [x] T2: 実bindingを使う両言語作者例とnamed成果物表示を接続する
   対象: crates/extension-sdk/examples/app.rsを参照した新artifact.rs、packages/extension-sdk/examples/app.mjsを参照した新artifact.mjs、server/runtime/panes/source.rs::scope_snapshot、research A6,A7
   依存: T1
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

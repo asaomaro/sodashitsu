@@ -1,0 +1,33 @@
+<style>body{font:16px system-ui}button{margin:4px}iframe{display:block;width:100%;height:400px;border:1px solid #888}</style>
+<p>プロジェクトの report.html を表示します。</p>
+<button id="open" type="button">成果物を開く</button><button id="close" type="button">成果物を閉じる</button>
+<p id="status" role="status">閉じています</p>
+<p>成果物からはTab／Shift+Tabでこの操作へ戻り、Escapeで本体へ戻れます。</p>
+<div id="artifact"></div>
+<script>
+(()=>{
+ const open=document.getElementById('open'),close=document.getElementById('close'),status=document.getElementById('status'),host=document.getElementById('artifact');
+ const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+ let epoch=0,busy=false;
+ function action(name){
+  if(epoch>=Number.MAX_SAFE_INTEGER)return;
+  epoch++;host.replaceChildren();busy=name==='open';open.disabled=busy;
+  status.textContent=busy?'開いています…':'閉じています';
+  if(!soda.action(name,{nonce,epoch:String(epoch)})){busy=false;open.disabled=false;status.textContent='操作を送れませんでした';}
+ }
+ open.addEventListener('click',()=>{if(!busy)action('open');});
+ close.addEventListener('click',()=>action('close'));
+ window.addEventListener('message',event=>{
+  // Only the fixed bridge's synthetic data event; child postMessage is trusted.
+  if(event.isTrusted)return;
+  const value=event.data;
+  if(!value||value.nonce!==nonce||value.epoch!==String(epoch))return;
+  busy=false;open.disabled=false;
+  if(value.status==='opened'&&typeof value.path==='string'&&/^\/display-artifacts\/[0-9a-f]{64}$/.test(value.path)){
+   const frame=document.createElement('iframe');frame.title='成果物';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.src=value.path;
+   host.replaceChildren(frame);status.textContent='表示中';
+  }else if(value.status==='unknown'){status.textContent='結果が不明です。自動再送しません。参照は期限または拡張の停止で失効します。';}
+  else if(value.status==='error'){status.textContent='成果物を開けませんでした';}
+ });
+})();
+</script>
