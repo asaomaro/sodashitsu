@@ -1,0 +1,33 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `slots`
+   --> crates/server/src/runtime/panes/owner.rs:136:5
+    |
+136 |     slots: Arc<Semaphore>,
+    |     ^^^^^ help: if this is intentional, prefix it with an underscore: `_slots`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.73s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit ... FAILED
+
+failures:
+
+---- runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit stdout ----
+
+thread 'runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit' (1567117) panicked at crates/server/src/runtime/panes/owner/task_tests.rs:145:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 205 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.06s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak ... FAILED
+
+failures:
+
+---- runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak stdout ----
+
+thread 'runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak' (1579954) panicked at crates/server/src/runtime/panes/owner/task_tests.rs:186:10:
+called `Result::unwrap()` on an `Err` value: SpawnFailed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 205 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

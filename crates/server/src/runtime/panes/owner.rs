@@ -124,12 +124,18 @@ struct Started {
     observer: ExitObserver,
     lease: JoinHandle<Result<ExitReport>>,
 }
-pub(super) async fn start(
-    spec: SpawnSpec,
-    files: Arc<StateFiles>,
+/// Resource preparation is not activation and cannot create a child.
+pub(super) struct PreparedStart {
+    terminal: LiveSession,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    budget: RenderBudget,
+    #[cfg(all(test, target_os = "linux"))]
+    before_spawn: Option<Arc<task_tests::Gate>>,
+}
+pub(super) async fn prepare_start(
     slots: Arc<Semaphore>,
     budget: RenderBudget,
-) -> Result<Handle> {
+) -> Result<PreparedStart> {
     let terminal = LiveSession::new(
         LiveConfig::default(),
         QueryContext::default(),
@@ -137,38 +143,97 @@ pub(super) async fn start(
     )
     .map_err(|_| Error::Internal)?;
     let permit = slots.acquire_owned().await.map_err(|_| Error::Closed)?;
-    let started = tokio::task::spawn_blocking(move || spawn_owned(spec, files, permit))
-        .await
-        .map_err(|_| Error::SpawnFailed)??;
-    let pid = started.pty.pid();
-    let (send, receive) = mpsc::channel(32);
-    let (stop, stopping) = watch::channel(false);
-    let observer = started.observer;
-    let owned_observer = observer.clone();
-    let future = run(
-        started.pty,
+    Ok(PreparedStart {
         terminal,
-        owned_observer,
-        receive,
-        stopping,
+        permit,
         budget,
-    );
-    Ok(Handle {
-        pid,
-        send,
-        stop,
-        task: Some(tokio::spawn(future)),
-        lease: Some(started.lease),
-        observer,
+        #[cfg(all(test, target_os = "linux"))]
+        before_spawn: None,
     })
 }
-fn spawn_owned(
+pub(super) async fn start(
     spec: SpawnSpec,
     files: Arc<StateFiles>,
+    slots: Arc<Semaphore>,
+    budget: RenderBudget,
+) -> Result<Handle> {
+    prepare_start(slots, budget)
+        .await?
+        .activate(spec, files, None)
+        .await
+}
+impl PreparedStart {
+    /// Caller commits actual authority before this owned activation. The task
+    /// launch value must travel into the real blocking syscall, never just its caller.
+    pub(super) async fn activate(
+        self,
+        spec: SpawnSpec,
+        files: Arc<StateFiles>,
+        initial: Option<sodashitsu_tasks::InitialLaunch>,
+    ) -> Result<Handle> {
+        let Self {
+            terminal,
+            permit,
+            budget,
+            #[cfg(all(test, target_os = "linux"))]
+            before_spawn,
+        } = self;
+        let started = tokio::task::spawn_blocking(move || {
+            #[cfg(all(test, target_os = "linux"))]
+            if let Some(gate) = before_spawn {
+                gate.block();
+            }
+            spawn_owned(spec, files, permit, initial)
+        })
+        .await
+        .map_err(|_| Error::SpawnFailed)??;
+        let pid = started.pty.pid();
+        let (send, receive) = mpsc::channel(32);
+        let (stop, stopping) = watch::channel(false);
+        let observer = started.observer;
+        let owned_observer = observer.clone();
+        let future = run(
+            started.pty,
+            terminal,
+            owned_observer,
+            receive,
+            stopping,
+            budget,
+        );
+        Ok(Handle {
+            pid,
+            send,
+            stop,
+            task: Some(tokio::spawn(future)),
+            lease: Some(started.lease),
+            observer,
+        })
+    }
+}
+fn spawn_owned(
+    mut spec: SpawnSpec,
+    files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,
+    initial: Option<sodashitsu_tasks::InitialLaunch>,
 ) -> Result<Started> {
     let _permit = permit;
+    // Override every task-specific part from the checked opaque launch object.
+    // Holding it in this closure also pins the directory through Command::spawn.
+    if let Some(initial) = &initial {
+        #[cfg(target_os = "linux")]
+        {
+            spec.program = initial.program().to_owned();
+            spec.args = initial.args().to_vec();
+            spec.cwd = initial.cwd().to_owned();
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = initial;
+            return Err(Error::Unsupported);
+        }
+    }
     let pty = Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?;
+    drop(initial);
     let observer = pty.exit_observer();
     let mut independent = observer.clone();
     // Create the independent lease owner before returning or exposing the new process.
@@ -448,7 +513,7 @@ mod tests {
         let (entered, started) = oneshot::channel();
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let callback = tokio::task::spawn_blocking(move || {
-            let started = spawn_owned(spec(), files, permit).unwrap();
+            let started = spawn_owned(spec(), files, permit, None).unwrap();
             let _ = entered.send(started.observer.clone());
             let _ = blocked.recv();
             started
@@ -524,3 +589,6 @@ mod tests {
         assert!(held);
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod task_tests;

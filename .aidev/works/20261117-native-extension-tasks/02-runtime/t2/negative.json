@@ -1,0 +1,20 @@
+[
+  {
+    "protection": "prepare-permit",
+    "test": "runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit",
+    "exit": 101,
+    "restored_sha256": "3817eb99a946d5ce9409bfb54eb0b53e81167afa010d94fd39670d7b607e34c7"
+  },
+  {
+    "protection": "literal-argv",
+    "test": "runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak",
+    "exit": 101,
+    "restored_sha256": "3817eb99a946d5ce9409bfb54eb0b53e81167afa010d94fd39670d7b607e34c7"
+  },
+  {
+    "protection": "directory-lifetime",
+    "test": "runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak",
+    "exit": 101,
+    "restored_sha256": "3817eb99a946d5ce9409bfb54eb0b53e81167afa010d94fd39670d7b607e34c7"
+  }
+]
