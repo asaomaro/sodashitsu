@@ -1,0 +1,26 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-views.test.ts (5 tests | 1 failed | 4 skipped) 9ms
+   × refuses ambiguous, wrong kind and disallowed script resources without an attach 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-views.test.ts > refuses ambiguous, wrong kind and disallowed script resources without an attach
+AssertionError: the given combination of arguments (null and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ tests/app-views.test.ts:26:80
+     24|  expect(primaryFace(appCatalogFixture(),W,T,pane,[{...row(),metadata:{…
+     25|  const script={...row(),metadata:{...row().metadata,format:'script-htm…
+     26|  expect(primaryFace(appCatalogFixture(),W,T,pane,[script],false,false)…
+       |                                                                                ^
+     27| });
+     28| it('projects seven current view placements from persisted binding and …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  09:07:22
+   Duration  194ms (transform 74%, import 15%, tests 9%, worker 2%)
+

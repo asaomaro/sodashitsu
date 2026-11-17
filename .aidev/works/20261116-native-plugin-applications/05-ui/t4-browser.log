@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:289085) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/apps-ui.spec.ts:16:1 › selected main and UUID view mount once; unselected mobile never reads or becomes ready
+[2/4] tests/apps-ui.spec.ts:22:1 › disclosure releases the frame and explicit opening reads it again; inactive closes all resources
+[3/4] tests/apps-ui.spec.ts:27:1 › all fixed placements keep headings and the center reachable at desktop and narrow widths
+[4/4] tests/apps-ui.spec.ts:34:1 › script engagement uses the shared trusted focus owner and Escape restores its live heading
+  4 passed (3.2s)

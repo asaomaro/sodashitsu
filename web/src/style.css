@@ -37,3 +37,22 @@
 .display-frame-shell{height:100%;position:relative}.display-engage{position:absolute;inset:0;width:100%;height:100%;border-radius:0;background:#292535e8;color:#e7dcff;white-space:normal}
 
 .display-settings{width:min(94vw,680px);max-height:90dvh;overflow:auto}.display-checkbox{display:flex;gap:10px;align-items:center}.display-checkbox input{width:auto}.display-operation{border-top:1px solid var(--border);margin-top:8px}.display-operation p{font-size:12px;margin:6px 0}.display-operation code{overflow-wrap:anywhere;white-space:normal}.display-settings h3{margin-top:18px}
+
+/* Fixed app/view regions. The center retains a usable terminal area. */
+.app-regions{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,2fr) minmax(0,1fr);grid-template-rows:auto auto minmax(120px,1fr) auto auto;position:relative;min-width:0;min-height:0;overflow:auto;container-type:inline-size;isolation:isolate}
+.app-region-center{grid-area:3/2;min-width:120px;min-height:120px;overflow:hidden;display:flex;flex-direction:column}
+.app-region{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.app-region[data-placement=left]{grid-area:3/1}.app-region[data-placement=right]{grid-area:3/3}
+.app-region[data-placement=top]{grid-area:2/1/3/4;max-height:180px}.app-region[data-placement=bottom]{grid-area:4/1/5/4;max-height:180px}
+.app-region[data-placement=band-top]{grid-area:1/1/2/4;max-height:96px}.app-region[data-placement=band-bottom]{grid-area:5/1/6/4;max-height:96px}
+.app-region[data-placement=float]{position:absolute;inset:10% 8% auto auto;width:min(320px,80%);max-height:65%;z-index:2;box-shadow:0 4px 18px #0005}
+.app-face{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1;background:var(--surface,#fff);overflow:auto;border:1px solid #8886}
+.app-face-heading{display:flex;align-items:center;justify-content:space-between;flex:none;position:sticky;top:0;background:var(--surface,#fff);z-index:1}
+.app-face-heading button:first-child{overflow-wrap:anywhere;text-align:left;min-width:0}
+.app-face-content{flex:1;min-height:80px;min-width:0;overflow:hidden}.app-face p{padding:4px;margin:0;overflow-wrap:anywhere}
+.app-view-host{min-width:0;min-height:0;flex:1;display:flex}.app-view-host .app-face-content{height:160px;flex:auto}
+.app-view-host[data-placement^=band-] .app-face-content{height:48px;min-height:24px}
+@container (max-width:520px){.app-region[data-placement=left],.app-region[data-placement=right]{grid-column:1/-1;max-height:160px}.app-region[data-placement=left]{grid-row:6}.app-region[data-placement=right]{grid-row:7}.app-region-center{grid-column:1/-1}.app-region[data-placement=float]{width:min(260px,80%)}}
+.app-regions:not(:has(>.app-region[data-placement=left]>*)){grid-template-columns:0 minmax(120px,1fr) minmax(0,1fr)}
+.app-regions:not(:has(>.app-region[data-placement=right]>*)){grid-template-columns:minmax(0,1fr) minmax(120px,1fr) 0}
+.app-regions:not(:has(>.app-region[data-placement=left]>*)):not(:has(>.app-region[data-placement=right]>*)){grid-template-columns:0 minmax(120px,1fr) 0}

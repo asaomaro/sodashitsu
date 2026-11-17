@@ -23,3 +23,9 @@
 - 決定: AppOperationsはcaller-known UUID/typed immutable intentを一度transportへ渡し、最大32記録/同時job32を所有する。自動結果readは各ID累計30回×2秒、その後manualのみ。実Client generationとlocal接続世代でlate responseを捨て、reconnectはreadだけ再開する。実record/実effectと、試行後の失敗によるunknownを区別し、HTTP codeだけでnoneにしない。
 - 理由 / 代替案: 記録の結果domain/UUIDとconfig成功outcomeをintentへ照合。current recordはflatなtyped copyで返し、opaque JSONを表示更新のたびに再parseしない。logoutはprivate UI historyを消すが未完jobを実settlementまで追跡し、認証再開で32を超えるjobを作らない。disposeもread/送信をjoinし、server処理取消とは呼ばない。
 - 影響: 単独transport/clock契約13unique、7single-policy negative/実Vitest transform/指定FAIL・AssertionError/bytes SHA exact復元→再13pass、typecheck pass。追加探索1（親D4の受付後Journal.getとCLI分類の横断producer照合）、累計3。実dialog寿命/visible/keyboard/served Vueは後続/親。CLIの同じ分類は親T6の未解決結合項目として維持。
+
+## D5: app/viewの現在参照だけを既存frameへ投影する
+- 背景: mainのdesktop/mobileと追加UUID32表示を通常面でも描画すると二重所有になる。
+- 決定: app-viewsで実workspace/tab/pane/binding/key/run/nameとkindを照合し、未選択main名・全追加view名を通常面から除外する。inactive/unknown mainでは一般面も閉じ、既存DisplayFrame/FrameHost/DisplayFocusの一leaseを使う。閉じるボタンはbinding閉鎖要求をemitしdisplay dismissは発行しない。
+- 理由 / 代替案: 本文やEntryのshadowを持たず、current catalogと永続bindingを消費するだけにする。7配置はCSS固定regionとし自由D&D/resizeを加えない。既知の不許可/停止/読み込み失敗は理由を示し、不明な未提供理由は推測しない。
+- 影響: T4はpure projection 5unit/実DOM4契約試験と4selected negativeを追加。fake transportは認証受入と区別し、実SDK/API/servedVue結合は親T6へ残す。新fixtureと既存PlaywrightのtestMatch登録はT4 browser起動に必要な範囲で、追加探索0。

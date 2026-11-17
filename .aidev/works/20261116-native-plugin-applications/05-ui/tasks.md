@@ -22,7 +22,7 @@
   依存: T2
   AC: AC2, AC4, AC5, AC6, AC7, AC-I2, AC-I4
   検証: knownUUID/immutable intent/domain/caller epoch、最大32記録、累計30read×2秒/以後manual、切断/閉dialog/timeoutでもno mutation replay、known readのみ。別sessionの過去本文を次のloginへ見せず、sent効果/不明をnoneと偽らない。回収と停止/late callbackを確認。
-- [ ] T4: current main/追加viewの単独rendererと7固定配置を追加する
+- [x] T4: current main/追加viewの単独rendererと7固定配置を追加する
   対象: new web/src/app-views.ts、components/new AppPrimary.vue/AppViewHost.vue、components/{DisplayFrame,DisplaySurface,PaneView}.vueの現在資源契約、style.css、new tests/app-views.test.ts・apps-ui.spec.ts
   依存: T3
   AC: AC1, AC2, AC3, AC6, AC7, AC-I1, AC-I4, AC-I5

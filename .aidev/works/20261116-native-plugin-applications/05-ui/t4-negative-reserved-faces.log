@@ -1,0 +1,66 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-views.test.ts (5 tests | 1 failed | 4 skipped) 10ms
+   × reserves selected and unselected app names and view names without hiding ordinary terminal faces 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-views.test.ts > reserves selected and unselected app names and view names without hiding ordinary terminal faces
+AssertionError: expected [ { …(6) }, { …(6) } ] to deeply equal [ { …(6) } ]
+
+- Expected
++ Received
+
+@@ -7,10 +7,34 @@
+        "collapsed": false,
+        "expires_at_ms": null,
+        "format": "html",
+        "id": "55555555-5555-4555-8555-555555555555",
+        "kind": "panel",
++       "name": "77777777777747778777777777777777",
++       "owner": {
++         "extension_id": "app-example",
++         "run_id": "22222222-2222-4222-8222-222222222222",
++         "scope": "user",
++       },
++       "pane_id": "11111111-1111-4111-8111-111111111111",
++       "size": 320,
++       "title": "Example",
++       "version": "55555555-5555-4555-8555-555555555555",
++     },
++     "phase": "ready",
++     "retryable": false,
++   },
++   {
++     "collapsed": false,
++     "error": null,
++     "instance": "55555555-5555-4555-8555-555555555555",
++     "metadata": {
++       "collapsed": false,
++       "expires_at_ms": null,
++       "format": "html",
++       "id": "55555555-5555-4555-8555-555555555555",
++       "kind": "panel",
+        "name": "ordinary",
+        "owner": {
+          "extension_id": "app-example",
+          "run_id": "22222222-2222-4222-8222-222222222222",
+          "scope": "user",
+
+ ❯ tests/app-views.test.ts:35:69
+     33| it('reserves selected and unselected app names and view names without …
+     34|  const rows=[row(),row('sdk-mobile'),row(V.replaceAll('-','')),row('or…
+     35|  expect(ordinaryFaces(appCatalogFixture(),W,T,pane,[binding],rows)).to…
+       |                                                                     ^
+     36|  expect(ordinaryFaces(null,W,T,pane,[binding],rows)).toEqual([]);
+     37|  const terminal:Pane={...pane,content:{kind:'terminal',cwd:'/fixture',…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  09:07:23
+   Duration  188ms (transform 74%, import 14%, tests 9%, worker 2%)
+

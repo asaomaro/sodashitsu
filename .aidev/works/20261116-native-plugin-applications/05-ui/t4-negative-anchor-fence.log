@@ -1,0 +1,56 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-views.test.ts (5 tests | 1 failed | 4 skipped) 10ms
+   × selects only the current run, exact anchor and chosen mobile name 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-views.test.ts > selects only the current run, exact anchor and chosen mobile name
+AssertionError: expected { …(6) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "collapsed": false,
+  "error": null,
+  "instance": "55555555-5555-4555-8555-555555555555",
+  "metadata": {
+    "collapsed": false,
+    "expires_at_ms": null,
+    "format": "html",
+    "id": "55555555-5555-4555-8555-555555555555",
+    "kind": "panel",
+    "name": "sdk-app",
+    "owner": {
+      "extension_id": "app-example",
+      "run_id": "22222222-2222-4222-8222-222222222222",
+      "scope": "user",
+    },
+    "pane_id": "55555555-5555-4555-8555-555555555555",
+    "size": 320,
+    "title": "Example",
+    "version": "55555555-5555-4555-8555-555555555555",
+  },
+  "phase": "ready",
+  "retryable": false,
+}
+
+ ❯ tests/app-views.test.ts:15:139
+     13|  expect(primaryFace(appCatalogFixture(),W,T,pane,[desktop,mobile],true…
+     14|  expect(primaryFace(appCatalogFixture(),W,T,pane,[foreign],false,true)…
+     15|  const wrong={...row(),metadata:{...row().metadata,pane_id:C}};expect(…
+       |                                                                                                                                           ^
+     16| });
+     17| it('fails closed for absent, wrong binding/workspace/tab and inactive …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  09:07:22
+   Duration  243ms (transform 83%, import 9%, tests 6%, worker 2%)
+

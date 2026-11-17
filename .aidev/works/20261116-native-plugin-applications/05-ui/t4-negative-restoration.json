@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "case": "run-fence",
+      "exit": 1,
+      "restored_sha256": "f4e8f2c1a9f1bb59c509dec5b084e4981f70289cc278f487a3cd9aadb5b43bbd"
+    },
+    {
+      "case": "anchor-fence",
+      "exit": 1,
+      "restored_sha256": "f4e8f2c1a9f1bb59c509dec5b084e4981f70289cc278f487a3cd9aadb5b43bbd"
+    },
+    {
+      "case": "script-permission",
+      "exit": 1,
+      "restored_sha256": "f4e8f2c1a9f1bb59c509dec5b084e4981f70289cc278f487a3cd9aadb5b43bbd"
+    },
+    {
+      "case": "reserved-faces",
+      "exit": 1,
+      "restored_sha256": "f4e8f2c1a9f1bb59c509dec5b084e4981f70289cc278f487a3cd9aadb5b43bbd"
+    }
+  ],
+  "exact_restored": true
+}
