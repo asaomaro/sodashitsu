@@ -1,0 +1,22 @@
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-tasks/85d2f6a564bdcb10/out/sodashitsu_tasks-85d2f6a564bdcb10)
+
+running 1 test
+test io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs ... FAILED
+
+failures:
+
+---- io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs stdout ----
+
+thread 'io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs' (1520714) panicked at crates/tasks/src/io/tests.rs:134:5:
+assertion failed: !shutdown.is_finished()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`

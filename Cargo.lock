@@ -1965,10 +1965,13 @@ dependencies = [
 name = "sodashitsu-tasks"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "sodashitsu-artifacts",
  "sodashitsu-protocol",
+ "tokio",
 ]
 
 [[package]]

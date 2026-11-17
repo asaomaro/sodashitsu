@@ -1,0 +1,268 @@
+//! Snapshot data and a pinned working directory. No process or permission APIs.
+use crate::{Cancellation, Error, Kind, Kinds, RelativePath, Result, artifact, limits};
+use std::{ffi::OsStr, path::Path};
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use sha2::{Digest, Sha256};
+    use sodashitsu_artifacts::{SelectedFile, Stamp};
+    use std::{
+        ffi::OsString,
+        fs::{self, File, OpenOptions},
+        os::{
+            fd::AsRawFd,
+            unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        },
+        path::PathBuf,
+    };
+    struct Directory {
+        logical: PathBuf,
+        canonical: PathBuf,
+        _file: File,
+        identity: (u64, u64),
+        cwd: PathBuf,
+    }
+    impl Directory {
+        fn open(root: &Path, cancel: &Cancellation) -> Result<Self> {
+            cancel.check().map_err(artifact)?;
+            if !root.is_absolute() {
+                return Err(Error::Invalid);
+            }
+            let canonical = fs::canonicalize(root).map_err(|_| Error::Io)?;
+            let original = fs::symlink_metadata(&canonical).map_err(|_| Error::Io)?;
+            if !original.is_dir() {
+                return Err(Error::Invalid);
+            }
+            let opened = OpenOptions::new()
+                .read(true)
+                .custom_flags(
+                    (rustix::fs::OFlags::DIRECTORY
+                        | rustix::fs::OFlags::NOFOLLOW
+                        | rustix::fs::OFlags::NONBLOCK
+                        | rustix::fs::OFlags::CLOEXEC)
+                        .bits() as i32,
+                )
+                .open(&canonical)
+                .map_err(|_| Error::Io)?;
+            let file =
+                File::from(rustix::io::fcntl_dupfd_cloexec(&opened, 3).map_err(|_| Error::Io)?);
+            let meta = file.metadata().map_err(|_| Error::Io)?;
+            let identity = (meta.dev(), meta.ino());
+            if !meta.is_dir() || identity != (original.dev(), original.ino()) {
+                return Err(Error::Changed);
+            }
+            let cwd = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+            let directory = Self {
+                logical: root.to_owned(),
+                canonical,
+                _file: file,
+                identity,
+                cwd,
+            };
+            directory.check(cancel)?;
+            Ok(directory)
+        }
+        fn check(&self, cancel: &Cancellation) -> Result<()> {
+            cancel.check().map_err(artifact)?;
+            if fs::canonicalize(&self.logical).map_err(|_| Error::Changed)? != self.canonical {
+                return Err(Error::Changed);
+            }
+            let meta = fs::symlink_metadata(&self.canonical).map_err(|_| Error::Changed)?;
+            if !meta.is_dir() || (meta.dev(), meta.ino()) != self.identity {
+                return Err(Error::Changed);
+            }
+            cancel.check().map_err(artifact)
+        }
+    }
+    fn paths(path: &OsStr) -> Result<Vec<PathBuf>> {
+        if path.as_encoded_bytes().len() > limits::PATH_BYTES {
+            return Err(Error::Limit);
+        }
+        let entries: Vec<_> = std::env::split_paths(path)
+            .take(limits::PATH_ENTRIES + 1)
+            .collect();
+        if entries.len() > limits::PATH_ENTRIES {
+            return Err(Error::Limit);
+        }
+        if entries.iter().any(|p| {
+            p.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES
+                || p.as_os_str().as_encoded_bytes().contains(&0)
+        }) {
+            return Err(Error::Limit);
+        }
+        // An empty or relative PATH element never searches a task-controlled cwd.
+        Ok(entries.into_iter().filter(|p| p.is_absolute()).collect())
+    }
+    fn resolve(
+        directories: &[PathBuf],
+        kind: Kind,
+        cancel: &Cancellation,
+    ) -> Result<Option<PathBuf>> {
+        for directory in directories {
+            cancel.check().map_err(artifact)?;
+            let candidate = directory.join(kind.name());
+            if candidate.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&candidate) else {
+                continue;
+            };
+            if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+                // This only discovers executable metadata, never logs in or runs --help.
+                let resolved = fs::canonicalize(candidate).map_err(|_| Error::Changed)?;
+                if resolved.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
+                    return Err(Error::Limit);
+                }
+                return Ok(Some(resolved));
+            }
+        }
+        Ok(None)
+    }
+    pub(crate) fn kinds(path: &OsStr, cancel: &Cancellation) -> Result<Kinds> {
+        let directories = paths(path)?;
+        let mut available = [false; 5];
+        for (i, kind) in Kind::ALL.into_iter().enumerate() {
+            available[i] = resolve(&directories, kind, cancel)?.is_some();
+        }
+        Ok(Kinds::new(available))
+    }
+    /// Owns the sole prepared prompt and directory. Not Clone or Debug.
+    pub struct Prepared {
+        kind: Kind,
+        program: PathBuf,
+        args: Vec<OsString>,
+        directory: Directory,
+        digest: [u8; 32],
+    }
+    /// Retain this value inside the actual spawn closure until Command::spawn returns.
+    /// Borrowed cwd alone does not keep its descriptor alive. This is not authorization.
+    pub struct InitialLaunch {
+        program: PathBuf,
+        args: Vec<OsString>,
+        directory: Directory,
+    }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Phase {
+        Pinned,
+        Read,
+    }
+    impl Prepared {
+        pub fn open(
+            root: &Path,
+            path: &RelativePath,
+            kind: Kind,
+            search_path: &OsStr,
+            cancel: &Cancellation,
+        ) -> Result<Self> {
+            Self::open_with(root, path, kind, search_path, cancel, |_| {})
+        }
+        fn open_with(
+            root: &Path,
+            path: &RelativePath,
+            kind: Kind,
+            search_path: &OsStr,
+            cancel: &Cancellation,
+            mut probe: impl FnMut(Phase),
+        ) -> Result<Self> {
+            let directories = paths(search_path)?;
+            let program = resolve(&directories, kind, cancel)?.ok_or(Error::Unavailable)?;
+            let directory = Directory::open(root, cancel)?;
+            probe(Phase::Pinned);
+            cancel.check().map_err(artifact)?;
+            let meta = fs::symlink_metadata(root.join(path.as_str())).map_err(|_| Error::Io)?;
+            if !meta.is_file() {
+                return Err(Error::Invalid);
+            }
+            if meta.len() > limits::FILE_BYTES as u64 {
+                return Err(Error::Limit);
+            }
+            if meta.len() == 0 {
+                return Err(Error::Invalid);
+            }
+            let stamp = Stamp::new(
+                meta.len(),
+                meta.dev(),
+                meta.ino(),
+                meta.mtime(),
+                u32::try_from(meta.mtime_nsec()).map_err(|_| Error::Invalid)?,
+            )
+            .map_err(artifact)?;
+            let selected = SelectedFile::open(root, path, stamp, cancel).map_err(artifact)?;
+            if selected.project_identity() != directory.identity {
+                return Err(Error::Changed);
+            }
+            let bytes = selected.read(0, cancel).map_err(artifact)?;
+            if bytes.len() as u64 != stamp.size() {
+                return Err(Error::Changed);
+            }
+            let snapshot = std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?;
+            let args = kind.initial_args(snapshot)?;
+            let digest = Sha256::digest(&bytes).into();
+            probe(Phase::Read);
+            directory.check(cancel)?;
+            Ok(Self {
+                kind,
+                program,
+                args,
+                directory,
+                digest,
+            })
+        }
+        pub fn revalidate(&self, search_path: &OsStr, cancel: &Cancellation) -> Result<()> {
+            self.directory.check(cancel)?;
+            if resolve(&paths(search_path)?, self.kind, cancel)?.as_ref() != Some(&self.program) {
+                return Err(Error::Changed);
+            }
+            Ok(())
+        }
+        pub fn kind(&self) -> Kind {
+            self.kind
+        }
+        pub fn digest(&self) -> &[u8; 32] {
+            &self.digest
+        }
+        pub fn into_launch(self) -> InitialLaunch {
+            InitialLaunch {
+                program: self.program,
+                args: self.args,
+                directory: self.directory,
+            }
+        }
+    }
+    impl InitialLaunch {
+        pub fn program(&self) -> &Path {
+            &self.program
+        }
+        pub fn args(&self) -> &[OsString] {
+            &self.args
+        }
+        pub fn cwd(&self) -> &Path {
+            &self.directory.cwd
+        }
+    }
+    #[cfg(test)]
+    mod tests;
+}
+#[cfg(target_os = "linux")]
+pub(crate) use linux::kinds;
+#[cfg(target_os = "linux")]
+pub use linux::{InitialLaunch, Prepared};
+
+#[cfg(not(target_os = "linux"))]
+pub struct Prepared;
+#[cfg(not(target_os = "linux"))]
+pub struct InitialLaunch;
+#[cfg(not(target_os = "linux"))]
+impl Prepared {
+    pub fn open(_: &Path, _: &RelativePath, _: Kind, _: &OsStr, _: &Cancellation) -> Result<Self> {
+        Err(Error::Unsupported)
+    }
+    pub fn revalidate(&self, _: &OsStr, _: &Cancellation) -> Result<()> {
+        Err(Error::Unsupported)
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn kinds(_: &OsStr, _: &Cancellation) -> Result<Kinds> {
+    Err(Error::Unsupported)
+}

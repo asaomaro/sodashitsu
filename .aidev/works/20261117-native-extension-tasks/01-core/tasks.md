@@ -18,7 +18,7 @@ strict current JSON、5kind direct argv、限界値、metadata/read前後とFS�
   依存: なし
   AC: AC4, AC5, AC7
   検証: exact keys/UUID/path/enum/nullable/status関係/duplicate JSON/入力予算、5kind literal argvとNUL/UTF8/size境界、固定codeとDebug秘匿。taskcheck対象。
-- [ ] T2: pinned指示snapshot／directory lease／bounded owned IOを作る
+- [x] T2: pinned指示snapshot／directory lease／bounded owned IOを作る
   対象: 親research A1/F10〜F12、architecture file/IO、crates/tasks/src/{file,io}.rs（新規）、artifacts::SelectedFile::project_identity
   依存: T1
   AC: AC2, AC3, AC5, AC7

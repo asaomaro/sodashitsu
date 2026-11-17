@@ -219,6 +219,10 @@ mod linux {
         pub fn stamp(&self) -> Stamp {
             self.stamp
         }
+        /// Metadata of the pinned project, never an authorization or raw FD.
+        pub fn project_identity(&self) -> (u64, u64) {
+            (self.root_identity.device, self.root_identity.inode)
+        }
         /// Check both the held file and its current project-relative path chain.
         pub fn stat(&self, cancel: &Cancellation) -> Result<Stamp> {
             cancel.check()?;

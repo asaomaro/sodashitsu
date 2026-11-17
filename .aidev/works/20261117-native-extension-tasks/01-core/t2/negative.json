@@ -1,0 +1,38 @@
+[
+  {
+    "protection": "root-identity",
+    "test": "file::linux::tests::snapshot_project_identity_is_bound_to_the_pinned_cwd_even_with_root_aba",
+    "exit": 101,
+    "restored_sha256": "fd8dca91c2047cc7b2e11c6307cf2533063fd2890ef0c991d304628cf4eebbbd"
+  },
+  {
+    "protection": "utf8",
+    "test": "file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch",
+    "exit": 101,
+    "restored_sha256": "fd8dca91c2047cc7b2e11c6307cf2533063fd2890ef0c991d304628cf4eebbbd"
+  },
+  {
+    "protection": "cwd-cloexec",
+    "test": "file::linux::tests::held_launch_cwd_cannot_follow_replacement_and_closes_descriptor_on_exec",
+    "exit": 101,
+    "restored_sha256": "fd8dca91c2047cc7b2e11c6307cf2533063fd2890ef0c991d304628cf4eebbbd"
+  },
+  {
+    "protection": "caller-cancel",
+    "test": "io::tests::queued_caller_drop_cancels_before_side_effect",
+    "exit": 101,
+    "restored_sha256": "0d29cf0b1e6191e39b68535a7322ef6db579e5c1fa40954c86504d00d264c10c"
+  },
+  {
+    "protection": "active-budget",
+    "test": "io::tests::active_two_queue_eight_and_busy_never_runs_extra_work",
+    "exit": 101,
+    "restored_sha256": "0d29cf0b1e6191e39b68535a7322ef6db579e5c1fa40954c86504d00d264c10c"
+  },
+  {
+    "protection": "shutdown-join",
+    "test": "io::tests::shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs",
+    "exit": 101,
+    "restored_sha256": "0d29cf0b1e6191e39b68535a7322ef6db579e5c1fa40954c86504d00d264c10c"
+  }
+]

@@ -6,3 +6,12 @@
 負対照は t1/negative.json と各raw log。exact key拒否、64KiB prompt上限、cancel_allowed整合検査を一保護ずつ外し、毎回実cargo rebuildから指定named testがFAILEDになることを確認。finallyでsourceをbyte完全復元しSHA記録、全変異終了後にcurrent primaryとclippyを再実行。変異中に他の編集/build/review無し。
 
 実Controller/Source/権限/保存/process/作者UIの全結合は02/03と親testへ残る。10件を別実行や後続に重複加算しない。
+
+## T2: pinned snapshotとowned IO
+新規task lib17と既存task values10、既存artifact lib23+values13が全件成功。新taskとしてunique27（T1の10を重複加算しない）、artifact36は回帰。clippy両crate/all-targets -D warningsとfmt成功。t2/primary.log/clippy.log。
+
+重要負対照6: snapshotとpinned cwdのroot identity、UTF8、directory CLOEXEC、caller取消、active2上限、shutdown actual join。各raw logとnegative.jsonに実named FAILED/exit/SHA復元を記録。cwd-cloexecの最初の案は対象platformに無いAPIでcompile失敗し、負対照件数に含めない（cwd-cloexec-compile-attempt.log）。同保護だけを安全APIでCLOEXEC解除して実named failureを確認した。
+
+primary初回はlate directory testが準備直後のactive counterを実blocking entryと誤認して失敗（primary-initial.log）。testの実closure入口に観測barrierを設け、実作業が開始したことを待ってからcaller取消するよう修正。その後全scoped suite成功。製品処理は変更しない。単なる再実行の成功を根拠にせず観測条件を直した。late resultでは実directory payloadのweakが開始済みIO中に生存し、終了後に消えることを確認。
+
+実native PTY probeは親research-probesへ記録済み。T2のprocess確認は隔離CommandによるcwdとCLOEXECだけで、actual Controller/Hub/保存/PTYの統合を代弁しない。

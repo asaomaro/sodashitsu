@@ -1,10 +1,15 @@
 //! Current task values. Preparing instructions never authorizes a process.
 mod codec;
+mod file;
+mod io;
 mod kind;
 pub mod limits;
 mod status;
 mod values;
+pub use file::{InitialLaunch, Prepared};
+pub use io::{IoOwner, Resources};
 pub use kind::{Kind, Kinds};
+pub use sodashitsu_artifacts::Cancellation;
 pub use sodashitsu_artifacts::{Id, RelativePath};
 pub use status::{ErrorCode, SaveEffect, State, Status, StatusInput};
 pub use values::{Prepare, Target, TaskRef};

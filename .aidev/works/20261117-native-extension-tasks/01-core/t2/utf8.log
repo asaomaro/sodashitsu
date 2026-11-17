@@ -1,0 +1,22 @@
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-tasks/85d2f6a564bdcb10/out/sodashitsu_tasks-85d2f6a564bdcb10)
+
+running 1 test
+test file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch ... FAILED
+
+failures:
+
+---- file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch stdout ----
+
+thread 'file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch' (1518588) panicked at crates/tasks/src/file/linux/tests.rs:83:9:
+assertion failed: f.open().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file::linux::tests::enforces_64k_bytes_utf8_nul_and_nonempty_before_launch
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`

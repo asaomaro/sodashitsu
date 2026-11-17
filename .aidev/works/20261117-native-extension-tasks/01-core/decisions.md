@@ -5,3 +5,6 @@
 
 ## D2: workspace依存のconsumerは後続で接続する
 T1ではworkspace member/lockを追加し、未使用のworkspace dependency entryは作らない。server/SDK consumerのtaskでpath workspace依存を実際に使う時点で登録する。警告抑制を追加しない。
+
+## D3: snapshotとcwdを同じproject inodeへ結ぶ
+Core project_identity値をdirectory pinへ照合し、root A→B→Aで別rootのsnapshotを元cwdへ持ち込まない。read完了後はsnapshotを正とし、指示path変更は再読しない。cwd leaseはInitialLaunchへmoveするopaque型にしClone/Debugを実装しない。IO active2/queue8はactual blocking作業が最後まで計上される。

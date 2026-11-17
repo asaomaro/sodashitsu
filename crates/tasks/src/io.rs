@@ -1,0 +1,312 @@
+//! Bounded, owned blocking work. Dropping a caller never drops a started job.
+use crate::{
+    Cancellation, Error, Kind, Kinds, Prepared, RelativePath, Result, artifact, file, limits,
+};
+use std::ffi::OsString;
+use std::{
+    collections::BTreeMap,
+    fmt,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::{JoinHandle, JoinSet},
+};
+
+#[cfg(test)]
+type TestWork = Box<dyn FnOnce(&Cancellation) -> Result<Value> + Send>;
+enum Work {
+    Kinds(OsString),
+    Prepare {
+        root: PathBuf,
+        path: RelativePath,
+        kind: Kind,
+        search_path: OsString,
+    },
+    Revalidate {
+        prepared: Prepared,
+        search_path: OsString,
+    },
+    #[cfg(test)]
+    Test(TestWork),
+}
+enum Value {
+    Kinds(Kinds),
+    Prepared(Prepared),
+    #[cfg(test)]
+    Test,
+}
+#[derive(Default)]
+struct Counts {
+    pending: AtomicUsize,
+    active: AtomicUsize,
+}
+struct Pending(Arc<Counts>);
+impl Pending {
+    fn new(counts: Arc<Counts>) -> Self {
+        counts.pending.fetch_add(1, Ordering::AcqRel);
+        Self(counts)
+    }
+}
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.0.pending.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+struct Active(Arc<Counts>);
+impl Active {
+    fn new(counts: Arc<Counts>) -> Self {
+        counts.active.fetch_add(1, Ordering::AcqRel);
+        Self(counts)
+    }
+}
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+struct CancelCaller(Cancellation);
+impl Drop for CancelCaller {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+struct Job {
+    work: Work,
+    cancel: Cancellation,
+    reply: oneshot::Sender<Result<Value>>,
+    _pending: Pending,
+}
+impl Job {
+    fn execute(self) {
+        let result = (|| {
+            self.cancel.check().map_err(artifact)?;
+            let value = match self.work {
+                Work::Kinds(path) => Value::Kinds(file::kinds(&path, &self.cancel)?),
+                Work::Prepare {
+                    root,
+                    path,
+                    kind,
+                    search_path,
+                } => Value::Prepared(Prepared::open(
+                    &root,
+                    &path,
+                    kind,
+                    &search_path,
+                    &self.cancel,
+                )?),
+                Work::Revalidate {
+                    prepared,
+                    search_path,
+                } => {
+                    prepared.revalidate(&search_path, &self.cancel)?;
+                    Value::Prepared(prepared)
+                }
+                #[cfg(test)]
+                Work::Test(work) => work(&self.cancel)?,
+            };
+            self.cancel.check().map_err(artifact)?;
+            Ok(value)
+        })();
+        // A vanished caller drops the returned File/buffer here, on this owned job.
+        let _ = self.reply.send(result);
+    }
+}
+struct Settlement {
+    join: Option<JoinHandle<Result<()>>>,
+    result: Option<Result<()>>,
+}
+pub struct IoOwner {
+    send: mpsc::Sender<Job>,
+    stopping: Arc<AtomicBool>,
+    stop: watch::Sender<bool>,
+    counts: Arc<Counts>,
+    settlement: tokio::sync::Mutex<Settlement>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resources {
+    pub pending: usize,
+    pub active: usize,
+    pub closed: bool,
+}
+impl fmt::Debug for IoOwner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IoOwner")
+            .field("resources", &self.resources())
+            .finish_non_exhaustive()
+    }
+}
+impl IoOwner {
+    pub fn new() -> Result<Arc<Self>> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|_| Error::Internal)?;
+        let (send, receive) = mpsc::channel(limits::IO_QUEUE);
+        let (stop, stopped) = watch::channel(false);
+        let counts = Arc::new(Counts::default());
+        let stopping = Arc::new(AtomicBool::new(false));
+        let join = runtime.spawn(run(receive, stopped, counts.clone(), stopping.clone()));
+        Ok(Arc::new(Self {
+            send,
+            stopping,
+            stop,
+            counts,
+            settlement: tokio::sync::Mutex::new(Settlement {
+                join: Some(join),
+                result: None,
+            }),
+        }))
+    }
+    pub fn resources(&self) -> Resources {
+        Resources {
+            pending: self.counts.pending.load(Ordering::Acquire),
+            active: self.counts.active.load(Ordering::Acquire),
+            closed: self.stopping.load(Ordering::Acquire),
+        }
+    }
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        self.stop.send_replace(true);
+    }
+    pub async fn shutdown(&self) -> Result<()> {
+        self.stop();
+        let mut settled = self.settlement.lock().await;
+        if let Some(result) = settled.result {
+            return result;
+        }
+        let result = settled
+            .join
+            .as_mut()
+            .ok_or(Error::Internal)?
+            .await
+            .map_err(|_| Error::Internal)
+            .and_then(|result| result);
+        settled.join.take();
+        settled.result = Some(result);
+        result
+    }
+    async fn call(&self, work: Work) -> Result<Value> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Err(Error::Closed);
+        }
+        let timeout = Duration::from_millis(limits::IO_TIMEOUT_MS);
+        let cancel = Cancellation::new(timeout).map_err(artifact)?;
+        let _caller = CancelCaller(cancel.clone());
+        let (reply, receive) = oneshot::channel();
+        let job = Job {
+            work,
+            cancel,
+            reply,
+            _pending: Pending::new(self.counts.clone()),
+        };
+        self.send.try_send(job).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => Error::Busy,
+            mpsc::error::TrySendError::Closed(_) => Error::Closed,
+        })?;
+        tokio::time::timeout(timeout, receive)
+            .await
+            .map_err(|_| Error::Cancelled)?
+            .map_err(|_| Error::Internal)?
+    }
+    pub async fn kinds(&self, search_path: OsString) -> Result<Kinds> {
+        match self.call(Work::Kinds(search_path)).await? {
+            Value::Kinds(kinds) => Ok(kinds),
+            _ => Err(Error::Internal),
+        }
+    }
+    pub async fn prepare(
+        &self,
+        root: PathBuf,
+        path: RelativePath,
+        kind: Kind,
+        search_path: OsString,
+    ) -> Result<Prepared> {
+        match self
+            .call(Work::Prepare {
+                root,
+                path,
+                kind,
+                search_path,
+            })
+            .await?
+        {
+            Value::Prepared(prepared) => Ok(prepared),
+            _ => Err(Error::Internal),
+        }
+    }
+    pub async fn revalidate(&self, prepared: Prepared, search_path: OsString) -> Result<Prepared> {
+        match self
+            .call(Work::Revalidate {
+                prepared,
+                search_path,
+            })
+            .await?
+        {
+            Value::Prepared(prepared) => Ok(prepared),
+            _ => Err(Error::Internal),
+        }
+    }
+}
+impl Drop for IoOwner {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+async fn run(
+    mut queue: mpsc::Receiver<Job>,
+    mut stop: watch::Receiver<bool>,
+    counts: Arc<Counts>,
+    stopping: Arc<AtomicBool>,
+) -> Result<()> {
+    let mut tasks = JoinSet::new();
+    let mut active = BTreeMap::new();
+    let mut next = 0u64;
+    let mut closing = false;
+    let mut result = Ok(());
+    loop {
+        if *stop.borrow() || stopping.load(Ordering::Acquire) {
+            closing = true;
+        }
+        if closing {
+            stopping.store(true, Ordering::Release);
+            queue.close();
+            for cancel in active.values() {
+                Cancellation::cancel(cancel);
+            }
+            while let Ok(job) = queue.try_recv() {
+                job.cancel.cancel();
+                let _ = job.reply.send(Err(Error::Closed));
+            }
+            if tasks.is_empty() {
+                return result;
+            }
+        }
+        tokio::select! {biased;
+            _=stop.changed(),if !closing=>{closing=true;},
+            done=tasks.join_next(),if !tasks.is_empty()=>{
+                match done {
+                    Some(Ok((id,Ok(()))))=>{active.remove(&id);},
+                    _=>{result=Err(Error::Internal);closing=true;},
+                }
+            },
+            job=queue.recv(),if !closing && tasks.len()<limits::IO_ACTIVE=>{
+                let Some(job)=job else {closing=true;continue;};
+                if job.cancel.check().is_err(){let _=job.reply.send(Err(Error::Cancelled));continue;}
+                let Some(id)=next.checked_add(1) else {result=Err(Error::Internal);closing=true;continue;};next=id;
+                active.insert(id,job.cancel.clone());
+                let running=Active::new(counts.clone());
+                tasks.spawn(async move {
+                    let result=tokio::task::spawn_blocking(move ||job.execute()).await.map_err(|_|Error::Internal);
+                    drop(running);(id,result)
+                });
+            },
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

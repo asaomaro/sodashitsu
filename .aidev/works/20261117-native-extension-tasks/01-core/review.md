@@ -6,3 +6,9 @@ CHECK: ok
 FINDINGS: 0
 
 対象: current task DTO/status/5kind argv/limits、Cargo member/lock。rootがCLI一次資料を照合。独立点検はcorrectness/規約、source read-only。T2以降、actual server権限/保存/PTY/SDK/UIはまだ未実装・未受入。
+
+### T2 R1: 独立context task_core_io_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+対象: pinned snapshot/project identity/owned directory、bounded IOと取消/join、Core getter、Cargo依存。実server/認可/保存/SDK結合は後続。rootはCoreのread前後、persist/PTY sourceと自分の変更を一次照合。
