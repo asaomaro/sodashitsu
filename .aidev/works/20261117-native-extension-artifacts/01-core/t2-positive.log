@@ -1,0 +1,47 @@
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/7b04c09a35b618ee/out/sodashitsu_artifacts-7b04c09a35b618ee)
+
+running 14 tests
+test file::linux::tests::cancellation_and_deadline_are_checked_before_and_after_selection ... ok
+test file::linux::tests::exact_maximum_size_can_be_selected_without_reading_the_whole_file ... ok
+test file::linux::tests::rejects_selected_directory_and_an_oversized_sparse_file ... ok
+test file::linux::tests::empty_files_are_regular_and_do_not_underflow_the_last_byte ... ok
+test file::linux::tests::rejects_project_root_replacement_after_selection ... ok
+test file::linux::tests::rejects_file_or_parent_replacement_after_selection ... ok
+test file::linux::tests::selected_debug_and_failures_redact_private_paths ... ok
+test file::linux::tests::rejects_parent_moved_outside_project_during_open ... ok
+test file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored ... ok
+test file::linux::tests::rejects_external_and_internal_symlinks_in_every_relative_component ... ok
+test file::linux::tests::rejects_stale_stamps_and_same_size_content_changes ... ok
+test file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek ... ok
+test file::linux::tests::deep_paths_retain_only_root_and_file_descriptors ... ok
+test file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/values.rs (target/debug/build/sodashitsu-artifacts/e7ce60961738de60/out/values-e7ce60961738de60)
+
+running 13 tests
+test close_is_strict_and_unknown_token_ownership_is_left_to_the_runtime ... ok
+test current_open_has_exact_required_fields_and_no_old_aliases ... ok
+test exact_stamp_roundtrips_large_integers_and_signed_time ... ok
+test duplicate_decoded_keys_bad_utf8_and_deep_values_are_rejected ... ok
+test errors_and_debug_do_not_expose_paths_tokens_or_author_content ... ok
+test filesystem_signed_seconds_and_nanos_have_exact_ranges ... ok
+test kind_is_fixed_and_not_a_caller_controlled_mime_header ... ok
+test paths_use_utf8_byte_and_literal_component_budgets ... ok
+test pane_and_instance_ids_are_canonical_nonnil_full_uuids ... ok
+test file_size_budget_is_inclusive_and_independent_from_integer_range ... ok
+test token_is_csprng_256_bits_and_has_strict_url_shape ... ok
+test relative_paths_reject_normalization_traversal_and_platform_prefixes ... ok
+test filesystem_unsigned_integers_require_canonical_exact_decimal_strings ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_artifacts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

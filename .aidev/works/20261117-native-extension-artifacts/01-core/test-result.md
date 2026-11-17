@@ -82,3 +82,86 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out;
      Running tests/values.rs (target/debug/build/sodashitsu-artifacts/4e86ffddacda88ee/out/values-4e86ffddacda88ee)
 error: test failed, to rerun pass `-p sodashitsu-artifacts --test values`
 ```
+
+## T2 pinned FS／bounded pread
+14 file＋13不変更values＝27 unique passed。ctime同値のfixture前提を観測条件へ修正後PASS。FIFO負対照は1秒後の限定writerで回帰時のblocking readを解放し、500ms未満という対象assertのFAILEDに落とす（suiteをhangさせない）。一保護ごとactual Rust rebuild／指定FAILED／finally exact source SHA17ebeb62dfc73f300ace539dcbab9a0f2fb0fec1c39559b79e0f781960062ed0復元、最後の正27を再PASS。
+
+### T2負対照 fifo
+```text
+
+running 1 test
+test file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer ... FAILED
+
+failures:
+
+---- file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer stdout ----
+
+thread 'file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer' (759354) panicked at crates/artifacts/src/file/linux/tests.rs:193:5:
+assertion failed: elapsed < Duration::from_millis(500)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file::linux::tests::refuses_fifo_swapped_immediately_before_open_without_waiting_for_a_writer
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 1.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/7b04c09a35b618ee/out/sodashitsu_artifacts-7b04c09a35b618ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```
+
+### T2負対照 ctime
+```text
+
+running 1 test
+test file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored ... FAILED
+
+failures:
+
+---- file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored stdout ----
+
+thread 'file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored' (759559) panicked at crates/artifacts/src/file/linux/tests.rs:155:5:
+assertion `left == right` failed
+  left: Ok(Stamp { size: 5, device: 2096, inode: 1885249, modified_seconds: 1794884866, modified_nanos: 619567093 })
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file::linux::tests::ctime_detects_write_even_if_size_and_mtime_are_restored
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/7b04c09a35b618ee/out/sodashitsu_artifacts-7b04c09a35b618ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```
+
+### T2負対照 chunk
+```text
+
+running 1 test
+test file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek ... FAILED
+
+failures:
+
+---- file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek stdout ----
+
+thread 'file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek' (759720) panicked at crates/artifacts/src/file/linux/tests.rs:57:9:
+assertion failed: chunk.len() <= limits::CHUNK_BYTES
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file::linux::tests::streams_bounded_chunks_at_independent_offsets_without_shared_seek
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/7b04c09a35b618ee/out/sodashitsu_artifacts-7b04c09a35b618ee)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```

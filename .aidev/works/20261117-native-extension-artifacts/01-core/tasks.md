@@ -12,7 +12,7 @@ strict shape／exact decimal／canonical UUID／path／secret redaction、実Lin
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC7
   検証: Open／Close exactshape、decimal string u64/i64とnanos、canonical UUID、相対literal path／byte／成分数、tokenentropy／redacted Debug、duplicateとbudget。taskcheck対象。
-- [ ] T2: Linux pinned file選択とbounded preadを実装する
+- [x] T2: Linux pinned file選択とbounded preadを実装する
   対象: 親research F5／A4、new crates/artifacts/src/file.rsとFS試験、T1 Open／Stamp
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7

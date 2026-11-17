@@ -1,7 +1,9 @@
 //! Current artifact values. Parsing and opening a file never authorize publication.
+mod file;
 pub mod limits;
 mod request;
 mod types;
+pub use file::{Cancellation, SelectedFile};
 pub use request::{Close, Open};
 pub use types::{Id, Kind, RelativePath, Stamp, Token};
 
