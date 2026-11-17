@@ -8,3 +8,16 @@ private PATH/HOME相当の明示fixture executable/隔離StateFilesだけでactu
 負対照3はprepareのspawn枠、checked literal argv、directoryのactual spawn lifetime。各raw logとnegative.jsonにnamed FAILED/exit/SHA/byte完全復元を記録。変異中に別edit/build/review無し。current fullserver lib206は全変異終了後のexact sourceから実行し、旧201を理由なく別途再実行していない。
 
 実extension Authority/Hub保存/current activation commit/feature告知/両SDK/UIはまだ未結合。初回の新test compile時に存在しないResult helperを使った箇所を通常のmap/unwrap_orへ修正してから実行し、compile失敗を機能検証件数に含めない。他OS/正式資源改善は未受入。
+
+## T1: actual prepare producer
+最新sourceでserver lib221 unique passed/0fail（基準201＋T2の5＋T1の15）。Core task29（lib17＋values12）もpass、両all-targets clippy -D warningsとglobal fmt成功。再実行前のsource記録はprimary-before-arc.log/clippy-before-arc.logへ残し、最新はprimary.log/clippy.log。Core追加1case以外は前のCoreケースを重複加算しない。
+
+actual Controllerが生成したRunContext/Authorityを使い、現在main/追加view/明示project、他run/自分のbindingでもAgentStart無し、project往復・target消失・許可撤回と復元、無関係terminal追加時の維持を確認。Fixtureの/bin/sleepは承認contextを得るだけで、実モデル/credentials/ユーザー設定を使わない。ClientLease/GUI grantを捏造していない。Controller直結fixtureは実NDJSON author/browserの証拠ではない。
+
+重複prepare/別kind競合、lost caller後のowned result、取消とowned jobの実終了後のlate result、run8/global64（実10run）、active2/queue8、TTL/status不在を入力に確認。新TaskID以外のstatus readでrecordを作り直さない。失効/取消で外すPrepared payloadはguard外で破棄する。
+
+負対照7: 実AgentStart、ownership epoch、run8、global64、取消済みresultのcommit、prepare queue8、kind競合。t1/negative.jsonとraw logsはnamed FAILED/actual rebuild/exact source復元/SHAを保存。epoch testは単一runtime threadでB→Aの同期publication間にsweepが走らないようにして、世代検査そのものを壊して落ちることを確認した。cancel testはCore IO active数だけでなくowned jobの終了までawaitしてから結果を確認。負対照は自身のfixtureをcloseしてから失敗を報告する。
+
+実装中の失敗: allow-reload-initial.logは新testが管理permitのBusyを誤って成功前提にしたraw失敗抜粋。実Controller::reloadの一次sourceを確認し、未受理Busyだけを期限4秒内で待って再試行するfixture制御へ修正。startやtaskの自動retryではない。binding-code-before.logは別ownerが誤ったtask_conflictへ分類された実named failure。binding/現在性の拒否はtask_not_foundへ集約し、kindの競合だけをtask_conflictにした。status-budget-before.logは受理したJSON-escaped pathを結果で再読できない実named failure。Core status reply予算を32KiBに分け、params16KiBを維持してroundtripを通した。後二者を修正前失敗による負対照2件とし、T1は合計9論理保護/回帰。compile/fixture修正や別version/再実行を合格数へ加算しない。
+
+T1は実start/Hub保存/PTY activationの公開をまだ提供せず、5methodsのfeature告知はT4まで追加しない。actorが実所有するprepare/status/cancel/kindsの内部dispatchとライフサイクルだけを結線した。actual start/結果不明/save effect/通常Start/UIはT3/T4/03/親の穴として残る。

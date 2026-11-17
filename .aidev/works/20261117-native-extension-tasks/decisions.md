@@ -23,3 +23,6 @@ path再読出しをagentに頼む案はfile置換を避けられない。64KiB�
 
 ## D7: task familyを3子へ単層分割する
 pure値/IO/domain、actual runtime/Hub、SDK/browserの順とする。各層は段階的に点検できるが、permissionと保存と実agent起動を作者UIから受け入れるには共同検証が必要で、単独deliverとはしない。数十fileを一度に点検する案を退け、01→02→03のproducer/consumerに固定する。親T4はtest/review/deliverで消化し、親codingは実行しない。各task local commit、途中push無しという利用者指示を継承する。
+
+## D8: 受理したpathを結果でも読めるようreply予算を分ける
+02-runtime producer/consumer境界のroot点検で、16KiB以内のprepareに収まるJSON-escaped relative pathでも、TaskStatusの追加fieldで16KiBを越えることを実roundtrip testで確認した。params16KiBは維持し、Status replyを32KiB（path4096Bの最悪escape24576B＋固定fieldを覆う）へ分離する。旧形式救済や無制限化ではない。失敗生ログを02/t1/status-budget-before.logへ保存し、Core DTOの変更も02/T1の独立点検に含める。既受入01の記録を後から改変せず、consumer接続時に発見した修正として履歴を残す。固定promptに相対名は不要なので、Core実装どおり相対名は結果/UIで表示する点もdesign本文へ明記した。

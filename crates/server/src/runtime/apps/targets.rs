@@ -208,25 +208,25 @@ pub(in crate::runtime) struct FaceBinding {
 }
 /// Current values only. Actual Authority and Source guards remain mandatory.
 #[derive(Clone, PartialEq, Eq)]
-pub(in crate::runtime) struct ArtifactBinding {
+pub(in crate::runtime) struct InstanceBinding {
     pub workspace: uuid::Uuid,
     pub tab: uuid::Uuid,
     pub pane: uuid::Uuid,
     pub instance: uuid::Uuid,
     pub project: String,
 }
-pub(in crate::runtime) fn artifact_binding(
+pub(in crate::runtime) fn instance_binding(
     document: &SessionDocument,
     context: &RunContext,
     pane: uuid::Uuid,
     instance: uuid::Uuid,
-) -> Result<ArtifactBinding> {
+) -> Result<InstanceBinding> {
     let binding = bindings(document)?
         .into_iter()
         .find(|binding| binding.pane.id == pane && binding.instance().as_uuid() == instance)
         .ok_or(Error::NotFound)?;
     binding.permitted(context)?;
-    Ok(ArtifactBinding {
+    Ok(InstanceBinding {
         workspace: binding.workspace.id,
         tab: binding.tab.id,
         pane,

@@ -74,6 +74,7 @@ pub(super) struct Host {
     displays: Arc<Broker>,
     apps: Arc<crate::runtime::apps::Broker>,
     artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
+    tasks: Option<Arc<crate::runtime::tasks::Broker>>,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
@@ -192,13 +193,22 @@ impl Host {
             options.clock.clone(),
             files.clone(),
         )?;
+        let tasks = crate::runtime::tasks::Broker::new(
+            source.clone(),
+            clients.clone(),
+            options.clock.clone(),
+            files.clone(),
+            std::env::var_os("PATH").unwrap_or_default(),
+        )?;
         let ports = Arc::new(
             control::ScreenPorts::new(clients.clone(), displays.clone(), Some(apps.clone()))?
-                .with_artifacts(artifacts.clone()),
+                .with_artifacts(artifacts.clone())
+                .with_tasks(tasks.clone()),
         );
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
         let mut host = Self::own(controller, files, clients, auth, source, displays, apps)?;
         host.artifacts = Some(artifacts);
+        host.tasks = Some(tasks);
         Ok(host)
     }
     fn own(
@@ -228,6 +238,7 @@ impl Host {
             displays,
             apps,
             artifacts: None,
+            tasks: None,
             send,
             startup,
             journal,
@@ -316,7 +327,11 @@ impl Host {
             Some(artifacts) => artifacts.shutdown().await,
             None => Ok(()),
         };
-        result.and(apps).and(artifacts)
+        let tasks = match &self.tasks {
+            Some(tasks) => tasks.shutdown().await,
+            None => Ok(()),
+        };
+        result.and(apps).and(artifacts).and(tasks)
     }
 }
 async fn run(

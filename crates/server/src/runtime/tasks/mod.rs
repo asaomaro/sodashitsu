@@ -1,0 +1,247 @@
+//! Actual-run task preparation. A task ID alone never authorizes a process.
+mod owner;
+mod prepare;
+mod records;
+mod targets;
+use super::{
+    Error, Result,
+    lifecycle::{Clients, Status},
+    panes::Source,
+    storage::StateFiles,
+};
+use records::{Record, Records};
+use serde_json::Value;
+use sodashitsu_extension_host::{
+    controller::{
+        ports::{BusinessError, RunContext},
+        runtime::Clock,
+    },
+    registration::Allow,
+};
+use sodashitsu_tasks::{
+    ErrorCode, Id, IoOwner, Kind, Prepare, Prepared, SaveEffect, State as TaskState,
+    Status as TaskStatus, StatusInput, TaskRef, limits,
+};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
+use tokio::sync::{mpsc, oneshot, watch};
+use uuid::Uuid;
+pub(super) struct Broker {
+    source: Source,
+    clients: Arc<Clients>,
+    clock: Arc<dyn Clock>,
+    records: Mutex<Records>,
+    io: Arc<IoOwner>,
+    search_path: OsString,
+    send: mpsc::Sender<prepare::Job>,
+    owner: OnceLock<owner::Owner>,
+    files: Arc<StateFiles>,
+    #[cfg(all(test, target_os = "linux"))]
+    prepared_gate: Mutex<Option<Arc<tests::Gate>>>,
+}
+fn business(error: Error) -> BusinessError {
+    let (code, message) = match error {
+        Error::InvalidInput => ("invalid_params", "タスクの指定が不正です"),
+        Error::Busy => ("task_busy", "タスクの準備が混雑しています"),
+        Error::Conflict => ("task_conflict", "同じ指示を別の種類で準備中です"),
+        Error::Unsupported => ("unsupported", "タスク起動はこの環境で使えません"),
+        Error::Internal | Error::ShutdownIncomplete => ("internal", "タスクの処理に失敗しました"),
+        _ => ("task_not_found", "タスクまたは現在の対象が利用できません"),
+    };
+    BusinessError::new(code, message)
+}
+fn core_error(error: sodashitsu_tasks::Error) -> ErrorCode {
+    use sodashitsu_tasks::Error as E;
+    match error {
+        E::Invalid | E::Limit => ErrorCode::TaskFileInvalid,
+        E::Changed => ErrorCode::TaskChanged,
+        E::Unavailable | E::Unsupported => ErrorCode::TaskUnavailable,
+        E::Busy => ErrorCode::TaskBusy,
+        E::Cancelled | E::Closed => ErrorCode::TaskCancelled,
+        E::Io => ErrorCode::TaskFileInvalid,
+        E::Internal => ErrorCode::TaskInternal,
+    }
+}
+fn value(status: TaskStatus) -> Result<Value> {
+    serde_json::to_value(status).map_err(|_| Error::Internal)
+}
+impl Broker {
+    pub fn new(
+        source: Source,
+        clients: Arc<Clients>,
+        clock: Arc<dyn Clock>,
+        files: Arc<StateFiles>,
+        search_path: OsString,
+    ) -> Result<Arc<Self>> {
+        let (send, receive) = mpsc::channel(limits::IO_QUEUE);
+        let broker = Arc::new(Self {
+            source,
+            clients,
+            clock,
+            records: Mutex::new(Records::default()),
+            io: IoOwner::new().map_err(|_| Error::Internal)?,
+            search_path,
+            send,
+            owner: OnceLock::new(),
+            files,
+            #[cfg(all(test, target_os = "linux"))]
+            prepared_gate: Mutex::new(None),
+        });
+        broker
+            .owner
+            .set(owner::Owner::start(&broker, receive))
+            .map_err(|_| Error::Internal)?;
+        Ok(broker)
+    }
+    fn now(&self) -> u64 {
+        self.clock.monotonic_ms()
+    }
+    pub async fn handle(
+        self: &Arc<Self>,
+        context: &RunContext,
+        request: &sodashitsu_extension_host::request::Request,
+    ) -> std::result::Result<Option<Value>, BusinessError> {
+        if !matches!(
+            request.method(),
+            "task.kinds" | "task.prepare" | "task.status" | "task.cancel"
+        ) {
+            return Ok(None);
+        }
+        if !cfg!(target_os = "linux") {
+            return Err(business(Error::Unsupported));
+        }
+        let params = request.params().cloned().unwrap_or(Value::Null);
+        let result = match request.method() {
+            "task.kinds" => {
+                let input = sodashitsu_tasks::Target::from_value(params)
+                    .map_err(|_| business(Error::InvalidInput))?;
+                let target = self.select(context, &input).map_err(business)?;
+                let kinds = self
+                    .io
+                    .kinds(self.search_path.clone())
+                    .await
+                    .map_err(|error| match error {
+                        sodashitsu_tasks::Error::Busy => business(Error::Busy),
+                        sodashitsu_tasks::Error::Internal => business(Error::Internal),
+                        _ => BusinessError::new("task_unavailable", "タスクの種類を確認できません"),
+                    })?;
+                self.with_target(&target, |_| Ok(())).map_err(business)?;
+                serde_json::to_value(kinds).map_err(|_| Error::Internal)
+            }
+            "task.prepare" => {
+                let input =
+                    Prepare::from_value(params).map_err(|_| business(Error::InvalidInput))?;
+                self.prepare(context, input).await.and_then(value)
+            }
+            "task.status" | "task.cancel" => {
+                let input =
+                    TaskRef::from_value(params).map_err(|_| business(Error::InvalidInput))?;
+                if request.method() == "task.cancel" {
+                    self.cancel(context, input.task_id().as_uuid())
+                        .and_then(value)
+                } else {
+                    self.status(context, input.task_id().as_uuid())
+                        .and_then(value)
+                }
+            }
+            _ => return Ok(None),
+        };
+        result.map(Some).map_err(business)
+    }
+    fn status(&self, context: &RunContext, id: Uuid) -> Result<TaskStatus> {
+        self.with_record(context, id, |r| r.status())
+    }
+    fn cancel(&self, context: &RunContext, id: Uuid) -> Result<TaskStatus> {
+        let (status, retired) = self.with_record(context, id, |r| {
+            let retired = r.cancel(ErrorCode::TaskCancelled);
+            Ok((r.status(), retired))
+        })?;
+        drop(retired);
+        status
+    }
+    pub fn stopped(&self, context: &RunContext) {
+        let retired = (|| -> Result<Vec<Prepared>> {
+            let mut records = self.records.lock().map_err(|_| Error::Internal)?;
+            Ok(records
+                .values
+                .values_mut()
+                .filter(|r| r.target.run() == context.authority.run_id().as_str())
+                .filter_map(|r| r.cancel(ErrorCode::TaskStale))
+                .collect())
+        })();
+        match retired {
+            Ok(retired) => drop(retired),
+            Err(_) => self.clients.fault(),
+        }
+    }
+    fn cancel_all(&self) -> Result<()> {
+        let retired = {
+            let mut records = self.records.lock().map_err(|_| Error::Internal)?;
+            records.closed = true;
+            records
+                .values
+                .values_mut()
+                .filter_map(|r| r.cancel(ErrorCode::TaskCancelled))
+                .collect::<Vec<_>>()
+        };
+        drop(retired);
+        Ok(())
+    }
+    fn sweep(&self) -> Result<()> {
+        let candidates = {
+            let records = self.records.lock().map_err(|_| Error::Internal)?;
+            records
+                .values
+                .iter()
+                .map(|(id, r)| (*id, r.target.clone(), r.expires))
+                .collect::<Vec<_>>()
+        };
+        for (id, target, expires) in candidates {
+            let expired = expires <= self.now();
+            let stale = self.with_target(&target, |_| Ok(())).is_err();
+            if !expired && !stale {
+                continue;
+            }
+            let (payload, removed) = {
+                let mut records = self.records.lock().map_err(|_| Error::Internal)?;
+                let payload = records.values.get_mut(&id).and_then(|r| {
+                    r.cancel(if expired {
+                        ErrorCode::TaskCancelled
+                    } else {
+                        ErrorCode::TaskStale
+                    })
+                });
+                let remove = expired && records.values.get(&id).is_some_and(|r| r.state.terminal());
+                (
+                    payload,
+                    if remove {
+                        records.values.remove(&id)
+                    } else {
+                        None
+                    },
+                )
+            };
+            drop(payload);
+            drop(removed);
+        }
+        Ok(())
+    }
+    pub async fn shutdown(&self) -> Result<()> {
+        let owner = match self.owner.get() {
+            Some(owner) => owner.shutdown().await,
+            None => Ok(()),
+        };
+        let io = self
+            .io
+            .shutdown()
+            .await
+            .map_err(|_| Error::ShutdownIncomplete);
+        owner.and(io)
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

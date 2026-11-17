@@ -3,7 +3,7 @@ use sodashitsu_extension_host::controller::model::Workspace;
 #[derive(Clone)]
 pub(super) struct Target {
     pub context: RunContext,
-    pub binding: super::super::apps::ArtifactBinding,
+    pub binding: super::super::apps::InstanceBinding,
     source_version: u64,
     script_version: sodashitsu_display::Id,
 }
@@ -20,8 +20,8 @@ impl Broker {
         instance: Id,
         operation: impl FnOnce(&mut State, Target) -> Result<T>,
     ) -> Result<T> {
-        let (expected, source_version) = self.source.artifact_version(instance.as_uuid())?;
-        let binding = super::super::apps::artifact_binding(
+        let (expected, source_version) = self.source.instance_version(instance.as_uuid())?;
+        let binding = super::super::apps::instance_binding(
             &expected,
             context,
             pane.as_uuid(),

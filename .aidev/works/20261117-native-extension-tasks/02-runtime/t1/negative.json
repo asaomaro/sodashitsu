@@ -1,0 +1,44 @@
+[
+  {
+    "protection": "actual-allow",
+    "test": "runtime::tasks::tests::other_run_missing_allow_wrong_binding_and_no_project_have_no_reservations",
+    "exit": 101,
+    "restored_sha256": "bc77d51cdb34ac3705807cd7c61a4a66fd6b45813af476561f4c64b53ea23836"
+  },
+  {
+    "protection": "ownership-epoch",
+    "test": "runtime::tasks::tests::project_aba_rejects_late_preparation",
+    "exit": 101,
+    "restored_sha256": "bc77d51cdb34ac3705807cd7c61a4a66fd6b45813af476561f4c64b53ea23836"
+  },
+  {
+    "protection": "run-budget",
+    "test": "runtime::tasks::tests::finite_record_budget_expiry_never_recreates_unknown_task",
+    "exit": 101,
+    "restored_sha256": "90b79b93aa49ad4484f0bd88a7f90404eede1e31bad90ef5bf88758b07422543"
+  },
+  {
+    "protection": "global-budget",
+    "test": "runtime::tasks::tests::global_64_records_are_shared_across_actual_runs_without_eviction",
+    "exit": 101,
+    "restored_sha256": "90b79b93aa49ad4484f0bd88a7f90404eede1e31bad90ef5bf88758b07422543"
+  },
+  {
+    "protection": "late-cancel",
+    "test": "runtime::tasks::tests::cancelled_prepare_cannot_become_ready_after_owned_job_settles",
+    "exit": 101,
+    "restored_sha256": "90b79b93aa49ad4484f0bd88a7f90404eede1e31bad90ef5bf88758b07422543"
+  },
+  {
+    "protection": "prepare-queue",
+    "test": "runtime::tasks::tests::preparing_active_two_queue_eight_rejects_extra_before_record_insertion",
+    "exit": 101,
+    "restored_sha256": "b3e3bb1f29e665ff898b139b978a60544dc3f2773be775fe5605961369885cd9"
+  },
+  {
+    "protection": "kind-conflict",
+    "test": "runtime::tasks::tests::duplicate_prepare_is_one_record_and_other_kind_conflicts",
+    "exit": 101,
+    "restored_sha256": "90b79b93aa49ad4484f0bd88a7f90404eede1e31bad90ef5bf88758b07422543"
+  }
+]

@@ -8,6 +8,7 @@ mod http;
 mod lifecycle;
 mod panes;
 mod storage;
+mod tasks;
 mod tls;
 mod transport;
 pub use tls::TlsConfig;

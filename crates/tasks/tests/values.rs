@@ -255,3 +255,39 @@ fn precommit_cleanup_failure_is_reportable_without_target_replacement() {
         assert_eq!(serde_json::to_value(status).unwrap(), value);
     }
 }
+
+#[test]
+fn maximum_accepted_prepare_path_roundtrips_through_larger_status_envelope() {
+    // JSON escaping and response fields add overhead to the same accepted path.
+    let mut accepted = None;
+    for n in 2600..2800 {
+        let path = vec!["\u{1}"; n]
+            .chunks(200)
+            .map(|parts| parts.concat())
+            .collect::<Vec<_>>()
+            .join("/");
+        let mut input = prepare();
+        input["task_file"] = json!(path);
+        match Prepare::from_value(input) {
+            Ok(value) => accepted = Some(value),
+            Err(Error::Limit) => break,
+            Err(error) => panic!("unexpected category {error:?}"),
+        }
+    }
+    let input = accepted.unwrap();
+    let status = Status::new(StatusInput {
+        task_id: Id::parse(ID).unwrap(),
+        kind: input.kind(),
+        task_file: input.task_file().clone(),
+        state: State::Ready,
+        pane_id: None,
+        run_id: None,
+        error: None,
+        save_effect: SaveEffect::None,
+        cleanup_incomplete: false,
+    })
+    .unwrap();
+    let bytes = serde_json::to_vec(&status).unwrap();
+    assert!(bytes.len() > limits::REQUEST_BYTES);
+    assert!(Status::parse(&bytes).is_ok());
+}

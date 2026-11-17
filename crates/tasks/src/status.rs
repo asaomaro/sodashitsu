@@ -149,11 +149,11 @@ impl Status {
         })
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        Self::from_value(codec::parse(bytes)?)
+        Self::from_value(codec::reply_parse(bytes)?)
     }
     /// Input must originate in a duplicate-rejecting parser.
     pub fn from_value(value: Value) -> Result<Self> {
-        codec::keys(
+        codec::reply_keys(
             &value,
             &[
                 "task_id",

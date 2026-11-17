@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::tasks::tests::global_64_records_are_shared_across_actual_runs_without_eviction ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::global_64_records_are_shared_across_actual_runs_without_eviction stdout ----
+
+thread 'runtime::tasks::tests::global_64_records_are_shared_across_actual_runs_without_eviction' (1685104) panicked at crates/server/src/runtime/tasks/tests.rs:654:5:
+assertion failed: extra_busy && retained
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::global_64_records_are_shared_across_actual_runs_without_eviction
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 220 filtered out; finished in 2.18s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

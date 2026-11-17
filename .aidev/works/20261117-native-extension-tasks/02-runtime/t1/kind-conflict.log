@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.99s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::tasks::tests::duplicate_prepare_is_one_record_and_other_kind_conflicts ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::duplicate_prepare_is_one_record_and_other_kind_conflicts stdout ----
+
+thread 'runtime::tasks::tests::duplicate_prepare_is_one_record_and_other_kind_conflicts' (1687694) panicked at crates/server/src/runtime/tasks/tests.rs:385:5:
+assertion failed: conflict && private && unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::duplicate_prepare_is_one_record_and_other_kind_conflicts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 220 filtered out; finished in 2.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -15,11 +15,11 @@ use std::sync::{
 use tokio::sync::watch;
 
 const MAX_SOURCE_REVISION: u64 = sodashitsu_apps::limits::SOURCE_REVISION_MAX;
-mod artifacts;
+mod instances;
 struct DocumentState {
     document: Arc<SessionDocument>,
     revision: u64,
-    artifacts: artifacts::Versions,
+    instances: instances::Versions,
 }
 struct Inner {
     current: RwLock<DocumentState>,
@@ -44,13 +44,13 @@ impl Drop for Publishing<'_> {
 pub(in crate::runtime) struct Source(Arc<Inner>);
 impl Source {
     pub(in crate::runtime) fn new(document: Arc<SessionDocument>) -> Self {
-        let artifacts = artifacts::next(&document, &Default::default(), 1);
+        let instances = instances::next(&document, &Default::default(), 1);
         let (changed, _) = watch::channel(document.clone());
         Self(Arc::new(Inner {
             current: RwLock::new(DocumentState {
                 document,
                 revision: 1,
-                artifacts,
+                instances,
             }),
             publisher: Mutex::new(None),
             changed,
@@ -73,13 +73,13 @@ impl Source {
     }
     /// Same-read snapshot plus the last ownership change for this instance.
     /// Unrelated focus/layout publications do not advance this version.
-    pub(in crate::runtime) fn artifact_version(
+    pub(in crate::runtime) fn instance_version(
         &self,
         instance: uuid::Uuid,
     ) -> Result<(Arc<SessionDocument>, u64)> {
         let current = self.0.current.read().map_err(|_| Error::Internal)?;
         let epoch = current
-            .artifacts
+            .instances
             .get(&instance)
             .ok_or(Error::NotFound)?
             .epoch;
@@ -158,9 +158,9 @@ impl Source {
     ) -> Result<()> {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;
         let revision = self.next_revision(expected)?;
-        let artifacts = {
+        let instances = {
             let current = self.0.current.read().map_err(|_| Error::Internal)?;
-            artifacts::next(&document, &current.artifacts, revision)
+            instances::next(&document, &current.instances, revision)
         };
         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
         let publishing = Publishing::begin(&self.0.publishing);
@@ -180,7 +180,7 @@ impl Source {
             *current = DocumentState {
                 document: document.clone(),
                 revision,
-                artifacts,
+                instances,
             };
         }
         drop(publishing);

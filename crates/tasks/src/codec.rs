@@ -2,10 +2,10 @@ use crate::{Error, Id, RelativePath, Result, artifact, limits};
 use serde_json::Value;
 use sodashitsu_protocol::json::{self as native, Limits};
 use std::io::Write;
-fn budget() -> Limits {
+fn budget(bytes: usize) -> Limits {
     Limits {
-        input_bytes: limits::REQUEST_BYTES,
-        output_bytes: limits::REQUEST_BYTES,
+        input_bytes: bytes,
+        output_bytes: bytes,
         max_depth: limits::REQUEST_DEPTH,
         max_nodes: limits::REQUEST_NODES,
     }
@@ -17,24 +17,36 @@ fn error(error: native::Error) -> Error {
     }
 }
 pub(crate) fn parse(bytes: &[u8]) -> Result<Value> {
-    native::parse(bytes, budget()).map_err(error)
+    native::parse(bytes, budget(limits::REQUEST_BYTES)).map_err(error)
+}
+pub(crate) fn reply_parse(bytes: &[u8]) -> Result<Value> {
+    native::parse(bytes, budget(limits::REPLY_BYTES)).map_err(error)
 }
 pub(crate) fn keys(value: &Value, keys: &[&str]) -> Result<()> {
-    native::validate(value, budget()).map_err(error)?;
-    struct Count(usize);
+    bounded_keys(value, keys, limits::REQUEST_BYTES)
+}
+pub(crate) fn reply_keys(value: &Value, keys: &[&str]) -> Result<()> {
+    bounded_keys(value, keys, limits::REPLY_BYTES)
+}
+fn bounded_keys(value: &Value, keys: &[&str], bytes: usize) -> Result<()> {
+    native::validate(value, budget(bytes)).map_err(error)?;
+    struct Count {
+        len: usize,
+        max: usize,
+    }
     impl Write for Count {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if bytes.len() > limits::REQUEST_BYTES.saturating_sub(self.0) {
+            if bytes.len() > self.max.saturating_sub(self.len) {
                 return Err(std::io::Error::other("task budget"));
             }
-            self.0 += bytes.len();
+            self.len += bytes.len();
             Ok(bytes.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }
-    serde_json::to_writer(&mut Count(0), value).map_err(|_| Error::Limit)?;
+    serde_json::to_writer(&mut Count { len: 0, max: bytes }, value).map_err(|_| Error::Limit)?;
     let map = value.as_object().ok_or(Error::Invalid)?;
     if map.len() != keys.len() || keys.iter().any(|key| !map.contains_key(*key)) {
         return Err(Error::Invalid);

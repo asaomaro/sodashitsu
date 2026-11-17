@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::tasks::tests::cancelled_prepare_cannot_become_ready_after_owned_job_settles ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::cancelled_prepare_cannot_become_ready_after_owned_job_settles stdout ----
+
+thread 'runtime::tasks::tests::cancelled_prepare_cannot_become_ready_after_owned_job_settles' (1685985) panicked at crates/server/src/runtime/tasks/tests.rs:824:5:
+assertion failed: accepted && cancelled && payload_absent
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::cancelled_prepare_cannot_become_ready_after_owned_job_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 220 filtered out; finished in 2.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

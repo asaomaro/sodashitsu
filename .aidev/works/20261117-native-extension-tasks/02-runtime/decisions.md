@@ -5,3 +5,12 @@
 
 ## D2: taskの初回program/argv/cwdはopaque launchを正にする
 callerが渡す通常SpawnSpecのprogram/argv/cwdをactual blocking closure内でInitialLaunchから上書きする。opaque launchはそのclosureへmoveし、Pty::spawn終了後に明示dropする。FD pathの文字列だけをfutureに持たせる案はcaller Drop時のFD再利用を防げないため採らない。env/geometryと通常lease/reapは既存owner処理へ繋ぐ。new unsafe/PTY kernel変更無し。
+
+## D3: T1でprepare producerの実所有を結び、T4で完成機能を告知する
+新BrokerのIO/recordはHostが実際に所有しstop/drainへ接続する必要がある。T1ではSource/targetsの一般化に加えてHost constructor/lifecycleとScreenPortsのkind/prepare/status/cancel内部dispatchも結ぶ。task.startは実装できるT3まで既存のunsupported扱い、5methodsのfeatures告知はT4まで追加しない。未使用producerにdead-code抑制やtest-onlyの架空経路を足す案を退けた。T4は全5methodの告知・現在許可・実NDJSON・保存/PTY/停止の結合を点検する。これは承認済みの02 scope内で必要なproducer所有の接続で、対応済み機能やACの拡張ではない。
+
+## D4: current bindingの拒否はprivacy codeに統一する
+appsの内部Conflictをtaskのkind競合として出すのは誤りなので、binding/Source現在性の拒否をtask_not_foundへ正規化する。duplicate kindの実競合だけtask_conflict。実named failureを修正前に保存し、kind-list探索の上限/環境不可もtask_unavailableとして混雑と区別した。
+
+## D5: targetのimmutable実contextをArcで共有する
+recordやsweep candidateのcloneで宣言Vec/stringまで複製しないようTargetはArc<RunContext>を保持する。実Authorityやscope/epochの検査は同じ。共有化後にsource変更を理由としてserver全221を再検証し、以前の成功を上書きせず別logへ保存した。測定していないPSS改善量は主張しない。Host/ScreenPortsのproducer所有を具体化した探索1件をcodingのunplanned_lookupsへ記録する。

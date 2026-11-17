@@ -1,0 +1,16 @@
+$ cargo test --offline -p sodashitsu-server --lib runtime::tasks -- --test-threads=2
+failures:
+
+---- runtime::tasks::tests::actual_allow_revocation_and_restore_does_not_revive_old_run_preparation stdout ----
+
+thread 'runtime::tasks::tests::actual_allow_revocation_and_restore_does_not_revive_old_run_preparation' (1623984) panicked at crates/server/src/runtime/tasks/tests.rs:588:33:
+called `Result::unwrap()` on an `Err` value: Busy
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::actual_allow_revocation_and_restore_does_not_revive_old_run_preparation
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 206 filtered out; finished in 12.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

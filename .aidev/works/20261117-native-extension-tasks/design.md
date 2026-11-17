@@ -14,7 +14,7 @@ research.md F1〜F15が変更前の索引。重要な依拠先は Authority::wit
 - Rust/Node SDKと実作者例、minimal static form、served Vue実browser、隔離smoke、docs。public HTTP/WSへ任意process endpointを追加しない。
 
 ## インターフェース / データ構造
-全てstrict snake_case、unknown field拒否、canonical nonnil UUID、pathは既存RelativePath制約（4096 UTF8 bytes/64要素、絶対/空要素/./../backslash/colon/NUL不可）。旧field alias無し。
+paramsは16KiB、TaskStatus replyはJSON escapingと追加fieldを含め32KiB、depth4/nodes128を上限にする。全てstrict snake_case、unknown field拒否、canonical nonnil UUID、pathは既存RelativePath制約（4096 UTF8 bytes/64要素、絶対/空要素/./../backslash/colon/NUL不可）。旧field alias無し。
 - TaskTarget = {pane_id,instance_id}。実runはchannelのRunContext由来、入力owner/run/project/program/argv無し。
 - `task.kinds(TaskTarget)` → `{kinds:[{kind,available}]}`。固定順 claude/codex/muse/agy/copilot。availableはサーバPATHで実行体発見のみ（依存/認証/モデル保証無し）。Linux providerと実AgentStart許可がある場合のみ5methodsをfeaturesへ追加。実binding/明示projectは呼出時にも検査する。
 - `task.prepare({pane_id,instance_id,kind,task_file})` → TaskStatus。server発行task_idでrecordを予約し、所有IOでsnapshotを準備してreadyとなる。送信replyまでの期限5秒。超過ならpreparing状態と既知task_idを返し、statusで解決を読む。caller Dropはrecordを消さず、未startのreadyは期限で破棄する。prepare lost replyは起動無し。既知の同run/instance世代/kind/pathは同じ非terminal recordへ統合し、別kindの同pathはtask_conflict。terminal後の新prepareは利用者の新しい依頼であり、新ID。
@@ -27,7 +27,7 @@ research.md F1〜F15が変更前の索引。重要な依拠先は Authority::wit
 ## 指示file / CLI / cwd
 prepare予約後、bounded workerでproject rootをO_DIRECTORY/NOFOLLOW/CLOEXECでpinし、SelectedFileのproject identityを照合する。expected Stampの採取はmetadataのみで、dataはSelectedFileの全要素NOFOLLOW/read前後検査経由だけ。root選択時の明示symlink解決は既存Core同様canonical identityで固定する。64KiB超過/空file/invalid UTF8/NULを拒否し、snapshotとSHA256、root leaseをrecordへ保持する。Coreの1GiB上限をtask上限の代わりにしない。read後に変更されたpathをagentへ再読させず、snapshotを正とする。
 
-初回promptは固定導入文（確認したファイルの内容を以下に示す、など）とsnapshot、相対名から作る。promptの先頭がCLI optionにならない固定prefixを用い、shell文字列へ結合しない。claude/codex/museは `[prompt]`、agyは `[--prompt-interactive,prompt]`、copilotは `[-i,prompt]`。ユーザー入力による追加flag無し、approval bypass/headless flag無し。PATH解決はprepare時に行い、start時も同じkindの現在導入可否を確認する。選択済み実行体が交換されるOS同一利用者の権限まではsandboxしない。
+初回promptは固定導入文（確認したファイルの内容を以下に示す、など）とsnapshotから作る。相対名はUI/TaskStatusで示し、CLIへpathの再読出しを依頼しない。promptの先頭がCLI optionにならない固定prefixを用い、shell文字列へ結合しない。claude/codex/museは `[prompt]`、agyは `[--prompt-interactive,prompt]`、copilotは `[-i,prompt]`。ユーザー入力による追加flag無し、approval bypass/headless flag無し。PATH解決はprepare時に行い、start時も同じkindの現在導入可否を確認する。選択済み実行体が交換されるOS同一利用者の権限まではsandboxしない。
 
 directory FDは3以上/CLOEXECとし、initial SpawnSpec.cwdは `/proc/self/fd/N`。directory leaseは必ずactual spawn_blocking closureへmoveし、caller futureだけで保持しない。Core snapshotと同じdev/inodeであることを準備で確認する。start前のowned IOでもcurrent logical rootのidentityを確認し、後のpath置換でも初回processはpinしたprojectにしか入らない。processのcwdから外へのOSアクセスは禁止しない。
 

@@ -41,6 +41,7 @@ pub(in crate::runtime) struct ScreenPorts {
     displays: Arc<Broker>,
     apps: Option<Arc<crate::runtime::apps::Broker>>,
     artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
+    tasks: Option<Arc<crate::runtime::tasks::Broker>>,
 }
 impl ScreenPorts {
     pub fn new(
@@ -53,11 +54,18 @@ impl ScreenPorts {
             displays,
             apps,
             artifacts: None,
+            tasks: None,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
     }
     pub fn with_artifacts(mut self, artifacts: Arc<crate::runtime::artifacts::Broker>) -> Self {
         self.artifacts = Some(artifacts);
+        self
+    }
+}
+impl ScreenPorts {
+    pub fn with_tasks(mut self, tasks: Arc<crate::runtime::tasks::Broker>) -> Self {
+        self.tasks = Some(tasks);
         self
     }
 }
@@ -87,6 +95,11 @@ impl Ports for ScreenPorts {
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
         Box::pin(async move {
+            if let Some(tasks) = &self.tasks
+                && let Some(value) = tasks.handle(c, r).await?
+            {
+                return Ok(Some(value));
+            }
             if let Some(artifacts) = &self.artifacts
                 && let Some(value) = artifacts.handle(c, r).await?
             {
@@ -101,6 +114,9 @@ impl Ports for ScreenPorts {
         })
     }
     fn stopped(&self, c: &RunContext) {
+        if let Some(tasks) = &self.tasks {
+            tasks.stopped(c);
+        }
         self.displays.stopped(c);
         if let Some(apps) = &self.apps {
             apps.stopped(c);

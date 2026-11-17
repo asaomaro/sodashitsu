@@ -1,5 +1,7 @@
 //! Task-specific budgets; artifact file limits do not authorize task input sizes.
 pub const REQUEST_BYTES: usize = 16 * 1024;
+// A response adds fields to an already accepted, JSON-escaped relative path.
+pub const REPLY_BYTES: usize = 32 * 1024;
 pub const REQUEST_DEPTH: usize = 4;
 pub const REQUEST_NODES: usize = 128;
 pub const FILE_BYTES: usize = 64 * 1024;

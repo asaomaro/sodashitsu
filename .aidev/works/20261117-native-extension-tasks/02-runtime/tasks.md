@@ -15,8 +15,8 @@ actual Controller/RunContext/AgentStart/main・view/明示project/Source世代�
 各重要taskの保護に一箇所変異→actual rebuild→named FAILED→exact restore、変異中の他edit/build/review無し。全suiteの意味のない重複実行を避け、shared sourceを変更したときだけ関連全体を再検証する。独立committed worktree/targetで恒久既存server/関連scoped smoke。actual SDK/served Vue/利用者操作は03/親の未結合穴へ引き継ぐ。
 
 ## タスク
-- [ ] T1: current instance guardと有限task record／prepare／status／cancelを実装する
-  対象: research A3,A4,A5、architecture Broker/Target/records、server/runtime/tasks（新規）、apps/targets.rs、panes/source.rs／source/artifacts.rs、Cargo workspaceとserver依存
+- [x] T1: current instance guardと有限task record／prepare／status／cancelを実装する
+  対象: research A3,A4,A5、architecture Broker/Target/records、server/runtime/tasks（新規）、apps/targets.rs、panes/source.rs／source/artifacts.rs、runtime/mod.rs／extensions Host constructor・lifecycle／ScreenPorts prepare producer dispatch、Cargo workspaceとserver依存
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual Authorityとmain/view/key/project、Source同read/ownership ABA、prepare duplicate/別kind競合、ready/unknown/期限/cancel/stop、64global/8runとCore IO lifetime。artifactのprivate名称変更は既存関連回帰を通す。実Hub起動/外向けfeaturesは後続。taskcheck対象。

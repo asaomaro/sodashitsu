@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+test runtime::tasks::tests::current_task_method_codec_and_guarded_kind_presence_use_real_context ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::current_task_method_codec_and_guarded_kind_presence_use_real_context stdout ----
+
+thread 'runtime::tasks::tests::current_task_method_codec_and_guarded_kind_presence_use_real_context' (1631754) panicked at crates/server/src/runtime/tasks/tests.rs:724:5:
+assertion `left == right` failed
+  left: "task_conflict"
+ right: "task_not_found"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::current_task_method_codec_and_guarded_kind_presence_use_real_context
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 218 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
