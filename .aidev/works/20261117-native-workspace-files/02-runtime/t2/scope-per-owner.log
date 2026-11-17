@@ -1,0 +1,21 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib scope_quotas_apply_per_session_and_globally -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::scope_quotas_apply_per_session_and_globally' (2626727) panicked at crates/server/src/runtime/files/tests.rs:446:5:
+assertion failed: matches!(f.broker.scope(f.caller(),
+    ScopeRequest::new(f.workspaces[8]).unwrap()).await, Err(Failure::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::scope_quotas_apply_per_session_and_globally ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::scope_quotas_apply_per_session_and_globally
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

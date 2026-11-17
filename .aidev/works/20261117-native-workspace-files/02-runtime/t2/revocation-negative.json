@@ -1,0 +1,6 @@
+{
+  "named_test": "actual_logout_during_blocking_read_never_publishes_private_data_or_ticket",
+  "exit": 101,
+  "exact_bytes_restored": true,
+  "sha256": "adec9cf93d42eea133cb43b4a261366dbd345a2a6018a81727f7659e41967637"
+}

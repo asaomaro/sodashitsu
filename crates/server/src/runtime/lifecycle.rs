@@ -28,6 +28,7 @@ pub(super) struct Clients {
     state: Mutex<State>,
     status: watch::Sender<Status>,
     changed: Notify,
+    revocations: watch::Sender<()>,
 }
 pub(super) struct Window {
     since: Instant,
@@ -55,6 +56,7 @@ impl Window {
 impl Clients {
     pub fn new() -> Arc<Self> {
         let (status, _) = watch::channel(Status::Running);
+        let (revocations, _) = watch::channel(());
         Arc::new(Self {
             state: Mutex::new(State {
                 status: Status::Running,
@@ -63,10 +65,14 @@ impl Clients {
             }),
             status,
             changed: Notify::new(),
+            revocations,
         })
     }
     pub fn status(&self) -> Status {
         *self.status.borrow()
+    }
+    pub fn revocations(&self) -> watch::Receiver<()> {
+        self.revocations.subscribe()
     }
     pub fn subscribe(&self) -> watch::Receiver<Status> {
         self.status.subscribe()
@@ -183,6 +189,9 @@ impl RevocationSink for Clients {
         {
             entry.cancelled.send_replace(true);
         }
+        drop(state);
+        // Coalesced invalidation only: no session identifier or unbounded queue.
+        self.revocations.send_replace(());
     }
 }
 pub(super) struct ClientLease {

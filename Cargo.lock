@@ -1955,6 +1955,7 @@ dependencies = [
  "sodashitsu-pty",
  "sodashitsu-tasks",
  "sodashitsu-terminal",
+ "sodashitsu-workspace-files",
  "subtle",
  "tokio",
  "tokio-rustls",

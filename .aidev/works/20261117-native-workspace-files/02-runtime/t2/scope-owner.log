@@ -1,0 +1,21 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib scopes_and_documents_belong_to_the_actual_session_owner -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.63s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::scopes_and_documents_belong_to_the_actual_session_owner' (2625853) panicked at crates/server/src/runtime/files/tests.rs:266:5:
+assertion failed: matches!(f.broker.list(other.clone(),
+    Fixture::list_request(*scope.scope_id())).await, Err(Failure::NotFound))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::scopes_and_documents_belong_to_the_actual_session_owner ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::scopes_and_documents_belong_to_the_actual_session_owner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

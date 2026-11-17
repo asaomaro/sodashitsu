@@ -1,0 +1,59 @@
+{
+  "cases": [
+    {
+      "case": "foreign-runtime",
+      "test": "a_real_session_from_another_native_runtime_is_not_this_brokers_caller",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "scope-owner",
+      "test": "scopes_and_documents_belong_to_the_actual_session_owner",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "document-ttl",
+      "test": "document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "scope-per-owner",
+      "test": "scope_quotas_apply_per_session_and_globally",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "documents-global",
+      "test": "global_document_quota_cannot_be_bypassed_with_more_sessions",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "documents-owner",
+      "test": "document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "late-session",
+      "test": "actual_logout_during_blocking_read_never_publishes_private_data_or_ticket",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "closure-lease",
+      "test": "abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket",
+      "exit": 101,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/server/src/runtime/files/mod.rs": "96e53a74b967ff4c7887c16e93076a428994c69de6d02611727edb0177ea380e",
+    "crates/server/src/runtime/files/scope.rs": "6bf3880237dc694014419a0cd2a7aed22a4bd4e0d348c102af9193c13eed2d98",
+    "crates/server/src/runtime/files/records.rs": "a8068ffe7c3d481b7ebeafcf4d87434840936e7b0f17287b03d6aac3a94b39d8",
+    "crates/server/src/runtime/files/owner.rs": "92e9ad62037f0724e308f72fb1783bd2f1951c21666207852d6047d7b051816a"
+  }
+}

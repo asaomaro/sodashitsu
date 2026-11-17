@@ -5,6 +5,11 @@ mod assets;
 mod caller;
 mod displays;
 mod extensions;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "file HTTP/startup wiring is staged in T4")
+)]
+mod files;
 mod http;
 mod lifecycle;
 mod panes;

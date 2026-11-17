@@ -90,10 +90,6 @@ impl Source {
         Ok((current.document.clone(), epoch))
     }
     /// Same-read project-only epoch; unrelated focus/layout cannot expire it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "consumed by the files broker in T2")
-    )]
     pub(in crate::runtime) fn workspace_version(
         &self,
         workspace: uuid::Uuid,
@@ -105,6 +101,10 @@ impl Source {
             .ok_or(Error::NotFound)?
             .epoch;
         Ok((current.document.clone(), epoch))
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn block_publication_for_test(&self) -> impl Drop + '_ {
+        Publishing::begin(&self.0.publishing)
     }
     /// 呼出側はRegistry guardを先に取得する。callback内では再入/await/通知をしない。
     pub(in crate::runtime) fn with_current<T>(

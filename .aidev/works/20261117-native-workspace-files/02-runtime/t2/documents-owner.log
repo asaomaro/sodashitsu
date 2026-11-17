@@ -1,0 +1,21 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.56s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension' (2627440) panicked at crates/server/src/runtime/files/tests.rs:409:5:
+assertion failed: matches!(f.broker.read(f.caller(),
+    Fixture::read_request(*scope.scope_id())).await, Err(Failure::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

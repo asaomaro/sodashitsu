@@ -16,7 +16,7 @@ actual AuthService/Clients/current Source/StateFilesをprivate HOME/state/PJ/por
   依存: なし
   AC: AC1, AC5, AC7
   検証: actual session/Clients/current auth/revocation/同session関係は同じ、既存app policyを維持。PJ変更/解除/削除・復活/ABAでepoch進行、focus/layout/他workspaceは不変、document/epochは同publication、busy/current guard。権限/状態なのでtaskcheck対象。
-- [ ] T2: actual scope/読込ticketと有限readonly IO ownerを実装する
+- [x] T2: actual scope/読込ticketと有限readonly IO ownerを実装する
   対象: research A3/A4/A5/A7、architecture Broker/owner、runtime/files/mod.rs/scope.rs/records.rs/owner.rs（新）、Core ProjectSpec/ReadTicket/list/read/search/limits、StateFiles/Clients接点
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC7

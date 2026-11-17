@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.65s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 15 tests
+test runtime::files::tests::abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket ... ok
+test runtime::files::tests::lost_waiter_timeout_and_cancelled_shutdown_wait_keep_actual_work_owned ... ok
+test runtime::files::tests::same_scope_identity_is_reused_without_extending_its_expiry ... ok
+test runtime::files::tests::actual_session_scope_list_read_search_and_idle_document_status ... ok
+test runtime::files::tests::physical_project_replacement_needs_a_new_scope_identity ... ok
+test runtime::files::tests::unconfigured_project_and_unknown_workspace_never_start_io ... ok
+test runtime::files::tests::actual_logout_during_blocking_read_never_publishes_private_data_or_ticket ... ok
+test runtime::files::tests::queue_and_actual_io_are_bounded_and_overload_does_not_create_documents ... ok
+test runtime::files::tests::scopes_and_documents_belong_to_the_actual_session_owner ... ok
+test runtime::files::tests::transient_publication_busy_and_unrelated_focus_do_not_invalidate_scope ... ok
+test runtime::files::tests::project_unset_aba_and_late_read_cannot_publish_a_ticket_for_old_scope ... ok
+test runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller ... ok
+test runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension ... ok
+test runtime::files::tests::scope_quotas_apply_per_session_and_globally ... ok
+test runtime::files::tests::global_document_quota_cannot_be_bypassed_with_more_sessions ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 255 filtered out; finished in 0.09s
+

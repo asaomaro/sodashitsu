@@ -1,0 +1,23 @@
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0592]: duplicate definitions with name `publish_fixture`
+   --> crates/server/src/runtime/panes/source.rs:167:5
+    |
+106 | /     pub(in crate::runtime) fn publish_fixture(
+107 | |         &self,
+108 | |         expected: &Arc<SessionDocument>,
+109 | |         document: Arc<SessionDocument>,
+110 | |         clients: &Clients,
+111 | |     ) -> Result<()> {
+    | |___________________- other definition for `publish_fixture`
+...
+167 | /     pub(in crate::runtime) fn publish_fixture(
+168 | |         &self,
+169 | |         expected: &Arc<SessionDocument>,
+170 | |         document: Arc<SessionDocument>,
+171 | |         clients: &Clients,
+172 | |     ) -> Result<()> {
+    | |___________________^ duplicate definitions for `publish_fixture`
+
+For more information about this error, try `rustc --explain E0592`.
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error

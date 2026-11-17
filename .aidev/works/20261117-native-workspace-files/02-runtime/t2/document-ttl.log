@@ -1,0 +1,33 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: field `expires` is never read
+  --> crates/server/src/runtime/files/records.rs:26:9
+   |
+22 | pub(super) struct Document {
+   |                   -------- field in this struct
+...
+26 |     pub expires: u64,
+   |         ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.59s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension' (2626282) panicked at crates/server/src/runtime/files/tests.rs:416:5:
+assertion failed: matches!(f.broker.status(&f.caller(),
+    StatusRequest::new(first.unwrap()).unwrap()), Err(Failure::NotFound))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::document_quota_and_expiry_are_finite_without_lookup_or_rebinding_extension
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

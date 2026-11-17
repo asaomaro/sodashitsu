@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.25s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket' (2628427) panicked at crates/server/src/runtime/files/tests.rs:530:5:
+assertion `left == right` failed
+  left: 4
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::abandoned_read_waiter_keeps_worker_owned_without_publishing_ticket
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,22 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib a_real_session_from_another_native_runtime_is_not_this_brokers_caller -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.04s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/45afab6111e69193/out/sodashitsu_server-45afab6111e69193)
+
+running 1 test
+
+thread 'runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller' (2625466) panicked at crates/server/src/runtime/files/tests.rs:288:5:
+assertion failed: matches!(f.broker.scope(other.caller(),
+    ScopeRequest::new(f.workspace).unwrap()).await,
+    Err(Failure::Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller ... FAILED
+
+failures:
+
+failures:
+    runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 269 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
