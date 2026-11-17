@@ -59,3 +59,9 @@
 - 決定: guarded close、hidden anchor、空workspace履歴入口を各一保護だけ外してVueとnative embedded binaryを再build。初期幅選択とapp無terminalはSFC fixtureを再build。全5ケースが指定Playwright expectで失敗し、各caseとfinallyでsource/全dist assets/native binaryのbytes/SHAをexact復元する。
 - 理由 / 代替案: 古いbinaryや構文失敗をnegative成功へ数えない。初期narrow fixtureのpositive未確認を検知した最初のdriverはbuild中に中断してexact復元し、0件としてraw/restorationを別保持した。positiveを修正確認した後の5ケースだけ採用する。
 - 影響: negative5のraw/build/restorationを保持。現在sourceへ戻した後、対象4DOM＋typecheckを再実行中。正式unique browser116（再実行/negativeを足さない）、unit308、追加探索1/累計4。親の全結合matrixは引き続き未受入。
+
+## D11: 恒久apps smokeは実SDK/CLI/served Vueをprivate stateで起動する
+- 背景: T1〜T6の単独契約を親のactual Entry/Authority/session/SDK/API/CLI/配信Vue結合へ渡す、終了する入口が必要。
+- 決定: 専用apps-integration.configとRust/Node各1シナリオを作り、実current登録、requires_project、main無PTY、可視increment、UI echo/u64、実session cookieだけを使うCLI list/call/known、pane/tab target、7配置への同一instance移動、通常保存/再起動/UUID、実停止/再開、guarded tab閉鎖を観測する。fake grant/ready/resultは使わない。恒久smoke --appsを追加し23本とする（config SHA739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf）。
+- 理由 / 代替案: 最初の7view同時fixtureはmainと合わせpanel5となり現在のpane上限4を超えたため、2viewを使って同じinstanceを全配置へ動かす。再起動は通常sessionを保持するのでログイン入力を強要せず実.connectionを待つ。停止後に宣言titleを永続shadowへ残さない仕様どおり、inactive理由はUUIDのpaneから観測する。これらの初期fixture失敗raw/中断1も保持し、成功数へ数えない。
+- 影響: actual Rust/Node各1、合計2unique pass（t7-integration-verified.log）。既存116browserと合わせ118、unit308は重複計上しない。新入口はapp値/実runtime、実SDK stdio2、CLI TLS、実2matrixをprivate state/portで検証する。T7は試験/文書/起動入口だけでproduct差分無し、凍結計画どおりtaskcheckに数えずcrossへ。親の全23smokeと受付後CLI4xxのeffect分類D4は未受入。追加探索0、累計4。

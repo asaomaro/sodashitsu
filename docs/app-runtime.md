@@ -59,3 +59,13 @@ KEYは現在登録のopaque key、PREFIXは正規UUIDの4文字以上の一意�
 送信後の切断・timeout・不正応答・5xxではeffect:unknownを保持する場合があります。同じIDでplugin operationを実行して結果だけ確認してください。known IDの読取が認証や送信前に失敗した場合も、参照先のeffectはunknownとして返します。not_foundでも保持期限後や別sessionであれば未実行の証明にはなりません。結果が不明なまま新IDで自動再送しません。返答のschema/result_jsonはopaqueなJSON文字列として出力し、作者本文を固定診断へ貼りません。
 
 複数instanceで409になった場合、CLIは現在stateをread-onlyで確認し、複数の候補があればcandidate_instance_idsを返します。これは後から読んだ現在値のヒントで、失敗した受付時点の対象や実行権限の保証ではありません。自動で対象を選び直さず、利用者が完全なinstance IDを指定します。localのplugin pack/install/list/enable/disable/removeとは別入口です。
+
+## ブラウザの入口と統合確認
+
+ブラウザの「アプリ/ビュー」から現在の候補、明示的なプロジェクト、追加ビューの表示先/配置、instanceの公開操作を選び、確認後に一度だけ実行する。現在のmain名/mobile名と追加instanceのUUID由来の表示名に一致する面だけを描画し、通常パネルと重複して描画しない。停止中や未提供は理由を表示する。端末の起動はアプリの代わりにならない。
+
+`./scripts/smoke --apps`は現在のapp値/実runtime、Rust/Nodeの実SDK stdio例、CLIのTLS契約、隔離したnative server＋実認証＋CLI＋配信Vueの統合試験を実行する。`web/apps-integration.config.ts`でRust/Nodeそれぞれを起動し、プロジェクト要件、7固定配置、可視操作とsemanticの共通処理、u64、通常保存/再起動とUUID、実run停止/再開、閉鎖を確認する。テストはprivate stateとportで動作し、実利用中の資格情報やserverを使わない。単独表示fixtureのfake transportをこの統合確認の代わりにはしない。
+
+TUI/desktopのアプリ表示、自由D&D/resizeはこのWeb機能の対象外。OS別の正式性能測定も別途必要で、この動作試験から資源の削減量を推定しない。
+
+main/追加ビューも通常表示と同じ描画予算を共有し、同じpaneでpanelは4面、bandは2面まで。設定したview bindingの件数とは別の上限で、表示の提供自体を保証するものではない。複数配置の試験もこの上限内で同じinstanceを動かす。

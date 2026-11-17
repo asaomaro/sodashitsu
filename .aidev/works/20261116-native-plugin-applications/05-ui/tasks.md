@@ -37,7 +37,7 @@
   依存: T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: terminal visible setとdisplay anchor set分離、tab target/zoomで必要anchor保持、appにPTY mount/開始をしない。アプリ/ビュー入口・project/semantic/結果の実画面導線、現在bindingのpane/tab closeをguarded App APIへ、unsupported ordinary操作で迂回しない。状態更新/再接続/ログアウト/hidden/disposeの回収、既存IME/clipboard/keyboard/比率/zoom・display settings/通常面を保持。
-- [ ] T7: 親のactual SDK/API/CLI/servedVue結合入口と恒久smokeを準備する
+- [x] T7: 親のactual SDK/API/CLI/servedVue結合入口と恒久smokeを準備する
   対象: web/tests/new apps-integration.spec.ts・private fixture/helper、既存tests/fixturesとplaywright.config.ts、04 actual Rust/Node app例/CLI、scripts/smokeとnew app smoke helper、.aidev/config.yml、docs/{app-runtime,web}.md
   依存: T6
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

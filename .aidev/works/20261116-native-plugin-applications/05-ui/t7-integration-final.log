@@ -1,0 +1,80 @@
+
+Running 2 tests using 1 worker
+
+(node:411255) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/apps-integration.spec.ts:29:44 › actual Rust app connects project, all placements, semantic UI and CLI, restart and run invalidation
+  1) tests/apps-integration.spec.ts:29:44 › actual Rust app connects project, all placements, semantic UI and CLI, restart and run invalidation 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('region', { name: 'Rust integrated', exact: true }).getByRole('status')
+    Expected substring: "停止中"
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('region', { name: 'Rust integrated', exact: true }).getByRole('status') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Rust integrated', exact: true }).getByRole('status')
+        7 × locator resolved to <p role="status">拡張からの表示を待っています。</p>
+          - unexpected value "拡張からの表示を待っています。"
+
+
+      54 |  const restored=await state(page,soda);expect(restored.snapshot.workspaces[0]!.project_dir).toBe(soda.project);const restoredTab=restored.snapshot.workspaces[0]!.tabs.find(t=>t.id===tab.id)!;expect(restoredTab.panes[0]!.id).toBe(pane.id);expect(restoredTab.panes[0]!.content).toEqual(pane.content);expect(restoredTab.views).toEqual(saved);
+      55 |  const expired=await cli(page,soda,['plugin','operation',callId],true);expect(expired.operation_id).toBe(callId);expect(expired.effect).toBe('unknown');
+    > 56 |  await page.getByRole('button',{name:'拡張機能',exact:true}).click();let extensions=page.getByRole('dialog',{name:'拡張機能',exact:true});await extensions.getByRole('button').filter({has:page.getByText(`${kind.toLowerCase()}-integrated-app`,{exact:true})}).click();await extensions.getByRole('button',{name:'無効にする',exact:true}).click();await extensions.getByRole('button',{name:'確認した内容で確定',exact:true}).click();await expect(extensions.getByRole('region',{name:'変更結果'})).toContainText('succeeded');await extensions.getByRole('button',{name:'拡張機能を閉じる',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);await expect(main.getByRole('status')).toContainText('停止中');
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               ^
+      57 |  await page.getByRole('button',{name:'拡張機能',exact:true}).click();extensions=page.getByRole('dialog',{name:'拡張機能',exact:true});await extensions.getByRole('button').filter({has:page.getByText(`${kind.toLowerCase()}-integrated-app`,{exact:true})}).click();await extensions.getByRole('button',{name:'結果表示を閉じる',exact:true}).click();await extensions.getByRole('button',{name:'有効にする',exact:true}).click();await extensions.getByRole('button',{name:'確認した内容で確定',exact:true}).click();await expect(extensions.getByRole('region',{name:'変更結果'})).toContainText('succeeded');await extensions.getByRole('button',{name:'拡張機能を閉じる',exact:true}).click();await expect(main.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();
+      58 |  await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();await page.getByRole('dialog',{name:'タブを閉じますか？',exact:true}).getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('tab')).toHaveCount(1);await expect(page.locator('.app-view-host')).toHaveCount(0);expect((await state(page,soda)).snapshot.workspaces[0]!.tabs.every(t=>t.views.length===0&&t.panes.every(p=>p.content.kind==='terminal'))).toBe(true);
+      59 | });
+        at /workspaces/sodashiitsu-rust/web/tests/apps-integration.spec.ts:56:655
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-integration-actual-Ru-1a038-estart-and-run-invalidation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-integration-actual-Ru-1a038-estart-and-run-invalidation/error-context.md
+
+
+(node:412282) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/apps-integration.spec.ts:29:44 › actual Node app connects project, all placements, semantic UI and CLI, restart and run invalidation
+  2) tests/apps-integration.spec.ts:29:44 › actual Node app connects project, all placements, semantic UI and CLI, restart and run invalidation 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('region', { name: 'Node integrated', exact: true }).getByRole('status')
+    Expected substring: "停止中"
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('region', { name: 'Node integrated', exact: true }).getByRole('status') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Node integrated', exact: true }).getByRole('status')
+        6 × locator resolved to <p role="status">拡張からの表示を待っています。</p>
+          - unexpected value "拡張からの表示を待っています。"
+
+
+      54 |  const restored=await state(page,soda);expect(restored.snapshot.workspaces[0]!.project_dir).toBe(soda.project);const restoredTab=restored.snapshot.workspaces[0]!.tabs.find(t=>t.id===tab.id)!;expect(restoredTab.panes[0]!.id).toBe(pane.id);expect(restoredTab.panes[0]!.content).toEqual(pane.content);expect(restoredTab.views).toEqual(saved);
+      55 |  const expired=await cli(page,soda,['plugin','operation',callId],true);expect(expired.operation_id).toBe(callId);expect(expired.effect).toBe('unknown');
+    > 56 |  await page.getByRole('button',{name:'拡張機能',exact:true}).click();let extensions=page.getByRole('dialog',{name:'拡張機能',exact:true});await extensions.getByRole('button').filter({has:page.getByText(`${kind.toLowerCase()}-integrated-app`,{exact:true})}).click();await extensions.getByRole('button',{name:'無効にする',exact:true}).click();await extensions.getByRole('button',{name:'確認した内容で確定',exact:true}).click();await expect(extensions.getByRole('region',{name:'変更結果'})).toContainText('succeeded');await extensions.getByRole('button',{name:'拡張機能を閉じる',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);await expect(main.getByRole('status')).toContainText('停止中');
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               ^
+      57 |  await page.getByRole('button',{name:'拡張機能',exact:true}).click();extensions=page.getByRole('dialog',{name:'拡張機能',exact:true});await extensions.getByRole('button').filter({has:page.getByText(`${kind.toLowerCase()}-integrated-app`,{exact:true})}).click();await extensions.getByRole('button',{name:'結果表示を閉じる',exact:true}).click();await extensions.getByRole('button',{name:'有効にする',exact:true}).click();await extensions.getByRole('button',{name:'確認した内容で確定',exact:true}).click();await expect(extensions.getByRole('region',{name:'変更結果'})).toContainText('succeeded');await extensions.getByRole('button',{name:'拡張機能を閉じる',exact:true}).click();await expect(main.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();
+      58 |  await page.getByRole('button',{name:'タブを閉じる',exact:true}).click();await page.getByRole('dialog',{name:'タブを閉じますか？',exact:true}).getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.getByRole('tab')).toHaveCount(1);await expect(page.locator('.app-view-host')).toHaveCount(0);expect((await state(page,soda)).snapshot.workspaces[0]!.tabs.every(t=>t.views.length===0&&t.panes.every(p=>p.content.kind==='terminal'))).toBe(true);
+      59 | });
+        at /workspaces/sodashiitsu-rust/web/tests/apps-integration.spec.ts:56:655
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-integration-actual-No-7f4a5-estart-and-run-invalidation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-integration-actual-No-7f4a5-estart-and-run-invalidation/error-context.md
+
+
+  2 failed
+    tests/apps-integration.spec.ts:29:44 › actual Rust app connects project, all placements, semantic UI and CLI, restart and run invalidation 
+    tests/apps-integration.spec.ts:29:44 › actual Node app connects project, all placements, semantic UI and CLI, restart and run invalidation 

@@ -50,6 +50,20 @@ case "${1:-}" in
     python3 scripts/check_display_examples.py "$soda_target/release/examples/display" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
     exit 0
     ;;
+  --apps)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'apps: Node must be an absolute path' >&2; exit 1 ;; esac
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-apps
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --lib runtime::apps -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example app
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodactl
+    python3 scripts/smoke_app_sdk.py "$soda_target/release/examples/app"
+    python3 scripts/smoke_app_sdk.py "$soda_node" "$PWD/packages/extension-sdk/examples/app.mjs"
+    python3 scripts/smoke_app_cli_tls.py "$soda_target/release/sodactl"
+    SODA_TEST_APP_BIN="$soda_target/release/examples/app" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_NODE="$soda_node" pnpm --dir web exec playwright test --config apps-integration.config.ts
+    exit 0
+    ;;
   --web)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example display
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-host --features test-support --bin soda-extension-fixture
