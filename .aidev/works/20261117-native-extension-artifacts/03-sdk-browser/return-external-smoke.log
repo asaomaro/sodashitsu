@@ -1,0 +1,16 @@
+smoke: 20261117-native-extension-artifacts/03-sdk-browser
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-artifacts に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --artifacts
+Rust artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+Node artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+
+Running 2 tests using 1 worker
+
+(node:1255747) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:31:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+[2/2] tests/artifacts-integration.spec.ts:31:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  2 passed (43.6s)
+smoke: pass (exit 0)

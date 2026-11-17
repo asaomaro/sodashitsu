@@ -967,3 +967,25 @@ smoke: pass (exit 0, 6 本)
 
 ## 親R1からの差戻し修正
 親外部--artifactsで、close直後GETが200から正しく失効中断されると本文を待つPlaywright APIがabortedで落ちた。rawは../test-result.md（試験専用secretのみ伏字）に保存し、親test sent_back後に子review/test/codingを逆順unapprove。実GET/大きな内容/中断の既受入は維持し、失効statusのpollだけ本文無しHEADへ変更した。test helperはtransport失敗も固定文でthrowし、URL/cookie入り例外診断を出さない。型検査PASS、実両SDKブラウザ2件ともHEAD変更後／固定診断追加後PASS（parent-r1-head-redacted-positive.log）。同じ2caseの再実行を215uniqueへ足さない。cross上限2のため新roundを捏造せず、差分は最終独立review R2と親cross R2で確認する。
+
+## 親R1修正後のcommitted外部起動確認
+独立target @3039c88、恒久--artifactsがGO。private状態で実SDK stdio2／current grant/HTTP/served Vue2がPASS。24configはfinally exact bytes/SHA83e43ac1d4619a8fde4564355d537d4c9d0f8fc0296e7a3be1150bea0d223ca5復元、外部tracked clean。新たなuniqueへ足さず215を維持する。
+
+```text
+smoke: 20261117-native-extension-artifacts/03-sdk-browser
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-extension-artifacts に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --artifacts
+Rust artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+Node artifact example: actual stdio; exact filesystem stamp; current main/view; known close; stale display version rejected; failed open status; clean EOF: pass
+
+Running 2 tests using 1 worker
+
+(node:1255747) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/artifacts-integration.spec.ts:31:44 › actual Rust artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+[2/2] tests/artifacts-integration.spec.ts:31:44 › actual Node artifact SDK displays large project HTML, isolates ordinary networking, closes and revokes
+  2 passed (43.6s)
+smoke: pass (exit 0)
+```
