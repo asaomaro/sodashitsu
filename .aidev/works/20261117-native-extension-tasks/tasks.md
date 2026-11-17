@@ -31,7 +31,7 @@ architectureの3境界を高結合な単層subtaskへ分割する。pure current
   依存: T2
   AC: AC1, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 両SDKのstrict reply/入力、明示確認/取消/status/no retry、実DOM/nativecontrols/focus/PTY漏れ、実Rust/NodeとnativePTYの隔離結合入口、恒久smoke/docs。
-- [ ] T4: 親全結合／最終独立review／local deliver後に残機能を継続する
+- [x] T4: 親全結合／最終独立review／local deliver後に残機能を継続する
   対象: 親12AC、全子test-resultの未結合、実authors/同session GUI/nativePTY/保存/外部smoke、docs/migration/progress.md
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

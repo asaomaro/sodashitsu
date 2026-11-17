@@ -35,3 +35,6 @@ creatingのpane UUIDは予定値で、save effectは実reportまでunknown。rep
 
 ## D11: architecture所有記述の残った2箇所を統一
 ownership再点検R2でshould1件（コンポーネントとsequence図にstart時payload移動の古い記述が残存）を修正前にreportした。queuedもrecordがPreparedを保持し、dequeue/current確認後にguard外へ移す記述へ最小修正。doccheck上限2巡は増やさず、修正箇所は02/T3 taskcheckとcross/fresh finalでsourceとの対応を再点検する。大規模な設計改稿やscope変更は行わない。
+
+## D8: 親統合受入とlocal deliver
+全子review後の73ce218を独立targetで実行し、親cross/fresh finalの0件を確認。architectureの実file参照だけruntime/panes/tasks.rs→task_jobs.rsへ訂正した。backlog出自無し、remote未設定・tracker noneにつき外部着地検査無し。利用者指示により全機能完了までpush/PRせず、このfamilyはfeature/rust-migration-implementationのlocal履歴で着地する。単独子deliverは無し。上位T7およびT8〜T13/他OS/正式性能の未完了scopeは削減しない。

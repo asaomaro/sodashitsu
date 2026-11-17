@@ -36,20 +36,20 @@ native版の拡張は表示、公開操作、成果物配信まで利用でき�
 full/autonomous aidev、root実装／一次source照合、重要な状態・権限・所有taskcheck、cross／fresh final／修正再review、各task local commit。途中push無し、全task完了時に履歴を維持する。元repoと固定参照、稼働server／PTY／実state／資格情報は不変更。検証は隔離state/HOME/portと試験専用agent実行体だけで行い、有料モデルや実アカウントのagentを勝手に起動しない。JS拡張は通常Node.js、backendはRust。上限とdeadlineをdesignで数値化し、数十fileになる場合はtasksで単層分割する。他OS／正式資源測定は上位へ残す。
 
 ## 完了条件
-- [ ] AC1: 実Rust／Node拡張の許可された現在main／viewから種類取得・依頼・状態確認ができ、無許可／偽run／別owner／別binding／project無しは実作用を起こさない。provider不在や未許可の機能を告知しない。
-- [ ] AC2: project内の通常指示ファイルだけを扱い、不正path、symlink、置換、特殊file、64KiB超過を拒否する。確認したfile／指示と実際の起動の関係を検証し、取消／失敗後のhandleを回収する。
-- [ ] AC3: 準備中の停止／登録変更／対象消失／project・許可の往復と遅い応答を入力に、旧対象の未承認起動や既存端末への入力をしない。受付済み作成／IO／PTYの所有はshutdownまで解決を追い、既知の生成済みpaneを確認できる。
-- [ ] AC4: 同じ依頼の重複、競合kind、lost reply、結果不明、lookup消失を検証し、再読出しで二重起動しない。受付・起動指示・失敗／不明とLLM完了を区別する。
-- [ ] AC5: 種類可否、CLI初期指示、project cwd、保存とPTY生成／通常restart、件数・byte・同時実行・時間の上限と過負荷を確認し、非破壊拒否と回収を検証する。指示や秘密を診断へ漏らさない。
-- [ ] AC6: current契約のRust／Node作者例を実provider／nativePTY／served Vueへ接続し、選択した指示で新しい作業ペインだけが生成される。未対応kindや別実行場所への暗黙切替をせず、利用者が起動先と結果を確認できる。
-- [ ] AC7: 重要負対照とexact復元、committed独立targetの恒久smoke、実browser／SDK／既存関連回帰、独立点検とfresh finalが通る。残operator／desktop／上位機能／他OS／正式性能を進捗へ引き継ぐ。
+- [x] AC1: 実Rust／Node拡張の許可された現在main／viewから種類取得・依頼・状態確認ができ、無許可／偽run／別owner／別binding／project無しは実作用を起こさない。provider不在や未許可の機能を告知しない。
+- [x] AC2: project内の通常指示ファイルだけを扱い、不正path、symlink、置換、特殊file、64KiB超過を拒否する。確認したfile／指示と実際の起動の関係を検証し、取消／失敗後のhandleを回収する。
+- [x] AC3: 準備中の停止／登録変更／対象消失／project・許可の往復と遅い応答を入力に、旧対象の未承認起動や既存端末への入力をしない。受付済み作成／IO／PTYの所有はshutdownまで解決を追い、既知の生成済みpaneを確認できる。
+- [x] AC4: 同じ依頼の重複、競合kind、lost reply、結果不明、lookup消失を検証し、再読出しで二重起動しない。受付・起動指示・失敗／不明とLLM完了を区別する。
+- [x] AC5: 種類可否、CLI初期指示、project cwd、保存とPTY生成／通常restart、件数・byte・同時実行・時間の上限と過負荷を確認し、非破壊拒否と回収を検証する。指示や秘密を診断へ漏らさない。
+- [x] AC6: current契約のRust／Node作者例を実provider／nativePTY／served Vueへ接続し、選択した指示で新しい作業ペインだけが生成される。未対応kindや別実行場所への暗黙切替をせず、利用者が起動先と結果を確認できる。
+- [x] AC7: 重要負対照とexact復元、committed独立targetの恒久smoke、実browser／SDK／既存関連回帰、独立点検とfresh finalが通る。残operator／desktop／上位機能／他OS／正式性能を進捗へ引き継ぐ。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く／閉じる: 作者例で種類・指示ファイルと「新しい作業ペインで開始」を名前で識別でき、結果を読める。面を閉じても既に受付済みの処理が消えたと誤表示しない。
-- [ ] AC-I2 確定／取消: 起動前に対象と実行場所を確認でき、取り消した未確定入力では起動しない。受付後の取消／不明は再送や虚偽rollbackで扱わず既知結果を確認する。
-- [ ] AC-I3 キーボード: 種類・指示・実行／取消／結果確認をTabとEnter／Spaceで操作し、既存退出キーで本体へ戻れる。
-- [ ] AC-I4 フォーカス: 開閉と遅い結果で新しい利用者focusを奪わず、削除済みの面へ戻さない。作業ペインの作成で無関係な現在タブ／入力を切り替えない。
-- [ ] AC-I5 既存操作: 例のkey／wheel／pasteは既存PTYへ漏れず、通常のapp／追加view／displayと既存PTY操作を壊さない。
+- [x] AC-I1 開く／閉じる: 作者例で種類・指示ファイルと「新しい作業ペインで開始」を名前で識別でき、結果を読める。面を閉じても既に受付済みの処理が消えたと誤表示しない。
+- [x] AC-I2 確定／取消: 起動前に対象と実行場所を確認でき、取り消した未確定入力では起動しない。受付後の取消／不明は再送や虚偽rollbackで扱わず既知結果を確認する。
+- [x] AC-I3 キーボード: 種類・指示・実行／取消／結果確認をTabとEnter／Spaceで操作し、既存退出キーで本体へ戻れる。
+- [x] AC-I4 フォーカス: 開閉と遅い結果で新しい利用者focusを奪わず、削除済みの面へ戻さない。作業ペインの作成で無関係な現在タブ／入力を切り替えない。
+- [x] AC-I5 既存操作: 例のkey／wheel／pasteは既存PTYへ漏れず、通常のapp／追加view／displayと既存PTY操作を壊さない。
 
 ## 未確定事項 / researchで確認すること
 固定参照のTASK_AGENT_KINDSにはclaude/codex/muse/agy/copilotがある一方、利用者文書の列挙は一部古い。種類ごとの実CLI初期指示の根拠と可否、指示fileの選択／読出し境界、現在Hubの保存・新pane／PTY起動commit、受付後取消と結果照会、Source ownership世代の共有、operator／desktopへの後続境界を一次sourceから確認する。現時点で利用者の製品方針判断が必要な事案はない。
