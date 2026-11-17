@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:461782) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+  1) tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('region', { name: 'アプリ操作の結果', exact: true })
+    Expected substring: "現在の対象または宣言が変わりました。候補を更新して選び直してください。"
+    Received string:    "create · 拒否操作ID: 7c3c4b62-b3cf-48f1-9bdc-31f938981b16処理の反映: 反映なし自動照会 0 / 30回結果を確認"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('region', { name: 'アプリ操作の結果', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'アプリ/ビュー', exact: true }).getByRole('region', { name: 'アプリ操作の結果', exact: true })
+        20 × locator resolved to <section data-v-5ba9aafd="" aria-label="アプリ操作の結果" class="display-operation">…</section>
+           - unexpected value "create · 拒否操作ID: 7c3c4b62-b3cf-48f1-9bdc-31f938981b16処理の反映: 反映なし自動照会 0 / 30回結果を確認"
+
+
+      93 | });
+      94 | test('asynchronous config rejection exposes the fixed current target reason with its actual effect',async({page,soda})=>{
+    > 95 |  await prepare(page,soda);await call(page,'rejectConfig');const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();const result=dialog.getByRole('region',{name:'アプリ操作の結果',exact:true});await expect(result.getByRole('status')).toHaveText('create · 拒否');await expect(result).toContainText('処理の反映: 反映なし');await expect(result).toContainText('現在の対象または宣言が変わりました。候補を更新して選び直してください。');expect(await tape(page,'submitted')).toHaveLength(1);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^
+      96 | });
+      97 |
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:95:448
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-asynchronous-confi-d38aa-ason-with-its-actual-effect/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-asynchronous-confi-d38aa-ason-with-its-actual-effect/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect 

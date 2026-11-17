@@ -1,0 +1,23 @@
+
+Running 15 tests using 1 worker
+
+(node:465361) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/15] tests/apps-ui.spec.ts:18:1 › selected main and UUID view mount once; unselected mobile never reads or becomes ready
+[2/15] tests/apps-ui.spec.ts:24:1 › disclosure releases the frame and explicit opening reads it again; inactive closes all resources
+[3/15] tests/apps-ui.spec.ts:29:1 › all fixed placements keep headings and the center reachable at desktop and narrow widths
+[4/15] tests/apps-ui.spec.ts:36:1 › script engagement uses the shared trusted focus owner and Escape restores its live heading
+[5/15] tests/apps-ui.spec.ts:43:1 › named native dialog cancels without a mutation and returns focus to its live opener
+[6/15] tests/apps-ui.spec.ts:46:1 › main, view target placement and project changes require explicit single confirmation
+[7/15] tests/apps-ui.spec.ts:52:1 › actual connection generation rejects a confirmation and focuses the live heading
+[8/15] tests/apps-ui.spec.ts:55:1 › public operation schemas stay text and exact integer JSON survives explicit confirmation
+[9/15] tests/apps-ui.spec.ts:58:1 › late public list after closing does not steal focus or survive reopening, and modal keys stay inside
+[10/15] tests/apps-ui.spec.ts:62:1 › current source change discards an unsubmitted confirmation and invalid JSON never reaches the owner
+[11/15] tests/apps-ui.spec.ts:66:1 › narrow named dialog keeps confirmation and cancellation controls reachable
+[12/15] tests/apps-ui.spec.ts:69:1 › pending public list is cancelled on a current epoch change and gives a new selection instruction
+[13/15] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[14/15] tests/apps-ui.spec.ts:91:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces
+[15/15] tests/apps-ui.spec.ts:94:1 › asynchronous config rejection exposes the fixed current target reason with its actual effect
+  15 passed (22.2s)

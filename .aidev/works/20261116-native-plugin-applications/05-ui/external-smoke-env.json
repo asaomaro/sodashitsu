@@ -1,0 +1,12 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "c8701b7c164bde1e013d514ced8cabcbda78eb22",
+  "config_original_sha256": "739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "committed native apps startup: actual Rust/Node SDK and native services/session/CLI/served Vue; family-wide permanent23 remains parent",
+  "status": "pass",
+  "exit": 0,
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf",
+  "external_clean_after": true
+}

@@ -65,3 +65,9 @@
 - 決定: 専用apps-integration.configとRust/Node各1シナリオを作り、実current登録、requires_project、main無PTY、可視increment、UI echo/u64、実session cookieだけを使うCLI list/call/known、pane/tab target、7配置への同一instance移動、通常保存/再起動/UUID、実停止/再開、guarded tab閉鎖を観測する。fake grant/ready/resultは使わない。恒久smoke --appsを追加し23本とする（config SHA739fb1a2bdf0997c29eca821604ac09f43b9c4e29bd8d33f3a68357bb4e730cf）。
 - 理由 / 代替案: 最初の7view同時fixtureはmainと合わせpanel5となり現在のpane上限4を超えたため、2viewを使って同じinstanceを全配置へ動かす。再起動は通常sessionを保持するのでログイン入力を強要せず実.connectionを待つ。停止後に宣言titleを永続shadowへ残さない仕様どおり、inactive理由はUUIDのpaneから観測する。これらの初期fixture失敗raw/中断1も保持し、成功数へ数えない。
 - 影響: actual Rust/Node各1、合計2unique pass（t7-integration-verified.log）。既存116browserと合わせ118、unit308は重複計上しない。新入口はapp値/実runtime、実SDK stdio2、CLI TLS、実2matrixをprivate state/portで検証する。T7は試験/文書/起動入口だけでproduct差分無し、凍結計画どおりtaskcheckに数えずcrossへ。親の全23smokeと受付後CLI4xxのeffect分類D4は未受入。追加探索0、累計4。
+
+## D12: 非同期record.errorの固定理由を結果へ表示する
+- 背景: fresh正式review R1で、configの非同期conflictが拒否/noneだけで理由を表示しないshouldを検出。
+- 決定: review理由を先に記録しsent_back→test/coding承認取消→coding start。AppOperationStatusは現在serverの固定codeを利用者向け理由へ対応付け、未知codeは固定一般文へ落とす。actual effect/status/IDとauthor_errorは別に保ち、理由を未実行の保証へ変換しない。
+- 理由 / 代替案: authorやHTTP本文を診断へ反映せず、固定コードだけを使う。Object.hasOwnでprototype名を理由として表示しない。actual非同期rejected config recordを渡すDOM回帰で修正前expect失敗を保存し、理由表示1保護の除去でも実SFC再build/指定expect失敗/exact SHA復元を確認した。
+- 影響: 回帰1で子browser119/unit308=427unique、negative34へ更新。T5のtaskcheck上限2はリセットせず、正式review修正差分のR2へ渡す。primary consumer code/error名はruntime apps/control/worker/journalからrootが照合（追加探索1、累計5）。修正後browser15/build/typecheckとcommitted外部の変更面だけ再smokeし、変更のない全unit/SDK/CLIを理由なく再実行しない。

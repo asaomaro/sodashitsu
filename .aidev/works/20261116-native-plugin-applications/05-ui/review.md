@@ -20,3 +20,8 @@ plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/�
 - [should][conv:-] App.vue:241 最後のworkspaceを閉じた後、current無しでアプリ/ビュー入口が無効になり、dialog外ownerに保持した操作ID/不明結果/回収失敗/手動readへ到達できない。/ 対応: T6 R1で検出。workspace未選択でも結果履歴を開けるよう入口を有効にし、実serverで全workspace閉鎖後のknown結果read回帰を追加してR2へ。
 
 - T6 R2: plugin_ui_composition_taskcheck CHECK: ok/FINDINGS: 0。空workspace後の結果入口修正と実known read回帰を再点検。全unit308、browser116unique（初回113pass＋3failを修正/現fixture build後再確認、関連4件とnegative後4件は重複計上無し）、5valid negative/実SFCまたはnative embedded build・指定expect失敗/source全asset/binary exact復元、typecheck/build pass。追加探索1（累計4）。
+
+- cross R1: plugin_ui_cross CHECK: ok/FINDINGS: 0。Client→catalog/accepted owner→main/view/普通面→App/閉鎖/Focusと実SDK/CLI入口のtask間不変条件を独立点検。33valid selected negatives、308unit＋118browserunique。親D4 CLI分類修正と全23smoke/12AC統合の未完了を維持する。
+
+## 正式review R1
+- [should][conv:-] web/src/components/AppOperationStatus.vue:13 非同期の構成拒否record.error(conflict等)を表示せず、拒否/反映なしだけとなるためAC1/AC-I3の現在対象/宣言の拒否理由を読めない。/ 対応: codingへ差し戻し、固定コードの利用者向け理由を表示し実DOM回帰と単一保護negative/復元、修正差分の独立R2を行う。
