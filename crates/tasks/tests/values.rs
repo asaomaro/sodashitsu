@@ -238,3 +238,20 @@ fn diagnostics_redact_path_and_only_fixed_errors_exist() {
     assert!(!format!("{status:?}").contains("private-name"));
     assert_eq!(Error::Io.to_string(), "task IO failed");
 }
+
+#[test]
+fn precommit_cleanup_failure_is_reportable_without_target_replacement() {
+    // Persistence reports cleanup independently of TargetEffect (operation.rs settlement).
+    for pane in [Value::Null, json!(ID)] {
+        let mut value = ready();
+        value["state"] = json!("failed");
+        value["pane_id"] = pane;
+        value["error"] = json!("task_save_failed");
+        value["cleanup_incomplete"] = json!(true);
+        value["cancel_allowed"] = json!(false);
+        let status = Status::from_value(value.clone()).unwrap();
+        assert_eq!(status.save_effect(), SaveEffect::None);
+        assert!(status.cleanup_incomplete());
+        assert_eq!(serde_json::to_value(status).unwrap(), value);
+    }
+}

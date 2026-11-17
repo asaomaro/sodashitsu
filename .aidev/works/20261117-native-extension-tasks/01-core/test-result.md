@@ -15,3 +15,6 @@
 primary初回はlate directory testが準備直後のactive counterを実blocking entryと誤認して失敗（primary-initial.log）。testの実closure入口に観測barrierを設け、実作業が開始したことを待ってからcaller取消するよう修正。その後全scoped suite成功。製品処理は変更しない。単なる再実行の成功を根拠にせず観測条件を直した。late resultでは実directory payloadのweakが開始済みIO中に生存し、終了後に消えることを確認。
 
 実native PTY probeは親research-probesへ記録済み。T2のprocess確認は隔離CommandによるcwdとCLOEXECだけで、actual Controller/Hub/保存/PTYの統合を代弁しない。
+
+## T1 follow-up: 更新無しでもcleanup失敗を報告
+rootがpersist/src/operation.rs:94 settlement と panic_and_cleanup_preserve_target_effect を直読し、cleanup flagとtarget effectが独立であることを確認。新しいprecommit_cleanup_failure_is_reportable_without_target_replacementテストが修正前に実named FAILED（t1/cleanup-effect-before.log）、修正後にvalues unique11 passed/0fail（cleanup-effect-current.log）、clippy成功。新規1件を含むtask全体のuniqueは28（lib17+values11）、artifact回帰36は別。旧guardによる実失敗を証拠にし、compile失敗で代替しない。

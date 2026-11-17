@@ -8,3 +8,6 @@ T1ではworkspace member/lockを追加し、未使用のworkspace dependency ent
 
 ## D3: snapshotとcwdを同じproject inodeへ結ぶ
 Core project_identity値をdirectory pinへ照合し、root A→B→Aで別rootのsnapshotを元cwdへ持ち込まない。read完了後はsnapshotを正とし、指示path変更は再読しない。cwd leaseはInitialLaunchへmoveするopaque型にしClone/Debugを実装しない。IO active2/queue8はactual blocking作業が最後まで計上される。
+
+## D4: 保存effectとcleanupを独立して扱う
+persistのactual SettlementはTargetEffect::Noneでもcleanup_failedを保持する。最初のDTOのglobal連動拒否は過剰制約だったので削除し、failed/unknown/cancelledへ実cleanupを伝えられるよう修正。ready/queued/committed/startedの成功条件は厳密なまま。T1追加roundで修正差分を独立点検し、後続Hubで失敗結果をsuccessへ丸めない。

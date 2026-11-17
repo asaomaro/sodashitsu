@@ -93,9 +93,6 @@ impl Status {
         if save_effect != SaveEffect::None && pane_id.is_none() {
             return Err(Error::Invalid);
         }
-        if cleanup_incomplete && save_effect == SaveEffect::None {
-            return Err(Error::Invalid);
-        }
         match state {
             State::Preparing | State::Ready | State::Queued => {
                 if pane_id.is_some()

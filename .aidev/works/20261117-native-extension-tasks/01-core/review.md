@@ -12,3 +12,9 @@ CHECK: ok
 FINDINGS: 0
 
 対象: pinned snapshot/project identity/owned directory、bounded IOと取消/join、Core getter、Cargo依存。実server/認可/保存/SDK結合は後続。rootはCoreのread前後、persist/PTY sourceと自分の変更を一次照合。
+
+### T1 R2: 独立context task_status_cleanup_recheck
+CHECK: ok
+FINDINGS: 0
+
+rootのpersist一次照合で、cleanupとTargetEffectを不適切に結合する新DTO制約を発見し、3行の拒否を削除した修正差分を再点検。failedのcleanup=true/effect=noneを正確に表せる。ready/commit/startの制約は維持。初回点検の報告を改変せず追加roundに記録した。
