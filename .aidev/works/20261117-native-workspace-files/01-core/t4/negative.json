@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "case": "project-identity",
+      "test": "root_replacement_invalidates_read_list_and_search",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "single-link",
+      "test": "read_rejects_invalid_utf8_nul_excess_bytes_links_and_fifo",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "ordinary-mode",
+      "test": "special_mode_is_readable_but_never_a_writable_ticket",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "ticket-identity",
+      "test": "external_content_change_and_same_content_inode_replacement_never_overwrite",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "final-read",
+      "test": "final_file_recheck_rejects_a_change_after_temp_preparation",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "current-predicate",
+      "test": "current_predicate_rejection_preserves_original_bytes_and_mode",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "original-mode",
+      "test": "actual_replace_preserves_mode_and_reports_real_effect",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "result-limit",
+      "test": "search_result_and_depth_limits_are_explicit",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "depth-limit",
+      "test": "search_result_and_depth_limits_are_explicit",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "dependency-skip",
+      "test": "text_search_skips_binary_large_dependency_and_management_entries",
+      "exit": 101,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/workspace-files/src/fs.rs": "0b1cd026568a96990fa33651dbf294c0ed0a9a2f50cef95d7b437676d7e08727",
+    "crates/workspace-files/src/fs/write.rs": "7acb2e8d3d86c41b9c97cb481576639bba888b7362fd5f682d08cebce5bd5b34",
+    "crates/workspace-files/src/fs/search.rs": "bee79597db27eebf73c9bbf789046dcae310220d95bf17bedf4b1cb91c9819d2"
+  }
+}

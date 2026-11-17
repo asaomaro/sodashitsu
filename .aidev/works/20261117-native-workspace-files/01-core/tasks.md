@@ -25,7 +25,7 @@ current private UID/mode/defaultが維持され、group writableな明示project
   依存: なし
   AC: AC2, AC3, AC4, AC5, AC7
   検証: 6API request/response/knownID、unknownkey/UUID/管理領域/relativepath/empty root/query/mode/state/effect/cleanup/null/byte budgets、ReadTicket非Deserialize/非認可。protocolなのでtaskcheck対象。
-- [ ] T4: Context内のpinned PJ read/list/searchとticket保存処理を実装する
+- [x] T4: Context内のpinned PJ read/list/searchとticket保存処理を実装する
   対象: research A1/A2/A3/A7、architecture Core project/read/list/search/write、T1/T2/T3の型とContext、crates/workspace-files/src/*/tests（新）
   依存: T1, T2, T3
   AC: AC2, AC3, AC4, AC5, AC7

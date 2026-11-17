@@ -34,3 +34,16 @@ CHECK: ok
 FINDINGS: 0
 
 全DTOのmap-only Visitor/strict Raw/mandatory nullと全wire enumのstring-only新規規則全体を再点検。R1must2解消、追加指摘無し。
+
+### T4 R1: workspace_fs_taskcheck
+CHECK: findings
+FINDINGS: 1
+- [must] listのmetadata走査にもsoft cutoffを適用し、最終再検査の時間を残してlimited部分結果へ切り上げる — 根拠: crates/workspace-files/src/fs.rs:161 [conv:-]
+
+report後、private単調clock接点だけを設け、実FSでmetadata走査の進行を再現する修正前regressionを先に実行する。
+
+### T4 R2: workspace_fs_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+metadata走査を含むlist soft cutoff/最終再検査の規則全体と修正差分を再点検。R1must1解消、追加指摘無し。

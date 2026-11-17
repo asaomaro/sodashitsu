@@ -1,0 +1,53 @@
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-workspace-files/cc2d17b5cb1d4304/out/sodashitsu_workspace_files-cc2d17b5cb1d4304)
+
+running 15 tests
+test fs::tests::elapsed_soft_cutoff_returns_verified_partial_results ... ok
+test fs::tests::configured_git_root_and_relative_directory_links_are_rejected ... ok
+test fs::tests::stable_read_keeps_bom_crlf_empty_text_and_original_metadata ... ok
+test fs::write::tests::actual_replace_preserves_mode_and_reports_real_effect ... ok
+test fs::tests::root_replacement_invalidates_read_list_and_search ... ok
+test fs::tests::listing_reports_skips_and_orders_native_literal_entries ... ok
+test fs::write::tests::special_mode_is_readable_but_never_a_writable_ticket ... ok
+test fs::tests::read_rejects_invalid_utf8_nul_excess_bytes_links_and_fifo ... ok
+test fs::tests::text_search_skips_binary_large_dependency_and_management_entries ... ok
+test fs::write::tests::cleanup_failure_is_not_confused_with_absent_replacement ... ok
+test fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode ... ok
+test fs::tests::literal_name_and_text_search_obey_case_line_and_utf8_snippet ... ok
+test fs::write::tests::external_content_change_and_same_content_inode_replacement_never_overwrite ... ok
+test fs::write::tests::final_file_recheck_rejects_a_change_after_temp_preparation ... ok
+test fs::tests::search_result_and_depth_limits_are_explicit ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/values.rs (target/debug/build/sodashitsu-workspace-files/3c5ae3f18d98b6df/out/values-3c5ae3f18d98b6df)
+
+running 16 tests
+test dto_requires_objects_at_every_level ... ok
+test all_write_states_have_valid_current_shapes ... ok
+test duplicate_unknown_missing_and_wrong_types_are_rejected ... ok
+test encoded_byte_depth_and_node_budgets_are_enforced ... ok
+test ids_are_canonical_non_nil_uuid ... ok
+test optional_status_fields_are_mandatory_nullable_and_unknown_fields_fail ... ok
+test paths_have_explicit_root_and_file_forms_and_exclude_management_names ... ok
+test project_directory_and_scope_reply_are_current_absolute_values ... ok
+test read_reply_requires_version_of_the_exact_text ... ok
+test search_matches_require_paired_nullable_line_and_snippet ... ok
+test six_requests_round_trip_exact_current_fields ... ok
+test text_query_snippet_and_expiry_limits_use_bytes_without_normalization ... ok
+test write_status_distinguishes_success_unknown_and_independent_cleanup ... ok
+test string_enums_reject_external_tag_objects ... ok
+test list_reply_has_finite_unique_ordered_literal_names ... ok
+test full_escaped_path_and_text_fit_their_envelopes ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+   Doc-tests sodashitsu_workspace_files
+
+running 2 tests
+test crates/workspace-files/src/ticket.rs - ticket::ProjectSpec (line 6) - compile fail ... ok
+test crates/workspace-files/src/ticket.rs - ticket::ReadTicket (line 28) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

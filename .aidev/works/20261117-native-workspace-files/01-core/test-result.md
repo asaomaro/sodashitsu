@@ -29,3 +29,17 @@ private prepare0600、explicit0755をactual rename後も維持、0770 parent非c
 R1点検must2: serde deriveがRaw配列/enum外部tag objectを受理していた。追加regressionの修正前named FAILEDをobject-shape-before.log/enum-shape-before.logへ保存してから、全DTOをdeserialize_map限定Visitor→strict Rawにし、全5wire enumをString限定の手動literal decodeへ変更。書き直した規則全体をR2zeroで再点検。追加2論理保護によりT3は10、現01全体はT1 8＋T2 3＋T3 10＝21有効負対照。最終review件数へtaskcheck must2を混ぜない。
 
 最初のtest生成PythonがRust Unicode escapeでSyntaxErrorとなり、filesを書かずに終わった（test-generation-initial.logは抜粋）。続いた旧values-only0case実行はvalues-only-initial.logへ退避しT3合格数にしない。RawVisitor初回compileのtrait解決13件はshape-current.log/shape-clippy.logへ保持してfully-qualified callへ修正。shape-r2が現在の成功。未使用workspace dependency aliasのmanifest警告はconsumer追加の02までalias宣言を遅らせて除去し、member自体を維持した。どのcompile失敗/0case/warning修正も合格やnegative数へ混ぜない。
+
+## T4: actual Context FS producer
+現在Core34 unique＝FS16＋不変更values16/doc2、persist65を再利用し現01 union99 passed/0failed/0ignored。FS currentはmetadata-current.log、values/docはT3 shape-r2.log、clippy/globalfmtはmetadata-clippyと実CLI成功、全consumer compileはconsumers.log。旧15/33や復元後/各変異を別加算しない。
+
+actual stable BOM/CRLF/empty read、UTF8/NUL/size/FIFO/symlink/singlelink/root identity/管理root/relative chain、listのorder/skip/partial、literal name/text/case/line/UTF8 snippet/100結果/24深さ/検索除外、metadata/hash/同内容別inode/元mode→private temp→最終file再検査→current predicate→actual renameを確認。predicateはこの子では同期fixtureで、実Authority/PJepochの証明ではない。mode特殊bitはread-only ticket。
+
+10一箇所負対照のactual rebuild/named FAILED/nonzero/source byte・SHA完全復元をnegative.json/rawに保持: projectidentity/singlelink/specialmode/ticketmetadata/finalread/currentpredicate/originalmode/search result/depth/dependency除外。変異中の別edit/build/review無し。復元後FS15を再build確認してからR1へ進んだ。
+
+R1must1: list metadata走査でsoft cutoffを使っていなかった。private単調clock接点だけの旧behaviorに実FSregressionを加え、metadata-cutoff-before.logで3件対1件のnamed FAILEDを保存後にloop cutoff→limited partial→最終parent検査へ修正。public clockはInstant::now、test clockは決定的な経過だけを与え実FS/Contextを使用する。R2で新しいlist期限規則全体を点検してzero。追加1論理保護でT4は11、現01全体は8＋3＋10＋11＝32有効負対照。
+
+primary-initial.logのcleanup失敗testは、Contextが実cleanup errorをouter Outcome::Finished(Err)へmergeするのをhelperが誤ってpanicしたfixture前提の失敗。helperをouter error＋actual monitor effect/cleanupへ修正し、置換あり/回収不明を確認した。product処理はこのため変更していない。fixture FIFOは最初の外部mkfifo helperから既存nix0.31.3のsafe test syscallへ替え、Linux dev dependencyだけを追加した（fixture-current.log）。実model/credentials/稼働server/元repo/固定参照は不変更。
+
+## 最新の未検証の穴
+この子はpure値/operation-bound FSであり、actual current session/PJepoch/受付journal/重複save/status/owned scheduler/StateFiles lease/shutdown/HTTPは02、served Vue/実keyboard/focus/PTY非漏洩は03/親へ残す。外部committed Core smoke/cross/fresh finalは後工程。外部writerの最終検査→rename間の完全CAS、ACL/xattrs/fsync耐久性、他OS/正式性能/残Git・remote/operator/desktop/T8〜T13は受入していない。

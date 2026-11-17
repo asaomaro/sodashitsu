@@ -1,0 +1,29 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-workspace-files --lib current_predicate_rejection_preserves_original_bytes_and_mode -- --nocapture
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+warning: unused variable: `current`
+  --> crates/workspace-files/src/fs/write.rs:34:5
+   |
+34 |     current: impl FnOnce() -> Result<()>,
+   |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_current`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-workspace-files` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-workspace-files --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-workspace-files/d76b3d0733c8c694/out/sodashitsu_workspace_files-d76b3d0733c8c694)
+
+running 1 test
+
+thread 'fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode' (2414012) panicked at crates/workspace-files/src/fs/write/tests.rs:105:23:
+called `Result::unwrap_err()` on an `Ok` value: Version { bytes: 64 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode ... FAILED
+
+failures:
+
+failures:
+    fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`

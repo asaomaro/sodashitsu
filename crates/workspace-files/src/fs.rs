@@ -1,0 +1,208 @@
+//! Filesystem validation only. Actual caller/scope authorization is a predicate.
+use crate::*;
+use sodashitsu_persist::{
+    file::{BoundedFile, DirectoryPolicy, FileType, ParentDir, ReadPolicy},
+    operation::Context,
+};
+use std::{path::Path, time::Instant};
+mod search;
+mod write;
+pub use search::search;
+pub use write::save;
+
+pub(super) fn persistence(error: sodashitsu_persist::Error) -> Error {
+    use sodashitsu_persist::Kind;
+    match error.kind {
+        Kind::Unsupported => Error::Unsupported,
+        Kind::IdentityChanged | Kind::ParentChanged | Kind::ConditionChanged => Error::Changed,
+        Kind::InvalidPath | Kind::InvalidLimit => Error::Invalid,
+        Kind::TooLarge | Kind::Allocation => Error::Limit,
+        Kind::WrongOwner
+        | Kind::Permissions
+        | Kind::Symlink
+        | Kind::NotRegular
+        | Kind::NotDirectory => Error::Unsupported,
+        Kind::Cancelled => Error::Cancelled,
+        Kind::TimedOut => Error::TimedOut,
+        Kind::PoolFull | Kind::WriteBusy => Error::Busy,
+        Kind::WorkerPanic
+        | Kind::WorkerLost
+        | Kind::OperationMismatch
+        | Kind::Finished
+        | Kind::AlreadyCommitting
+        | Kind::NoRuntime => Error::Internal,
+        Kind::Io(std::io::ErrorKind::NotFound) => Error::NotFound,
+        _ => Error::Io,
+    }
+}
+fn managed_root(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(".git") || name.starts_with(".soda-tmp-"))
+    })
+}
+/// Verify the configured project and capture its current identity.
+pub fn project(context: &Context, root: &Path) -> Result<ProjectSpec> {
+    ProjectDirectory::parse(root.to_str().ok_or(Error::Invalid)?)?;
+    if managed_root(root) {
+        return Err(Error::Invalid);
+    }
+    let parent = ParentDir::open_with_policy(context, root, DirectoryPolicy::project())
+        .map_err(persistence)?;
+    if managed_root(parent.path()) {
+        return Err(Error::Invalid);
+    }
+    parent.verify_current(context).map_err(persistence)?;
+    Ok(ProjectSpec {
+        root: root.to_owned(),
+        identity: parent.identity(),
+    })
+}
+pub(super) fn parents<'op>(
+    context: &'op Context,
+    project: &ProjectSpec,
+    components: &[&str],
+) -> Result<Vec<ParentDir<'op>>> {
+    let root = ParentDir::open_with_policy(context, &project.root, DirectoryPolicy::project())
+        .map_err(persistence)?;
+    if root.identity() != project.identity || managed_root(root.path()) {
+        return Err(Error::Changed);
+    }
+    let mut parents = vec![root];
+    for name in components {
+        let next = ParentDir::open_child(context, parents.last().expect("root"), Path::new(name))
+            .map_err(persistence)?;
+        parents.push(next);
+    }
+    verify(context, &parents)?;
+    Ok(parents)
+}
+pub(super) fn verify(context: &Context, parents: &[ParentDir<'_>]) -> Result<()> {
+    for parent in parents {
+        parent.verify_current(context).map_err(persistence)?;
+    }
+    Ok(())
+}
+fn writable(metadata: sodashitsu_persist::file::Metadata) -> Result<bool> {
+    Ok(
+        metadata.uid == sodashitsu_persist::file::current_uid().map_err(persistence)?
+            && metadata.links == 1
+            && metadata.mode & 0o7000 == 0,
+    )
+}
+#[derive(Debug)]
+pub struct ReadData {
+    pub ticket: ReadTicket,
+    pub text: Text,
+}
+/// Return the text and ticket from one stable descriptor read.
+pub fn read(context: &Context, project: &ProjectSpec, path: &FilePath) -> Result<ReadData> {
+    let mut parts: Vec<_> = path.as_str().split('/').collect();
+    let name = parts.pop().ok_or(Error::Invalid)?;
+    let parents = parents(context, project, &parts)?;
+    let parent = parents.last().expect("root");
+    let opened = BoundedFile::open_at(
+        context,
+        parent,
+        Path::new(name),
+        ReadPolicy {
+            max_bytes: limits::TEXT_BYTES,
+            expected_uid: None,
+            forbidden_mode: 0,
+        },
+    )
+    .map_err(persistence)?;
+    let metadata = opened.metadata();
+    if metadata.links != 1 {
+        return Err(Error::Unsupported);
+    }
+    let bytes = opened.read_stable(context).map_err(persistence)?;
+    let text = Text::parse(std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?)?;
+    verify(context, &parents)?;
+    if parent
+        .entry_metadata(context, Path::new(name))
+        .map_err(persistence)?
+        != metadata
+    {
+        return Err(Error::Changed);
+    }
+    Ok(ReadData {
+        ticket: ReadTicket {
+            project: project.clone(),
+            path: path.clone(),
+            metadata,
+            version: Version::of(&bytes),
+            writable: writable(metadata)?,
+        },
+        text,
+    })
+}
+/// A verified partial listing is explicit; hard deadline errors are not results.
+pub fn list(
+    context: &Context,
+    project: &ProjectSpec,
+    path: &RelativePath,
+    cutoff: Instant,
+) -> Result<ListReply> {
+    list_with_clock(context, project, path, cutoff, Instant::now)
+}
+fn list_with_clock(
+    context: &Context,
+    project: &ProjectSpec,
+    path: &RelativePath,
+    cutoff: Instant,
+    mut now: impl FnMut() -> Instant,
+) -> Result<ListReply> {
+    let parts: Vec<_> = path.components().collect();
+    let parents = parents(context, project, &parts)?;
+    let parent = parents.last().expect("root");
+    let names = parent
+        .names(
+            context,
+            limits::LIST_ENTRIES,
+            limits::LIST_NAME_BYTES,
+            cutoff,
+        )
+        .map_err(persistence)?;
+    let mut limited = names.limited;
+    let mut entries = Vec::new();
+    let mut skipped = 0;
+    for raw in names.names {
+        context.ensure_live().map_err(persistence)?;
+        if now() >= cutoff {
+            limited = true;
+            break;
+        }
+        let Some(name) = raw.to_str().and_then(|name| Name::parse(name).ok()) else {
+            skipped += 1;
+            continue;
+        };
+        let kind = match parent.entry_metadata(context, Path::new(name.as_str())) {
+            Ok(m) if m.file_type == FileType::Directory => EntryKind::Directory,
+            Ok(m) if m.file_type == FileType::Regular && m.links == 1 => EntryKind::File,
+            Err(e)
+                if matches!(
+                    persistence(e),
+                    Error::Cancelled | Error::TimedOut | Error::Internal
+                ) =>
+            {
+                return Err(persistence(e));
+            }
+            _ => {
+                skipped += 1;
+                continue;
+            }
+        };
+        entries.push(Entry::new(name, kind)?);
+    }
+    entries.sort_by(|a, b| (a.kind(), a.name().as_str()).cmp(&(b.kind(), b.name().as_str())));
+    // A directory can change while enumerated. Never publish duplicate entries.
+    let old = entries.len();
+    entries.dedup_by(|a, b| a.name() == b.name());
+    skipped += (old - entries.len()) as u32;
+    verify(context, &parents)?;
+    ListReply::new(path.clone(), entries, limited, skipped)
+}
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
