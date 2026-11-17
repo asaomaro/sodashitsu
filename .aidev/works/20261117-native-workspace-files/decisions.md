@@ -14,3 +14,9 @@ Design R1のreadonly timeout指摘は504/file_timeoutと検査済みsoft部分�
 - 決定: parent testの新しい期待値だけをcurrent error.codeへ訂正する。子のproduct code/design/承認済みcodecは変更せず、test工程で追加したtestの誤りとしてrawを保持する。productの不具合が出た場合は該当子codingへ正式差し戻す。
 - 理由 / 代替案: 親はcodingを持たず、新規testの正しい契約への訂正で子の全承認を無効化しない。許容shapeを緩めずexact nested DTOを要求する。正常restartの旧scope/ticket拒否は互換読込や移行処理ではない。
 - 影響: 全12ACの既存子証拠と、追加のactual結合2case/committed外部smoke/cross/fresh finalを親で照合する。上位scope/他OS/性能の未完了は維持する。
+
+## D5: 履歴維持のlocal deliver後も上位残作業を継続する
+- 背景: 全3子と親cross/freshfinal・committed外部起動の受入が完了した。利用者はtaskごとのlocal commit、全task完了時だけ履歴をそのままpush、確認不要の間は停止しない方針を指定している。
+- 決定: このfamilyをlocal deliverし、同じfeature branchのcommit履歴を維持して次の依存producerへ進む。途中push/PRを行わず、remote未設定の確認も上位最終着地まで持ち越す。
+- 理由 / 代替案: skillの既定PR停止/都度確認より利用者の明示済み方針を優先する。既存task commitをsquash/rebaseしない。tracker none/backlog刻印無しであり、上位T8は済んだPJfile部分だけ進捗へ反映し全体完了にしない。
+- 影響: 製品規模はfamily開始直前dd90c185からの差分（.aidev除外）で計測する。上位T7のoperator/task.prompt/desktopとT8以降・otherOS/正式性能を残して継続する。

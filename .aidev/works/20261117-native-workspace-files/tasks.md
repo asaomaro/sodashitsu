@@ -28,7 +28,7 @@ primitive policy拡張は既存private UID/mode/0600を緩めない。sourceはP
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: exact DTO/known ID/一回save/manualstatus、実DOMのdirectory/search/read/edit/save/競合、dirty確認/late/current scope/focus/textarea通常操作/PTY非漏洩、関連display/app/terminal回帰。全API結合は親で確定。
-- [ ] T4: 親全結合と独立最終review/local deliverを行い残機能へ進む
+- [x] T4: 親全結合と独立最終review/local deliverを行い残機能へ進む
   対象: 全12AC/子未結合一覧、実FS/current auth/API/served Vue、committed独立target恒久smoke、docs/migration/progress.md
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

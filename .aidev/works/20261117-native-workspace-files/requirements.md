@@ -39,7 +39,7 @@ full/autonomous aidev、rootが実装/一次source照合、重要な状態・権
 - [x] AC4: 実読込versionと内容変更/同時保存/target置換を入力し、競合非上書き・正常置換・実effect/cleanup/unknownを区別する。lookup/lost replyで保存を再実行しない。
 - [x] AC5: caller取消/PJ失効/停止/通常restartと保存・IOの並行を検証し、accepted処理を実settlementまで所有する。秘密内容やtoken/内部pathを診断へ漏らさない。
 - [x] AC6: 実server/current APIとserved Vueで一覧→検索→閲覧→編集→保存/競合の最小導線が動く。遅い結果・取消・未保存確認が現在のscope/入力を壊さない。
-- [ ] AC7: 重要負対照とexact復元、committed独立targetの恒久smoke、関連回帰、独立点検/cross/fresh finalを通し、残Git/remote/T7/T8〜T13/他OS/正式性能を引き継ぐ。
+- [x] AC7: 重要負対照とexact復元、committed独立targetの恒久smoke、関連回帰、独立点検/cross/fresh finalを通し、残Git/remote/T7/T8〜T13/他OS/正式性能を引き継ぐ。
 
 ## 相互作用の受け入れ基準
 - [x] AC-I1 開く/閉じる: workspaceのファイル操作から開き、明示閉じる/Escapeで閉じる。未保存時は破棄確認で戻れる。検索から選択したファイルのpathと行を示す。

@@ -1,0 +1,13 @@
+{
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "product_head": "92d907d81bb86aea805ddade2ff7ba71cc58df52",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "scope": "current files Core/provider/HTTP/binary/privateFS/current auth/served Vue24 after all three child reviews plus production HTTP-WS-TLS; otherOS/performance not accepted",
+  "config_original_sha256": "021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb",
+  "exit": 0,
+  "status": "pass",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edb",
+  "external_tracked_clean": true,
+  "private_raw_sha256": "debe06390060ae6c679370ff420da90e49f81e7305857d4e89bf7ceee0f3a4ed"
+}

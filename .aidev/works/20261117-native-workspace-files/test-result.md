@@ -123,3 +123,27 @@ Running 2 tests using 1 worker
 
 ## 未検証の穴（現在）
 01/02/03の途中記録のFS→runtime→UI穴は上表のactual結合とcurrent契約読解で閉じる。残る受入手続きは親cross/committed外部恒久smoke/fresh final。Git/create/rename/delete、remote/machines/operator/task.prompt/desktop、currentCLI-TUI/残Vue、Windows/macOS正式受入・実機・正式性能・配布更新は上位の未完了として継続する。完全なexternal-writer CAS/ACL-xattrs/電源断保証やsame-user sandboxを追加の保証にしない。
+
+## 全子完了後のcommitted外部起動確認
+実commit92d907d81bb86aea805ddade2ff7ba71cc58df52をtrackedcleanな外部worktree/独立targetへcheckoutし、private HOME/PATH/cwd/state/PJ/portsでaidev smokeを実行した。恒久--filesはRust78（Core34＋provider36＋HTTP-stop1＋API7）、実binary lifecycle、served browser24（consumer22＋親2）を成功。本番--serverのHTTP/WS/TLSもGO/exit0。子との再実行を813 uniqueへ重ねない。元26入口configのexactbytes/SHA021d8c2d8686c265f36304dd1b24c0d4983446dd94450d97492b378cd8b93edbをfinally復元し、外部trackedcleanを確認した（external-env.json）。rawはexternal-family-smoke.log。
+
+```text
+[17/24] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+[18/24] tests/files-ui.spec.ts:43:1 › narrow file dialog keeps dirty confirmation reachable without horizontal overflow
+[19/24] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+[20/24] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+[21/24] tests/files-ui.spec.ts:53:1 › selected content-search line is revealed without moving focus from the chosen result
+[22/24] tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup
+[23/24] tests/files-ui.spec.ts:60:1 › aria-disabled navigation remains focusable but does not issue another directory request
+[24/24] tests/files-ui.spec.ts:63:1 › unavailable refresh never opens a discard prompt for the preserved old draft
+  24 passed (25.6s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --server
+native process smoke: serve/ready, CLI+HTTP+WebSocket login/session/state/logout/revocation, no-proxy, private current state, normal restart, offline rotation, duplicate ownership, SIGTERM, crash/restart, invalid nonoverwrite and LAN rejection: pass
+native TLS process smoke passed: HTTPS/WSS, trust/hostname, Secure, CLI, revocation, bounded files, restart, stop, non-overwrite, authenticated native workspace/PTY lifecycle
+smoke: pass (exit 0, 2 本)
+```
+
+Parent cross R1は指摘0。813 unique/113 logicalnegative、nativebinary3 scenarioをscope別に受理し、親fresh finalへ進む。上位残機能/otherOS/正式性能は未完了。
+
+## 親統合の最終判定
+全12ACのcurrent PJファイルscopeを受理。813 unique/113 logicalnegative、nativebinary3scenario、全子後committed92d907dの独立target恒久files/browser24/productionHTTP-WS-TLS、parentcross/freshfinal指摘0。local task履歴を保持し、初回引継ぎ/互換code無し。T7/T8全体や上位残機能・otherOS/正式性能の完了ではない。

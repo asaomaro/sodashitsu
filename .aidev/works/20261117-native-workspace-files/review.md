@@ -30,3 +30,12 @@ CHECK: ok
 FINDINGS: 0
 
 AC参照元/3境界/依存/親統合と重要点検・残scopeの内部整合を独立点検。追加指摘無し。
+
+## 親cross R1: workspace_files_family_cross
+CHECK: ok
+FINDINGS: 0
+
+persist/Core→actual caller/Source/IO/journal/HTTP→current Vue consumerの信頼/所有/世代/commit・cleanup境界を独立点検。各子の単task修正を再掲せず、親新規2結合とcommitted外部24browser/actualIO証拠を照合した。
+
+## 親統合ラウンド1（2026-11-17T16:09:35.515855+00:00）
+独立fresh context workspace_files_family_final。CHECK: ok / FINDINGS: 0。全子が残した未結合一覧とparent2case/committed外部恒久smokeを照合し、Core/runtime/HTTP/Vue境界・要件/価値/規約/保守性を点検した。上位残機能/正式他OS/正式性能は受入範囲へ混ぜない。
