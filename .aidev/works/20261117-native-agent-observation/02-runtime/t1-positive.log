@@ -1,0 +1,65 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `Work`
+ --> crates/server/src/runtime/agents.rs:6:68
+  |
+6 | pub(in crate::runtime) use resources::{Admission, Read, Resources, Work};
+  |                                                                    ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `RUN_INTERVAL` is never used
+  --> crates/server/src/runtime/agents.rs:11:18
+   |
+11 | pub(super) const RUN_INTERVAL: Duration = Duration::from_millis(250);
+   |                  ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variant `Invalid` is never constructed
+  --> crates/server/src/runtime/agents.rs:16:5
+   |
+13 | pub(in crate::runtime) enum Failure {
+   |                             ------- variant in this enum
+...
+16 |     Invalid,
+   |     ^^^^^^^
+   |
+   = note: `Failure` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `target` is never used
+   --> crates/server/src/runtime/agents/resources.rs:227:31
+    |
+226 | impl Work {
+    | --------- method in this implementation
+227 |     pub(in crate::runtime) fn target(&self) -> &Target {
+    |                               ^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.29s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 21 tests
+test runtime::agents::tests::actual_session_target_needs_no_websocket_or_project_fallback ... ok
+test runtime::agents::tests::admission_has_two_slots_no_extra_queue_and_close_does_not_release_tickets ... ok
+test runtime::agents::tests::admission_start_frequency_is_bounded_without_a_background_timer ... ok
+test runtime::agents::tests::source_incomplete_publication_is_not_a_current_observation_target ... ok
+test runtime::agents::tests::deleted_workspace_then_same_ids_reinserted_does_not_revive_a_binding ... ok
+test runtime::agents::tests::source_membership_terminal_kind_and_literal_content_are_current ... ok
+test runtime::agents::tests::explicit_project_epoch_rejects_aba_but_labels_and_focus_do_not_invalidate ... ok
+test runtime::agents::tests::actual_logout_and_rotation_invalidate_captured_targets ... ok
+test runtime::agents::tests::cancelled_observer_keeps_the_real_io_slot_and_ticket_until_actual_release ... ok
+test runtime::agents::tests::native_runtime_pointer_and_target_auth_both_reject_foreign_valid_grants ... ok
+test runtime::agents::tests::worker_panic_after_observer_drop_still_faults_the_actual_runtime ... ok
+test runtime::agents::tests::project_epoch_changed_while_actual_worker_is_accepted_rejects_its_result ... ok
+test runtime::agents::tests::binding_revoked_while_worker_is_accepted_never_returns_a_sample ... ok
+test runtime::agents::tests::private_worker_panic_faults_runtime_after_real_settlement_without_raw_exception ... ok
+test runtime::agents::tests::accepted_physical_worker_is_the_last_namespace_lease_after_all_observers_drop ... ok
+test runtime::agents::tests::actual_probe_result_is_discarded_after_project_epoch_changes ... ok
+test runtime::agents::tests::actual_probe_result_is_discarded_after_caller_revocation ... ok
+test runtime::agents::tests::actual_worker_returns_an_owned_sample_and_keeps_admission_until_settlement ... ok
+test runtime::agents::tests::cancelled_waiter_and_shutdown_waiter_do_not_detach_actual_io ... ok
+test runtime::agents::tests::explicit_cancellation_waits_for_actual_worker_settlement ... ok
+test runtime::agents::tests::physical_deadline_does_not_publish_early_completion_or_free_a_slot ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 336 filtered out; finished in 0.16s
+

@@ -14,6 +14,10 @@ pub(in crate::runtime) struct CallerGrant {
     secret: Secret,
 }
 impl CallerGrant {
+    /// A valid session from another native runtime is not this runtime's capability.
+    pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
+        Arc::ptr_eq(&self.clients, clients)
+    }
     pub(super) fn new(auth: AuthService, clients: Arc<Clients>, secret: Secret) -> Result<Self> {
         let grant = Self {
             auth,

@@ -11,7 +11,7 @@
 - `runtime/{mod,http,transport}.rs`と`http/work.rs`はmandatoryサービス/厳密HTTP/固定error wrapper/最後のcleanup経路。既存work/files→panes→authの終了とnamespace leaseを維持する。
 
 ## タスク
-- [ ] T1: actual caller/Source bindingと有限admission/physical IO resourcesを実装する
+- [x] T1: actual caller/Source bindingと有限admission/physical IO resourcesを実装する
   点検: 認証/current状態/lease/IOのためtaskcheck。
   対象: 親research A3,A4、architecture typed binding/owned worker、runtime/agents{.rs,/binding.rs,/resources.rs,/tests.rs}（新）、runtime/caller.rs、runtime/mod.rsのmodule宣言
   依存: なし
