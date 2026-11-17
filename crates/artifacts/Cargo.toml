@@ -11,6 +11,7 @@ serde_json.workspace = true
 uuid.workspace = true
 getrandom = "=0.4.3"
 sodashitsu-protocol = { workspace = true, features = ["json"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "=0.31.3", features = ["fs"] }

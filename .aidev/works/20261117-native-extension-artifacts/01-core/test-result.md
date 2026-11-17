@@ -165,3 +165,97 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out;
      Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/7b04c09a35b618ee/out/sodashitsu_artifacts-7b04c09a35b618ee)
 error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
 ```
+
+## T3 owned IO
+9IO＋14FS＋13values＝36 unique passed、0 failed。caller取消／期限切れでもstarted仕事のpending/activeを減らさず、実完了後に回収する。shutdownのjoin待ち取消後も同じhandleを待ち直せる。private test-only barrierは実spawn_blocking workerを停止し、常にRAII releaseする。実製品認可はまだ未結合。
+一保護ずつactual rebuild／指定FAILED／exact source復元。io.rs SHA b213e5ee77fde224920379d582c293fe615c59fd4d6d56b2c914e9bc10883581、limits.rs SHA8065eed04b8d1d56fa48d4dbac505436ce9b64706e6b3c8d361b52f255180463、最後の正36を再PASS。T1〜T3で9有効負対照。
+
+### T3負対照 cancel
+```text
+
+running 1 test
+test io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled ... FAILED
+
+failures:
+
+---- io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled stdout ----
+
+thread 'io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled' (769749) panicked at crates/artifacts/src/io/tests.rs:166:5:
+assertion failed: observed.load(Ordering::Acquire)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+warning: field `0` is never read
+  --> crates/artifacts/src/io.rs:68:21
+   |
+68 | struct CancelCaller(Cancellation);
+   |        ------------ ^^^^^^^^^^^^
+   |        |
+   |        field in this struct
+   |
+   = help: consider removing this field
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-artifacts` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/566aa9c5576d3b06/out/sodashitsu_artifacts-566aa9c5576d3b06)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```
+
+### T3負対照 join
+```text
+
+running 1 test
+test io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls ... FAILED
+
+failures:
+
+---- io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls stdout ----
+
+thread 'io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls' (770010) panicked at crates/artifacts/src/io/tests.rs:217:5:
+assertion failed: !shutdown.is_finished()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/566aa9c5576d3b06/out/sodashitsu_artifacts-566aa9c5576d3b06)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```
+
+### T3負対照 queue
+```text
+
+running 1 test
+test io::tests::active_four_queue_eight_and_busy_does_not_start_an_extra_job ... FAILED
+
+failures:
+
+---- io::tests::active_four_queue_eight_and_busy_does_not_start_an_extra_job stdout ----
+
+thread 'io::tests::active_four_queue_eight_and_busy_does_not_start_an_extra_job' (770277) panicked at crates/artifacts/src/io/tests.rs:70:9:
+observable owner condition did not arrive
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::active_four_queue_eight_and_busy_does_not_start_an_extra_job
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 3.01s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/566aa9c5576d3b06/out/sodashitsu_artifacts-566aa9c5576d3b06)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
+```

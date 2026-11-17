@@ -1,0 +1,34 @@
+
+running 1 test
+test io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled ... FAILED
+
+failures:
+
+---- io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled stdout ----
+
+thread 'io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled' (769749) panicked at crates/artifacts/src/io/tests.rs:166:5:
+assertion failed: observed.load(Ordering::Acquire)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::dropped_active_caller_cancels_but_keeps_started_work_owned_until_settled
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+warning: field `0` is never read
+  --> crates/artifacts/src/io.rs:68:21
+   |
+68 | struct CancelCaller(Cancellation);
+   |        ------------ ^^^^^^^^^^^^
+   |        |
+   |        field in this struct
+   |
+   = help: consider removing this field
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-artifacts` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/566aa9c5576d3b06/out/sodashitsu_artifacts-566aa9c5576d3b06)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`

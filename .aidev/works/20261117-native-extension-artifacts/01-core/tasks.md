@@ -17,7 +17,7 @@ strict shape／exact decimal／canonical UUID／path／secret redaction、実Lin
   依存: T1
   AC: AC2, AC3, AC4, AC5, AC7
   検証: root／各成分FD／NOFOLLOW-NONBLOCK、identity／exactstamp／regular／1GiB上限、実symlink／FIFO／置換／変更、64KiB offset／emptyfile／EOF／FD回収、error非漏洩。taskcheck対象。
-- [ ] T3: 有界IO ownerと取消／停止joinを実装する
+- [x] T3: 有界IO ownerと取消／停止joinを実装する
   対象: 親research F6／A4、new crates/artifacts/src/io.rsとowned IO試験、T2 SelectedFile
   依存: T2
   AC: AC2, AC3, AC4, AC5, AC7

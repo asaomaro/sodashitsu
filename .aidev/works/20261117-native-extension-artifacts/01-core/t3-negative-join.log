@@ -1,0 +1,22 @@
+
+running 1 test
+test io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls ... FAILED
+
+failures:
+
+---- io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls stdout ----
+
+thread 'io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls' (770010) panicked at crates/artifacts/src/io/tests.rs:217:5:
+assertion failed: !shutdown.is_finished()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::shutdown_rejects_queued_and_new_calls_but_waits_for_started_syscalls
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s
+
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.82s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-artifacts/566aa9c5576d3b06/out/sodashitsu_artifacts-566aa9c5576d3b06)
+error: test failed, to rerun pass `-p sodashitsu-artifacts --lib`
