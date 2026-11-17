@@ -27,4 +27,4 @@
   対象: 親research A6、scripts/smoke、.aidev/config.yml、docs/agent-observation.md（新）、01-core test-result/review
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC7
-  検証: scoped check/fmt/tests、negative台帳、committed別target恒久core smoke、cross/fresh final/修正再点検。runtime/API/DOM未結合を明記し子review承認後02-runtimeへ自動前進。
+  検証: scoped check/fmt/tests、negative台帳、cross。committed別target恒久core smokeはtest、fresh finalとこのtaskのcheckはreviewで消化する（decisions D3）。coding承認時は未check。runtime/API/DOM未結合を明記し子review承認後02-runtimeへ自動前進。

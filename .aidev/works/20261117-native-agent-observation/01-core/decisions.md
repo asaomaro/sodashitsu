@@ -8,3 +8,9 @@
 
 ## D2: current native footer/busyのgutter
 - Rootが[Codex ui_consts](https://raw.githubusercontent.com/openai/codex/main/codex-rs/tui/src/ui_consts.rs)、[footer](https://raw.githubusercontent.com/openai/codex/main/codex-rs/tui/src/bottom_pane/footer.rs)、[status row](https://raw.githubusercontent.com/openai/codex/main/codex-rs/tui/src/status_indicator_widget.rs)を直読し、live/footerの2列gutterとtimer/任意hintを確認。footer/busy行のleading ASCII spaceを許すが、current prompt/cursor位置/余剰行/未知表示は既存の限定を維持する。actual private VT couplingと字下げ回帰/変異をT3点検へ含める。実CLI/モデル/アカウントは起動しない。
+
+## D3: T4の工程配分
+- T4の実装は恒久smoke/example/文書。crossはcoding末尾、committed別target smokeはtest、fresh finalはreviewで消化する。coding承認時にT4を未checkのまま残し、review完了でcheckする。docs/test-onlyは単独taskcheckに加算せずcrossで点検し、子review後は02-runtimeへ自動前進する。
+
+## D4: アンカー照合の追加
+- codingのunplanned_lookupsは2。T2で既存fixtureを`tests/process.rs`と見込んだが既存のintegrationは`tests/linux.rs`、T3でcurrent task kindの正典`crates/tasks/src/kind.rs`を追加照合した。scope/APIは再決定せず、未変更の資料としてRootが読んだ。

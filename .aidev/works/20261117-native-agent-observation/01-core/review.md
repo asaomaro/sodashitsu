@@ -9,3 +9,5 @@ FINDINGS: 0
 - T2 R1: agent_observation_core_t2_taskcheck、must 1。root exec後の子前面でfoundの初回root exe照合が残りChangedになり続ける。記録後、Rootの初回candidateを非公開化し、pinしたproc directoryからその時点のcandidateを作る方式へ修正。初回root exeを再利用する実変異で新しい実PTY回帰testが落ちることを確認してから再点検する。
 - T2 R2: CHECK ok / FINDINGS 0。修正と周辺を再点検。31 native unit + 6 integration、unsupported 5（shared model 3）、12 compiled negative、fmt/server check成功。source完全復元後のnormal buildを確認。
 - T3 R1: agent_observation_core_t3_taskcheck、CHECK ok / FINDINGS 0。owned sample/current run/closed/時刻/expiry/選択/UUID/画面推定の正確性・規約適合、native gutterを含む差分を点検。34 core positive、PTY観測13、18 logical/19 variantsのactual compiled negative/exact復元成功。
+- cross R1: agent_observation_core_cross、should 1。private smokeのVT markerとexecの間の正常raceで、sampleのChanged/Unavailableを即unwrapしていた。記録後、受理workerを必ずjoinし、専用fixtureの2秒期限内だけこの2型を再試行するよう最小修正。productの観測/再試行方針を変更しない。
+- cross R2: CHECK ok / FINDINGS 0。修正差分と近傍の所有/期限を再点検し解消。private actual exampleの再build/実行成功。
