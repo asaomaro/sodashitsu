@@ -56,6 +56,8 @@
 - A7: 新inspection用schema/Core/owner/componentと各test/smoke/docs — new fileの置き場はarchitectureで確定。型/名前/limitの最終値はまだdesign未決定。
 
 ## 実装時の注意
+- 02-runtime補足（Core承認後の直接読解）: `auth/state.rs::verify_session` は有効検査でlast_seen/live追跡を更新する。idle record cleanupでこれを呼ぶとsessionを延命するため、cleanup専用の非更新owner照合が必要。`runtime/lifecycle.rs::Clients::revocations/subscribe` は通知を持つが失効owner一覧は返さない。新しい照合helperは権限にならず、全IO入口/採用は従来のactual CallerGrant/同runtime/PJ binding検査を通す。
+- 02-runtimeの実接続アンカー: `runtime/mod.rs::Server::start/Shared`、`transport.rs::run` のcleanup、`http.rs::admit/router` のpreflight/body/sanitize。`runtime/files/tests.rs::Fixture` はactual AuthService/Source/StateFilesを持つためbridge試験へ局所再利用できる。`http/files/tests.rs` はactual server private stateとcookie取得の例だが、work試験はprivate configured rootsを注入し実HOMEを走査しない。
 - Root/frozen/稼働環境は不変更。global rootsは実HOMEから自動probeせずfixture環境を明示する。skill metadataの中身を実行しない。
 - user/global資料を読んでも、最後にcurrent PJの物理identityを再検査する必要がある。Source文字列/epochだけではPJ directoryの置換を検出できない。これはF5/F7からの結合上の推論。
 - Code上の型/既定に依存しすぎない。YAML numeric→Stringの反例、read DTO作成でwrite quotaを消費する反例はprobe/一次codeで確認した。

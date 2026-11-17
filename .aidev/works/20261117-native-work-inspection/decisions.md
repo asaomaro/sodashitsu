@@ -1,5 +1,11 @@
 # 決定記録
 
+## D7: runtimeのactual境界とreadonly cacheの詳細
+- FileBrokerへの内部bridgeはactual caller ownerも保持し、同runtime/session/current PJ epochを検査する。owner失効によるcache cleanupはAuthServiceへ非更新の内部owner照合を追加し、last_seenを延長しない。これはcleanup専用で、IOの認可は必ずactual CallerGrantで行う。
+- startupでHOME/CODEX_HOME/CLAUDE_CONFIG_DIRと固定admin rootを一度だけcaptureする。private start helperへtrusted rootsを渡せるようにし、実HTTP試験はprivate fixtureで行う。HTTPからhost rootは指定できない。
+- readonly catalogueはTTL最大15分の有限cacheとする。同owner/workspace/kindの明示inspectは前のcacheを置換し、quota/保持byte確保時は同ownerの古いcacheだけを退避候補とする。他ownerを退避しない。入らなければ既存を壊さずbusy。退避IDはnot_found、accepted jobはArcを実settlementまで持ち、最後にrecordが現行か確認する。refreshやworkspace閲覧で15分待ちを強いないためのlocal implementation choice。expires_atは失効/退避までの最大期限。
+- Core metadataは128KiB以下。runtime rowのowner/binding/clock/Arc等もglobal512KiBへ課金する（row上限はCore128KiB+binding path4096+固定128byte）。全体16/同owner4、active1/queue4は維持する。RootCoreのbudgetを再設計せず小さいbinding overheadを明示する。
+
 ## D6: cross上限後の規約probe容量修正を最終reviewで確認する
 - cross R1は空/不存在規約の保持漏れ、R2はその修正でprobe容量不足をhard Limitにしてpartial契約から外した点をshouldとして報告。両方を修正前にCLIへ記録した。crossは上限2巡なのでreset/別名による追加crossは行わない。
 - source採用前に固定規約候補の最大保持量を予約し、採用済sourceのguardを落とさずpartialへ収める。処理後に未使用予約を返し、最終logical bytesは実際の保持課金へ戻す。actual guard負対照/全Core検証/外部committed smokeを行い、新しいfresh finalに全Coreとこの修正の確認を依頼する。
