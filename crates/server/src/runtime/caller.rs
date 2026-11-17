@@ -47,3 +47,5 @@ impl fmt::Debug for CallerGrant {
         f.write_str("CallerGrant([redacted])")
     }
 }
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

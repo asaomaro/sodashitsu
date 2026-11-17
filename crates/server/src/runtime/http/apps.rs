@@ -2,7 +2,7 @@
 //! actual session/connection factories run before bounded body collection and
 //! each handler rechecks them after collection.
 use super::*;
-use crate::runtime::{Error, Result, apps::CallerGrant, lifecycle::ConnectionGrant};
+use crate::runtime::{Error, Result, caller::CallerGrant, lifecycle::ConnectionGrant};
 use serde_json::{Map, Value};
 use sodashitsu_apps::{CallRequest, ConfigRequest, ExtensionKey, Id, Selector, limits};
 use sodashitsu_protocol::json::{self as native, Limits};

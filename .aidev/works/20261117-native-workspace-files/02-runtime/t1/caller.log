@@ -1,0 +1,11 @@
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.89s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 3 tests
+test runtime::caller::tests::stopped_clients_reject_a_previously_valid_actual_session ... ok
+test runtime::caller::tests::actual_login_creates_session_caller_and_bootstrap_token_is_not_a_session ... ok
+test runtime::caller::tests::actual_logout_and_rotation_revoke_existing_caller_clones ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 0.01s
+

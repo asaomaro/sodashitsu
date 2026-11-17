@@ -1,0 +1,59 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 52 tests
+test runtime::apps::journal::tests::idle_worker_has_no_timer_and_does_not_keep_its_owner_alive ... ok
+test runtime::apps::journal::tests::shutdown_joins_deadline_owner_rejects_queued_and_preserves_unsettled_io_as_incomplete ... ok
+test runtime::apps::journal::tests::run_pending_limit_is_checked_before_acceptance_and_terminal_releases_only_its_run_slot ... ok
+test runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention ... ok
+test runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery ... ok
+test runtime::apps::journal::tests::known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected ... ok
+test runtime::apps::journal::tests::all_record_capacity_includes_config_calls_and_unsettled_config_without_early_eviction ... ok
+test runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls ... ok
+test runtime::apps::control::tests::stale_revision_digest_and_unsupported_declaration_reject_before_actual_save ... ok
+test runtime::apps::control::tests::expired_actual_connection_is_rechecked_in_the_hub_after_queue_acceptance ... ok
+test runtime::apps::control::tests::shutdown_waits_for_caller_independent_actual_app_save_before_joining_journal_and_releasing_lease ... ok
+test runtime::apps::control::tests::same_known_intent_is_never_replayed_after_the_source_revision_advances ... ok
+test runtime::apps::control::tests::known_result_remains_read_only_when_the_actual_hub_queue_has_no_free_slot ... ok
+test runtime::apps::control::tests::actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none ... ok
+test runtime::apps::control::tests::explicit_project_requirement_is_checked_at_config_selection_and_not_inferred_from_cwd ... ok
+test runtime::apps::semantic::tests::http_tests::actual_http_checks_session_and_connection_before_waiting_for_an_unfinished_large_body ... ok
+test runtime::apps::semantic::tests::actual_register_replacement_rejects_unsent_contract_call_but_keeps_actual_sent_call_pending ... ok
+test runtime::apps::targets::tests::prefix_ambiguity_is_checked_before_extension_key_filtering_and_instance_selection_is_exact ... ok
+test runtime::apps::control::tests::actual_hub_creates_moves_removes_views_sets_project_and_closes_apps_without_pty ... ok
+test runtime::apps::semantic::tests::actual_register_replacement_keeps_sent_old_version_and_author_failure_keeps_enqueued_effect ... ok
+test runtime::apps::semantic::tests::actual_ndjson_register_http_call_and_author_result_preserve_u64_without_any_screen ... ok
+test runtime::apps::tests::catalog_encoded_budget_counts_escaped_json_without_allocating_an_encoded_copy ... ok
+test runtime::apps::semantic::tests::http_tests::encoded_action_paths_are_rejected_before_body_collection_and_never_alias_a_fixed_operation_route ... ok
+test runtime::apps::semantic::tests::http_tests::current_connection_and_session_results_are_separate_from_shared_app_binding_and_cannot_cross_domains ... ok
+test runtime::apps::control::tests::offline_bindings_can_remove_views_change_project_and_close_app_tab_without_live_author ... ok
+test runtime::apps::control::tests::admitted_save_finishes_after_its_author_stops_and_retains_an_inactive_binding ... ok
+test runtime::apps::control::tests::actual_session_only_topology_http_cannot_bypass_app_or_view_admission ... ok
+test runtime::apps::semantic::tests::lifecycle_shutdown_joins_owners_and_releases_broker_and_display_without_a_strong_cycle ... ok
+test runtime::apps::semantic::tests::lifecycle_project_requirement_revokes_main_face_and_sent_call_while_ordinary_face_and_run_remain ... ok
+test runtime::apps::worker::tests::dropped_broker_wakes_and_joins_weak_source_owner_even_with_source_and_auth_still_alive ... ok
+test runtime::apps::semantic::tests::lifecycle_removed_view_retires_its_actual_display_model_frame_and_body_without_closing_ordinary_face ... ok
+test runtime::apps::semantic::tests::lifecycle_source_owner_settles_actual_sent_call_on_target_close_without_waiting_for_deadline ... ok
+test runtime::apps::semantic::tests::http_tests::journal_admission_rate_backpressure_maps_to_http_429_and_never_reserves_or_dispatches_the_rejected_call ... ok
+test runtime::apps::tests::admitted_catalog_uses_current_private_declarations_and_current_domain_bindings ... ok
+test runtime::apps::tests::caller_capability_is_a_real_session_and_catalog_requires_its_live_connection ... ok
+test runtime::apps::semantic::tests::lifecycle_source_owner_settles_queued_contract_call_when_binding_is_removed ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_checks_real_session_revocation_on_each_unsent_attempt ... ok
+test runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_rejects_wrong_registration_version_and_unpublished_operation ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_rejects_closed_binding_before_any_transport_attempt ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_retries_full_once_then_forbids_duplicate_send_and_early_result ... ok
+test runtime::apps::semantic::tests::tab_view_reanchor_keeps_instance_but_never_retargets_an_accepted_contract_call ... ok
+test runtime::apps::semantic::tests::provider_guard_contract_foreign_actual_run_cannot_complete_another_run_pending_call ... ok
+test runtime::apps::tests::catalog_rejects_admitted_context_set_changed_after_its_candidate_probe ... ok
+test runtime::apps::tests::catalog_rejects_document_changed_between_candidate_probe_and_final_guard ... ok
+test runtime::apps::tests::missing_explicit_project_and_unsupported_placement_stay_inactive_without_fallback ... ok
+test runtime::apps::semantic::tests::http_tests::host_origin_query_content_type_and_method_guards_leave_no_app_mutation ... ok
+test runtime::apps::tests::catalog_http_uses_actual_same_session_connection_and_rejects_fake_or_expired_ids ... ok
+test runtime::apps::semantic::tests::http_tests::maximum_native_call_and_config_bodies_accept_exact_budgets_and_reject_overflow_without_another_delivery ... ok
+test runtime::apps::semantic::tests::http_tests::strict_native_http_rejects_duplicate_alias_owner_injection_invalid_shape_depth_and_nodes_without_dispatch ... ok
+test runtime::apps::tests::declaration_restart_keeps_instance_id_but_uses_only_the_new_admitted_run ... ok
+test runtime::apps::tests::removed_declaration_and_disabled_run_leave_the_saved_binding_inactive ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 6.55s
+

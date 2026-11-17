@@ -1,0 +1,14 @@
+    Blocking waiting for file lock on build directory
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Checking sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Checking sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Checking sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+    Checking sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+    Checking sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+    Checking sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+    Checking sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+    Checking sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+    Checking sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.43s

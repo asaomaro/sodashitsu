@@ -1,0 +1,20 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-server --lib epoch_and_document_are_same_read_and_publication_conflict_is_transient -- --nocapture
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'runtime::panes::source::workspaces::tests::epoch_and_document_are_same_read_and_publication_conflict_is_transient' (2520131) panicked at crates/server/src/runtime/panes/source/workspaces/tests.rs:155:5:
+assertion failed: now > epoch
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::panes::source::workspaces::tests::epoch_and_document_are_same_read_and_publication_conflict_is_transient ... FAILED
+
+failures:
+
+failures:
+    runtime::panes::source::workspaces::tests::epoch_and_document_are_same_read_and_publication_conflict_is_transient
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 254 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

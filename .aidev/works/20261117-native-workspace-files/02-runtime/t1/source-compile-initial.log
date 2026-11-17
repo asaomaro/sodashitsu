@@ -1,0 +1,24 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+error[E0277]: the trait bound `std::option::Option<std::string::String>: From<&str>` is not satisfied
+  --> crates/server/src/runtime/panes/source/workspaces/tests.rs:81:58
+   |
+81 |         s.workspaces[0].tabs[0].panes[0].label = "label".into();
+   |                                                          ^^^^ the trait `From<&str>` is not implemented for `std::option::Option<std::string::String>`
+   |
+   = help: the following other types implement trait `From<T>`:
+             `std::option::Option<&T>` implements `From<&std::option::Option<T>>`
+             `std::option::Option<&mut T>` implements `From<&mut std::option::Option<T>>`
+             `std::option::Option<&tracing_core::metadata::Metadata<'_>>` implements `From<&tracing_core::span::Current>`
+             `std::option::Option<&tracing_core::span::Id>` implements `From<&tracing::span::EnteredSpan>`
+             `std::option::Option<&tracing_core::span::Id>` implements `From<&tracing::span::Span>`
+             `std::option::Option<&tracing_core::span::Id>` implements `From<&tracing_core::span::Current>`
+             `std::option::Option<T>` implements `From<CtOption<T>>`
+             `std::option::Option<T>` implements `From<T>`
+           and 7 others
+   = note: required for `&str` to implement `Into<std::option::Option<std::string::String>>`
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `sodashitsu-server` (lib test) due to 1 previous error

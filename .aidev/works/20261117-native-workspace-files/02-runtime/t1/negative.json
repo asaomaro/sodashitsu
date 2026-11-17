@@ -1,0 +1,40 @@
+{
+  "cases": [
+    {
+      "case": "project-aba",
+      "test": "project_changes_unset_and_aba_never_restore_an_old_epoch",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "unrelated-publication",
+      "test": "unrelated_labels_cwd_focus_layout_and_other_project_preserve_target_epoch",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "published-project",
+      "test": "epoch_and_document_are_same_read_and_publication_conflict_is_transient",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "actual-session",
+      "test": "actual_login_creates_session_caller_and_bootstrap_token_is_not_a_session",
+      "exit": 101,
+      "named_failure": true
+    },
+    {
+      "case": "live-clients",
+      "test": "stopped_clients_reject_a_previously_valid_actual_session",
+      "exit": 101,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": {
+    "crates/server/src/runtime/panes/source/workspaces.rs": "4214c4d985ac0ba15c4a8970b6fb9a2aadaa8c86f24b8d004d15c1d29e550866",
+    "crates/server/src/runtime/panes/source.rs": "6c104ac1e1de80d62bbb1f666c16f8d8c18900828bf2c0e8ce22ba118c667d97",
+    "crates/server/src/runtime/caller.rs": "383acbb8dbdd1848080a57e661e93ee22de8fe32e8d01916026f958b453995de"
+  }
+}

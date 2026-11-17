@@ -16,10 +16,12 @@ use tokio::sync::watch;
 
 const MAX_SOURCE_REVISION: u64 = sodashitsu_apps::limits::SOURCE_REVISION_MAX;
 mod instances;
+mod workspaces;
 struct DocumentState {
     document: Arc<SessionDocument>,
     revision: u64,
     instances: instances::Versions,
+    workspaces: workspaces::Versions,
 }
 struct Inner {
     current: RwLock<DocumentState>,
@@ -45,12 +47,14 @@ pub(in crate::runtime) struct Source(Arc<Inner>);
 impl Source {
     pub(in crate::runtime) fn new(document: Arc<SessionDocument>) -> Self {
         let instances = instances::next(&document, &Default::default(), 1);
+        let workspaces = workspaces::next(&document, &Default::default(), 1);
         let (changed, _) = watch::channel(document.clone());
         Self(Arc::new(Inner {
             current: RwLock::new(DocumentState {
                 document,
                 revision: 1,
                 instances,
+                workspaces,
             }),
             publisher: Mutex::new(None),
             changed,
@@ -81,6 +85,23 @@ impl Source {
         let epoch = current
             .instances
             .get(&instance)
+            .ok_or(Error::NotFound)?
+            .epoch;
+        Ok((current.document.clone(), epoch))
+    }
+    /// Same-read project-only epoch; unrelated focus/layout cannot expire it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "consumed by the files broker in T2")
+    )]
+    pub(in crate::runtime) fn workspace_version(
+        &self,
+        workspace: uuid::Uuid,
+    ) -> Result<(Arc<SessionDocument>, u64)> {
+        let current = self.0.current.read().map_err(|_| Error::Internal)?;
+        let epoch = current
+            .workspaces
+            .get(&workspace)
             .ok_or(Error::NotFound)?
             .epoch;
         Ok((current.document.clone(), epoch))
@@ -158,9 +179,12 @@ impl Source {
     ) -> Result<()> {
         let publisher = self.0.publisher.lock().map_err(|_| Error::Internal)?;
         let revision = self.next_revision(expected)?;
-        let instances = {
+        let (instances, workspaces) = {
             let current = self.0.current.read().map_err(|_| Error::Internal)?;
-            instances::next(&document, &current.instances, revision)
+            (
+                instances::next(&document, &current.instances, revision),
+                workspaces::next(&document, &current.workspaces, revision),
+            )
         };
         let link = publisher.as_ref().ok_or(Error::Unavailable)?;
         let publishing = Publishing::begin(&self.0.publishing);
@@ -181,6 +205,7 @@ impl Source {
                 document: document.clone(),
                 revision,
                 instances,
+                workspaces,
             };
         }
         drop(publishing);

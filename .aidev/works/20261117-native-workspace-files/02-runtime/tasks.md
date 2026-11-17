@@ -11,7 +11,7 @@ actual AuthService/Clients/current Source/StateFilesをprivate HOME/state/PJ/por
 重要guard一箇所変異→actual rebuild/named FAILED→exact byte/SHA復元、変異中に別edit/build/review無し。関連app/task/artifact/private保存の回帰と全consumer静的検査、new files恒久smokeとcommitted外部target、unique重複除外。実browserの未結合穴は03/親へ明記する。
 
 ## タスク
-- [ ] T1: actual CallerGrantをprivate共通化しSourceへPJ-only epochを追加する
+- [x] T1: actual CallerGrantをprivate共通化しSourceへPJ-only epochを追加する
   対象: research A4/A5とroot追補、architecture caller/Source、runtime/apps/grants.rs→runtime/caller.rs、実consumer import、runtime/mod.rs、panes/source.rs/new source/workspaces.rs、既存Source/actual session tests
   依存: なし
   AC: AC1, AC5, AC7

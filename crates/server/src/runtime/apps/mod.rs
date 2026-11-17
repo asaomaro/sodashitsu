@@ -3,12 +3,12 @@
 mod catalog;
 pub(in crate::runtime) mod control;
 mod delivery;
-mod grants;
 mod journal;
 mod operations;
 mod semantic;
 mod targets;
 mod worker;
+use super::caller::CallerGrant;
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -17,7 +17,6 @@ use crate::{
         panes::Source,
     },
 };
-pub(in crate::runtime) use grants::CallerGrant;
 use sodashitsu_apps::Id;
 use sodashitsu_extension_host::controller::ports::RunContext;
 use std::{

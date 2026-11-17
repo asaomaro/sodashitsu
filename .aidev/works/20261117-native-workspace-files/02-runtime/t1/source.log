@@ -1,0 +1,20 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.71s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 12 tests
+test runtime::panes::source::tests::current_scope_contains_explicit_project_content_and_only_real_anchor_views ... ok
+test runtime::panes::source::tests::scope_binding_is_once_only_and_never_keeps_controller_alive ... ok
+test runtime::panes::source::tests::source_rejects_unbound_publication_and_equal_but_distinct_documents ... ok
+test runtime::panes::source::tests::source_document_and_revision_advance_together_and_reject_old_or_fabricated_versions ... ok
+test runtime::panes::source::tests::exhausted_source_revision_is_rejected_before_save_or_scope_publication ... ok
+test runtime::panes::source::tests::stopping_accepts_only_document_completion_while_running_or_fault_rejects_dead_scope ... ok
+test runtime::panes::source::workspaces::tests::deleted_workspace_is_absent_and_restored_document_gets_new_epoch ... ok
+test runtime::panes::source::workspaces::tests::epoch_and_document_are_same_read_and_publication_conflict_is_transient ... ok
+test runtime::panes::source::workspaces::tests::same_project_publication_and_unconfigured_workspace_keep_epochs ... ok
+test runtime::panes::source::workspaces::tests::project_changes_unset_and_aba_never_restore_an_old_epoch ... ok
+test runtime::panes::source::workspaces::tests::unrelated_labels_cwd_focus_layout_and_other_project_preserve_target_epoch ... ok
+test runtime::panes::source::tests::source_revokes_actual_run_scope_synchronously_before_document_watch ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 243 filtered out; finished in 2.04s
+

@@ -2,6 +2,7 @@
 mod apps;
 mod artifacts;
 mod assets;
+mod caller;
 mod displays;
 mod extensions;
 mod http;
