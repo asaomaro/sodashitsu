@@ -1,0 +1,66 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variant `Invalid` is never constructed
+  --> crates/server/src/runtime/agents.rs:16:5
+   |
+13 | pub(in crate::runtime) enum Failure {
+   |                             ------- variant in this enum
+...
+16 |     Invalid,
+   |     ^^^^^^^
+   |
+   = note: `Failure` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.78s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 45 tests
+test runtime::agents::tests::deleted_workspace_then_same_ids_reinserted_does_not_revive_a_binding ... ok
+test runtime::agents::tests::admission_start_frequency_is_bounded_without_a_background_timer ... ok
+test runtime::agents::tests::actual_session_target_needs_no_websocket_or_project_fallback ... ok
+test runtime::agents::tests::explicit_project_epoch_rejects_aba_but_labels_and_focus_do_not_invalidate ... ok
+test runtime::agents::tests::admission_has_two_slots_no_extra_queue_and_close_does_not_release_tickets ... ok
+test runtime::agents::tests::actual_logout_and_rotation_invalidate_captured_targets ... ok
+test runtime::agents::tests::native_runtime_pointer_and_target_auth_both_reject_foreign_valid_grants ... ok
+test runtime::agents::tests::actual_probe_result_is_discarded_after_project_epoch_changes ... ok
+test runtime::agents::tests::cancelled_observer_keeps_the_real_io_slot_and_ticket_until_actual_release ... ok
+test runtime::agents::tests::actual_worker_returns_an_owned_sample_and_keeps_admission_until_settlement ... ok
+test runtime::agents::tests::actual_probe_result_is_discarded_after_caller_revocation ... ok
+test runtime::agents::tests::explicit_cancellation_waits_for_actual_worker_settlement ... ok
+test runtime::agents::tests::cancelled_waiter_and_shutdown_waiter_do_not_detach_actual_io ... ok
+test runtime::agents::tests::accepted_physical_worker_is_the_last_namespace_lease_after_all_observers_drop ... ok
+test runtime::agents::tests::binding_revoked_while_worker_is_accepted_never_returns_a_sample ... ok
+test runtime::agents::tests::owner_tests::deleted_source_target_is_not_published_from_surviving_owned_slot ... ok
+test runtime::agents::tests::owner_tests::current_run_rejects_previous_or_fabricated_run_before_physical_read ... ok
+test runtime::agents::tests::owner_tests::different_native_context_is_rejected_at_hub_without_physical_io ... ok
+test runtime::agents::tests::owner_tests::actual_foreground_change_after_physical_settlement_discards_old_sample ... ok
+test runtime::agents::tests::source_incomplete_publication_is_not_a_current_observation_target ... ok
+test runtime::agents::tests::private_worker_panic_faults_runtime_after_real_settlement_without_raw_exception ... ok
+test runtime::agents::tests::source_membership_terminal_kind_and_literal_content_are_current ... ok
+test runtime::agents::tests::project_epoch_changed_while_actual_worker_is_accepted_rejects_its_result ... ok
+test runtime::agents::tests::worker_panic_after_observer_drop_still_faults_the_actual_runtime ... ok
+test runtime::agents::tests::physical_deadline_does_not_publish_early_completion_or_free_a_slot ... ok
+test runtime::agents::tests::owner_tests::observer_abort_does_not_release_actual_io_and_followup_is_busy_until_settlement ... ok
+test runtime::agents::tests::owner_tests::same_run_start_interval_rejects_without_second_physical_read ... ok
+test runtime::agents::tests::owner_tests::physical_worker_does_not_block_hub_or_pty_input_output_and_late_screen_is_discarded ... ok
+test runtime::agents::tests::owner_tests::unrecognized_shell_is_not_agent_absence_or_idle ... ok
+test runtime::agents::tests::owner_tests::worker_fault_closes_actual_runtime_and_drains_owned_observation ... ok
+test runtime::agents::tests::owner_tests::terminal_resize_during_physical_sample_rejects_captured_screen ... ok
+test runtime::agents::tests::owner_tests::settled_physical_sample_retains_admission_until_owner_publication ... ok
+test runtime::agents::tests::owner_tests::stop_waits_for_real_worker_while_hub_runtime_stop_is_independent ... ok
+test runtime::agents::tests::owner_tests::actual_sample_is_not_adopted_after_logout_or_project_epoch_change ... ok
+test runtime::agents::tests::owner_tests::actual_hub_owner_observes_native_identity_without_input_grant_and_reuses_only_current_uuid ... ok
+test runtime::agents::tests::owner_tests::cancelled_stop_caller_keeps_owned_completion_and_repeated_stop_does_not_add_waiters ... ok
+test runtime::agents::tests::owner_tests::retained_pane_stop_does_not_block_other_pane_or_runtime_stop_when_observation_io_stalls ... ok
+test runtime::agents::tests::owner_tests::deletion_and_topology_close_stay_busy_without_blocking_hub_or_publishing_unsettled_removal ... ok
+test runtime::agents::tests::owner_tests::stopped_actual_run_reports_not_running_and_restart_rejects_old_run ... ok
+test runtime::agents::tests::owner_tests::in_flight_run_stays_busy_after_minimum_interval_without_extra_io ... ok
+test runtime::agents::tests::owner_tests::actual_pty_glyphs_and_cursor_reach_codex_screen_evidence_without_raw_screen_in_reply ... ok
+test runtime::agents::tests::owner_tests::rejected_capture_clears_previous_identity_before_next_positive_observation ... ok
+test runtime::agents::tests::owner_tests::final_owner_publication_rechecks_auth_project_membership_and_pending_source ... ok
+test runtime::agents::tests::owner_tests::owner_soft_deadline_replies_stale_but_holds_real_io_until_settled ... ok
+test runtime::agents::tests::owner_tests::expired_identity_is_forgotten_without_any_background_process_reads ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 337 filtered out; finished in 5.48s
+

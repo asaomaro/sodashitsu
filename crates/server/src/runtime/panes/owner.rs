@@ -17,6 +17,7 @@ use tokio::{
     sync::{Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
 };
+mod observation;
 
 pub(super) struct FinalPane {
     pub terminal: Option<LiveSession>,
@@ -26,12 +27,15 @@ pub(super) struct FinalPane {
     pub render_sequence: u64,
 }
 enum Control {
+    Agent(crate::runtime::agents::Job),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
 }
 pub(super) struct Handle {
+    activity: Arc<observation::Activity>,
+    completed: watch::Receiver<Option<Result<ExitReport>>>,
     pid: u32,
     send: mpsc::Sender<Control>,
     stop: watch::Sender<bool>,
@@ -40,13 +44,38 @@ pub(super) struct Handle {
     observer: ExitObserver,
 }
 impl Handle {
+    pub(super) fn observing(&self) -> bool {
+        self.activity.active()
+    }
+    pub(super) fn completion(&self) -> watch::Receiver<Option<Result<ExitReport>>> {
+        self.completed.clone()
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime::panes) fn exit_observer_for_test(&self) -> ExitObserver {
+        self.observer.clone()
+    }
+    pub(in crate::runtime::panes) fn observe_agent(&self, job: crate::runtime::agents::Job) {
+        if let Err(error) = self.send.try_send(Control::Agent(job)) {
+            let (job, reason) = match error {
+                mpsc::error::TrySendError::Full(Control::Agent(job)) => {
+                    (job, crate::runtime::agents::Failure::Busy)
+                }
+                mpsc::error::TrySendError::Closed(Control::Agent(job)) => {
+                    (job, crate::runtime::agents::Failure::Cancelled)
+                }
+                _ => unreachable!(),
+            };
+            job.reject(reason);
+        }
+    }
     pub fn pid(&self) -> u32 {
         self.pid
     }
     pub fn finished(&self) -> bool {
-        self.task.as_ref().is_none_or(JoinHandle::is_finished)
+        self.completed.borrow().is_some() || self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
     pub fn stop(&self) {
+        self.activity.stop();
         self.stop.send_replace(true);
     }
     pub async fn info(&self) -> Result<TextSnapshot> {
@@ -192,6 +221,8 @@ impl PreparedStart {
         let (stop, stopping) = watch::channel(false);
         let observer = started.observer;
         let owned_observer = observer.clone();
+        let activity = Arc::new(observation::Activity::default());
+        let (finished, completed) = watch::channel(None);
         let future = run(
             started.pty,
             terminal,
@@ -199,8 +230,21 @@ impl PreparedStart {
             receive,
             stopping,
             budget,
+            activity.clone(),
         );
+        let future = async move {
+            let result = future.await;
+            finished.send_replace(Some(
+                result
+                    .as_ref()
+                    .map(|pane| pane.exit.clone())
+                    .map_err(|error| *error),
+            ));
+            result
+        };
         Ok(Handle {
+            activity,
+            completed,
             pid,
             send,
             stop,
@@ -310,7 +354,9 @@ async fn run(
     mut controls: mpsc::Receiver<Control>,
     mut stop: watch::Receiver<bool>,
     budget: RenderBudget,
+    activity: Arc<observation::Activity>,
 ) -> Result<FinalPane> {
+    let mut observation = observation::Observation::new(pty.observation_probe(), activity);
     let mut publisher = Publisher::new(budget);
     let mut pending = VecDeque::<String>::new();
     let mut pending_bytes = 0usize;
@@ -324,6 +370,7 @@ async fn run(
             controls.close();
         }
         let now = Instant::now();
+        observation.tick(now, closing);
         if pending_since.is_some_and(|since| now.duration_since(since) >= Duration::from_secs(2))
             && !closing
         {
@@ -338,6 +385,11 @@ async fn run(
                 .inspect(|applied| {
                     if *applied {
                         publisher.dirty();
+                        if !observation.changed() {
+                            closing = true;
+                            pty.stop();
+                            controls.close();
+                        }
                     }
                 })
                 .is_err()
@@ -361,6 +413,11 @@ async fn run(
             while let Some(response) = pending.front() {
                 match pty.try_write(response.as_bytes()) {
                     Ok(()) => {
+                        if !observation.changed() {
+                            closing = true;
+                            pty.stop();
+                            controls.close();
+                        }
                         pending_bytes -= response.len();
                         pending.pop_front();
                     }
@@ -390,13 +447,19 @@ async fn run(
             now + Duration::from_secs(5)
         } else {
             let retry = (!pending.is_empty()).then_some(now + Duration::from_millis(1));
-            [terminal.next_deadline(), retry, publisher.deadline()]
-                .into_iter()
-                .flatten()
-                .min()
-                .unwrap_or(now + Duration::from_secs(300))
+            [
+                terminal.next_deadline(),
+                retry,
+                publisher.deadline(),
+                observation.deadline(),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(now + Duration::from_secs(300))
         };
         tokio::select! {
+            read=observation.completed()=>{observation.finish(read,&stop);},
             _=publisher.unobserved()=>{publisher.reap();},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
@@ -408,18 +471,20 @@ async fn run(
                     break;
                 };
                 publisher.dirty();
+                if !observation.changed() { closing=true;pty.stop();controls.close(); }
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;pty.stop();controls.close();}
                 if closing { terminal.take_responses(); }
             },
             request=controls.recv(),if !closing=>{
                 match request {
+                    Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
                     None=>{closing=true;pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
                             pty.try_write(&bytes).map(|_|bytes.len()).map_err(|err|match err {InputError::Full=>Error::Busy,InputError::TooLarge=>Error::InvalidInput,InputError::Closed=>Error::Conflict})
-                        };let _=reply.send(result);
+                        };if result.is_ok() && !observation.changed(){closing=true;pty.stop();controls.close();}let _=reply.send(result);
                     },
                     Some(Control::Resize(grant,geometry,reply))=>{
                         let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
@@ -433,7 +498,7 @@ async fn run(
                                     error=Some("resize_incomplete");closing=true;pty.stop();controls.close();Err(Error::Internal)
                                 }else{publisher.dirty();Ok(())}
                             }
-                        };let _=reply.send(result);
+                        };if result.is_ok() && !observation.changed(){closing=true;pty.stop();controls.close();}let _=reply.send(result);
                     },
                 }
             },
@@ -442,6 +507,7 @@ async fn run(
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
+            Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
@@ -456,6 +522,7 @@ async fn run(
             }
         }
     }
+    observation.drain().await;
     let exit = observer
         .wait()
         .await

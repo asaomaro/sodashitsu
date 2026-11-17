@@ -1,0 +1,882 @@
+use super::*;
+use crate::runtime::{
+    lifecycle::ClientLease,
+    panes::{Hub, Operation},
+};
+use sodashitsu_agent_observation::{Reply, Status as AgentStatus};
+use uuid::Uuid;
+
+struct Live {
+    f: Fixture,
+    hub: Arc<Hub>,
+    run: Uuid,
+    client: ClientLease,
+}
+impl Live {
+    async fn new(known: bool) -> Self {
+        Self::mode(known, false).await
+    }
+    async fn mode(known: bool, drawable: bool) -> Self {
+        let f = Fixture::new().await;
+        let program = if known {
+            let program = f.path.join(if drawable { "codex" } else { "claude" });
+            fs::copy("/bin/cat", &program).unwrap();
+            program
+        } else {
+            PathBuf::from("/bin/cat")
+        };
+        let program = if drawable {
+            use std::os::unix::fs::PermissionsExt;
+            let launch = f.path.join("fixture-screen-launch");
+            fs::write(
+                &launch,
+                format!(
+                    "#!/bin/sh\n/usr/bin/stty -echo -icanon\nexec '{}'\n",
+                    program.display()
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&launch, fs::Permissions::from_mode(0o700)).unwrap();
+            launch
+        } else {
+            program
+        };
+        Self::launch(f, program).await
+    }
+    async fn launch(mut f: Fixture, program: PathBuf) -> Self {
+        f.publish(|snapshot| {
+            snapshot.workspaces[0].tabs[0].panes[0].content = PaneContent::Terminal {
+                cwd: f.path.to_str().unwrap().into(),
+                shell: program.to_str().unwrap().into(),
+            }
+        });
+        // Seed this private namespace with the same native document before any Hub mutation.
+        use std::os::unix::fs::PermissionsExt;
+        let state = f.path.join("state/session.json");
+        fs::write(&state, f.source.current().unwrap().to_json().unwrap()).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o600)).unwrap();
+        let hub = Arc::new(
+            Hub::start(
+                f.source.current().unwrap(),
+                f.files.clone(),
+                f.auth.clone(),
+                f.clients.clone(),
+            )
+            .unwrap(),
+        );
+        f.context = hub.agent_context();
+        f.source = hub.source();
+        f.source.bind_scope(f.controller.link()).unwrap();
+        hub.call(f.session.clone(), Operation::Start(f.pane))
+            .await
+            .unwrap();
+        let status = hub
+            .call(f.session.clone(), Operation::Status(f.pane))
+            .await
+            .unwrap();
+        let run = Uuid::parse_str(status["run_id"].as_str().unwrap()).unwrap();
+        let client = f.clients.register(&f.auth, f.session.clone()).unwrap();
+        Self {
+            f,
+            hub,
+            run,
+            client,
+        }
+    }
+    fn request(&self) -> Request {
+        Request::new(self.f.workspace, self.f.pane, self.run).unwrap()
+    }
+    fn admission(&self) -> Admission {
+        self.f
+            .context
+            .admit(
+                self.f
+                    .context
+                    .bind(self.f.caller(), self.request())
+                    .unwrap(),
+            )
+            .unwrap()
+    }
+    fn observe(&self) -> tokio::task::JoinHandle<super::super::Result<Reply>> {
+        let admission = self.admission();
+        let hub = self.hub.clone();
+        tokio::spawn(async move { hub.observe_agent(admission).await })
+    }
+    async fn input(&self, text: &[u8]) {
+        self.hub
+            .call(
+                self.f.session.clone(),
+                Operation::Input(
+                    self.f.pane,
+                    self.run,
+                    self.client.grant(&self.f.auth).unwrap(),
+                    text.to_vec(),
+                ),
+            )
+            .await
+            .unwrap();
+    }
+    async fn finish(self) {
+        self.f.clients.stop();
+        self.hub.wait_stopped().await.unwrap();
+        self.f.context.resources.shutdown().await.unwrap();
+        let Self { f, hub, client, .. } = self;
+        drop(client);
+        drop(hub);
+        f.finish().await;
+    }
+}
+async fn value(task: tokio::task::JoinHandle<super::super::Result<Reply>>) -> Reply {
+    tokio::time::timeout(Duration::from_secs(4), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+}
+async fn settled(l: &Live) {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while l.f.context.resources.admitted() != 0 || l.f.context.resources.in_flight() != 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_hub_owner_observes_native_identity_without_input_grant_and_reuses_only_current_uuid()
+ {
+    let l = Live::new(true).await;
+    let first = value(l.observe()).await;
+    assert_eq!(first.status(), AgentStatus::Observed);
+    let agent = first.agent().unwrap();
+    assert_eq!(agent.kind(), sodashitsu_agent_observation::Kind::Claude);
+    assert_eq!(agent.state(), sodashitsu_agent_observation::State::Unknown);
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let second = value(l.observe()).await;
+    assert_eq!(second.agent().unwrap().id(), agent.id());
+    l.finish().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unrecognized_shell_is_not_agent_absence_or_idle() {
+    let l = Live::new(false).await;
+    let reply = value(l.observe()).await;
+    assert_eq!(reply.status(), AgentStatus::Unrecognized);
+    assert!(reply.agent().is_none());
+    l.finish().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn same_run_start_interval_rejects_without_second_physical_read() {
+    let l = Live::new(true).await;
+    let before = Instant::now();
+    let first = value(l.observe()).await;
+    let second = l.observe().await.unwrap();
+    let reads = l.f.context.resources.reads();
+    l.finish().await;
+    assert_eq!(first.status(), AgentStatus::Observed);
+    assert!(matches!(second, Err(Failure::Busy)));
+    assert_eq!(reads, 1);
+    assert!(before.elapsed() < Duration::from_secs(3));
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn physical_worker_does_not_block_hub_or_pty_input_output_and_late_screen_is_discarded() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.input(b"fixture output\n").await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let info = l
+                .hub
+                .call(l.f.session.clone(), Operation::Info(l.f.pane))
+                .await
+                .unwrap();
+            if serde_json::to_string(&info)
+                .unwrap()
+                .contains("fixture output")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    let reply = value(observing).await;
+    let admitted = l.f.context.resources.admitted();
+    l.finish().await;
+    assert_eq!(reply.status(), AgentStatus::Stale);
+    assert!(reply.agent().is_none());
+    assert_eq!(admitted, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn observer_abort_does_not_release_actual_io_and_followup_is_busy_until_settlement() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    observing.abort();
+    let _ = observing.await;
+    let second = l.observe().await.unwrap();
+    let in_flight = l.f.context.resources.in_flight();
+    release.send(()).unwrap();
+    settled(&l).await;
+    l.finish().await;
+    assert!(matches!(second, Err(Failure::Busy)));
+    assert_eq!(in_flight, 1);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_soft_deadline_replies_stale_but_holds_real_io_until_settled() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let replied = observing.is_finished();
+    let physical = l.f.context.resources.in_flight();
+    let admitted = l.f.context.resources.admitted();
+    release.send(()).unwrap();
+    let reply = value(observing).await;
+    settled(&l).await;
+    l.finish().await;
+    assert!(
+        replied,
+        "soft deadline did not settle the observer before physical IO"
+    );
+    assert_eq!(reply.status(), AgentStatus::Stale);
+    assert_eq!((physical, admitted), (1, 1));
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_waits_for_real_worker_while_hub_runtime_stop_is_independent() {
+    let l = Live::new(true).await;
+    let mut actual_exit = l.hub.exit_observer_for_test(l.f.pane).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.f.clients.stop();
+    let hub = l.hub.clone();
+    let stopping = tokio::spawn(async move { hub.wait_stopped().await });
+    let report = tokio::time::timeout(Duration::from_secs(4), actual_exit.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let early = stopping.is_finished();
+    let result = observing.await.unwrap();
+    let physical = l.f.context.resources.in_flight();
+    release.send(()).unwrap();
+    stopping.await.unwrap().unwrap();
+    l.f.context.resources.shutdown().await.unwrap();
+    let Live { f, hub, client, .. } = l;
+    drop(client);
+    drop(hub);
+    f.finish().await;
+    assert!(report.leader_reaped && report.io_drained && !report.timed_out);
+    assert!(
+        !early,
+        "actual PTY finished but accepted observation IO has not settled"
+    );
+    assert!(matches!(result, Err(Failure::Cancelled)));
+    assert_eq!(physical, 1);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_run_rejects_previous_or_fabricated_run_before_physical_read() {
+    let l = Live::new(true).await;
+    let wrong = Request::new(l.f.workspace, l.f.pane, new_id().unwrap()).unwrap();
+    let admission =
+        l.f.context
+            .admit(l.f.context.bind(l.f.caller(), wrong).unwrap())
+            .unwrap();
+    let result = l.hub.observe_agent(admission).await;
+    let reads = l.f.context.resources.reads();
+    l.finish().await;
+    assert!(matches!(result, Err(Failure::Changed)));
+    assert_eq!(reads, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn different_native_context_is_rejected_at_hub_without_physical_io() {
+    let l = Live::new(true).await;
+    let other = Fixture::new().await;
+    let result = l.hub.observe_agent(other.admission()).await;
+    let reads = l.f.context.resources.reads();
+    other.finish().await;
+    l.finish().await;
+    assert!(matches!(result, Err(Failure::Unauthorized)));
+    assert_eq!(reads, 0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_sample_is_not_adopted_after_logout_or_project_epoch_change() {
+    for project in [false, true] {
+        let l = Live::new(true).await;
+        let (gate, release) = Gate::new();
+        l.f.context.resources.after_sample_gate(gate.clone());
+        let observing = l.observe();
+        gate.entered().await;
+        if project {
+            l.f.publish(|snapshot| {
+                snapshot.workspaces[0].project_dir = Some("/fixture-new-project".into())
+            });
+        } else {
+            auth_command(
+                &l.f.auth,
+                Command::Logout {
+                    session_id: l.f.session.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        }
+        release.send(()).unwrap();
+        let result = observing.await.unwrap();
+        l.finish().await;
+        if project {
+            assert!(matches!(result, Err(Failure::Changed)));
+        } else {
+            assert!(matches!(result, Err(Failure::Unauthorized)));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_resize_during_physical_sample_rejects_captured_screen() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.hub
+        .call(
+            l.f.session.clone(),
+            Operation::Resize(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                Geometry {
+                    cols: 90,
+                    rows: 30,
+                    ..Geometry::default()
+                },
+            ),
+        )
+        .await
+        .unwrap();
+    release.send(()).unwrap();
+    let reply = value(observing).await;
+    l.finish().await;
+    assert_eq!(reply.status(), AgentStatus::Stale);
+    assert!(reply.agent().is_none());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopped_actual_run_reports_not_running_and_restart_rejects_old_run() {
+    let mut l = Live::new(true).await;
+    let first = value(l.observe()).await;
+    l.hub
+        .call(
+            l.f.session.clone(),
+            Operation::Stop(l.f.pane, l.run, l.client.grant(&l.f.auth).unwrap()),
+        )
+        .await
+        .unwrap();
+    let stopped = value(l.observe()).await;
+    let reads = l.f.context.resources.reads();
+    l.hub
+        .call(l.f.session.clone(), Operation::Start(l.f.pane))
+        .await
+        .unwrap();
+    let old = l.observe().await.unwrap();
+    let status = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(l.f.pane))
+        .await
+        .unwrap();
+    let newrun = Uuid::parse_str(status["run_id"].as_str().unwrap()).unwrap();
+    assert_ne!(newrun, l.run);
+    l.run = newrun;
+    let fresh = value(l.observe()).await;
+    l.finish().await;
+    assert_eq!(stopped.status(), AgentStatus::NotRunning);
+    assert!(stopped.agent().is_none());
+    assert_eq!(reads, 1);
+    assert!(matches!(old, Err(Failure::Changed)));
+    assert_ne!(fresh.agent().unwrap().id(), first.agent().unwrap().id());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expired_identity_is_forgotten_without_any_background_process_reads() {
+    let l = Live::new(true).await;
+    let first = value(l.observe()).await;
+    let status = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(l.f.pane))
+        .await
+        .unwrap();
+    let owned = status["pid"].as_u64().unwrap();
+    // Count only directory pins for this private owned fixture; never log fd numbers/paths.
+    let pins = || {
+        fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|entry| fs::read_link(entry.ok()?.path()).ok())
+            .filter(|path| *path == PathBuf::from(format!("/proc/{owned}")))
+            .count()
+    };
+    let before = pins();
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    let expired = pins();
+    let reads = l.f.context.resources.reads();
+    let second = value(l.observe()).await;
+    l.finish().await;
+    assert_eq!(reads, 1);
+    assert_eq!(
+        (before, expired),
+        (2, 1),
+        "expired tracker must release its process directory pin without a new request"
+    );
+    assert_ne!(first.agent().unwrap().id(), second.agent().unwrap().id());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleted_source_target_is_not_published_from_surviving_owned_slot() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.after_sample_gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.f.publish(|snapshot| {
+        snapshot.workspaces.clear();
+        snapshot.focus = None;
+    });
+    release.send(()).unwrap();
+    let result = observing.await.unwrap();
+    l.finish().await;
+    assert!(matches!(result, Err(Failure::NotFound)));
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_fault_closes_actual_runtime_and_drains_owned_observation() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    gate.panic.store(true, Ordering::Release);
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    release.send(()).unwrap();
+    let result = observing.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(4), l.hub.wait_stopped())
+        .await
+        .unwrap()
+        .unwrap();
+    let fault = l.f.clients.status();
+    l.f.context.resources.shutdown().await.unwrap();
+    let Live { f, hub, client, .. } = l;
+    drop(hub);
+    drop(client);
+    f.finish().await;
+    assert!(matches!(
+        result,
+        Err(Failure::Internal | Failure::Cancelled)
+    ));
+    assert_eq!(fault, Status::Fault);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settled_physical_sample_retains_admission_until_owner_publication() {
+    let l = Live::new(true).await;
+    let gate = AdoptionGate::new();
+    *l.f.context.resources.adoption.lock().unwrap() = Some(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    let counts = (
+        l.f.context.resources.in_flight(),
+        l.f.context.resources.admitted(),
+    );
+    let status = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(l.f.pane))
+        .await
+        .unwrap();
+    gate.release();
+    let result = value(observing).await;
+    l.finish().await;
+    assert_eq!(counts, (0, 1));
+    assert_eq!(status["status"], "running");
+    assert_eq!(result.status(), AgentStatus::Observed);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn final_owner_publication_rechecks_auth_project_membership_and_pending_source() {
+    for variant in 0..4 {
+        let l = Live::new(true).await;
+        let gate = AdoptionGate::new();
+        *l.f.context.resources.adoption.lock().unwrap() = Some(gate.clone());
+        let observing = l.observe();
+        gate.entered().await;
+        assert_eq!(l.f.context.resources.in_flight(), 0);
+        let mut publication = None;
+        match variant {
+            0 => {
+                auth_command(
+                    &l.f.auth,
+                    Command::Logout {
+                        session_id: l.f.session.clone(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            1 => l.f.publish(|snapshot| {
+                snapshot.workspaces[0].project_dir = Some("/private-final-pj".into())
+            }),
+            2 => l.f.publish(|snapshot| {
+                snapshot.workspaces.clear();
+                snapshot.focus = None;
+            }),
+            _ => publication = Some(l.f.source.block_publication_for_test()),
+        }
+        gate.release();
+        let result = observing.await.unwrap();
+        drop(publication);
+        l.finish().await;
+        assert!(matches!(
+            result,
+            Err(Failure::Unauthorized | Failure::Changed | Failure::NotFound)
+        ));
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_flight_run_stays_busy_after_minimum_interval_without_extra_io() {
+    let l = Live::new(true).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    tokio::time::sleep(Duration::from_millis(270)).await;
+    let second = l.observe().await.unwrap();
+    let count = l.f.context.resources.in_flight();
+    release.send(()).unwrap();
+    let first = observing.await.unwrap();
+    l.finish().await;
+    assert!(matches!(second, Err(Failure::Busy)));
+    assert_eq!(count, 1);
+    assert!(first.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_pty_glyphs_and_cursor_reach_codex_screen_evidence_without_raw_screen_in_reply() {
+    let l = Live::mode(true, true).await;
+    // Wait for the private launcher's exec to the native fixture, never a real model CLI.
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let reply = value(l.observe()).await;
+            if reply
+                .agent()
+                .is_some_and(|agent| agent.kind() == sodashitsu_agent_observation::Kind::Codex)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(260)).await;
+        }
+    })
+    .await
+    .unwrap();
+    l.input("\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".as_bytes())
+        .await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let info = l
+                .hub
+                .call(l.f.session.clone(), Operation::Info(l.f.pane))
+                .await
+                .unwrap();
+            if serde_json::to_string(&info)
+                .unwrap()
+                .contains("for shortcuts")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let reply = value(l.observe()).await;
+    let encoded = String::from_utf8(reply.encode().unwrap()).unwrap();
+    l.finish().await;
+    let agent = reply.agent().unwrap();
+    assert_eq!(agent.state(), sodashitsu_agent_observation::State::Idle);
+    assert_eq!(
+        agent.evidence(),
+        sodashitsu_agent_observation::Evidence::ScreenIdle
+    );
+    assert!(!encoded.contains("for shortcuts"));
+    assert!(!encoded.contains("pid"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_foreground_change_after_physical_settlement_discards_old_sample() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new().await;
+    let native = f.path.join("claude");
+    fs::copy("/bin/bash", &native).unwrap();
+    let trigger = f.path.join("foreground-trigger");
+    let launcher = f.path.join("foreground-fixture");
+    fs::write(
+        &launcher,
+        format!(
+            "#!{}\nset -m\nwhile [[ ! -f '{}' ]]; do read -r -t 0.01; done\n/bin/sleep 60\n",
+            native.display(),
+            trigger.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700)).unwrap();
+    let l = Live::launch(f, launcher).await;
+    let gate = AdoptionGate::new();
+    *l.f.context.resources.adoption.lock().unwrap() = Some(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    let status = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(l.f.pane))
+        .await
+        .unwrap();
+    let owned = status["pid"].as_u64().unwrap();
+    fs::write(&trigger, b"go").unwrap();
+    // The only proc path inspected here is this private owned fixture's PID.
+    let changed = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            let stat = fs::read_to_string(format!("/proc/{owned}/stat")).unwrap();
+            let fields: Vec<_> = stat[stat.rfind(')').unwrap() + 1..]
+                .split_whitespace()
+                .collect();
+            if fields[2] != fields[5] {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .is_ok();
+    gate.release();
+    let reply = value(observing).await;
+    l.finish().await;
+    assert!(changed, "private foreground group did not change");
+    assert_eq!(reply.status(), AgentStatus::Stale);
+    assert!(reply.agent().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_capture_clears_previous_identity_before_next_positive_observation() {
+    let l = Live::new(true).await;
+    let first = value(l.observe()).await;
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.input(b"changed screen\n").await;
+    release.send(()).unwrap();
+    let rejected = value(observing).await;
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let next = value(l.observe()).await;
+    l.finish().await;
+    assert_eq!(rejected.status(), AgentStatus::Stale);
+    assert_ne!(first.agent().unwrap().id(), next.agent().unwrap().id());
+}
+
+async fn two_panes() -> (Live, Uuid, Uuid) {
+    let f = Fixture::new().await;
+    let other = Workspace::single(f.path.to_str().unwrap().into(), "/bin/cat".into()).unwrap();
+    let other_pane = other.tabs[0].panes[0].id;
+    f.publish(|snapshot| snapshot.workspaces.push(other));
+    let program = f.path.join("claude");
+    fs::copy("/bin/cat", &program).unwrap();
+    let l = Live::launch(f, program).await;
+    l.hub
+        .call(l.f.session.clone(), Operation::Start(other_pane))
+        .await
+        .unwrap();
+    let status = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(other_pane))
+        .await
+        .unwrap();
+    let other_run = Uuid::parse_str(status["run_id"].as_str().unwrap()).unwrap();
+    (l, other_pane, other_run)
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retained_pane_stop_does_not_block_other_pane_or_runtime_stop_when_observation_io_stalls() {
+    let (l, other, _) = two_panes().await;
+    let mut first_exit = l.hub.exit_observer_for_test(l.f.pane).await;
+    let mut other_exit = l.hub.exit_observer_for_test(other).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let pane = l.f.pane;
+    let run = l.run;
+    let grant = l.client.grant(&l.f.auth).unwrap();
+    let stopping =
+        tokio::spawn(async move { hub.call(session, Operation::Stop(pane, run, grant)).await });
+    let first_done = tokio::time::timeout(Duration::from_secs(3), first_exit.wait()).await;
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let mut closed_info =
+        tokio::spawn(async move { hub.call(session, Operation::Info(pane)).await });
+    let info_result = tokio::time::timeout(Duration::from_millis(150), &mut closed_info).await;
+    let info_busy = matches!(&info_result, Ok(Ok(Err(crate::runtime::Error::Busy))));
+    let info_finished = info_result.is_ok();
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let grant = l.client.grant(&l.f.auth).unwrap();
+    let mut closed_render =
+        tokio::spawn(async move { hub.observe(session, pane, run, grant).await });
+    let render_result = tokio::time::timeout(Duration::from_millis(150), &mut closed_render).await;
+    let render_busy = matches!(&render_result, Ok(Ok(Err(crate::runtime::Error::Busy))));
+    let render_finished = render_result.is_ok();
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let mut other_status =
+        tokio::spawn(async move { hub.call(session, Operation::Status(other)).await });
+    let other_result = tokio::time::timeout(Duration::from_millis(300), &mut other_status).await;
+    let responsive = matches!(&other_result, Ok(Ok(Ok(_))));
+    let other_finished = other_result.is_ok();
+    let stop_pending = !stopping.is_finished();
+    l.f.clients.stop();
+    let second_done = tokio::time::timeout(Duration::from_millis(700), other_exit.wait())
+        .await
+        .is_ok();
+    release.send(()).unwrap();
+    let _ = observing.await;
+    let stopped = stopping.await.unwrap();
+    if !info_finished {
+        let _ = closed_info.await;
+    }
+    if !render_finished {
+        let _ = closed_render.await;
+    }
+    if !other_finished {
+        let _ = other_status.await;
+    }
+    l.hub.wait_stopped().await.unwrap();
+    l.f.context.resources.shutdown().await.unwrap();
+    let Live { f, hub, client, .. } = l;
+    drop(hub);
+    drop(client);
+    f.finish().await;
+    assert!(info_busy, "closed Info waited on observation IO inside Hub");
+    assert!(
+        render_busy,
+        "closed render waited on observation IO inside Hub"
+    );
+    assert!(first_done.is_ok());
+    assert!(responsive, "one pane stop blocked the shared Hub");
+    assert!(
+        stop_pending,
+        "stop acknowledged before actual observation IO settled"
+    );
+    assert!(
+        second_done,
+        "runtime stop was blocked behind another pane's observation IO"
+    );
+    assert!(stopped.is_ok());
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deletion_and_topology_close_stay_busy_without_blocking_hub_or_publishing_unsettled_removal()
+ {
+    for topology in [false, true] {
+        let (l, other, _) = two_panes().await;
+        let (gate, release) = Gate::new();
+        l.f.context.resources.gate(gate.clone());
+        let observing = l.observe();
+        gate.entered().await;
+        let operation = if topology {
+            Operation::Edit(sodashitsu_domain::Edit::ClosePane { pane_id: l.f.pane })
+        } else {
+            Operation::Remove(l.f.workspace)
+        };
+        let hub = l.hub.clone();
+        let session = l.f.session.clone();
+        let mut removing = tokio::spawn(async move { hub.call(session, operation).await });
+        let outcome = tokio::time::timeout(Duration::from_millis(300), &mut removing).await;
+        let responsive = outcome.is_ok();
+        let unchanged =
+            l.f.source
+                .current()
+                .unwrap()
+                .snapshot()
+                .workspaces
+                .iter()
+                .any(|w| w.id == l.f.workspace);
+        release.send(()).unwrap();
+        let _ = observing.await;
+        let result = match outcome {
+            Ok(result) => result.unwrap(),
+            Err(_) => removing.await.unwrap(),
+        };
+        let other_ok = l
+            .hub
+            .call(l.f.session.clone(), Operation::Status(other))
+            .await
+            .is_ok();
+        l.finish().await;
+        assert!(
+            responsive,
+            "removal waited for physical observation IO inside Hub"
+        );
+        assert!(matches!(result, Err(crate::runtime::Error::Busy)));
+        assert!(unchanged);
+        assert!(other_ok);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_stop_caller_keeps_owned_completion_and_repeated_stop_does_not_add_waiters() {
+    let (l, other, _) = two_panes().await;
+    let mut actual_exit = l.hub.exit_observer_for_test(l.f.pane).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let pane = l.f.pane;
+    let run = l.run;
+    let grant = l.client.grant(&l.f.auth).unwrap();
+    let first =
+        tokio::spawn(async move { hub.call(session, Operation::Stop(pane, run, grant)).await });
+    let report = tokio::time::timeout(Duration::from_secs(3), actual_exit.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    first.abort();
+    let _ = first.await;
+    let hub = l.hub.clone();
+    let session = l.f.session.clone();
+    let grant = l.client.grant(&l.f.auth).unwrap();
+    let mut repeated =
+        tokio::spawn(async move { hub.call(session, Operation::Stop(pane, run, grant)).await });
+    let response = tokio::time::timeout(Duration::from_millis(200), &mut repeated).await;
+    let immediate = response.is_ok();
+    let other_alive = l
+        .hub
+        .call(l.f.session.clone(), Operation::Status(other))
+        .await
+        .is_ok();
+    release.send(()).unwrap();
+    let _ = observing.await;
+    let result = match response {
+        Ok(result) => result.unwrap(),
+        Err(_) => repeated.await.unwrap(),
+    };
+    l.finish().await;
+    assert!(report.leader_reaped);
+    assert!(immediate);
+    assert!(other_alive);
+    assert!(matches!(result, Err(crate::runtime::Error::Busy)));
+}

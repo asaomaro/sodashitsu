@@ -48,8 +48,14 @@ struct AuthenticatedJob {
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
 enum Job {
+    #[cfg(all(test, target_os = "linux"))]
+    ExitObserver(
+        uuid::Uuid,
+        oneshot::Sender<Option<sodashitsu_pty::ExitObserver>>,
+    ),
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
+    Agent(crate::runtime::agents::Job),
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct TaskHandle {
@@ -114,6 +120,7 @@ pub(super) struct Hub {
     source: Source,
     auth: AuthService,
     clients: Arc<Clients>,
+    agents: Arc<super::agents::Context>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
 }
 fn valid_path(value: &str) -> bool {
@@ -140,6 +147,18 @@ pub(super) fn preflight(document: &SessionDocument) -> Result<()> {
     Ok(())
 }
 impl Hub {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn exit_observer_for_test(
+        &self,
+        pane: uuid::Uuid,
+    ) -> sodashitsu_pty::ExitObserver {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::ExitObserver(pane, reply))
+            .await
+            .unwrap_or_else(|_| panic!("private hub closed"));
+        receive.await.unwrap().unwrap()
+    }
     pub fn start(
         document: Arc<SessionDocument>,
         files: Arc<StateFiles>,
@@ -150,12 +169,14 @@ impl Hub {
         let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
+        let agents = state.agents.clone();
         let future = hub::run(state, receive);
         Ok(Self {
             send,
             source,
             auth,
             clients,
+            agents,
             join: Mutex::new(Some(tokio::spawn(future))),
         })
     }
@@ -171,6 +192,27 @@ impl Hub {
     }
     pub fn source(&self) -> Source {
         self.source.clone()
+    }
+    pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
+        self.agents.clone()
+    }
+    pub(in crate::runtime) async fn observe_agent(
+        &self,
+        admission: super::agents::Admission,
+    ) -> super::agents::Result<sodashitsu_agent_observation::Reply> {
+        use super::agents::Failure;
+        if !admission.target().is_for(&self.agents) {
+            return Err(Failure::Unauthorized);
+        }
+        admission.target().check()?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::Agent(super::agents::Job { admission, reply }))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Internal)?
     }
     pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
         self.source.changed()

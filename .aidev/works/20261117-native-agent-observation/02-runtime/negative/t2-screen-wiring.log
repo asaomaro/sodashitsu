@@ -1,0 +1,44 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `terminal`
+   --> crates/server/src/runtime/panes/owner/observation.rs:127:9
+    |
+127 |         terminal: &LiveSession,
+    |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_terminal`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variant `Invalid` is never constructed
+  --> crates/server/src/runtime/agents.rs:16:5
+   |
+13 | pub(in crate::runtime) enum Failure {
+   |                             ------- variant in this enum
+...
+16 |     Invalid,
+   |     ^^^^^^^
+   |
+   = note: `Failure` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.00s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+
+thread 'runtime::agents::tests::owner_tests::actual_pty_glyphs_and_cursor_reach_codex_screen_evidence_without_raw_screen_in_reply' (318928) panicked at crates/server/src/runtime/agents/tests/owner_tests.rs:604:5:
+assertion `left == right` failed
+  left: Unknown
+ right: Idle
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::agents::tests::owner_tests::actual_pty_glyphs_and_cursor_reach_codex_screen_evidence_without_raw_screen_in_reply ... FAILED
+
+failures:
+
+failures:
+    runtime::agents::tests::owner_tests::actual_pty_glyphs_and_cursor_reach_codex_screen_evidence_without_raw_screen_in_reply
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 377 filtered out; finished in 0.49s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+exact-source-sha256: 2e32afa828e979c2cbed30689801e24a57791faf87c435143dc77a98894766c6

@@ -3,7 +3,7 @@ mod binding;
 mod resources;
 use crate::runtime::Error;
 pub(in crate::runtime) use binding::{Context, Target};
-pub(in crate::runtime) use resources::{Admission, Read, Resources, Work};
+pub(in crate::runtime) use resources::{Admission, Read, Resources, Ticket};
 use std::time::Duration;
 pub(super) const IO_TIMEOUT: Duration = Duration::from_secs(1);
 pub(super) const MAX_ACTIVE: usize = 2;
@@ -20,6 +20,30 @@ pub(in crate::runtime) enum Failure {
     Internal,
 }
 pub(in crate::runtime) type Result<T> = std::result::Result<T, Failure>;
+pub(in crate::runtime) struct Job {
+    pub admission: Admission,
+    pub reply: tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>,
+}
+impl Job {
+    pub(in crate::runtime) fn reject(self, error: Failure) {
+        let _ = self.reply.send(Err(error));
+    }
+}
+pub(in crate::runtime) fn reply(
+    request: sodashitsu_agent_observation::Request,
+    status: sodashitsu_agent_observation::Status,
+) -> Result<sodashitsu_agent_observation::Reply> {
+    sodashitsu_agent_observation::Reply::new(request, now()?, status, None)
+        .map_err(|_| Failure::Internal)
+}
+pub(in crate::runtime) fn now() -> Result<u64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| Failure::Internal)?
+        .as_millis()
+        .try_into()
+        .map_err(|_| Failure::Internal)
+}
 fn runtime(error: Error) -> Failure {
     match error {
         Error::Unauthorized => Failure::Unauthorized,

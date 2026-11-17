@@ -93,6 +93,13 @@ pub(in crate::runtime) struct Target {
     content: PaneContent,
 }
 impl Target {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn before_adoption(&self) {
+        let gate = self.context.resources.adoption.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.wait().await;
+        }
+    }
     pub(in crate::runtime) fn request(&self) -> Request {
         self.request
     }

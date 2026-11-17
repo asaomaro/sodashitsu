@@ -79,6 +79,15 @@ impl State {
                 handle.stop();
             }
         }
+        if change.removed.iter().any(|id| {
+            self.slots
+                .get(id)
+                .and_then(|slot| slot.handle.as_ref())
+                .is_some_and(super::Handle::observing)
+        }) {
+            rollback(&mut launched).await?;
+            return Err(Error::Busy);
+        }
         let mut incomplete = false;
         for id in &change.removed {
             match self.slots.get_mut(id) {

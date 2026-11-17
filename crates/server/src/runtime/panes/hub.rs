@@ -26,6 +26,7 @@ use std::{
 use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
 struct Slot {
+    stop_pending: bool,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
@@ -37,6 +38,7 @@ struct Slot {
 impl Slot {
     fn new(pane: Pane) -> Self {
         Self {
+            stop_pending: false,
             pane,
             run_id: None,
             render_sequence: 0,
@@ -59,6 +61,7 @@ impl Slot {
         };
         self.render_sequence = final_pane.render_sequence;
         self.handle.take();
+        self.stop_pending = false;
         self.terminal = final_pane.terminal;
         self.exit = Some(final_pane.exit);
         self.error = final_pane.error;
@@ -81,6 +84,9 @@ impl Slot {
             match handle.info().await {
                 Ok(snapshot) => Some(snapshot),
                 Err(Error::Closed) => {
+                    if handle.observing() {
+                        return Err(Error::Busy);
+                    }
                     self.retire().await?;
                     self.terminal.as_ref().map(TextSnapshot::read).transpose()?
                 }
@@ -118,10 +124,12 @@ impl Slot {
     }
 }
 pub(super) struct State {
+    stops: tokio::task::JoinSet<()>,
     source: Source,
     files: Arc<StateFiles>,
     auth: AuthService,
     clients: Arc<Clients>,
+    pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     spawns: Arc<Semaphore>,
     render_budget: RenderBudget,
@@ -149,6 +157,13 @@ impl State {
         auth: AuthService,
         clients: Arc<Clients>,
     ) -> Result<Self> {
+        let agents = crate::runtime::agents::Context::new(
+            auth.clone(),
+            clients.clone(),
+            source.clone(),
+            files.clone(),
+        )
+        .map_err(|_| Error::Internal)?;
         let mut slots = BTreeMap::new();
         for workspace in &source.current()?.snapshot().workspaces {
             for tab in &workspace.tabs {
@@ -160,10 +175,12 @@ impl State {
             }
         }
         Ok(Self {
+            stops: tokio::task::JoinSet::new(),
             source,
             files,
             auth,
             clients: clients.clone(),
+            agents,
             slots,
             spawns: Arc::new(Semaphore::new(2)),
             render_budget: RenderBudget::default(),
@@ -331,6 +348,14 @@ impl State {
                         handle.stop();
                     }
                 }
+                if ids.iter().any(|id| {
+                    self.slots
+                        .get(id)
+                        .and_then(|slot| slot.handle.as_ref())
+                        .is_some_and(Handle::observing)
+                }) {
+                    return Err(Error::Busy);
+                }
                 for id in &ids {
                     self.slots
                         .get_mut(id)
@@ -405,7 +430,12 @@ impl State {
                 let mut observed = None;
                 if let Some(handle) = &slot.handle {
                     match handle.observe().await {
-                        Err(Error::Closed) => slot.retire().await?,
+                        Err(Error::Closed) => {
+                            if handle.observing() {
+                                return Err(Error::Busy);
+                            }
+                            slot.retire().await?;
+                        }
                         value => observed = Some(value),
                     }
                 }
@@ -429,19 +459,8 @@ impl State {
                 let _ = reply.send(observed);
                 Ok(json!({"subscribed":true}))
             }
-            Operation::Stop(id, run, grant) => {
-                grant.check()?;
-                if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
-                    return Err(Error::Conflict);
-                }
-                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
-                slot.retire().await?;
-                let report = slot.exit.as_ref().ok_or(Error::Conflict)?;
-                if !snapshot::complete(report) {
-                    return Err(Error::ShutdownIncomplete);
-                }
-                Ok(json!({"stopped":true,"exit":ExitInfo::from(report)}))
-            }
+            // Stops are dispatched with their own retained completion waiter.
+            Operation::Stop(..) => Err(Error::Internal),
             Operation::Input(id, run, grant, bytes) => {
                 grant.check()?;
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
@@ -468,11 +487,25 @@ impl State {
     }
     async fn job(&mut self, job: Job) {
         match job {
+            #[cfg(all(test, target_os = "linux"))]
+            Job::ExitObserver(pane, reply) => {
+                let _ = reply.send(
+                    self.slots
+                        .get(&pane)
+                        .and_then(|slot| slot.handle.as_ref())
+                        .map(Handle::exit_observer_for_test),
+                );
+            }
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
+            Job::Agent(job) => self.agent_job(job).await,
         }
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
+        if matches!(&job.operation, Operation::Stop(..)) {
+            self.stop_job(job);
+            return;
+        }
         if let Operation::App(app) = &job.operation
             && (self.clients.status() != Status::Running
                 || !self.auth.verify_session(Some(&job.secret)))
@@ -510,7 +543,7 @@ fn now() -> Result<u64> {
 pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> Result<()> {
     let mut status = state.clients.subscribe();
     while state.clients.status() == Status::Running {
-        tokio::select! {biased;_ = status.changed()=>{},job=receive.recv()=>{if let Some(job)=job {state.job(job).await;}else{break;}}}
+        tokio::select! {biased;_ = status.changed()=>{},result = state.stops.join_next(),if !state.stops.is_empty()=>{if matches!(result,Some(Err(_))){state.clients.fault();}},job=receive.recv()=>{if let Some(job)=job {state.job(job).await;}else{break;}}}
     }
     receive.close();
     while let Some(job) = receive.recv().await {
@@ -524,6 +557,11 @@ pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> R
     let mut complete = true;
     for slot in state.slots.values_mut() {
         if slot.retire().await.is_err() {
+            complete = false;
+        }
+    }
+    while let Some(result) = state.stops.join_next().await {
+        if result.is_err() {
             complete = false;
         }
     }
@@ -541,3 +579,9 @@ mod app_tests;
 
 #[path = "task_jobs.rs"]
 mod task_jobs;
+
+#[path = "agent_jobs.rs"]
+mod agent_jobs;
+
+#[path = "stop_jobs.rs"]
+mod stop_jobs;

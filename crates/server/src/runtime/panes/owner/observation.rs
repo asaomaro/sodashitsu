@@ -1,0 +1,356 @@
+use crate::runtime::agents::{self, Admission, Failure, Read, Target};
+use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
+use sodashitsu_persist::operation::Cancellation;
+use sodashitsu_pty::{ForegroundStamp, ObservationError, ObservationProbe};
+use sodashitsu_terminal::LiveSession;
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+    time::Instant,
+};
+use tokio::sync::{oneshot, watch};
+use uuid::Uuid;
+
+type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
+/// Stop and IO acceptance share one atomic boundary: after stop, no late worker can start.
+#[derive(Default)]
+pub(super) struct Activity(AtomicU8);
+impl Activity {
+    pub(super) fn stop(&self) {
+        self.0.fetch_or(1, Ordering::AcqRel);
+    }
+    pub(super) fn active(&self) -> bool {
+        self.0.load(Ordering::Acquire) & 2 != 0
+    }
+    fn begin(self: &Arc<Self>) -> agents::Result<Active> {
+        self.0
+            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Failure::Cancelled)?;
+        Ok(Active(self.clone()))
+    }
+}
+struct Active(Arc<Activity>);
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.0.fetch_and(!2, Ordering::AcqRel);
+    }
+}
+enum Capture {
+    Ready(Active, Option<Screen>, ForegroundStamp, Instant, u64),
+    Unavailable(Status),
+}
+struct Pending {
+    _active: Active,
+    _ticket: agents::Ticket,
+    waiting: Waiting,
+    cancel: Cancellation,
+    target: Target,
+    reply: Option<oneshot::Sender<agents::Result<Reply>>>,
+    screen: Option<Screen>,
+    foreground: ForegroundStamp,
+    revision: u64,
+    captured: Instant,
+    observed_at: u64,
+    deadline: Instant,
+}
+/// Owned by the actual terminal task. At most one physical observation per run.
+pub(super) struct Observation {
+    activity: Arc<Activity>,
+    probe: ObservationProbe,
+    tracker: Option<Tracker>,
+    run: Option<Uuid>,
+    revision: u64,
+    last_start: Option<Instant>,
+    pending: Option<Pending>,
+}
+impl Observation {
+    pub(super) fn new(probe: ObservationProbe, activity: Arc<Activity>) -> Self {
+        Self {
+            activity,
+            probe,
+            tracker: None,
+            run: None,
+            revision: 0,
+            last_start: None,
+            pending: None,
+        }
+    }
+    pub(super) fn changed(&mut self) -> bool {
+        let Some(next) = self.revision.checked_add(1) else {
+            return false;
+        };
+        self.revision = next;
+        true
+    }
+    fn clear(&mut self) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.invalidate();
+        }
+    }
+    pub(super) fn accept(
+        &mut self,
+        job: agents::Job,
+        terminal: &LiveSession,
+        stop: &watch::Receiver<bool>,
+    ) {
+        if job.reply.is_closed() {
+            job.reject(Failure::Cancelled);
+            return;
+        }
+        let result = self.begin(&job.admission, terminal, stop);
+        let (active, screen, foreground, captured, observed_at) = match result {
+            Ok(Capture::Ready(active, screen, foreground, captured, observed_at)) => {
+                (active, screen, foreground, captured, observed_at)
+            }
+            Ok(Capture::Unavailable(status)) => {
+                self.clear();
+                let target = job.admission.target();
+                let prepared = agents::reply(target.request(), status);
+                let result = target.with_current(|| prepared);
+                let _ = job.reply.send(result);
+                return;
+            }
+            Err(error) => {
+                if error != Failure::Busy {
+                    self.clear();
+                }
+                job.reject(error);
+                return;
+            }
+        };
+        let target = job.admission.target().clone();
+        let deadline = captured + agents::IO_TIMEOUT;
+        match job.admission.start(self.probe.clone(), deadline) {
+            Err(error) => {
+                self.clear();
+                let _ = job.reply.send(Err(error));
+            }
+            Ok(work) => {
+                let cancel = work.cancellation();
+                let ticket = work.ticket();
+                #[cfg(all(test, target_os = "linux"))]
+                let adoption = target.clone();
+                self.pending = Some(Pending {
+                    _active: active,
+                    _ticket: ticket,
+                    waiting: Box::pin(async move {
+                        let result = work.wait().await;
+                        #[cfg(all(test, target_os = "linux"))]
+                        adoption.before_adoption().await;
+                        result
+                    }),
+                    cancel,
+                    target,
+                    reply: Some(job.reply),
+                    screen,
+                    foreground,
+                    revision: self.revision,
+                    captured,
+                    observed_at,
+                    deadline,
+                });
+            }
+        }
+    }
+    fn begin(
+        &mut self,
+        admission: &Admission,
+        terminal: &LiveSession,
+        stop: &watch::Receiver<bool>,
+    ) -> agents::Result<Capture> {
+        admission.target().check()?;
+        if *stop.borrow() {
+            self.clear();
+            return Err(Failure::Cancelled);
+        }
+        let now = Instant::now();
+        if self.pending.is_some()
+            || self
+                .last_start
+                .is_some_and(|last| now.duration_since(last) < agents::RUN_INTERVAL)
+        {
+            return Err(Failure::Busy);
+        }
+        let run = admission.target().request().run_id();
+        if self.run.is_some_and(|current| current != run) {
+            self.clear();
+            return Err(Failure::Changed);
+        }
+        if self.tracker.is_none() {
+            self.tracker =
+                Some(Tracker::new(run, self.probe.clone()).map_err(|_| Failure::Internal)?);
+            self.run = Some(run);
+        }
+        self.last_start = Some(now);
+        let active = self.activity.begin()?;
+        let foreground = match self.probe.foreground() {
+            Ok(foreground) => foreground,
+            Err(ObservationError::Closed) => return Err(Failure::Cancelled),
+            Err(ObservationError::Unsupported) => {
+                return Ok(Capture::Unavailable(Status::Unsupported));
+            }
+            Err(_) => return Ok(Capture::Unavailable(Status::Unknown)),
+        };
+        let screen = Screen::capture(terminal).ok();
+        Ok(Capture::Ready(
+            active,
+            screen,
+            foreground,
+            now,
+            agents::now()?,
+        ))
+    }
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        [
+            self.pending
+                .as_ref()
+                .and_then(|p| p.reply.as_ref().map(|_| p.deadline)),
+            self.tracker.as_ref().and_then(Tracker::next_deadline),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+    pub(super) fn tick(&mut self, now: Instant, stopping: bool) {
+        if stopping {
+            self.activity.stop();
+        }
+        if let Some(tracker) = &mut self.tracker {
+            tracker.expire(now);
+        }
+        let invalidate = self.pending.as_ref().is_some_and(|p| {
+            stopping || p.reply.as_ref().is_some_and(|r| r.is_closed()) || now >= p.deadline
+        });
+        if invalidate {
+            self.clear();
+            let pending = self.pending.as_mut().unwrap();
+            pending.cancel.cancel();
+            if let Some(reply) = pending.reply.take() {
+                let value = if stopping {
+                    Err(Failure::Cancelled)
+                } else {
+                    agents::reply(pending.target.request(), Status::Stale)
+                };
+                let result = pending.target.with_current(|| value);
+                let _ = reply.send(result);
+            }
+        }
+    }
+    pub(super) async fn completed(&mut self) -> agents::Result<Read> {
+        match &mut self.pending {
+            Some(pending) => pending.waiting.as_mut().await,
+            None => std::future::pending().await,
+        }
+    }
+    pub(super) fn finish(&mut self, read: agents::Result<Read>, stop: &watch::Receiver<bool>) {
+        let Some(mut pending) = self.pending.take() else {
+            return;
+        };
+        let Some(reply) = pending.reply.take() else {
+            self.clear();
+            return;
+        };
+        let checked = (|| {
+            pending.target.check()?;
+            if *stop.borrow() || reply.is_closed() {
+                return Err(Failure::Cancelled);
+            }
+            if Instant::now() >= pending.deadline {
+                return Ok((Status::Stale, None));
+            }
+            if self.revision != pending.revision {
+                return Ok((Status::Stale, None));
+            }
+            match self.probe.foreground() {
+                Ok(current) if current != pending.foreground => return Ok((Status::Stale, None)),
+                Ok(_) => {}
+                Err(ObservationError::Closed) => return Err(Failure::Cancelled),
+                Err(ObservationError::Unsupported) => return Ok((Status::Unsupported, None)),
+                Err(_) => return Ok((Status::Unknown, None)),
+            }
+            match read? {
+                Read::Snapshot(sample) => {
+                    if sample.foreground() != pending.foreground {
+                        return Ok((Status::Stale, None));
+                    }
+                    let tracker = self.tracker.as_mut().ok_or(Failure::Internal)?;
+                    let value = tracker
+                        .observe(
+                            pending.target.request().run_id(),
+                            sample,
+                            pending.screen.as_ref(),
+                            pending.captured,
+                            Instant::now(),
+                        )
+                        .map_err(|_| Failure::Changed)?;
+                    Ok((value.status(), value.agent()))
+                }
+                Read::Unknown => Ok((Status::Unknown, None)),
+                Read::Stale => Ok((Status::Stale, None)),
+                Read::Unsupported => Ok((Status::Unsupported, None)),
+            }
+        })();
+        // Tracker may drop process pins. Do it outside Source's publication guard.
+        if !matches!(&checked, Ok((Status::Observed, _))) {
+            self.clear();
+        }
+        let prepared = checked.and_then(|(status, agent)| {
+            Reply::new(pending.target.request(), pending.observed_at, status, agent)
+                .map_err(|_| Failure::Internal)
+        });
+        let result = pending.target.with_current(|| {
+            if *stop.borrow() || reply.is_closed() {
+                return Err(Failure::Cancelled);
+            }
+            if Instant::now() >= pending.deadline {
+                Reply::new(
+                    pending.target.request(),
+                    pending.observed_at,
+                    Status::Stale,
+                    None,
+                )
+                .map_err(|_| Failure::Internal)
+            } else {
+                prepared
+            }
+        });
+        // The scalar DTO is adopted under Source's current guard. Wake the receiver only
+        // after releasing it, as required by Source's no-notification-under-lock contract.
+        let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
+        let delivered = reply.send(result).is_ok();
+        if !observed || !delivered {
+            self.clear();
+        }
+    }
+    pub(super) async fn drain(&mut self) {
+        self.tick(Instant::now(), true);
+        if self.pending.is_some() {
+            let _ = self.completed().await;
+            self.pending.take();
+        }
+        self.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stop_arbitrates_both_acceptance_orders_and_keeps_active_ownership_until_release() {
+        let activity = Arc::new(Activity::default());
+        let accepted = activity.begin().unwrap();
+        activity.stop();
+        assert!(activity.active());
+        drop(accepted);
+        assert!(!activity.active());
+        assert!(matches!(activity.begin(), Err(Failure::Cancelled)));
+        let stopped_first = Arc::new(Activity::default());
+        stopped_first.stop();
+        assert!(matches!(stopped_first.begin(), Err(Failure::Cancelled)));
+        assert!(!stopped_first.active());
+    }
+}

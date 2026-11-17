@@ -27,6 +27,8 @@ pub(in crate::runtime) struct Resources {
     after_sample: Mutex<Option<Arc<super::tests::Gate>>>,
     #[cfg(all(test, target_os = "linux"))]
     reads: std::sync::atomic::AtomicUsize,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) adoption: Mutex<Option<Arc<super::tests::AdoptionGate>>>,
 }
 pub(super) struct Lease {
     _permit: OwnedSemaphorePermit,
@@ -51,6 +53,8 @@ impl Resources {
             after_sample: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             reads: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(all(test, target_os = "linux"))]
+            adoption: Mutex::new(None),
         }))
     }
     pub(in crate::runtime) fn stopping(&self) -> bool {
@@ -223,9 +227,15 @@ pub(in crate::runtime) struct Work {
     lease: Arc<Lease>,
     target: Target,
 }
+/// Keeps admission through the owner's final publication after physical settlement.
+pub(in crate::runtime) struct Ticket {
+    _lease: Arc<Lease>,
+}
 impl Work {
-    pub(in crate::runtime) fn target(&self) -> &Target {
-        &self.target
+    pub(in crate::runtime) fn ticket(&self) -> Ticket {
+        Ticket {
+            _lease: self.lease.clone(),
+        }
     }
     pub(in crate::runtime) fn cancellation(&self) -> Cancellation {
         self.operation.cancellation()

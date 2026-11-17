@@ -33,6 +33,30 @@ pub(super) struct Gate {
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     panic: AtomicBool,
 }
+pub(super) struct AdoptionGate {
+    entered: Notify,
+    release: tokio::sync::Semaphore,
+}
+impl AdoptionGate {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            entered: Notify::new(),
+            release: tokio::sync::Semaphore::new(0),
+        })
+    }
+    pub(super) async fn wait(&self) {
+        self.entered.notify_one();
+        self.release.acquire().await.unwrap().forget();
+    }
+    async fn entered(&self) {
+        tokio::time::timeout(Duration::from_secs(4), self.entered.notified())
+            .await
+            .unwrap();
+    }
+    fn release(&self) {
+        self.release.add_permits(1);
+    }
+}
 impl Gate {
     fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
         let (send, receive) = std::sync::mpsc::channel();
@@ -714,3 +738,5 @@ async fn actual_probe_result_is_discarded_after_project_epoch_changes() {
     drop(pty);
     f.finish().await;
 }
+
+mod owner_tests;

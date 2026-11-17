@@ -17,7 +17,7 @@
   依存: なし
   AC: AC1, AC2, AC4, AC5, AC7
   検証: actual login/失効/別caller/runtime、Source membership/explicit PJ epoch/terminal種別、finite2 admission/no extra queue/stop、取消・故障・遅延でもphysical settlement/StateFiles leaseを保持。run活性はT2、公開routeはT3まで未公開。
-- [ ] T2: Hub/PTY ownerのcurrent観測と実settlementを接続する
+- [x] T2: Hub/PTY ownerのcurrent観測と実settlementを接続する
   点検: authoritative run/状態/worker/停止/actual所有のためtaskcheck。
   対象: 親research A3、architecture owner/Hub、runtime/panes/{mod,hub,owner}.rs、owner/observation.rs/hub/agent_jobs.rs（新）、T1 resources/binding
   依存: T1
