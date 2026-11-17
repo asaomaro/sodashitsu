@@ -30,7 +30,7 @@ actual Controller/RunContext/AgentStart/main・view/明示project/Source世代�
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC7, AC-I2, AC-I4
   検証: 同じ32queueのtyped job/実Session auth維持、background focus、save/publication後の未起動slot、保存effect/cleanup/unknown、遅い保存中のcancel/失効とcurrent再検査、commit前の非起動とcommit後のowned actual結果、生成pane保持、重複start/期限/queuefull/no replay、通常Startのshell、shutdown/reap。taskcheck対象。
-- [ ] T4: actual extension providerとserver起動停止へ結線しfeatureを告知する
+- [x] T4: actual extension providerとserver起動停止へ結線しfeatureを告知する
   対象: research A3,A5、architecture ScreenPorts/Host/lifecycle、extensions.rs／extensions/control.rs、runtime/mod.rs／transport.rs、actual fixture tests
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC7, AC-I2, AC-I4

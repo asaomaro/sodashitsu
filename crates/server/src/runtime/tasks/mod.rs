@@ -80,6 +80,17 @@ fn value(status: TaskStatus) -> Result<Value> {
     serde_json::to_value(status).map_err(|_| Error::Internal)
 }
 impl Broker {
+    pub fn available(&self, context: &RunContext) -> bool {
+        cfg!(target_os = "linux")
+            && context
+                .authority
+                .with_allow(None, Allow::AgentStart, || {
+                    self.clients.status() == Status::Running
+                        && self.hub.get().is_some_and(|hub| hub.available())
+                        && self.records.lock().is_ok_and(|records| !records.closed)
+                })
+                .unwrap_or(false)
+    }
     pub fn new(
         source: Source,
         clients: Arc<Clients>,

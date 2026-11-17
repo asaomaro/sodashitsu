@@ -11,7 +11,7 @@ use serde_json::json;
 use sodashitsu_domain::{AppEdit, SessionDocument, Snapshot, Workspace};
 use sodashitsu_extension_host::controller::{
     Controller, Options,
-    ports::{Features, HandlerFuture, NoServices, Ports},
+    ports::{Features, HandlerFuture, Ports},
     runtime::Clock,
 };
 use std::{
@@ -30,24 +30,24 @@ impl Clock for TestClock {
     }
 }
 struct Capture {
-    base: NoServices,
-    broker: Arc<Broker>,
+    ports: Arc<crate::runtime::extensions::ScreenPorts>,
     send: mpsc::Sender<RunContext>,
 }
 impl Ports for Capture {
     fn features(&self, c: &RunContext) -> std::result::Result<Features, BusinessError> {
+        let features = self.ports.features(c)?;
         let _ = self.send.try_send(c.clone());
-        self.base.features(c)
+        Ok(features)
     }
     fn handle<'a>(
         &'a self,
         c: &'a RunContext,
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
-        Box::pin(async move { self.broker.handle(c, r).await })
+        self.ports.handle(c, r)
     }
     fn stopped(&self, c: &RunContext) {
-        self.broker.stopped(c);
+        self.ports.stopped(c);
     }
 }
 struct Fixture {
@@ -62,9 +62,15 @@ struct Fixture {
     context: RunContext,
     input: Prepare,
     clock: Arc<TestClock>,
+    ports: Arc<crate::runtime::extensions::ScreenPorts>,
+    displays: Arc<crate::runtime::displays::Broker>,
+    apps: Arc<crate::runtime::apps::Broker>,
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::configured(None, true, true).await
+    }
+    async fn configured(producer: Option<&str>, allow: bool, bound: bool) -> Self {
         let path = std::env::temp_dir().join(format!(
             "soda-task-hub-{}",
             sodashitsu_domain::new_id().unwrap()
@@ -97,7 +103,13 @@ print('TASK_RUN')
 "##).unwrap();
             fs::set_permissions(program, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let config = json!({"schema_version":1,"extensions":[{"id":"fixture","allow":["agent-start"],"execution":{"kind":"native","program":"/bin/sleep","args":["60"]},"main_view":{"title":"Task","display":"main","requires_project":true}}]});
+        let execution = if let Some(script) = producer {
+            fs::write(path.join("producer.py"), script).unwrap();
+            json!({"kind":"native","program":"/usr/bin/python3","args":[path.join("producer.py")]})
+        } else {
+            json!({"kind":"native","program":"/bin/sleep","args":["60"]})
+        };
+        let config = json!({"schema_version":1,"extensions":[{"id":"fixture","allow":if allow {vec!["agent-start"]} else {vec![]},"execution":execution,"main_view":{"title":"Task","display":"main","requires_project":true}}]});
         fs::write(
             path.join("extensions.json"),
             serde_json::to_vec(&config).unwrap(),
@@ -182,7 +194,23 @@ print('TASK_RUN')
             env,
         )
         .unwrap();
-        broker.bind(hub.task_handle()).unwrap();
+        if bound {
+            broker.bind(hub.task_handle()).unwrap();
+        }
+        let displays =
+            crate::runtime::displays::Broker::new(hub.source(), clients.clone(), clock.clone())
+                .unwrap();
+        let apps =
+            crate::runtime::apps::Broker::new(hub.source(), clients.clone(), auth.clone()).unwrap();
+        let ports = Arc::new(
+            crate::runtime::extensions::ScreenPorts::new(
+                clients.clone(),
+                displays.clone(),
+                Some(apps.clone()),
+            )
+            .unwrap()
+            .with_tasks(broker.clone()),
+        );
         let (send, mut receive) = mpsc::channel(8);
         let mut options = Options::new(path.clone(), path.clone(), path.clone());
         options.clock = clock.clone();
@@ -192,13 +220,14 @@ print('TASK_RUN')
         let controller = Controller::with_ports(
             options,
             Arc::new(Capture {
-                base: NoServices::new().unwrap(),
-                broker: broker.clone(),
+                ports: ports.clone(),
                 send,
             }),
         )
         .unwrap();
         hub.source().bind_scope(controller.link()).unwrap();
+        displays.bind(controller.link()).unwrap();
+        apps.bind_controller(controller.link()).unwrap();
         controller.start().await.unwrap();
         let context = tokio::time::timeout(Duration::from_secs(5), receive.recv())
             .await
@@ -225,6 +254,9 @@ print('TASK_RUN')
             context,
             input,
             clock,
+            ports,
+            displays,
+            apps,
         }
     }
     async fn prepare(&self) -> TaskStatus {
@@ -310,8 +342,13 @@ print('TASK_RUN')
         self.hub.wait_stopped().await.unwrap();
         let report = self.controller.stop().await;
         self.broker.shutdown().await.unwrap();
+        self.apps.shutdown().await.unwrap();
+        self.displays.wait_stopped().await.unwrap();
         let _ = auth_command(&self.auth, Command::Shutdown).await;
         self.auth.wait_stopped().await.unwrap();
+        drop(self.ports);
+        drop(self.apps);
+        drop(self.displays);
         drop(self.broker);
         drop(self.controller);
         drop(self.hub);
@@ -856,4 +893,85 @@ async fn permission_revocation_after_resource_preparation_is_checked_at_final_co
     assert_eq!(status.error(), Some(ErrorCode::TaskStale));
     assert!(status.run_id().is_none());
     assert_eq!(count, 0);
+}
+
+async fn transport_result(f: &Fixture) -> Value {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            if let Ok(bytes) = fs::read(f.path.join("transport.json"))
+                && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
+            {
+                return value;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_stdio_screen_provider_hello_five_methods_save_spawn_status_and_cancel() {
+    let f = Fixture::configured(Some(include_str!("stdio_fixture.py")), true, true).await;
+    let result = transport_result(&f).await;
+    if let Some(pane) = result["pane_id"].as_str() {
+        f.exited(Uuid::parse_str(pane).unwrap()).await;
+    }
+    let runs = f.count();
+    let records = f.broker.records.lock().unwrap().values.len();
+    f.close().await;
+    assert_eq!(
+        result["available"], true,
+        "private producer result: {result}"
+    );
+    assert_eq!(result["started"], true);
+    assert_eq!(result["repeat"], true);
+    assert_eq!(result["cancelled"], true);
+    assert_eq!(runs, 1);
+    assert_eq!(records, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_stdio_without_allow_or_bound_hub_has_no_task_feature_or_effect() {
+    for (allow, bound) in [(false, true), (true, false)] {
+        let f = Fixture::configured(Some(include_str!("stdio_fixture.py")), allow, bound).await;
+        let result = transport_result(&f).await;
+        let empty = f.broker.records.lock().unwrap().values.is_empty();
+        let no_runs = f.count() == 0;
+        let unchanged = f.hub.source().current().unwrap().snapshot().workspaces[0].tabs[0]
+            .panes
+            .len()
+            == 1;
+        f.close().await;
+        assert_eq!(result, json!({"available":false,"rejected":true}));
+        assert!(empty && no_runs && unchanged);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider() {
+    for allow in [true, false] {
+        let f = Fixture::configured(None, allow, true).await;
+        let mut context = f.context.clone();
+        context.allow = if allow {
+            vec![]
+        } else {
+            vec![Allow::AgentStart]
+        };
+        let methods = f.ports.features(&context).unwrap().methods;
+        let advertised = methods.iter().filter(|m| m.starts_with("task.")).count();
+        let unavailable = crate::runtime::extensions::ScreenPorts::new(
+            f.clients.clone(),
+            f.displays.clone(),
+            Some(f.apps.clone()),
+        )
+        .unwrap();
+        let without_provider = unavailable.features(&context).unwrap().methods;
+        f.broker.shutdown().await.unwrap();
+        let after_shutdown = f.ports.features(&context).unwrap().methods;
+        f.close().await;
+        assert_eq!(advertised, if allow { 5 } else { 0 });
+        assert!(!without_provider.iter().any(|m| m.starts_with("task.")));
+        assert!(!after_shutdown.iter().any(|m| m.starts_with("task.")));
+    }
 }

@@ -57,6 +57,9 @@ pub(in crate::runtime) struct TaskHandle {
 }
 pub(in crate::runtime) struct TaskPermit(mpsc::OwnedPermit<Job>);
 impl TaskHandle {
+    pub fn available(&self) -> bool {
+        !self.send.is_closed()
+    }
     pub fn reserve(&self) -> Result<TaskPermit> {
         self.send
             .clone()

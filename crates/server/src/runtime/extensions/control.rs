@@ -87,6 +87,19 @@ impl Ports for ScreenPorts {
                 .methods
                 .extend(["artifact.open".into(), "artifact.close".into()]);
         }
+        if self.tasks.as_ref().is_some_and(|tasks| tasks.available(c)) {
+            features.methods.extend(
+                [
+                    "task.kinds",
+                    "task.prepare",
+                    "task.start",
+                    "task.status",
+                    "task.cancel",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
+        }
         Ok(features)
     }
     fn handle<'a>(
@@ -96,6 +109,7 @@ impl Ports for ScreenPorts {
     ) -> HandlerFuture<'a> {
         Box::pin(async move {
             if let Some(tasks) = &self.tasks
+                && tasks.available(c)
                 && let Some(value) = tasks.handle(c, r).await?
             {
                 return Ok(Some(value));

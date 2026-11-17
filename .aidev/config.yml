@@ -24,6 +24,7 @@ smokeCommands:
   - ./scripts/smoke --display
   - ./scripts/smoke --apps
   - ./scripts/smoke --artifacts
+  - ./scripts/smoke --tasks
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "actual-authority",
+    "test": "feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "8070394301d02079f339b24e25dafa25a370fe6527865a61f2de9ea443aa9476",
+    "restored": true
+  },
+  {
+    "name": "bound-provider",
+    "test": "actual_stdio_without_allow_or_bound_hub_has_no_task_feature_or_effect",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "8070394301d02079f339b24e25dafa25a370fe6527865a61f2de9ea443aa9476",
+    "restored": true
+  },
+  {
+    "name": "closed-provider",
+    "test": "feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "8070394301d02079f339b24e25dafa25a370fe6527865a61f2de9ea443aa9476",
+    "restored": true
+  },
+  {
+    "name": "screen-forwarding",
+    "test": "actual_stdio_screen_provider_hello_five_methods_save_spawn_status_and_cancel",
+    "exit": 101,
+    "named_failed": true,
+    "sha256": "ae82ef72d83c8e8d1cf901797ba460467a017c3127624f28c1810d2348110286",
+    "restored": true
+  }
+]

@@ -1,0 +1,32 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: method `available` is never used
+  --> crates/server/src/runtime/panes/mod.rs:60:12
+   |
+59 | impl TaskHandle {
+   | --------------- method in this implementation
+60 |     pub fn available(&self) -> bool {
+   |            ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.39s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/90d5d2de9b57a40e/out/sodashitsu_server-90d5d2de9b57a40e)
+
+running 1 test
+
+thread 'runtime::tasks::hub_tests::actual_stdio_without_allow_or_bound_hub_has_no_task_feature_or_effect' (1869271) panicked at crates/server/src/runtime/tasks/hub_tests.rs:946:9:
+assertion `left == right` failed
+  left: Object {"failed": String("AssertionError")}
+ right: Object {"available": Bool(false), "rejected": Bool(true)}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::tasks::hub_tests::actual_stdio_without_allow_or_bound_hub_has_no_task_feature_or_effect ... FAILED
+
+failures:
+
+failures:
+    runtime::tasks::hub_tests::actual_stdio_without_allow_or_bound_hub_has_no_task_feature_or_effect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 246 filtered out; finished in 4.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

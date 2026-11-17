@@ -25,3 +25,9 @@ CHECK: ok
 FINDINGS: 0
 
 R1修正规則と関連不変条件を再点検済み。親architecture R2で直したmetadata-only queue/ready・queued保持/dequeue時guard外moveの文書と実装も点検範囲に含めた。
+
+### T4 R1: task_runtime_provider_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+actual ScreenPorts5methods/現在AuthorityとboundHub/Clients/closedrecords、private NDJSON→Hub/PTY、noAllow/未接続時の非作用、lifecycle所有と恒久--tasks入口の差分を独立点検。SDK/servedVueは03/親で検証する。

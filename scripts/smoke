@@ -13,6 +13,12 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --tasks)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-tasks
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::tasks -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::panes::owner::task_tests -- --test-threads=4
+    exit 0
+    ;;
   --package-format)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-extension-package --features io
     "$soda_cargo" test --release --locked --quiet -p sodactl
@@ -174,5 +180,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

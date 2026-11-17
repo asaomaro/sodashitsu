@@ -34,3 +34,12 @@ T1は実start/Hub保存/PTY activationの公開をまだ提供せず、5methods�
 T3 R1独立点検のshould1は、sweepの一時Busy誤失効。追加testを先に実装して修正前named FAILED（t3/sweep-before.log）を保存後、Busyを延期する最小修正。9変異＋実before-fix1＝T3の負対照は10論理保護。修正前全server243/Core29/clippy/fmtの成功はt3/primary.log/core.log/clippy.logへ保持し、最終source検証で上書きしない。
 
 T3最終source: server lib244 unique passed/0failed/0ignored（基準221＋Hub19＋Source競合1＋lost-token1＋unknown namespace1＋sweep回帰1）。t3/primary-r2.log。Core29は変更無しの前回t3/core.logを再利用し二重加算しない。server all-targets clippy -D warnings（clippy-r2.log）、global fmt pass。T3 taskcheck R1 should1修正／R2 zero。5methodsの公開features・実NDJSONはT4へ残す。
+
+## T4: actual ScreenPorts / NDJSON provider（検証中）
+実Native Controllerが起動するprivate Python producerからext.hello/ext.features、全5task methodsをNDJSONで呼び、実Hub保存/actual native PTY（private fake CLI）まで通した。5methods固定、8events、task.prompt/operator/desktop未告知。prepare非起動、既知ID start repeat/cancel、unknown拒否、新prepare取消後start非実行、actual task kinds固定順。no Allowと未bindHubはmethodsを告知せず、unsupportedかつrecords/panes/process無変更。実Authorityと逆にcopied allowを変更しても権限は増減せず、provider.shutdown後は告知しない。
+
+新入口のため恒久smokeに--tasksを追加し25本とした。現段階はCore/runtimeの実NDJSON/Hub/PTYまでのscoped入口で、SDK/browser入口は03でこの入口を拡充する。--serverの実binary HTTP/WS/TLS起動確認も外部committed worktreeで別途実行する。SDK/browserの証拠をPython fixtureに代替させない。
+
+4負対照のraw log/negative.json: actual Authority→with_run、actual boundHubを省略、closedrecords検査を省略、ScreenPorts→Broker実dispatchを省略。actual rebuild/named FAILED/exit nonzero/source byte/SHA完全復元。clippy-initial.logのcollapsible_if指摘はfixture待機loopをlet-chainへ修正、検証件数へ加算しない。
+
+T4最終source: server lib247 unique passed/0failed/0ignored（T3の244＋T4の3testcase、fixture内の複数入力を別件数へ増やさない）。t4/primary.log。server all-targets clippy -D warnings（t4/clippy.log）、global fmt、shell syntax pass。T4 taskcheck0。Core29はcurrent source不変更のt3/core.logを利用し、02のunit uniqueは合計276。繰返しversion/外部release/filteredを加算しない。
