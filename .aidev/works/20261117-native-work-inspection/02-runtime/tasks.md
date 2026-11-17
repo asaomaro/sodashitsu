@@ -13,7 +13,7 @@ CallerGrantとowner hashを混同せず、他runtimeや別callerを拒否する�
 actual private AuthService/Source/StateFiles/fixture roots、実HTTP/current DTOだけ。実HOME/config/資格情報/稼働PTY/元repo/固定参照を不変更。important guardは一箇所変異→actual build→named FAILED→exact SHA復元、生出力を保持、変異中の別edit/build/review無し。pending/active/observer drop/期限/失効/Source変更/stop/owner故障と実namespace leaseをgateで観測し、assert失敗時もgateを解放する。子は単独unit/APIまで、served DOM/parent結合は未検証の穴へ。全体testを理由なく反復しない。
 
 ## タスク
-- [ ] T1: actual caller/PJ bindingの内部bridgeと非更新owner照合を追加する
+- [x] T1: actual caller/PJ bindingの内部bridgeと非更新owner照合を追加する
   対象: research A3/02-runtime補足、architecture runtime/files/inspection.rs（新）、files/scope.rs::binding/with_binding、caller.rs、auth/state.rs::verify_session、files/tests.rs::Fixture/関連auth tests
   依存: なし
   AC: AC1, AC4, AC5, AC7
