@@ -7,7 +7,7 @@
 rootが一次照合と実装を行う。01はowned OS+判定schema、02はactual run/caller/lease/HTTP、03はcurrent publication/dialog/恒久smoke。各子はtasks/coding/test/review、親へ戻って全結線を受入。重要な状態/IO/権限/protocolにtaskcheck、docs/見た目/tests-onlyはcross。全子/familyのcrossとfresh final、修正再点検を省かない。実変異→build→named failure→exact復元、変異中の別編集無し。taskごとlocal commit、途中push/PR無し。原repo/固定参照/実state/account/稼働PTYは不変更。private fixture、別committed target smoke、関連回帰を使う。他OS/正式性能/上位残機能を完了扱いにしない。
 
 ## タスク
-- [ ] T1: owned OS/finite screen/DTO/担当coreを子reviewまで完成する
+- [x] T1: owned OS/finite screen/DTO/担当coreを子reviewまで完成する
   点検: 安全/状態/IO/protocol。子の重要taskをtaskcheck、子cross/fresh final、親全体review。
   対象: research A1,A2,A3、architecture OS/core、01-core、crates/pty/src/linux/observation（新）、crates/agent-observation（新）、Cargo.toml/lock
   依存: なし

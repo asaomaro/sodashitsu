@@ -22,7 +22,7 @@
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: private native fixture/wrapper、最外担当/別job/曖昧/unknown、連続same identity UUID保持/前面交代/exec/失効/再起動clear/new UUID。state不明とprocess不明を区別、Serialize/Debugで生材料を漏らさない。
-- [ ] T4: core恒久smoke/文書/独立reviewを完成する
+- [x] T4: core恒久smoke/文書/独立reviewを完成する
   点検: docs/tests/smoke-onlyはcross、fresh final必須。product guard修正が生じれば該当重要taskへ戻す。
   対象: 親research A6、scripts/smoke、.aidev/config.yml、docs/agent-observation.md（新）、01-core test-result/review
   依存: T1, T2, T3

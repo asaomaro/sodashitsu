@@ -11,3 +11,9 @@ FINDINGS: 0
 - T3 R1: agent_observation_core_t3_taskcheck、CHECK ok / FINDINGS 0。owned sample/current run/closed/時刻/expiry/選択/UUID/画面推定の正確性・規約適合、native gutterを含む差分を点検。34 core positive、PTY観測13、18 logical/19 variantsのactual compiled negative/exact復元成功。
 - cross R1: agent_observation_core_cross、should 1。private smokeのVT markerとexecの間の正常raceで、sampleのChanged/Unavailableを即unwrapしていた。記録後、受理workerを必ずjoinし、専用fixtureの2秒期限内だけこの2型を再試行するよう最小修正。productの観測/再試行方針を変更しない。
 - cross R2: CHECK ok / FINDINGS 0。修正差分と近傍の所有/期限を再点検し解消。private actual exampleの再build/実行成功。
+
+## fresh final R1
+agent_observation_core_fresh_final（fork context none）。CHECK: ok / FINDINGS: 0。
+Core sliceの要件/価値/正確性/規約/保守性と差分全体を点検。runtime/auth/HTTP/DOMの未結線を受入済みと扱わず、親/兄弟への留保を確認。既に修正済みのtaskcheck/cross指摘をfinalの件数へ加算しない。
+
+Rootも同じchild scopeで実装/要件を照合し、coverage gap0、strict verify成功を確認。Rootが公式source/依存の一次照合を担当。OS→Core→担当の横断/複雑な所有を説明するwalkthroughを付けた。人間のPRレビューは未実施で、ユーザー方針どおりlocal履歴を積み途中push/PRはしない。

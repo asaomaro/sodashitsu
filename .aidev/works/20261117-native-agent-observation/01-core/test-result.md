@@ -73,3 +73,31 @@
 | busy gutter | [t3-busy-gutter.log](negative/t3-busy-gutter.log) |
 
 actual auth/Hub/owner worker/HTTP/served DOMは兄弟02-runtime/03-uiと親で検証する。Coreはそれらの準備完了/受入済みを表すflagや代替grantを公開しない。恒久external smoke/cross/fresh finalはT4に残る。
+
+## 正式test R1 / 受け入れ基準ごとの判定（子scope）
+committed product `8ab40632533d33f4197cd36bc401cf10644a0eee`、別worktree/独立target/private HOME/cwd/PATHで恒久smoke成功。73 unique tests / 0 failed / 0 ignored（実行76のうちmodel3がfeature別で重複）＋actual private example 1 scenario。環境/復元/commit根拠は[external-core-env.json](external-core-env.json)、全生出力は[external-core-smoke.log](external-core-smoke.log)。config28行の元bytes/SHA `334dbc8d1c89e6d81acf8626177f89ecdd3d483f0a7869eef8c27f49b33e00c4`へ完全復元し、externalのtracked sourceもclean。
+
+- AC1: core slice pass — unforgeable owned sample/probe/run correlation、strict UUID/request。actual認証/workspace/Hubは兄弟へ留保。
+- AC2: core slice pass — 実前面/復帰/exec/別PTY/closed/世代材料/UUID rekey、旧PIDへの再接続無し。normal server restartは兄弟へ留保。
+- AC3: core slice pass — actual VT/owned kinds、正負state/evidence/unknownとモデル/権限の非断定。
+- AC4: core slice pass — per-probe byte/process/thread/depth/deadline、反復FD解放。runtime global入場/queue/accepted worker/StateFiles leaseは兄弟へ留保。
+- AC5: core slice pass — strict current DTO/fixed error/private非Serialize raw材料。actual HTTP admission/errorは兄弟へ留保。
+- AC7: core test portion pass — 42 logical/43 variants、scoped回帰、重要taskcheck、cross再点検、committed external恒久smoke。fresh finalはreview工程。
+- AC6 / AC-I1..AC-I5: この子scope外。actual served DOM/入力/focus/IME/接続は兄弟03-ui/親で検証する。
+
+## 失敗の証跡
+正式test R1では失敗が発生していない。開発途中のfeature/fixture失敗は上記T1/T2へ区別し、guard negativeの原文は43 logへ記録。crossのsmoke fixture raceは再点検で解消し、product再試行方針は変更しなかった。
+
+## 起動確認（smoke）
+以下は実行の生出力の抜粋。76実行の全出力は上記logへ保存。
+
+```text
+smoke: 20261117-native-agent-observation/01-core
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-agent-observation に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-core
+agent-observation-core: pass (owned PTY, finite snapshot, inference, stable UUID, reaped)
+smoke: pass (exit 0)
+```
+
+## 未検証の穴
+この子はCoreのみ。actual認証/Hub/owned worker/HTTP/保存とshutdownの全結線、served Vue/IME/PTYへの漏れ、CLI/TUI/desktop、operator/追加指示/実hook/会話/usage/graph、他OS/正式PSS/CPU/配布は未受入。兄弟/親と上位workへ引き継ぐ。実CLI/モデル/アカウントを起動せず、Node互換/引継ぎ/初回移行処理を追加していない。73 uniqueは移行全体のテスト数/完了率ではない。
