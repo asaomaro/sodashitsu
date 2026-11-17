@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:3035750) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog
+  1) tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "keys": 0,
+    +   "keys": 10,
+        "paste": 0,
+        "wheel": 0,
+      }
+
+      24 | });
+      25 | test('ordinary newline selection paste keys and wheel remain inside the native dialog',async({page,soda})=>{
+    > 26 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});const before=await tape(page,'boundary');await text.fill('first');await text.press('End');await text.press('Enter');await text.pressSequentially('second');await expect(text).toHaveValue('first\nsecond');await text.press('ControlOrMeta+a');await text.dispatchEvent('paste');await d.dispatchEvent('wheel');expect(await tape(page,'boundary')).toEqual(before);await d.getByRole('heading',{name:'プロジェクトのファイル',exact:true}).focus();await page.keyboard.press('Shift+Tab');await expect(d.getByRole('button').last()).toBeFocused();await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+      27 | });
+      28 | test('save shortcut submits once freezes edits and manual status obtains a fresh document',async({page,soda})=>{
+      29 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('new');await text.press('ControlOrMeta+s');await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('待機中');await expect(text).toHaveAttribute('readonly','');await text.press('ControlOrMeta+s');expect(await tape(page,'saves')).toHaveLength(1);expect(await tape(page,'statuses')).toHaveLength(0);await d.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('保存済み');await expect(text).not.toHaveAttribute('readonly','');await expect(d.getByText('未保存の入力があります。',{exact:true})).toHaveCount(0);await text.fill('next');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:26:462
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-ordinary-newline--7c8c6-in-inside-the-native-dialog/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-ordinary-newline--7c8c6-in-inside-the-native-dialog/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog 

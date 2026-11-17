@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "case": "dirty-confirm",
+      "test": "dirty read refresh",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "cancel-focus",
+      "test": "dirty read refresh",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "live-opener",
+      "test": "dirty read refresh",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "key-boundary",
+      "test": "ordinary newline selection",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "wheel-boundary",
+      "test": "ordinary newline selection",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "readonly-editor",
+      "test": "save shortcut submits once",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "plain-snippet",
+      "test": "native file navigation",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    },
+    {
+      "case": "close-fallback",
+      "test": "late read after close",
+      "exit": 1,
+      "named_failure": true,
+      "actual_compile": "fixture Vite compiles current component before each process/browser run",
+      "exact_bytes_restored": true
+    }
+  ],
+  "sha256": "af9e1fdb2992eec70e26dd65476c1ad44d4b7a6e33638990c9c7527cca4fe794",
+  "exact_bytes_restored": true
+}

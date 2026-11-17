@@ -21,3 +21,9 @@ explicit current PJ/every-publication ABA/one actual job＋latest intent/late ge
 
 - [should][conv:-] web/src/file-operations.ts:102 予約statusのmicrotask前disposeで新HTTPが始まる / 対応: 開始時disposed検査を追加、回帰guard変異でnamed FAILEDを確認（T3・ラウンド1）。
 T3再点検ラウンド2: CHECK: ok / FINDINGS: 0。
+
+### T4 R1: workspace_ui_modal_taskcheck
+- [should][conv:-] web/src/components/WorkspaceFiles.vue:42 IME変換中にCtrl/Cmd+S保存/退出できる / 対応: composition状態とisComposing/keyCodeを確認し保存/closeを抑止、実DOM回帰を追加。
+- [should][conv:-] web/src/components/WorkspaceFiles.vue:79 本文検索の行指定をeditorへ反映しない / 対応: read intentに行番号を保持し、current read採用後だけDOM textareaの対象行を選択/スクロールする。focusは選んだresultに保持。
+- [should][conv:-] web/src/components/WorkspaceFiles.vue:85 known document_idを表示しない / 対応: 保存結果欄へ実IDをplaintext表示しmanual lookupの対象を確認できるよう修正。
+T4再点検ラウンド2: CHECK: ok / FINDINGS: 0。

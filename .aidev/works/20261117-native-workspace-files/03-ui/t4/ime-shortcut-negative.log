@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3050582) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+  1) tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input 
+
+    Error: expect(locator).toBeEnabled() failed
+
+    Locator:  getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '保存', exact: true })
+    Expected: enabled
+    Received: disabled
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeEnabled" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '保存', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('button', { name: '保存', exact: true })
+        20 × locator resolved to <button disabled type="button" data-v-aadfd925="">保存</button>
+           - unexpected value "disabled"
+
+
+      49 |
+      50 | test('IME composition never saves or exits the editor before committed input',async({page,soda})=>{
+    > 51 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('draft');await text.evaluate(e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,isComposing:true,bubbles:true,cancelable:true})));await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();expect(await tape(page,'saves')).toHaveLength(0);await text.dispatchEvent('compositionstart');await text.evaluate(e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'s',code:'KeyS',ctrlKey:true,isComposing:true,bubbles:true,cancelable:true})));await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(await tape(page,'saves')).toHaveLength(0);await text.press('Escape');await expect(text).toBeVisible();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toHaveCount(0);await text.dispatchEvent('compositionend');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();await text.press('ControlOrMeta+s');await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('待機中');expect(await tape(page,'saves')).toHaveLength(1);
+         |                                                                                                                                                                                                                                                                                                                                                         ^
+      52 | });
+      53 | test('selected content-search line is revealed without moving focus from the chosen result',async({page,soda})=>{
+      54 |  await prepare(page,soda);await open(page);await call(page,'crlf');const d=modal(page);await d.getByLabel('検索語',{exact:true}).fill('line');await d.getByLabel('検索方法',{exact:true}).selectOption('text');await d.getByRole('button',{name:'検索',exact:true}).click();const result=d.getByRole('button',{name:'notes.txt:30',exact:true});await expect(result).toBeEnabled();await result.click();const text=d.getByLabel('ファイル本文',{exact:true});await expect(text).toBeVisible();await expect.poll(()=>text.evaluate(e=>{const t=e as HTMLTextAreaElement;return t.value.slice(t.selectionStart,t.selectionEnd);})).toBe('line-30');await expect.poll(()=>text.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);await expect(result).toBeFocused();
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:51:345
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-IME-composition-n-3d332-itor-before-committed-input/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-IME-composition-n-3d332-itor-before-committed-input/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input 

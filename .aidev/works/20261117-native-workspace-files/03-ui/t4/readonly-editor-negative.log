@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3036340) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document
+  1) tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByLabel('ファイル本文', { exact: true })
+    Expected: ""
+    Received: serializes to the same string
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByLabel('ファイル本文', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByLabel('ファイル本文', { exact: true })
+        20 × locator resolved to <textarea rows="14" value="new" data-v-edb952cd="" spellcheck="false"></textarea>
+           - unexpected value "null"
+
+
+      27 | });
+      28 | test('save shortcut submits once freezes edits and manual status obtains a fresh document',async({page,soda})=>{
+    > 29 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('new');await text.press('ControlOrMeta+s');await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('待機中');await expect(text).toHaveAttribute('readonly','');await text.press('ControlOrMeta+s');expect(await tape(page,'saves')).toHaveLength(1);expect(await tape(page,'statuses')).toHaveLength(0);await d.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('保存済み');await expect(text).not.toHaveAttribute('readonly','');await expect(d.getByText('未保存の入力があります。',{exact:true})).toHaveCount(0);await text.fill('next');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeEnabled();
+         |                                                                                                                                                                                                                                                                                    ^
+      30 | });
+      31 | test('unknown save retains its draft and ending observation requires explicit confirmation without replay',async({page,soda})=>{
+      32 |  await prepare(page,soda);await open(page);await read(page);await call(page,'unknown');const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('unsure');await d.getByRole('button',{name:'保存',exact:true}).click();await expect(d.getByRole('region',{name:'ファイル保存の結果'})).toContainText('結果不明');await d.getByRole('button',{name:'結果の追跡を終了',exact:true}).click();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeFocused();await d.getByRole('button',{name:'確認して続行',exact:true}).click();await expect(text).toHaveValue('unsure');await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(await tape(page,'saves')).toHaveLength(1);
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:29:276
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-save-shortcut-sub-1819b-us-obtains-a-fresh-document/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-save-shortcut-sub-1819b-us-obtains-a-fresh-document/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document 

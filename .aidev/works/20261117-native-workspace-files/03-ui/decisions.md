@@ -23,3 +23,15 @@
 - 決定: current document/draft一つとlast save record一つを別に持ち、read intentは編集revision/leaseで照合する。既知保存はmanual statusだけで確認し、同IDへ再送しない。明示的な文書破棄でもlast resultは残し、未確定の結果追跡を終了する場合は別の明示操作にする。
 - 理由 / 代替案: 無制限history/別保存台帳を作らず、UI世代変更でaccepted結果を新文書へ誤適用しない。送信前hash中の取消と送信後unknownを区別する。saved後のreadbackは一度だけで、外部更新時はdraftを保持し明示選択まで再保存を止める。
 - 影響: T3はDOM無しのowner、T4でdirty確認・結果追跡終了確認・focusを接続する。serverのaccepted IOや認証契約は変えない。入力破棄/結果追跡終了を保存取消や成功と表示しない。
+
+## D5: dialogの状態はRoot ownerに保持し、確認中も元の入力要素を保持する
+- 背景: 接続/PJの各publicationをVue batch前に観測し、dialogの閉鎖や認証画面への切替でもaccepted保存結果を保持する必要がある。初回DOM検証でv-ifによる確認画面切替が元openerを破棄する問題を検出した。
+- 決定: RootがFileClient/FileOperationsを所有しraw state hookでobserve/sync、selection/visibility/phaseも同期する。確認中のmain内容はv-show/inertで隠し、取消後は同じ元controlへ戻す。閉鎖確認と結果追跡終了は別にし、追跡終了をサーバ取消と表示しない。
+- 理由 / 代替案: dialog内ownerを破棄して未確定結果を失う方法や、frame用FocusLeaseへの登録は使わない。native modalと既存managementOpenを通してPTY入力境界を守り、結果の遅い到着ではfocusを動かさない。通常のフォルダ移動は編集中本文を破棄せず、文書置換/refresh/closeだけdirty確認する。
+- 影響: UI単独fixtureの証拠とactual API/FS受入を分離し、T5でcurrentPJ設定→実API→served App/実ファイルへ結合する。保存baseline保持はT3、beforeunloadの確認はRootに置く。他OS/性能/上位残機能は未完了のまま。
+
+## D6: IME・検索行・保存IDをnative dialogに明示する
+- 背景: T4独立点検R1が変換中の未確定入力、検索の行指定、unknown時の対象ID表示に不足を検出した。
+- 決定: compositionの保存/退出guardを追加し、検索行移動はcurrent read採用後のDOM valueで行う。CRLFのtextarea正規化を考慮し、非同期結果でfocusを奪わない。known document IDを結果に表示し、dirty確認取消は元textareaへ戻す。
+- 理由 / 代替案: IME中にショートカットを通常保存と解釈せず、単にpathだけを開いて行番号を無視しない。serverのID/receiptを別UUIDに置き換えず、実値を表示する。
+- 影響: T4にDOM3case/7新logical negativeを追加。T1〜T3/serverの契約や新規利用向け方針は変更しない。

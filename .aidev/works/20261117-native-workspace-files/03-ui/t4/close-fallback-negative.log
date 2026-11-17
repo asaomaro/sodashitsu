@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3037327) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+  1) tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('#fallback-files-opener')
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('#fallback-files-opener') with timeout 8000ms
+      - waiting for locator('#fallback-files-opener')
+        20 × locator resolved to <button data-files-opener="" id="fallback-files-opener">ファイルへ戻る</button>
+           - unexpected value "inactive"
+
+
+      39 | });
+      40 | test('late read after close never reopens the editor or steals focus and a removed opener uses the live fallback',async({page,soda})=>{
+    > 41 |  await prepare(page,soda);await open(page);await call(page,'hold');await modal(page).getByRole('button',{name:'ファイル: notes.txt',exact:true}).click();await expect.poll(()=>tape(page,'reads')).toHaveLength(1);await call(page,'removeOpener');await modal(page).getByRole('button',{name:'閉じる',exact:true}).click();await expect(modal(page)).not.toBeVisible();await expect(page.locator('#fallback-files-opener')).toBeFocused();await call(page,'release');await expect(page.locator('#fallback-files-opener')).toBeFocused();await expect(page.getByLabel('ファイル本文',{exact:true})).toHaveCount(0);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                       ^
+      42 | });
+      43 | test('narrow file dialog keeps dirty confirmation reachable without horizontal overflow',async({page,soda})=>{
+      44 |  await page.setViewportSize({width:390,height:820});await prepare(page,soda);await open(page);await read(page);const d=modal(page);await d.getByLabel('ファイル本文',{exact:true}).fill('draft');await d.getByRole('button',{name:'閉じる',exact:true}).click();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeInViewport();await expect(d.getByRole('button',{name:'確認して続行',exact:true})).toBeInViewport();expect(await d.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:41:407
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-late-read-after-c-f6dcf-ener-uses-the-live-fallback/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-late-read-after-c-f6dcf-ener-uses-the-live-fallback/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback 

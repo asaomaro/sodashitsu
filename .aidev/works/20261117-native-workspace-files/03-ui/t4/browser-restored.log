@@ -1,0 +1,18 @@
+
+Running 10 tests using 1 worker
+
+(node:3038498) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results
+[2/10] tests/files-ui.spec.ts:22:1 › dirty read refresh and Escape require cancellation-first confirmation and keep the exact draft
+[3/10] tests/files-ui.spec.ts:25:1 › ordinary newline selection paste keys and wheel remain inside the native dialog
+[4/10] tests/files-ui.spec.ts:28:1 › save shortcut submits once freezes edits and manual status obtains a fresh document
+[5/10] tests/files-ui.spec.ts:31:1 › unknown save retains its draft and ending observation requires explicit confirmation without replay
+[6/10] tests/files-ui.spec.ts:34:1 › post-save external update preserves draft until an explicit user choice
+[7/10] tests/files-ui.spec.ts:37:1 › current project change retains old draft and known status while refusing stale save
+[8/10] tests/files-ui.spec.ts:40:1 › late read after close never reopens the editor or steals focus and a removed opener uses the live fallback
+[9/10] tests/files-ui.spec.ts:43:1 › narrow file dialog keeps dirty confirmation reachable without horizontal overflow
+[10/10] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+  10 passed (8.5s)

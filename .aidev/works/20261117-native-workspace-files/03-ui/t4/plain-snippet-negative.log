@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3036809) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results
+  1) tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: '検索結果' })
+    Expected substring: "<b>plain text</b>"
+    Received string:    "「plain」の検索結果notes.txt:1plain text"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: '検索結果' }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: '検索結果' })
+        20 × locator resolved to <section aria-label="検索結果" data-v-aaf8dccf="">…</section>
+           - unexpected value "「plain」の検索結果notes.txt:1plain text"
+
+
+      18 | async function read(page:Page){await modal(page).getByRole('button',{name:'ファイル: notes.txt',exact:true}).click();await expect(modal(page).getByLabel('ファイル本文',{exact:true})).toBeVisible();}
+      19 | test('native file navigation and literal search keep content as text and preserve focus on async results',async({page,soda})=>{
+    > 20 |  await prepare(page,soda);await open(page);const d=modal(page);await d.getByRole('button',{name:'フォルダ: folder',exact:true}).click();await expect(d.getByRole('button',{name:'ファイル: other.txt',exact:true})).toBeEnabled();await d.getByRole('button',{name:'上のフォルダ',exact:true}).click();await expect(d.getByRole('button',{name:'ファイル: notes.txt',exact:true})).toBeEnabled();await d.getByLabel('検索語',{exact:true}).fill('plain');await d.getByLabel('検索方法',{exact:true}).selectOption('text');await d.getByRole('button',{name:'検索',exact:true}).click();await expect(d.getByRole('region',{name:'検索結果'})).toContainText('<b>plain text</b>');await expect(d.locator('b')).toHaveCount(0);await expect(d.getByRole('button',{name:'検索',exact:true})).toBeFocused();await read(page);expect(await tape(page,'saves')).toEqual([]);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               ^
+      21 | });
+      22 | test('dirty read refresh and Escape require cancellation-first confirmation and keep the exact draft',async({page,soda})=>{
+      23 |  await prepare(page,soda);await open(page);await read(page);const d=modal(page),text=d.getByLabel('ファイル本文',{exact:true});await text.fill('draft\n日本語');await d.getByRole('button',{name:'ファイルを再読込',exact:true}).click();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeFocused();await d.getByRole('button',{name:'編集を続ける',exact:true}).click();await expect(text).toHaveValue('draft\n日本語');await expect(d.getByRole('button',{name:'ファイルを再読込',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(text).toHaveValue('draft\n日本語');await d.getByRole('button',{name:'一覧を更新',exact:true}).click();await expect(d.getByRole('button',{name:'編集を続ける',exact:true})).toBeFocused();await d.getByRole('button',{name:'確認して続行',exact:true}).click();await expect(text).toHaveCount(0);expect(await tape(page,'saves')).toEqual([]);
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:20:591
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-native-file-navig-0803b-erve-focus-on-async-results/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-native-file-navig-0803b-erve-focus-on-async-results/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:19:1 › native file navigation and literal search keep content as text and preserve focus on async results 

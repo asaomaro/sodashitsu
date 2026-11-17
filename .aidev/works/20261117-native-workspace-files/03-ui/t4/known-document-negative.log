@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+(node:3053082) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup
+  1) tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: 'ファイル保存の結果' }).locator('code')
+    Expected: "59fd26ba-b42c-40ed-8fdf-c8693f756963"
+    Received: ""
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: 'ファイル保存の結果' }).locator('code') with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル', exact: true }).getByRole('region', { name: 'ファイル保存の結果' }).locator('code')
+        20 × locator resolved to <code data-v-f60b204f=""></code>
+           - unexpected value ""
+
+
+      55 | });
+      56 | test('uncertain save displays its exact known document ID for manual receipt lookup',async({page,soda})=>{
+    > 57 |  await prepare(page,soda);await open(page);await read(page);await call(page,'unknown');const d=modal(page);await d.getByLabel('ファイル本文',{exact:true}).fill('draft');await d.getByRole('button',{name:'保存',exact:true}).click();const record=d.getByRole('region',{name:'ファイル保存の結果'});await expect(record).toContainText('結果不明');const saves=await tape(page,'saves');await expect(record.locator('code')).toHaveText(saves[0].id);
+         |                                                                                                                                                                                                                                                                                                                                                                                                          ^
+      58 | });
+      59 |
+        at /workspaces/sodashiitsu-rust/web/tests/files-ui.spec.ts:57:394
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/files-ui-uncertain-save-di-3a3be-D-for-manual-receipt-lookup/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/files-ui-uncertain-save-di-3a3be-D-for-manual-receipt-lookup/error-context.md
+
+
+  1 failed
+    tests/files-ui.spec.ts:56:1 › uncertain save displays its exact known document ID for manual receipt lookup 

@@ -29,7 +29,7 @@ DTO/transport/ownerはvitestで厳密shape/UTF8 byte/depth/node/decoded limit/nu
   依存: T2
   AC: AC1, AC4, AC5, AC7, AC-I2
   検証: 読込済み/writable/currentだけ送信、同ID二重save無し、送信中編集/切替凍結、known result/unknown/manual status・error/effect/cleanup、draft保持/明示再読込/破棄、saved後新ticketと外部更新の表示、scope喪失でも既知結果確認を新保存と混同しない。保存/状態なのでtaskcheck対象。
-- [ ] T4: native modalとApp導線/dirty確認/keyboard/focusを接続する
+- [x] T4: native modalとApp導線/dirty確認/keyboard/focusを接続する
   対象: research A6とUI規範、architecture WorkspaceFiles、new web/src/components/WorkspaceFiles.vue、web/src/App.vue::managementOpen/current/input/focus/dispose、必要CSS、served DOM interaction tests
   依存: T3
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
