@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:383452) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+  1) tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.tab-app-regions>.app-region[data-placement=right] .app-view-host').locator('iframe').contentFrame().getByText('SDK app count 0', { exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" locator('.tab-app-regions>.app-region[data-placement=right] .app-view-host').locator('iframe').contentFrame().getByText('SDK app count 0', { exact: true }) with timeout 8000ms
+      - waiting for locator('.tab-app-regions>.app-region[data-placement=right] .app-view-host').locator('iframe').contentFrame().getByText('SDK app count 0', { exact: true })
+
+
+      81 |  let dialog=await openManager(page);await dialog.getByRole('radio',{name:'タブ',exact:true}).check();await dialog.getByRole('button',{name:'ビューを追加: SDK details',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await dialog.getByRole('button',{name:'閉じる',exact:true}).click();
+      82 |  const view=page.locator('.tab-app-regions>.app-region[data-placement=right] .app-view-host');await expect(view.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();expect(await page.locator('.terminal-host').first().evaluate(e=>e===(window as any).originalAppTestTerminal)).toBe(true);
+    > 83 |  await page.locator('.pane-heading button').first().click();await page.getByRole('button',{name:'拡大',exact:true}).click();await expect(page.locator('.terminal-host')).toHaveCount(1);await expect(view.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();expect(await page.locator('.terminal-host').evaluate(e=>e===(window as any).originalAppTestTerminal)).toBe(true);
+         |                                                                                                                                                                                                                                                                           ^
+      84 |  await view.getByRole('button',{name:'ビューを閉じる',exact:true}).click();dialog=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(dialog.getByRole('button',{name:'取消',exact:true})).toBeFocused();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await expect(view).toHaveCount(0);
+      85 |  dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: SDK main',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect(dialog.locator('[data-app-operation]')).toHaveCount(3);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('tab')).toHaveCount(2);await page.getByRole('tab').last().click();
+      86 |  const app=page.getByRole('region',{name:'SDK main',exact:true});await expect(app.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();await expect(page.locator('.terminal-host')).toHaveCount(0);await expect(page.getByRole('tab').last()).toContainText('1アプリ');expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:83:267
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-served-App-opens-a-f9296-gh-the-guarded-config-owner/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-served-App-opens-a-f9296-gh-the-guarded-config-owner/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner 

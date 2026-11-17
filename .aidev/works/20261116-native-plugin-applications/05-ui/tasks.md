@@ -32,7 +32,7 @@
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: 名前付き入口→current候補/radio-target/配置/project/公開操作→明示確認cancel初期focus→一確定→結果→戻る。未送信Escape/取消は無変更、current版/epoch変化は再確認。Tab循環/Space/Enter/headingと生存opener復帰、late作成/返答が別選択を奪わず、key/wheel/pasteがPTYへ漏れない。schema/resultはtext、paramsはbounded exact JSON。
-- [ ] T6: App/PaneLayoutへ現在選択・表示・閉鎖と資源所有を結線する
+- [x] T6: App/PaneLayoutへ現在選択・表示・閉鎖と資源所有を結線する
   対象: web/src/App.vue、components/{PaneView,PaneLayout,WorkspaceTabs}.vue、style.css、Client/DisplayClient/AppClient/AppOperationsのcomposition、既存browser.spec.ts/display-ui.spec.ts/new apps UI tests
   依存: T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

@@ -461,7 +461,7 @@ test('restored app content has no terminal renderer or terminal subscriptions',a
  const wire=frames(page),requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname));
  await login(page,soda);
  const appPane=page.locator(`[data-pane-id="${app}"]`);
- await expect(appPane).toBeVisible();await expect(appPane.locator('.pane-empty')).toContainText('アプリ');
+ await expect(appPane).toBeVisible();await expect(appPane.getByRole('status')).toContainText('拡張が停止中、または現在の対象外です。');
  await expect(appPane.locator('.terminal-host')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'起動',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:`アプリ ${app.slice(0,8)} を選択`,exact:true}).focus();await page.keyboard.press('x');
@@ -473,4 +473,6 @@ test('restored app content has no terminal renderer or terminal subscriptions',a
  await page.setViewportSize({width:390,height:728});await expect(appPane).toBeVisible();await expect(appPane.locator('.terminal-host')).toHaveCount(0);
  await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();
  await expect(appPane).toHaveCount(0);await expect(page.locator(`[data-pane-id="${terminal}"]`)).toBeVisible();
+ await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'アプリ/ビュー',exact:true})).toBeEnabled();await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();const results=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(results.locator('[data-app-operation]')).toHaveCount(1);await results.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(results).toContainText('処理の反映: 反映済み');
 });

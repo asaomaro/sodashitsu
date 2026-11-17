@@ -60,13 +60,13 @@ function keyboard(event:KeyboardEvent){
 watch(stamp,()=>{if(props.open&&(confirmation.value||publicList.value||reading))changed();});
 watch(()=>[props.open,props.phase] as const,async([open,phase],[wasOpen])=>{
  stopRead();confirmation.value=null;const g=generation;
- if(!open){dialog.value?.close();message.value='';params.value='{}';if(wasOpen&&phase!=='auth_required'&&usable(opener))opener.focus();return;}
+ if(!open){dialog.value?.close();message.value='';params.value='{}';if(wasOpen&&phase!=='auth_required'){if(usable(opener))opener.focus();else document.querySelector<HTMLElement>('.app-header button:not(:disabled)')?.focus();}return;}
  if(!wasOpen){opener=document.activeElement as HTMLElement;project.value=props.workspace?.project_dir??'';message.value='';}
  await nextTick();if(disposed||!props.open||g!==generation)return;if(!dialog.value?.open)dialog.value?.showModal();heading.value?.focus();
 },{flush:'post'});
 function closed(event:Event){if(event.target===dialog.value&&!dialog.value?.open&&props.open)close();}
 function dispose(){disposed=true;stopRead();dialog.value?.close();return Promise.allSettled([...jobs]).then(()=>{});}
-defineExpose({dispose});onBeforeUnmount(()=>{void dispose();});
+defineExpose({dispose,requestChange:config});onBeforeUnmount(()=>{void dispose();});
 </script>
 <template><dialog ref="dialog" class="extension-manager app-manager" aria-labelledby="apps-title" @cancel.prevent="close" @close="closed" @keydown="keyboard" @keydown.stop @paste.stop @wheel.stop>
  <div class="extension-header"><h2 id="apps-title" ref="heading" tabindex="-1">アプリ/ビュー</h2><button type="button" class="quiet" @click="close">閉じる</button></div>

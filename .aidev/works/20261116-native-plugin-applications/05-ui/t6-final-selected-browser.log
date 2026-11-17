@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:388040) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[2/4] tests/apps-ui.spec.ts:91:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces
+[3/4] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[4/4] tests/display-ui.spec.ts:244:1 › app content unmounts the terminal even while old terminal status is still present
+  4 passed (15.6s)

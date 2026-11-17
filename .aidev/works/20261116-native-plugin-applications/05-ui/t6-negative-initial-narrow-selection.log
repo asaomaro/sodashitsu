@@ -1,0 +1,36 @@
+
+Running 1 test using 1 worker
+
+(node:385969) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/apps-ui.spec.ts:91:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces
+  1) tests/apps-ui.spec.ts:91:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces 
+
+    Error: expect(received).toHaveLength(expected)
+
+    Expected length: 2
+    Received length: 3
+    Received array:  ["sdk-app", "77777777777747778777777777777777", "sdk-mobile"]
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      90 |
+      91 | test('composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces',async({page,soda})=>{
+    > 92 |  await page.setViewportSize({width:390,height:820});await prepare(page,soda,true);await expect(page.locator('iframe')).toHaveCount(2);await expect(page.locator('.display-surface')).toHaveCount(0);await expect(page.locator('.terminal-host')).toHaveCount(0);await expect.poll(()=>tape(page,'reads')).toHaveLength(2);expect(await tape(page,'reads')).toContain('sdk-mobile');expect(await tape(page,'reads')).not.toContain('sdk-app');
+         |                                                                                                                                                                                                                                                                                                           ^
+      93 | });
+      94 |
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:92:299
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-composed-narrow-ap-e542d--duplicate-generic-surfaces/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-composed-narrow-ap-e542d--duplicate-generic-surfaces/error-context.md
+
+
+  1 failed
+    tests/apps-ui.spec.ts:91:1 › composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces 

@@ -1,0 +1,12 @@
+
+Running 4 tests using 1 worker
+
+(node:375096) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/apps-ui.spec.ts:75:1 › served App opens a real Node app without a PTY and routes closure through the guarded config owner
+[2/4] tests/browser.spec.ts:450:1 › restored app content has no terminal renderer or terminal subscriptions
+[3/4] tests/extensions-browser.spec.ts:15:1 › actual Rust and Node peers expose full current registration, logs and explicit saved controls
+[4/4] tests/extensions-browser.spec.ts:139:1 › keyboard alone selects, reads logs, cancels, confirms and returns without leaking PTY input
+  4 passed (23.5s)

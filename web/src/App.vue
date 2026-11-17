@@ -11,16 +11,24 @@ import WorkspaceTabs from './components/WorkspaceTabs.vue';
 import ExtensionManager from './components/ExtensionManager.vue';
 import RegistrationEditor from './components/RegistrationEditor.vue';
 import DisplaySettings from './components/DisplaySettings.vue';
+import AppManager from './components/AppManager.vue';
+import AppViewHost from './components/AppViewHost.vue';
+import {AppClient} from './app-client';
+import {AppOperations,type AppOperationView} from './app-operations';
+import {placements,type AppCatalog} from './apps';
+import {viewFace} from './app-views';
 import { DisplayFocus,displayFocusKey } from './display-focus';
 import { exactJSONSupported } from './display-frame/protocol';
 import { DisplayClient, type DisplayView } from './display-client';
 import type { DisplayOperationView } from './display-operations';
 const displayProblem=ref<string|null>(null);
 const displayRows=shallowRef<readonly DisplayView[]>([]),displayOperations=shallowRef<readonly DisplayOperationView[]>([]);
+const appRevision=ref(0),appCatalog=shallowRef<AppCatalog|null>(null),appRecords=shallowRef<readonly AppOperationView[]>([]),appOpen=ref(false),appManager=ref<InstanceType<typeof AppManager>>();
+const pageVisible=ref(document.visibilityState==='visible');
 const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
-const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value);
+const managementOpen=computed(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value||appOpen.value);
 type Modal='create'|'delete'|'stop'|'add_tab'|'split_right'|'split_down'|'rename_tab'|'rename_pane'|'close_tab'|'close_pane';
-interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean}
+interface Target {workspace:UUID;tab:UUID;pane:UUID;name:string;count:number;paneIds:UUID[];lastTab:boolean;appRevision:number|null;appEpoch:number}
 const phase=ref<Phase>('connecting'),state=shallowRef<Document|null>(null),selected=ref<UUID|null>(null),notice=ref(''),pending=ref(false),loginBusy=ref(false);
 const views=shallowReactive(new Map<UUID,InstanceType<typeof PaneView>>()),titles=shallowReactive(new Map<UUID,string>());
 const terminal=computed(()=>selected.value?views.get(selected.value):undefined),status=computed(()=>selected.value?statuses.get(selected.value)??null:null),title=computed(()=>selected.value?titles.get(selected.value)??'':'');
@@ -31,12 +39,14 @@ let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRev
 const messages:Record<string,string>={view_changed:'表示するペインが変わりました。入力先を確認し、端末を選んでから入力してください。',target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
-const client:Client=new Client({displays:packet=>displays.receive(packet),displayReset:()=>displays.reset(),phase:value=>{phase.value=value;},state:value=>{state.value=value;},status:(pane,value)=>{if(value)statuses.set(pane,value);else{statuses.delete(pane);titles.delete(pane);}},notice:show,render:async snapshot=>{
+const client:Client=new Client({displays:packet=>displays.receive(packet),displayReset:()=>displays.reset(),phase:value=>{phase.value=value;},state:value=>{state.value=value;apps.refresh();},status:(pane,value)=>{if(value)statuses.set(pane,value);else{statuses.delete(pane);titles.delete(pane);}},notice:show,render:async snapshot=>{
  const pane=snapshot.header.pane_id;await nextTick();const view=views.get(pane);if(!view)return false;
  titles.set(pane,snapshot.header.metadata.title);return view.apply(snapshot);
 }});
 const displayFocus=new DisplayFocus(document);provide(displayFocusKey,displayFocus);
 const displays:DisplayClient=new DisplayClient(client,()=>{displayProblem.value=displays.problem;displayRows.value=displays.views;displayOperations.value=displays.operations.views;});
+const apps=new AppClient(client,()=>{appRevision.value++;appCatalog.value=apps.catalog;});
+const appOps=new AppOperations(client,()=>{appRecords.value=appOps.views;});
 const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
@@ -46,15 +56,35 @@ const visible=computed(()=>current.value?(current.value.tab.zoomed_pane_id?[curr
 const visibleKey=computed(()=>visible.value.join(','));
 const terminalVisible=computed(()=>visible.value.filter(id=>paneOf(id)?.content.kind==='terminal'));
 const terminalVisibleKey=computed(()=>terminalVisible.value.join(','));
-watch(()=>[visibleKey.value,phase.value],()=>displays.view(visible.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
+const tabViews=computed(()=>current.value?.tab.views.filter(v=>v.target==='tab')??[]);
+const displayAnchors=computed(()=>[...new Set([...visible.value,...tabViews.value.map(v=>v.pane_id)])]);
+const catalogVisible=computed(()=>appOpen.value||visible.value.some(id=>paneOf(id)?.content.kind==='app')||!!current.value?.tab.views.some(v=>v.target==='tab'||visible.value.includes(v.pane_id))||!!modal.value&&['close_tab','close_pane'].includes(modal.value)&&protectedTab(target.value?.tab??null));
+watch(()=>[displayAnchors.value.join(','),phase.value],()=>displays.view(displayAnchors.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
+watch(()=>[current.value?.workspace.id??null,catalogVisible.value,pageVisible.value,phase.value] as const,([workspace,visible,page])=>apps.view(workspace,visible&&page),{immediate:true});
+watch(()=>[phase.value,client.appGeneration] as const,([phase])=>{if(phase==='auth_required'){apps.reset();appOps.reset();appCatalog.value=null;}else appOps.setConnected(phase==='ready');},{immediate:true});
+function protectedTab(id:UUID|null){const tab=items.value.find(i=>i.tab.id===id)?.tab;return !!tab&&(tab.views.length>0||tab.panes.some(p=>p.content.kind==='app'));}
+const protectedWorkspace=computed(()=>!!current.value?.workspace.tabs.some(t=>t.views.length||t.panes.some(p=>p.content.kind==='app')));
+const pendingViewClose=shallowRef<{id:UUID;workspace:UUID;tab:UUID;epoch:number}|null>(null);let closeRequest=0;
+function closeView(id:UUID){const c=current.value;if(!c||!c.tab.views.some(v=>v.id===id))return;pendingViewClose.value={id,workspace:c.workspace.id,tab:c.tab.id,epoch:client.appGeneration};appOpen.value=true;}
+watch(()=>[pendingViewClose.value,appRevision.value,appOpen.value,current.value?.workspace.id,current.value?.tab.id,phase.value],async()=>{
+ const request=pendingViewClose.value;
+ if(!request)return;
+ if(!appOpen.value||phase.value!=='ready'||request.epoch!==client.appGeneration||request.workspace!==current.value?.workspace.id||request.tab!==current.value?.tab.id){pendingViewClose.value=null;closeRequest++;return;}
+ const catalog=apps.catalog;if(!catalog)return;
+ pendingViewClose.value=null;const token=++closeRequest;
+ if(!catalog.instances.some(i=>i.instance_id===request.id&&i.kind==='view')){notice.value='ビューがなくなりました。現在の一覧を確認してください。';return;}
+ await nextTick();if(token===closeRequest&&appOpen.value&&request.epoch===client.appGeneration&&request.workspace===current.value?.workspace.id&&request.tab===current.value?.tab.id)appManager.value?.requestChange({kind:'remove_view',instance_id:request.id});
+});
+function guardedTarget(t:Target){return protectedTab(t.tab);}
+watch(appCatalog,catalog=>{const t=target.value;if(t&&catalog&&catalog.workspace_id===t.workspace&&t.appRevision===null&&modal.value&&['close_pane','close_tab'].includes(modal.value))target.value={...t,appRevision:catalog.source_revision,appEpoch:client.appGeneration};});
 function layoutPanes(node:Layout):UUID[]{return node.kind==='pane'?[node.pane_id]:[...layoutPanes(node.first),...layoutPanes(node.second)];}
 const displayLayout=computed<Layout|null>(()=>current.value?(current.value.tab.zoomed_pane_id?{kind:'pane',pane_id:current.value.tab.zoomed_pane_id}:current.value.tab.layout):null);
 function paneOf(id:UUID){return current.value?.tab.panes.find(pane=>pane.id===id);}
 function registerView(id:UUID,view:unknown){if(view)views.set(id,view as InstanceType<typeof PaneView>);else views.delete(id);}
 watch(()=>[visibleKey.value,phase.value,...[...statuses].map(([pane,status])=>pane+'/'+status.run_id+'/'+status.status)].join('|'),()=>{
- const owners=new Map<UUID,UUID>();if(ready.value)for(const pane of visible.value){const status=statuses.get(pane);if(status?.run_id&&status.status==='running')owners.set(pane,status.run_id);}resizeQueue.view(owners);
+ const owners=new Map<UUID,UUID>();if(ready.value)for(const pane of terminalVisible.value){const status=statuses.get(pane);if(status?.run_id&&status.status==='running')owners.set(pane,status.run_id);}resizeQueue.view(owners);
 });
-const running=computed(()=>ready.value&&status.value?.status==='running');
+const running=computed(()=>ready.value&&current.value?.pane.content.kind==='terminal'&&status.value?.status==='running');
 const tabIndex=computed(()=>current.value?.workspace.tabs.findIndex(t=>t.id===current.value?.tab.id)??-1);
 const phaseLabel=computed(()=>({auth_required:'ログインが必要です',connecting:'接続中',ready:'接続済み',reconnecting:'再接続中',protocol_error:'更新エラー',offline:'未接続'})[phase.value]);
 const statusLabel=computed(()=>current.value?.pane.content.kind==='app'?'アプリ':({not_running:'停止中',running:'稼働中',exited:'終了',failed:'起動・入出力エラー'})[status.value?.status??'not_running']);
@@ -108,18 +138,19 @@ watch(items,values=>{
  void choose(next,true,false).then(()=>{if(!next)focusUI();});
 });
 watch(phase,value=>{
- if(value==='auth_required'){extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
+ if(value==='auth_required'){appOpen.value=false;extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
  if(value==='reconnecting'&&selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
  if(value==='ready'&&reconnectFocus){const intent=reconnectFocus;reconnectFocus=null;if(selected.value===intent.pane&&focusRevision===intent.revision)void choose(intent.pane,true,false);}
 });
 function reconnect(){if(selected.value)reconnectFocus={pane:selected.value,revision:focusRevision};void client.start();}
 async function login(token:string){loginBusy.value=true;notice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
 async function logout(){try{await client.logout();}catch(error){client.report(error);}}
-function openModal(kind:Modal){
- if(!ready.value||pending.value||managementOpen.value||kind!=='create'&&!current.value)return;
+function openModal(kind:Modal,paneId:UUID|null=null){
+ const c=paneId?items.value.find(i=>i.pane.id===paneId):current.value;
+ if(!ready.value||pending.value||managementOpen.value||kind!=='create'&&!c)return;
+ if(kind==='delete'&&c?.workspace.tabs.some(t=>t.views.length||t.panes.some(p=>p.content.kind==='app'))){notice.value='アプリと追加ビューを先に閉じてから削除してください。';return;}
  opener=document.activeElement as HTMLElement;notice.value='';modal.value=kind;
- const c=current.value;
- target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(paneCaption(c.pane)),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1}:null;
+ target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(paneCaption(c.pane)),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1,appRevision:appCatalog.value?.workspace_id===c.workspace.id?appCatalog.value.source_revision:null,appEpoch:client.appGeneration}:null;
  cwd.value=kind==='create'?'':c?(c.pane.content.kind==='terminal'?c.pane.content.cwd:c.workspace.cwd):'';shell.value=kind==='create'?'/bin/sh':c?.pane.content.kind==='terminal'?c.pane.content.shell:'/bin/sh';label.value=kind==='rename_tab'?c?.tab.label??'':c?.pane.label??'';
  void nextTick().then(()=>{dialog.value?.showModal();if(launching.value)cwdInput.value?.focus();else if(renaming.value){nameInput.value?.focus();nameInput.value?.select();}else cancelButton.value?.focus();});
 }
@@ -147,7 +178,11 @@ async function confirm(){
   if(kind!=='create'&&(!t||!currentTarget(t,kind)))throw new OperationError('not_found');
   if(kind==='close_tab'&&!updateCloseTarget(t!))throw new OperationError('target_changed');
   let pane:UUID|null=null;
-  if(kind==='create'){pane=(await client.create(createCwd,createShell)).pane_id;}
+  if((kind==='close_tab'||kind==='close_pane')&&t&&guardedTarget(t)){
+   const catalog=apps.catalog;if(!catalog||catalog.workspace_id!==t.workspace||t.appRevision!==catalog.source_revision||t.appEpoch!==client.appGeneration){if(catalog)target.value={...t,appRevision:catalog.source_revision,appEpoch:client.appGeneration};throw new OperationError('target_changed');}
+   appOps.submit(crypto.randomUUID(),{kind:'config',expected_revision:catalog.source_revision,change:kind==='close_tab'?{kind:'close_tab',tab_id:t.tab}:{kind:'close_pane',pane_id:t.pane}});notice.value='閉じる操作を一度送信しました。アプリ/ビューで結果を確認できます。';
+  }
+  else if(kind==='create'){pane=(await client.create(createCwd,createShell)).pane_id;}
   else if(kind==='delete'){await client.remove(t!.workspace);}
   else if(kind==='stop'){if(selected.value!==t!.pane)throw new OperationError('conflict');await client.stopPane(t!.pane);}
   else {
@@ -192,17 +227,18 @@ async function moveTab(delta:number){
  const anchor=delta<0?c.workspace.tabs[index-1]!.id:c.workspace.tabs[index+2]?.id??null;
  let moved=false;pending.value=true;notice.value='';try{await client.edit({op:'move_tab',tab_id:c.tab.id,before_id:anchor});moved=true;}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(revision===selectionRevision&&focusBefore===focusRevision){if(moved)document.getElementById(`tab-${c.tab.id}`)?.focus();else if(usable(focused))focused.focus();}}
 }
-async function start(){if(!selected.value||pending.value)return;const pane=selected.value,revision=selectionRevision,focusBefore=focusRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();}}
+async function start(){if(!selected.value||pending.value||current.value?.pane.content.kind!=='terminal')return;const pane=selected.value,revision=selectionRevision,focusBefore=focusRevision;pending.value=true;try{await client.startPane(pane);}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();}}
 function input(pane:UUID,bytes:Uint8Array){if(managementOpen.value||modal.value||pending.value||!ready.value)return;try{client.input(pane,bytes);}catch(error){client.report(error);}}
 async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
 async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
 const focusChanged=()=>{focusRevision++;};
-onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('focusin',focusChanged);resizeQueue.dispose();displayFocus.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
+const visibilityChanged=()=>{pageVisible.value=document.visibilityState==='visible';};
+onMounted(()=>{document.addEventListener('visibilitychange',visibilityChanged);document.addEventListener('focusin',focusChanged);void client.start();});onBeforeUnmount(()=>{document.removeEventListener('visibilitychange',visibilityChanged);document.removeEventListener('focusin',focusChanged);void apps.dispose();void appOps.dispose();void appManager.value?.dispose();resizeQueue.dispose();displayFocus.dispose();void displays.dispose().catch(()=>{});client.dispose();views.clear();});
 </script>
 <template>
   <LoginView v-if="phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button class="quiet" @click="logout" :disabled="!ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
@@ -220,13 +256,14 @@ onMounted(()=>{document.addEventListener('focusin',focusChanged);void client.sta
           <button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_pane')">ペインを閉じる</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_tab')">タブを閉じる</button>
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('delete')">削除</button></div>
-        <div v-if="displayLayout" class="pane-layout-scroll"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :status="statuses.get(id)??null" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?'アプリと追加ビューを先に閉じてください':undefined" @click="openModal('delete')">削除</button></div>
+        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="current!.tab.views" :status="statuses.get(id)??null" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>
         </section>
       </main>
     </div>
+    <AppManager ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
     <ExtensionManager :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
     <DisplaySettings :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" @close="displaySettingsOpen=false" />
     <RegistrationEditor :client="client" :phase="phase" :open="registrationOpen" :workspaces="workspaces" @close="registrationOpen=false" />

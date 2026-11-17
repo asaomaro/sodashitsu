@@ -16,3 +16,7 @@ plugin_ui_tasks_doccheck CHECK: ok/FINDINGS: 0。凍結scope内の8task/対象/�
 - [should][conv:-] AppManager.vue:43,46,60 公開操作一覧read中はconfirmation/publicListがnullでstamp失効watchが動かず、返答破棄後も取得中メッセージが残る。/ 対応: T5 R1で検出。pending readも失効判定へ含め、cancel後settlementまでの所有を維持し現在対象への再選択を案内する。回帰DOMと単一保護negativeを追加しR2へ。
 
 - T5 R2: plugin_ui_dialog_taskcheck CHECK: ok/FINDINGS: 0。pending read失効の修正差分を再点検。T4込み12unique DOM（T5新規8）、5valid selected negative/SFC再build・指定expect失敗/exact復元、typecheck pass。追加探索0。
+
+- [should][conv:-] App.vue:241 最後のworkspaceを閉じた後、current無しでアプリ/ビュー入口が無効になり、dialog外ownerに保持した操作ID/不明結果/回収失敗/手動readへ到達できない。/ 対応: T6 R1で検出。workspace未選択でも結果履歴を開けるよう入口を有効にし、実serverで全workspace閉鎖後のknown結果read回帰を追加してR2へ。
+
+- T6 R2: plugin_ui_composition_taskcheck CHECK: ok/FINDINGS: 0。空workspace後の結果入口修正と実known read回帰を再点検。全unit308、browser116unique（初回113pass＋3failを修正/現fixture build後再確認、関連4件とnegative後4件は重複計上無し）、5valid negative/実SFCまたはnative embedded build・指定expect失敗/source全asset/binary exact復元、typecheck/build pass。追加探索1（累計4）。

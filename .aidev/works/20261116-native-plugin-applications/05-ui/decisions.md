@@ -41,3 +41,21 @@
 - 決定: pending readingもstamp watchへ含めてcancelし、実settlementまでone-read所有を保ったまま再選択を案内する。
 - 理由 / 代替案: late結果を捨てるだけでは取得中の表示が残るため、利用者が見る現在状態も更新する。
 - 影響: pending current epochのDOM回帰1と単一保護除去negativeを追加しexact SHA復元・positive/typecheck・R2ゼロ。T5新規8、T4込み12unique DOM、negative5（D6の件数から各1増加）。
+
+## D8: App compositionはterminal購読とdisplay anchorを分離する
+- 背景: appにはPTYがなく、tab-target viewはzoomで隠れたpaneをanchorに持てる。ordinary closeはapp状態変更をguardするため専用APIが必要。
+- 決定: Appは実Client/AppClient/AppOperationsを所有し、visible app/view/selector/guarded closeだけcatalogを取得する。document hidden/切断/認証変更/disposeを接続し、Source publishで現在catalogを失効する。terminal購読/resizeはterminalだけ、display購読はvisible paneとtab-view anchorの和集合。main/view表示は既存ownerを共有し通常面から重複を除く。pane/tab閉鎖はcurrent source revision/実epochを確認してaccepted app構成ownerへ一送信する。
+- 理由 / 代替案: workspace全削除には現在app providerが無いためapp/viewがある間はボタンを無効にし、先に閉じる案内を付ける。汎用削除へ迂回しない。view閉鎖は現在対象/epochを保持し、catalog取得後の生存dialogだけへ確認を渡す。create結果で別選択を奪わず新tabは既存タブ入口から選ぶ。幅観測前はmainをattachせず、初回狭幅で未選択desktopを取得しない。既存frame action結果も既存DisplayOperationsのreadonly表示を共用する。
+- 影響: typecheck/build、全unit308 pass、単独42DOM pass、追加composed narrow1 pass、実NodeSDK→native server→実same-session grant→served Appのtab view/anchor hidden zoom/端末DOM同一/main無PTY/visible action/guarded closeがpass。現行全browser116を実行中（最終件数/合否はraw logで確定）。背景色/空regionの最小高さ/タブのterminalとapp件数も現在構成へ合わせた。追加探索1（domain AppCreateが空tab labelを生成する一次実装の補完）、累計4。親の実Rust/Node/CLI/restart全結合は未受入。
+
+## D9: 空workspaceでもaccepted結果へ到達できる入口を残す
+- 背景: T6 R1で最後のworkspace閉鎖後にアプリ/ビュー入口が無効になるshouldを検出。
+- 決定: current workspaceの有無で入口を無効にせず、構成選択は現在catalogの範囲、既知結果表示/手動readはworkspace外のowner履歴として示す。実private current stateのappを閉じ、その後最後のterminalも閉じてから同じ操作IDをreadするDOM回帰を追加する。
+- 理由 / 代替案: 最後の閉鎖の失敗/不明/回収失敗ほど、workspace消失後にも結果へ到達する必要がある。AppManagerの結果表示は既にcatalogの外なので認証/実ConnectionGrantの境界を変えない。
+- 影響: 全browser初回116件中113pass、3failのraw保持。1件はlogin helperの広いstatus selector（新inactive statusにも一致）を.connectionへ限定し現在の理由表示を直接検証へ更新。残2件は古いrelease fixture binaryであり、現sourceをbuildし直して3fail＋real App compositionの計4件を再実行し全pass。productの再全体testは重複せず、追加修正/新入力に関係する試験だけ再検証する。narrow fixtureの初期publishは実subscription bound後のmicrotaskとし未購読通知の捨てを直した。
+
+## D10: T6の五つの保護を実buildで反証する
+- 背景: current compositionの購読/close/初期幅/無PTYとR1修正の有効性を確認する。
+- 決定: guarded close、hidden anchor、空workspace履歴入口を各一保護だけ外してVueとnative embedded binaryを再build。初期幅選択とapp無terminalはSFC fixtureを再build。全5ケースが指定Playwright expectで失敗し、各caseとfinallyでsource/全dist assets/native binaryのbytes/SHAをexact復元する。
+- 理由 / 代替案: 古いbinaryや構文失敗をnegative成功へ数えない。初期narrow fixtureのpositive未確認を検知した最初のdriverはbuild中に中断してexact復元し、0件としてraw/restorationを別保持した。positiveを修正確認した後の5ケースだけ採用する。
+- 影響: negative5のraw/build/restorationを保持。現在sourceへ戻した後、対象4DOM＋typecheckを再実行中。正式unique browser116（再実行/negativeを足さない）、unit308、追加探索1/累計4。親の全結合matrixは引き続き未受入。

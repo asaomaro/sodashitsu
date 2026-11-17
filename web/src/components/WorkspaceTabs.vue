@@ -16,11 +16,12 @@ function keys(event:KeyboardEvent,index:number){
  event.preventDefault();event.stopPropagation();roving.value=props.tabs[next]!.id;
  const button=list.value?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next];button?.focus();button?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
+function count(tab:Tab){const apps=tab.panes.filter(p=>p.content.kind==='app').length;return `${tab.panes.length-apps}端末${apps?`・${apps}アプリ`:''}`;}
 function leave(event:FocusEvent){if(!list.value?.contains(event.relatedTarget as Node|null))roving.value=props.active;}
 </script>
 <template>
  <div ref="list" class="workspace-tabs" role="tablist" aria-label="タブ" @focusout="leave">
-  <button v-for="(tab,index) in tabs" :id="`tab-${tab.id}`" :key="tab.id" type="button" role="tab" :aria-selected="active===tab.id" :aria-controls="`panel-${tab.id}`" :tabindex="roving===tab.id?0:-1" :disabled="disabled" @focus="roving=tab.id" @keydown="keys($event,index)" @click="emit('select',tab.id)"><span>{{tab.label||`タブ ${index+1}`}}</span><small>{{tab.panes.length}}端末</small></button>
+  <button v-for="(tab,index) in tabs" :id="`tab-${tab.id}`" :key="tab.id" type="button" role="tab" :aria-selected="active===tab.id" :aria-controls="`panel-${tab.id}`" :tabindex="roving===tab.id?0:-1" :disabled="disabled" @focus="roving=tab.id" @keydown="keys($event,index)" @click="emit('select',tab.id)"><span>{{tab.label||`タブ ${index+1}`}}</span><small>{{count(tab)}}</small></button>
  </div>
  <div v-for="tab in tabs.filter(t=>t.id!==active)" :id="`panel-${tab.id}`" :key="tab.id" role="tabpanel" :aria-labelledby="`tab-${tab.id}`" hidden />
 </template>
