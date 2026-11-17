@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "case": "current-read",
+      "test": "sees project ABA on every state publication and rejects an old delayed document",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "one-owned-read",
+      "test": "holds at most one actual read and replaces queued intentions without accumulating old work",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "scope-context",
+      "test": "rejects a scope reply bound to another workspace or explicit project and does not retry by itself",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "every-publication",
+      "test": "sees project ABA on every state publication and rejects an old delayed document",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "fixed-failures",
+      "test": "shows fixed failures without leaking arbitrary exception text or retrying failed work",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "bounded-result",
+      "test": "bounds retained results and returns immutable copies rather than exposing the transport arrays",
+      "exit": 1,
+      "named_failure": true
+    },
+    {
+      "case": "cancel-validity",
+      "test": "stops observing a cancelled read but owns it until actual settlement",
+      "exit": 1,
+      "named_failure": true
+    }
+  ],
+  "exact_bytes_restored": true,
+  "sha256": "d5871bb251071934474ed05e360e4aef9410ebc6b366cda9e5f295d3d9423b98"
+}

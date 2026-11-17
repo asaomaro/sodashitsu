@@ -12,3 +12,9 @@ CHECK: ok
 FINDINGS: 0
 
 strict DTO/explicit JSON budget/actual SHA/6 current session endpoint/byte limits/error不確定/connection世代と共有http回帰を独立点検。87scoped pass/typecheckpass、10logical named negative/exact復元済み。scope/document ownerとserved UIの穴はT2以降へ残す。
+
+### T2 R1: workspace_ui_readonly_taskcheck
+CHECK: ok
+FINDINGS: 0
+
+explicit current PJ/every-publication ABA/one actual job＋latest intent/late generation/finite immutable results/取消とdispose所有を独立点検。99関連pass/typecheckpass、7logical negative/exact復元。App source hookとdraft/modal/actual DOMの接続はT3以降へ明示して引継ぐ。

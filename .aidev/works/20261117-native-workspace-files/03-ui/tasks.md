@@ -19,7 +19,7 @@ DTO/transport/ownerはvitestで厳密shape/UTF8 byte/depth/node/decoded limit/nu
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: exact map/string/mandatory nullable/順序・上限/ReadReply実SHA256、smallとlarge budget、fixed file/common error、response ID/path/epoch照合、same-origin/session POST/GUI grant無し、saveの曖昧結果とreadonly失敗を区別し自動再送無し。既存app/parser既定の回帰。public protocol/共有transportなのでtaskcheck対象。
-- [ ] T2: current scopeと一覧/検索/読込を所有する有限explorerを実装する
+- [x] T2: current scopeと一覧/検索/読込を所有する有限explorerを実装する
   対象: research A6、architecture FileClient、new web/src/file-client.ts、Client file methods、protocol.Workspace/phase/generation、owner unit tests
   依存: T1
   AC: AC1, AC3, AC5, AC7, AC-I4

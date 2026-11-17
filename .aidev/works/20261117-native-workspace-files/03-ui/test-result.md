@@ -9,3 +9,10 @@ Files codec9、Client69（新file transport8を含む）、既存Apps9の87 uniq
 
 ## 未検証の穴
 T2 scope/explorer owner、T3 document/draft/save owner、T4 modal/dirty/keyboard/focus/PTY input、T5 actual FS/API/served DOM/恒久smoke、子cross/外部committed smoke/fresh final、親全結合は未完了。Git/remote/operator/task.prompt/desktop/CLI-TUI/残Vueと上位全機能、他OS/正式性能も未完了として継続する。
+
+## T2: current readonly explorer owner
+新owner12 case（t2/initial.log/positive.log）がpass、T1関連と合わせた復元後4fileは99 unique（T1の87+新12）で検証する。typecheck pass。actual transport/DOMの証明ではなく、checked T1 transportに依存するowner単独fixture。explicit PJ/非表示・未設定時IO無し、scopeとworkspace/projectの一致、same focus/別PJ不変、毎publicationのPJ ABA/削除/接続世代、one actual promise＋latest intent一つ、cancel/actual settlement/dispose、immutable bounded results、fixed error/no retryとquery/path/modeの対応を確認。owner自身はDOM/focusを操作しない。
+
+7 logical guardの一箇所変異（current predicate/one owned read/scope-context/every publication/fixed failures/retained result bound/cancel validity）でnew process/実transformの1 named FAILED/nonzero、finally exact復元をt2/negative.json/各rawへ保存。failed assertionでもafterEachがtest barrierをreleaseしactual promiseをsettleするため、時間超過をnegativeへ混ぜない。復元後99とtypecheckはt2/restored.log/typecheck-restored.log。
+
+Appの実state hookからobserveを呼ぶ接続、draft/saveとのbinding、modal/served DOMはまだT3〜5/親で未検証。T2のsource fixture injectionでactual WSやproviderの証拠を作らない。T2初回の機能/typecheck失敗は発生していない。

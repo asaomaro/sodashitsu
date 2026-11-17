@@ -1,0 +1,37 @@
+$ pnpm --dir web exec vitest run tests/file-client.test.ts -t 'shows fixed failures without leaking arbitrary exception text or retrying failed work' --reporter=verbose
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/file-client.test.ts > one current project file explorer owner > bootstraps only an explicit visible project and never polls on unchanged focus or other workspace changes
+ ↓ tests/file-client.test.ts > one current project file explorer owner > rejects a missing explicit PJ instead of inferring it from cwd
+ ↓ tests/file-client.test.ts > one current project file explorer owner > holds at most one actual read and replaces queued intentions without accumulating old work
+ ↓ tests/file-client.test.ts > one current project file explorer owner > sees project ABA on every state publication and rejects an old delayed document
+ ↓ tests/file-client.test.ts > one current project file explorer owner > invalidates deleted workspaces without falling back to a different project
+ ↓ tests/file-client.test.ts > one current project file explorer owner > rejects a scope reply bound to another workspace or explicit project and does not retry by itself
+ ↓ tests/file-client.test.ts > one current project file explorer owner > drops responses from an old connection and starts the current project only after old work settles
+ ↓ tests/file-client.test.ts > one current project file explorer owner > binds search results to their explicit query path and mode while keeping valid old documents
+ ↓ tests/file-client.test.ts > one current project file explorer owner > bounds retained results and returns immutable copies rather than exposing the transport arrays
+ × tests/file-client.test.ts > one current project file explorer owner > shows fixed failures without leaking arbitrary exception text or retrying failed work 6ms
+   → expected 'PRIVATE_INTERNAL_PATH' to be 'unavailable' // Object.is equality
+ ↓ tests/file-client.test.ts > one current project file explorer owner > stops observing a cancelled read but owns it until actual settlement
+ ↓ tests/file-client.test.ts > one current project file explorer owner > closes and disposes idempotently without late adoption notifications or followup IO
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/file-client.test.ts > one current project file explorer owner > shows fixed failures without leaking arbitrary exception text or retrying failed work
+AssertionError: expected 'PRIVATE_INTERNAL_PATH' to be 'unavailable' // Object.is equality
+
+Expected: "unavailable"
+Received: "PRIVATE_INTERNAL_PATH"
+
+ ❯ tests/file-client.test.ts:71:157
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  23:36:19
+   Duration  264ms (transform 81%, import 13%, tests 4%, worker 2%)
+
