@@ -25,6 +25,6 @@ flowchart TD
 ```
 
 ## 検証 / 残る範囲
-重複除外551 unique、skip0。うちVue411、新browser14、関連file15/端末4、外部依存Core/runtime/file107。18 logical policies/19actual negatives、source/assets exact復元。committed独立target恒久smoke172 unique+actual binary pass。全taskcheck/cross/fresh final0。
+重複除外551 unique、skip0。うちVue411、新browser14、関連file15/端末4、外部依存Core/runtime/file107。18 logical policies/19actual negatives、source/assets exact復元。committed独立target恒久smoke174 unique+actual binary pass。全taskcheck/cross/fresh final0。
 
 親のglobal規約/物理PJ等の横断受入へ進む。operator/agent/machine/CLI/TUI/desktop/残Rust移行、他OS/正式性能は未完了。実HOMEや稼働serverを使う検証ではない。

@@ -38,7 +38,7 @@
 - AC2の探索/FS/metadata安全性は01-coreと02-runtimeの範囲。このUI sliceは候補を実CLIの有効/起動許可と断定しない。全Rust化や上位残機能の完了とはしない。
 
 ## 起動確認（smoke）
-committed HEAD `bc0824f521cdc59cc541651fe0f47c315894bf74`、外部worktree `/tmp/soda-native-live-external-omw5fkrr/worktree` / 独立release target。恒久--work-inspectionはCore47/auth3/bridge3/runtime28/HTTP10/Vue53/served browser14=156 uniqueとactual binary、関連file Core16を加え計172 unique pass。private HOME/TMPDIR/PATH/config/PJ/state/port、toolcacheのみ明示。外部でweb build完了→Rust embed再build完了→served DOMを確認し、tracked cleanも確認。
+committed HEAD `bc0824f521cdc59cc541651fe0f47c315894bf74`、外部worktree `/tmp/soda-native-live-external-omw5fkrr/worktree` / 独立release target。恒久--work-inspectionはCore47/auth3/bridge3/runtime28/HTTP10/Vue53/served browser14=158 uniqueとactual binary、関連file Core16を加え計174 unique pass。private HOME/TMPDIR/PATH/config/PJ/state/port、toolcacheのみ明示。外部でweb build完了→Rust embed再build完了→served DOMを確認し、tracked cleanも確認。
 
 rootの27本configをこのsliceの外部2本に一時変更してaidev smokeを実行後、exact bytes/SHA `0bfcfe84e0adb6292d7235a70a8eab557dfdd439d5c0900e813e346a41b3e8d3` に復元。環境/HEAD/hashはexternal-ui-env.json、private rawは/tmpのmode600で保管。下記はbearer/capability形式だけを伏せた出力（external-ui-smoke.log）。
 
@@ -159,3 +159,5 @@ raw/sanitized出力を各t1/t2/t3 logへ保持し、要約だけに置換して�
 
 ## 未検証の穴（skip / 環境不足）
 自動test skip0。親familyの追加cross-slice/root実体/global規約と全子統合reviewは親へ。operator/agent起動・machine/SSH・メモ/会話転送・CLI/TUI/desktop/残移行・他OS正式受入・正式資源比較/配布更新は未完了。system Codex admin実在環境のprivate process/browser fixtureは走査前fail（現在は不在で実施済）、private adminはactual HTTP fixtureで検証済み。実資格情報/実HOME/稼働server/PTY/元repo/固定参照は変更・走査しない。
+
+- 集計表の訂正: 外部smokeのRust生出力は46+1+3+3+28+10+16=107、Vue unit53、browser14なので174 unique。service/UIだけは158で、関連file16を加えて174。以前の172/156は算術誤りで、raw log/合否/重複除外551/製品コード/負対照は不変更。doc-only再reviewで確認する。

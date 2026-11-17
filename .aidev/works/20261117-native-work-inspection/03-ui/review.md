@@ -13,4 +13,9 @@ scope凍結/依存/AC入力/アンカー、one actual request/current publicatio
 ## 最終review R1: work_inspection_ui_fresh_final
 CHECK: ok
 FINDINGS: 0
-実装/taskcheck/crossとは別fresh contextで子UIの要件/価値/正確性/規約/保守性を点検。親仕様/構造/決定、strict DTO/controller、native dialog/App consumer、actual HTTP所有と実browser assertion、恒久smoke/private harnessを確認。coverage strict gaps0、551 unique/18policies19variants exact復元、外部committed172 unique+binary pass。最終review通算must0/should0/nit0。責務と差分が大きいためwalkthroughを作成。親の追加cross-slice受入と上位残機能は後続へ残す。
+実装/taskcheck/crossとは別fresh contextで子UIの要件/価値/正確性/規約/保守性を点検。親仕様/構造/決定、strict DTO/controller、native dialog/App consumer、actual HTTP所有と実browser assertion、恒久smoke/private harnessを確認。coverage strict gaps0、551 unique/18policies19variants exact復元、外部committed174 unique+binary pass。最終review通算must0/should0/nit0。責務と差分が大きいためwalkthroughを作成。親の追加cross-slice受入と上位残機能は後続へ残す。
+
+## 最終review R2（doc-only集計訂正）: work_inspection_ui_fresh_final
+CHECK: ok
+FINDINGS: 0
+外部生logのRust107+Vue53+browser14=174（service/UI158+関連file16）への算術訂正だけを独立再点検。コード/型/生log/合否/負対照/重複除外551は不変更。最終review通算must0/should0/nit0。
