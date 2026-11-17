@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-persist --features test-support --test project_atomic explicit_mode_keeps_executable_bits_without_changing_project_directory -- --nocapture
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running tests/project_atomic.rs (target/debug/build/sodashitsu-persist/e1d880a27b900923/out/project_atomic-e1d880a27b900923)
+
+running 1 test
+
+thread 'tokio-rt-worker' (2318572) panicked at crates/persist/tests/project_atomic.rs:25:9:
+assertion `left == right` failed
+  left: 384
+ right: 493
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'explicit_mode_keeps_executable_bits_without_changing_project_directory' (2318571) panicked at crates/persist/tests/project_atomic.rs:38:6:
+called `Result::unwrap()` on an `Err` value: Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: Replaced, cleanup_incomplete: false }
+test explicit_mode_keeps_executable_bits_without_changing_project_directory ... FAILED
+
+failures:
+
+failures:
+    explicit_mode_keeps_executable_bits_without_changing_project_directory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --test project_atomic`

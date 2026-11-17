@@ -1,0 +1,23 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-persist --features test-support --test project_atomic special_or_unknown_mode_bits_fail_before_creating_temporary_entries -- --nocapture
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/project_atomic.rs (target/debug/build/sodashitsu-persist/e1d880a27b900923/out/project_atomic-e1d880a27b900923)
+
+running 1 test
+
+thread 'tokio-rt-worker' (2318954) panicked at crates/persist/tests/project_atomic.rs:50:22:
+called `Result::unwrap_err()` on an `Ok` value: PreparedWrite { .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'special_or_unknown_mode_bits_fail_before_creating_temporary_entries' (2318953) panicked at crates/persist/tests/project_atomic.rs:60:6:
+called `Result::unwrap()` on an `Err` value: Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+test special_or_unknown_mode_bits_fail_before_creating_temporary_entries ... FAILED
+
+failures:
+
+failures:
+    special_or_unknown_mode_bits_fail_before_creating_temporary_entries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --test project_atomic`

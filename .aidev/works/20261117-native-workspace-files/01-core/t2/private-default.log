@@ -1,0 +1,25 @@
+$ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-persist --features test-support --test atomic replaces_whole_bytes_with_private_mode_and_cleans_temp -- --nocapture
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running tests/atomic.rs (target/debug/build/sodashitsu-persist/e6a831fc2c5c7f72/out/atomic-e6a831fc2c5c7f72)
+
+running 1 test
+
+thread 'tokio-rt-worker' (2318160) panicked at crates/persist/tests/atomic.rs:23:9:
+assertion `left == right` failed
+  left: 416
+ right: 384
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'replaces_whole_bytes_with_private_mode_and_cleans_temp' (2318159) panicked at crates/persist/tests/atomic.rs:41:6:
+called `Result::unwrap()` on an `Err` value: Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: Replaced, cleanup_incomplete: false }
+test replaces_whole_bytes_with_private_mode_and_cleans_temp ... FAILED
+
+failures:
+
+failures:
+    replaces_whole_bytes_with_private_mode_and_cleans_temp
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --test atomic`

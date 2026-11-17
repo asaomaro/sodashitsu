@@ -15,7 +15,7 @@ current private UID/mode/defaultが維持され、group writableな明示project
   依存: なし
   AC: AC2, AC3, AC5, AC7
   検証: private owner/forbidden022不変、明示policy継承/current再検査、trusted`.`openat→safe OwnedFd/Dir、件数/byte/deadline/UTF8名、NOFOLLOW entry metadataとregular links。IOと安全なのでtaskcheck対象。
-- [ ] T2: private defaultを保ち元file modeを指定できるatomic prepareを追加する
+- [x] T2: private defaultを保ち元file modeを指定できるatomic prepareを追加する
   対象: research A2/A3、architecture PreparedWrite、crates/persist/src/atomic.rs::PreparedWrite::prepare/commit_with_check
   依存: T1
   AC: AC2, AC4, AC5, AC7

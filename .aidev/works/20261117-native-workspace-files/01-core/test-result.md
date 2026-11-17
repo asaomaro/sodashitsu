@@ -11,3 +11,10 @@ private default/currentUID/forbidden022、project opt-inによる0770 directory�
 
 ## 未検証の穴
 T2元mode atomic prepare/T3 DTO/T4 actual Core FSは未実装。actual auth/Source PJepoch/owned scheduler/HTTP/served Vueは02/03/親へ残す。このT1だけで親ACを受入しない。Git/remote/operator/desktop/上位全機能、他OS/正式性能は未完了。
+
+## T2: explicit ordinary file mode
+全persist65 unique passed/0failed/0ignored（T1の62＋新project_atomic3、t2/primary.log）。復元後new3を正常sourceから再buildしてpass、all-targets clippy -D warnings/global fmt/全workspace all-targets consumer compile成功（restored.log/clippy.log/consumers.log）。既存62の再実行を65へ別加算しない。
+
+private prepare0600、explicit0755をactual rename後も維持、0770 parent非chmod、特殊/未知bitsをtemp作成前に拒否、predicate拒否時の元bytes/mode/no replacement/cleanupを確認。ordinary mode指定は認可/owned file判定ではなく、T4/02で対象を確認する。
+
+3論理負対照（default0600 forwarding/explicit chmod/special-bit guard）はactual rebuild/named FAILED/nonzeroとsource byte/SHA完全復元をt2/negative.json/rawへ記録。変異中の他edit/build/review無し。T1と合わせ11論理保護。新規失敗やskipは無し。

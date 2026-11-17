@@ -189,6 +189,21 @@ mod linux {
             target: &Path,
             bytes: &[u8],
         ) -> Result<Self> {
+            Self::prepare_with_mode(context, parent, target, bytes, 0o600)
+        }
+        /// Prepare a replacement with explicitly chosen ordinary permission bits.
+        /// Callers separately validate ownership, links and the current target.
+        /// This changes only the private temporary data, never the parent.
+        pub fn prepare_with_mode(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            target: &Path,
+            bytes: &[u8],
+            mode: u32,
+        ) -> Result<Self> {
+            if mode & !0o777 != 0 {
+                return Err(Error::new(Kind::Permissions, Stage::Prepare));
+            }
             file::check_context(parent.context, context)?;
             file::basename(target)?;
             let mut temporary = Temporary::create(context, parent)?;
@@ -212,6 +227,14 @@ mod linux {
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(e) => return Err(file::io(e, Stage::Prepare)),
                 }
+            }
+            context.ensure_live()?;
+            if mode != 0o600 {
+                fchmod(
+                    temporary.data.as_ref().expect("created data file"),
+                    Mode::from_bits_truncate(mode),
+                )
+                .map_err(|e| os(e, Stage::Prepare))?;
             }
             context.ensure_live()?;
             Ok(Self {
@@ -363,6 +386,18 @@ mod unsupported {
             _: &'op ParentDir<'op>,
             _: &Path,
             _: &[u8],
+        ) -> Result<Self> {
+            Err(crate::Error::new(
+                crate::Kind::Unsupported,
+                crate::Stage::Prepare,
+            ))
+        }
+        pub fn prepare_with_mode(
+            _: &'op Context,
+            _: &'op ParentDir<'op>,
+            _: &Path,
+            _: &[u8],
+            _: u32,
         ) -> Result<Self> {
             Err(crate::Error::new(
                 crate::Kind::Unsupported,
