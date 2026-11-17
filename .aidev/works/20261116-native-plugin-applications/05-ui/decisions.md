@@ -17,3 +17,9 @@
 - 決定: AppClientはcurrent catalog一つとread一つ、revision/実Client generation/workspace/visibleのstampを所有する。開始時刻はmonotonic clockで記録し、refresh/reconnect/切替でも実read開始2秒間隔を縮めない。取り消したreadはsettlementまで保持してから次へ進み、get時も実phase/generationを照合する。hidden/disposeにidle timerを残さず、disposeは全readをjoinする。
 - 理由 / 代替案: body/宣言を別永続台帳へ複製せず、公開getterの現在値はtyped copyとして渡す。実host epoch内のrevision後退/別workspaceを拒否し、診断は固定reasonだけ。失効した結果は型clone前に捨てる。時計注入/transportは単独試験用契約で、productionは実Clientとperformance.nowを使う。
 - 影響: fake clock/late transport契約8unique pass、5single-policy negativeの実Vitest transform/指定FAIL・AssertionError/exact SHA復元→再8pass、typecheck pass。追加探索0（累計2）。実visible条件とSourceのinvalidate呼出はT6、実HTTP/bodyの全結合は親へ残す。
+
+## D4: T3はaccepted intentとread-only観測をdialog外で所有する
+- 背景: dialog取消/再接続/認証変更でmutationを再送したり、受付後のHTTP失敗を未実行とすると実効果を誤る。親D4でruntimeのqueue受付後CallerGrant再検査を確認した。
+- 決定: AppOperationsはcaller-known UUID/typed immutable intentを一度transportへ渡し、最大32記録/同時job32を所有する。自動結果readは各ID累計30回×2秒、その後manualのみ。実Client generationとlocal接続世代でlate responseを捨て、reconnectはreadだけ再開する。実record/実effectと、試行後の失敗によるunknownを区別し、HTTP codeだけでnoneにしない。
+- 理由 / 代替案: 記録の結果domain/UUIDとconfig成功outcomeをintentへ照合。current recordはflatなtyped copyで返し、opaque JSONを表示更新のたびに再parseしない。logoutはprivate UI historyを消すが未完jobを実settlementまで追跡し、認証再開で32を超えるjobを作らない。disposeもread/送信をjoinし、server処理取消とは呼ばない。
+- 影響: 単独transport/clock契約13unique、7single-policy negative/実Vitest transform/指定FAIL・AssertionError/bytes SHA exact復元→再13pass、typecheck pass。追加探索1（親D4の受付後Journal.getとCLI分類の横断producer照合）、累計3。実dialog寿命/visible/keyboard/served Vueは後続/親。CLIの同じ分類は親T6の未解決結合項目として維持。

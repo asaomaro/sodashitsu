@@ -17,7 +17,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC5, AC6, AC7, AC-I2, AC-I4
   検証: 1実read/2秒、visible appまたはselector時だけ、workspace/epoch/可視性/取消/late結果/current Source変化に追従。単一coherent catalog、有限候補/instance・current run/declの非推測、非表示idle timer無し・reset/disposeの実body回収。Entry shadow/persistent app台帳を作らない。
-- [ ] T3: dialog外のaccepted構成/公開操作ownerを実装する
+- [x] T3: dialog外のaccepted構成/公開操作ownerを実装する
   対象: new web/src/app-operations.ts・tests/app-operations.test.ts、display-operations.tsの現有界owner参照、Client current app API
   依存: T2
   AC: AC2, AC4, AC5, AC6, AC7, AC-I2, AC-I4

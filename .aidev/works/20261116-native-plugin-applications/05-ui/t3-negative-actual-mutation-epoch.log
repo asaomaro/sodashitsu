@@ -1,0 +1,56 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-operations.test.ts -t ignores an old mutation acknowledgement
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > owns one caller ID and immutable intent after the dialog is gone, without mutation replay
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > limits automatic result reads to thirty cumulatively across reconnects and permits manual reads only
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > cancels old-generation reads, ignores their result and resumes current reads with the same ID
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > never infers non-execution from a post-attempt HTTP error or a missing known result
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > checks result domain/ID/configuration outcome and recovers by reading without resubmission
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > refuses a thirty-third pending entry and evicts only an actually settled UI record
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > logout clears private history but still bounds and owns outstanding mutation jobs across a new login
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > disposal cancels and joins current observations and in-flight mutations without claiming server cancellation
+ × tests/app-operations.test.ts > application-scoped app intents and read-only results > ignores an old mutation acknowledgement when the actual client epoch changes before composition catches up 29ms
+   → expected { …(9) } to be null
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > does not start a mutation queued before a disconnect and never replays it after reconnect
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > coalesces concurrent manual reads and never returns a record from a removed authentication scope
+ ↓ tests/app-operations.test.ts > current configuration result variants > matches each successful outcome to its immutable intent and returns private record copies
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-operations.test.ts > application-scoped app intents and read-only results > ignores an old mutation acknowledgement when the actual client epoch changes before composition catches up
+AssertionError: expected { …(9) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "author_error": null,
+  "cleanup_incomplete": false,
+  "delivery": "unknown",
+  "domain": "config",
+  "effect": "applied",
+  "error": null,
+  "operation_id": "133e8d4f-ac1a-49da-8850-d9b9a068d90c",
+  "result_json": "{\"outcome\":{\"tab_id\":\"44444444-4444-4444-8444-444444444444\",\"pane_id\":\"11111111-1111-4111-8111-111111111111\",\"instance_id\":\"66666666-6666-4666-8666-666666666666\"},\"published\":true,\"source_revision\":2}",
+  "status": "succeeded",
+}
+
+ ❯ tests/app-operations.test.ts:86:103
+     84|  it('ignores an old mutation acknowledgement when the actual client ep…
+     85|   const f=fixture(),id=crypto.randomUUID(),pending=deferred(saved(id))…
+     86|   f.transport.appGeneration++;pending.resolve(saved(id));await tick();…
+       |                                                                                                       ^
+     87|   f.setRead(async id=>saved(id));f.store.setConnected(true);await vi.a…
+     88|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  08:55:37
+   Duration  257ms (transform 69%, tests 17%, import 13%, worker 1%)
+

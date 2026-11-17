@@ -1,0 +1,41 @@
+$ pnpm --dir web exec vitest run --reporter=verbose tests/app-operations.test.ts -t limits automatic result reads to thirty
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > owns one caller ID and immutable intent after the dialog is gone, without mutation replay
+ × tests/app-operations.test.ts > application-scoped app intents and read-only results > limits automatic result reads to thirty cumulatively across reconnects and permits manual reads only 15ms
+   → expected [ { …(2) }, { …(2) } ] to have a length of 1 but got 2
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > cancels old-generation reads, ignores their result and resumes current reads with the same ID
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > never infers non-execution from a post-attempt HTTP error or a missing known result
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > checks result domain/ID/configuration outcome and recovers by reading without resubmission
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > refuses a thirty-third pending entry and evicts only an actually settled UI record
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > logout clears private history but still bounds and owns outstanding mutation jobs across a new login
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > disposal cancels and joins current observations and in-flight mutations without claiming server cancellation
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > ignores an old mutation acknowledgement when the actual client epoch changes before composition catches up
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > does not start a mutation queued before a disconnect and never replays it after reconnect
+ ↓ tests/app-operations.test.ts > application-scoped app intents and read-only results > coalesces concurrent manual reads and never returns a record from a removed authentication scope
+ ↓ tests/app-operations.test.ts > current configuration result variants > matches each successful outcome to its immutable intent and returns private record copies
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-operations.test.ts > application-scoped app intents and read-only results > limits automatic result reads to thirty cumulatively across reconnects and permits manual reads only
+AssertionError: expected [ { …(2) }, { …(2) } ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/app-operations.test.ts:40:190
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  08:55:35
+   Duration  356ms (transform 74%, import 13%, tests 7%, worker 6%)
+

@@ -1,0 +1,58 @@
+[
+  {
+    "policy": "no-mutation-replay",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "cumulative-read-budget",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "read-generation-fence",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "actual-mutation-epoch",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "global-inflight-bound",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "dispose-join",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  },
+  {
+    "policy": "post-attempt-uncertainty",
+    "before_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724",
+    "exit": 1,
+    "designated_failed": true,
+    "exact_bytes_restored": true,
+    "after_sha256": "76c17f747392669c718e1c2641d071ebf6dd5fb49b9482cc3f077d7c7830a724"
+  }
+]
