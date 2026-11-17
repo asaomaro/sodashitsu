@@ -14,7 +14,7 @@ AC正典はrequirementsの12項目、current契約はdesign、責務/所有はar
 root実装/一次source照合、重要protocol/FS/state/権限/IO taskcheck、全子cross/fresh final/修正再review。docs/testだけはcross。実変異→build→named FAILED→exact復元、変異中の別編集/検証/review無し。private HOME/config/PJ/admin/portで実FS→HTTP→served Vue、関連回帰、committed独立target恒久smoke。taskごとlocal commit、途中push無し。上位残機能/他OS/正式性能は未完了と明記。
 
 ## タスク
-- [ ] T1: readonly Coreを子reviewまで実装する
+- [x] T1: readonly Coreを子reviewまで実装する
   点検: IO/安全/公開protocolを扱う。子の該当taskでtaskcheck、子cross/fresh final、親family cross/fresh finalの対象。
   対象: research A1,A2,A7、architecture work-inspection Core、01-core、crates/work-inspection（新）、Cargo.toml/lock
   依存: なし

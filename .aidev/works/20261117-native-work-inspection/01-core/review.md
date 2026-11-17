@@ -8,6 +8,11 @@ FINDINGS: 1
 
 R1修正: trusted startup configured rootのNotFoundを非DeserializeのAbsentRootとしてpath課金保持し、既存readの前後で未作成を再検査。出現時はChangedへ。HOME/engine/adminは固定最大3 distinct paths、各4096byte以下、<=17 boundary/PJと合わせた必須保持は128KiB未満であり、source採用前に課金する。Codex/Claude両方の実FS compiled failureをreview-missing-root-before.logに保持、保持guardだけのrebuild/named FAILED/exact SHA復元はreview-missing-root-negative.log。復元後46 unit+1doc pass。
 
+## 最終review R2: work_inspection_core_fresh_final
+CHECK: ok
+FINDINGS: 0
+R1の解消と31aab→94d33の修正差分のmust/shouldを独立再点検。external94d33/63 unique smokeも通過。最終review通算must0/should1/nit0、全解消（taskcheck/cross指摘を混ぜない）。Core sliceは承認し、actual auth/HTTP/Vueは後続へ残す。walkthroughは差分が大きくFS/metadata/contractの責務を跨ぐため作成する。
+
 ## Tasks R1: work_inspection_core_tasks_doccheck
 CHECK: ok
 FINDINGS: 0

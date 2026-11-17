@@ -204,3 +204,126 @@ smoke: pass (exit 0, 2 本)
 - 明示configured root自体が未作成のcaseを追加。Codex/Claudeの2入力を新1 testで確認し、初期skill readは正常、directory/規約出現後はchanged。
 - review-missing-root-before.log: actual compile/named failure、review-missing-root-negative.log:保持guardだけのactual compile/named failure/exact SHA復元。review-root-positive.log:46 unit+1doc pass、fmt pass。関連16はproduct未変更。
 - 現在63 unique=46+1+16、29 logical negatives/30 mutation variants。正式test/fresh finalを差戻し手順どおりやり直す。上の31aab/62外部smokeは修正前の履歴として残し、最新外部headと再判定を後記する。
+
+## 正式test R2（review修正後）
+- 外部head94d33c0c83bd7701c58d062a9e2bbc1271f41615、detached clean/independent release target/privateHOMEでaidev smoke pass。Core46 unit+1 compile-fail、related16、合計63 unique。旧62に足し合わせない。configの26本設定はexact bytes/SHA復元済み。最新のexternal-core-env.json/external-core-smoke.logはこのheadの記録。
+- 正式test R2で失敗無し。review再現の実コマンドとraw出力は以下（guard-only negative/exact復元は別log）。
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo test -p sodashitsu-work-inspection --lib read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot -- --exact
+running 1 test
+test read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot ... FAILED
+
+failures:
+
+---- read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot stdout ----
+
+thread 'tokio-rt-worker' (3503995) panicked at crates/work-inspection/src/read/tests.rs:395:42:
+called `Result::unwrap_err()` on an `Ok` value: ReadReply { catalogue_id: 00000000-0000-4000-8000-000000000001, item_id: a520fb88-619d-4fe4-ad7f-acade900145a, path: None, version: Version { bytes: 64 }, text: Text { bytes: 39 } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot' (3503994) panicked at crates/work-inspection/src/catalogue/tests.rs:61:18:
+owned operation: Finished(Err)
+
+
+failures:
+    read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
+```
+
+### R2 外部smoke生出力
+```text
+smoke: 20261117-native-work-inspection/01-core
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-work-inspection に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-work-inspection
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/work-inspection)
+    Finished `release` profile [optimized] target(s) in 7.58s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-work-inspection/cab373242d791188/out/sodashitsu_work_inspection-cab373242d791188)
+
+running 46 tests
+test contract::tests::catalogue_and_workspace_ids_cannot_name_the_same_entity ... ok
+test contract::tests::read_reply_requires_actual_hash_and_literal_resource_path ... ok
+test contract::tests::catalogue_identity_diagnostics_flags_and_limits_are_checked ... ok
+test contract::tests::source_role_ancestor_and_null_presence_are_exact ... ok
+test contract::tests::strict_requests_reject_unknown_duplicate_missing_and_wrong_shapes ... ok
+test metadata::tests::claude_defaults_are_current_optional_fields_only ... ok
+test metadata::tests::duplicates_tags_aliases_merges_and_documents_are_rejected ... ok
+test metadata::tests::folded_crlf_and_inert_command_content_are_data ... ok
+test metadata::tests::header_document_and_unicode_field_limits_are_enforced ... ok
+test metadata::tests::standard_string_tags_are_inert_and_preserve_explicit_types ... ok
+test metadata::tests::ignored_fields_have_depth_event_and_node_budgets ... ok
+test metadata::tests::string_controls_are_rejected_without_diagnostic_snippets ... ok
+test contract::tests::request_and_reply_byte_and_depth_limits_are_real ... ok
+test catalogue::tests::captured_root_source_skill_and_priority_changes_are_detected ... ok
+test catalogue::tests::claude_uses_its_fixed_roots_rules_and_optional_metadata ... ok
+test catalogue::tests::explicit_engine_admin_and_invalid_source_are_not_request_paths ... ok
+test catalogue::tests::lowered_read_budget_rejects_before_loading_and_keeps_normal_read ... ok
+test catalogue::tests::a_new_git_boundary_does_not_keep_ancestor_authority ... ok
+test catalogue::tests::duplicate_physical_candidates_do_not_hide_distinct_names ... ok
+test catalogue::tests::invalid_explicit_engine_root_never_falls_back_to_another_root ... ok
+test catalogue::tests::configured_root_alias_is_pinned_but_child_alias_is_not_followed ... ok
+test catalogue::tests::global_only_catalogue_still_rejects_physical_pj_replacement ... ok
+test catalogue::tests::soft_cutoff_is_partial_but_actual_cancellation_is_not_success ... ok
+test catalogue::tests::large_body_is_not_retained_and_oversized_metadata_is_skipped ... ok
+test catalogue::tests::metadata_content_does_not_execute_script_or_import_resources ... ok
+test catalogue::tests::source_directory_replacement_cannot_rebind_the_same_skill_inode ... ok
+test catalogue::tests::source_alias_and_bad_metadata_are_explicit_partial_results ... ok
+test catalogue::tests::special_invalid_utf8_and_hardlinked_skill_files_are_not_loaded ... ok
+test read::tests::rule_priority_change_after_the_actual_read_requires_a_new_catalogue ... ok
+test read::tests::old_skill_id_cannot_be_rebound_to_a_replacement_directory ... ok
+test catalogue::tests::fixed_sources_keep_same_names_with_provenance_and_no_write_documents ... ok
+test read::tests::skill_version_change_after_resource_read_never_returns_a_mixed_result ... ok
+test catalogue::tests::nearest_git_ancestors_rules_order_and_override_are_explicit ... ok
+test read::tests::unknown_items_and_unlisted_absolute_or_parent_paths_cannot_read ... ok
+test read::tests::stored_skill_hash_is_checked_against_actual_bytes_before_resource_use ... ok
+test read::tests::resource_changes_get_their_own_current_hash_without_changing_skill_identity ... ok
+test read::tests::global_resource_still_checks_physical_pj_after_the_actual_read ... ok
+test read::tests::listed_skill_rule_and_literal_resource_return_actual_text_hashes ... ok
+test read::tests::an_explicit_missing_engine_root_cannot_appear_without_invalidating_the_snapshot ... ok
+test read::tests::resources_cannot_follow_links_or_read_hardlinks ... ok
+test read::tests::resource_utf8_nul_size_and_empty_rules_are_explicit ... ok
+test read::tests::a_new_rule_after_an_empty_rule_snapshot_invalidates_skill_reads ... ok
+test catalogue::tests::full_relative_path_order_controls_quota_admission ... ok
+test catalogue::tests::catalogue_byte_item_and_depth_limits_remain_partial ... ok
+test catalogue::tests::long_ancestor_roots_reserve_rule_guards_and_return_finite_partial ... ok
+test catalogue::tests::bounded_name_enumeration_and_missing_roots_are_explicit ... ok
+
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+
+   Doc-tests sodashitsu_work_inspection
+
+running 1 test
+test crates/work-inspection/src/catalogue.rs - catalogue::Catalogue (line 45) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-workspace-files --lib
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-workspace-files/2bbac72e2f442783/out/sodashitsu_workspace_files-2bbac72e2f442783)
+
+running 16 tests
+test fs::tests::elapsed_soft_cutoff_returns_verified_partial_results ... ok
+test fs::tests::literal_name_and_text_search_obey_case_line_and_utf8_snippet ... ok
+test fs::tests::configured_git_root_and_relative_directory_links_are_rejected ... ok
+test fs::tests::metadata_scan_stops_at_soft_cutoff_before_spending_verification_budget ... ok
+test fs::tests::read_rejects_invalid_utf8_nul_excess_bytes_links_and_fifo ... ok
+test fs::tests::stable_read_keeps_bom_crlf_empty_text_and_original_metadata ... ok
+test fs::write::tests::special_mode_is_readable_but_never_a_writable_ticket ... ok
+test fs::write::tests::actual_replace_preserves_mode_and_reports_real_effect ... ok
+test fs::tests::listing_reports_skips_and_orders_native_literal_entries ... ok
+test fs::tests::root_replacement_invalidates_read_list_and_search ... ok
+test fs::write::tests::current_predicate_rejection_preserves_original_bytes_and_mode ... ok
+test fs::write::tests::cleanup_failure_is_not_confused_with_absent_replacement ... ok
+test fs::tests::text_search_skips_binary_large_dependency_and_management_entries ... ok
+test fs::write::tests::external_content_change_and_same_content_inode_replacement_never_overwrite ... ok
+test fs::write::tests::final_file_recheck_rejects_a_change_after_temp_preparation ... ok
+test fs::tests::search_result_and_depth_limits_are_explicit ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+smoke: pass (exit 0, 2 本)
+```
+未検証の穴は前記と同じ（02-runtime/03-ui/親の実結合、他OS/正式性能）。最終review R2では修正差分とR1指摘の解消を確認する。
