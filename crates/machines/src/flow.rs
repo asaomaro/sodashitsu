@@ -120,6 +120,9 @@ impl DataWrite {
 pub struct Flow {
     channels: Vec<Channel>,
     used: Vec<Uuid>,
+    // One bit per UUID: an unaccepted Open may still receive a cancelling
+    // Close. This adds exactly 512 bounded bytes, without another UUID table.
+    rejected_close: [u64; limits::LIFETIME_CHANNELS / 64],
     cursor: usize,
     writing: Option<Uuid>,
 }
@@ -133,6 +136,7 @@ impl Flow {
         Self {
             channels: Vec::new(),
             used: Vec::new(),
+            rejected_close: [0; limits::LIFETIME_CHANNELS / 64],
             cursor: 0,
             writing: None,
         }
@@ -171,13 +175,31 @@ impl Flow {
         if self.used.len() >= limits::LIFETIME_CHANNELS {
             return Err(Error::Limit);
         }
+        let index = self.used.len();
+        self.rejected_close[index / 64] |= 1 << (index % 64);
         self.used.push(id);
+        Ok(())
+    }
+    /// Actual Close received for an Open rejected before resource allocation.
+    /// The host queues one real Closed response; duplicates remain invalid.
+    pub fn close_rejected(&mut self, id: Uuid) -> Result<()> {
+        let index = self
+            .used
+            .iter()
+            .position(|used| *used == id)
+            .ok_or(Error::Changed)?;
+        let bit = 1 << (index % 64);
+        let word = &mut self.rejected_close[index / 64];
+        if *word & bit == 0 {
+            return Err(Error::Changed);
+        }
+        *word &= !bit;
         Ok(())
     }
     /// Host has correlated an actual Error response to this pending Open.
     pub fn open_rejected(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if c.opened || c.closing || c.writing() {
+        if c.opened || c.rejected || c.writing() {
             return Err(Error::Changed);
         }
         c.close();
@@ -186,9 +208,11 @@ impl Flow {
     }
     pub fn opened(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if c.opened || c.closing {
+        if c.opened || c.rejected {
             return Err(Error::Changed);
         }
+        // An accepted Opened can be queued/in flight when Close wins. Record
+        // that actual acknowledgement without clearing closing or restoring IO.
         c.opened = true;
         Ok(())
     }

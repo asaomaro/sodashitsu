@@ -1,0 +1,57 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.98s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 48 tests
+test runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address ... ok
+test runtime::bridge::io::tests::malformed_header_and_truncated_payload_end_only_owned_transport ... ok
+test runtime::bridge::mux::driver::tests::graceful_close_waits_for_actual_peer_consumption ... ok
+test runtime::bridge::mux::driver::tests::cold_reader_observes_closed_state_on_its_first_poll ... ok
+test runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready ... ok
+test runtime::bridge::io::tests::actual_unix_fragmentation_coalescence_and_bootstrap_sequence_continuity ... ok
+test runtime::bridge::mux::driver::tests::idle_live_link_only_schedules_heartbeat_and_silence_deadline ... ok
+test runtime::bridge::mux::driver::tests::open_and_close_deadlines_are_exact_one_shots ... ok
+test runtime::bridge::mux::tests::rejected_open_acknowledges_actual_crossing_close_without_allocating_or_faulting_live_channel ... ok
+test runtime::bridge::mux::tests::peer_close_wakes_actual_pending_read_and_waits_for_stream_drop ... ok
+test runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel ... ok
+test runtime::bridge::endpoint::tests::kernel_uid_mismatch_and_wrong_attach_instance_do_not_create_proof ... ok
+test runtime::bridge::mux::tests::opened_host_adoption_barrier_precedes_coalesced_following_data ... ok
+test runtime::bridge::mux::tests::actual_half_close_completion_can_follow_peer_close_without_faulting_link ... ok
+test runtime::bridge::mux::tests::malformed_current_stream_id_and_wrong_link_nonce_are_rejected ... ok
+test runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown ... ok
+test runtime::bridge::mux::tests::control_outbox_is_bounded_and_phase_controls_are_not_host_forged ... ok
+test runtime::bridge::mux::tests::dropping_host_control_completion_closes_only_that_physical_link ... ok
+test runtime::bridge::endpoint::tests::long_state_path_does_not_expand_abstract_socket_name ... ok
+test runtime::bridge::endpoint::tests::cancelled_io_waiter_retains_actual_statefiles_until_worker_settles ... ok
+test runtime::bridge::endpoint::tests::private_endpoint_actual_abstract_socket_kernel_peer_and_lifetime ... ok
+test runtime::bridge::endpoint::tests::cleanup_preserves_a_replaced_endpoint_and_an_inplace_other_instance ... ok
+test runtime::bridge::endpoint::tests::root_replacement_invalidates_endpoint_current_and_cleanup ... ok
+test runtime::bridge::mux::tests::cancelling_owner_wait_does_not_remove_actual_join_handles ... ok
+test runtime::bridge::endpoint::tests::unknown_endpoint_is_not_repaired_and_stale_native_requires_actual_lock ... ok
+test runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags ... ok
+test runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected ... ok
+test runtime::bridge::mux::tests::partial_three_byte_credit_progresses_a_real_async_write ... ok
+test runtime::bridge::summary::tests::summary_utf8_and_json_escaping_stay_inside_actual_32k_wire_bound ... ok
+test runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout ... ok
+test runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes ... ok
+test runtime::bridge::realm::tests::resume_keeps_secret_and_capability_but_never_reanimates_old_actor_or_ws_lease ... ok
+test runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request ... ok
+test runtime::bridge::realm::tests::absolute_deadline_and_actual_auth_reset_close_actor_and_clients ... ok
+test runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running ... ok
+test runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached ... ok
+test runtime::bridge::realm::tests::actual_table_lock_wait_cannot_admit_a_resume_after_its_grace_deadline ... ok
+test runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned ... ok
+test runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles ... ok
+test runtime::bridge::realm::tests::actual_peer_factory_and_global_per_link_limits_are_independent_of_normal_sessions ... ok
+test runtime::bridge::service_tests::virtual_http_shares_actual_normal_transport_budget_and_busy_reject_keeps_other_channels_alive ... ok
+test runtime::bridge::stdio::tests::actual_connect_attach_hello_relay_preserves_sequences_and_remote_eof_exits_with_stdin_open ... ok
+test runtime::bridge::service_tests::summary_is_metadata_only_and_changes_only_on_actual_source_publication ... ok
+test runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie ... ok
+test runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service ... ok
+test runtime::bridge::service_tests::actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close ... ok
+test runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join ... ok
+test runtime::bridge::realm::tests::a_different_actual_server_instance_is_not_a_realm_factory ... ok
+
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 414 filtered out; finished in 0.58s
+

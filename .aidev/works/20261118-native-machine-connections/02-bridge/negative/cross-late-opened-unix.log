@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel ... FAILED
+
+failures:
+
+---- runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel stdout ----
+
+thread 'runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel' (1925122) panicked at crates/server/src/runtime/bridge/mux/tests.rs:812:14:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 461 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

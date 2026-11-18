@@ -627,3 +627,344 @@ async fn actual_half_close_completion_can_follow_peer_close_without_faulting_lin
     );
     assert!(stayed_live);
 }
+
+struct PauseWrites {
+    socket: UnixStream,
+    gate: Arc<HalfGate>,
+}
+impl tokio::io::AsyncRead for PauseWrites {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_read(cx, buffer)
+    }
+}
+impl tokio::io::AsyncWrite for PauseWrites {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::sync::atomic::Ordering;
+        self.gate.waker.register(cx.waker());
+        if !self.gate.released.load(Ordering::Acquire) {
+            self.gate.paused.store(true, Ordering::Release);
+            return std::task::Poll::Pending;
+        }
+        std::pin::Pin::new(&mut self.socket).poll_write(cx, bytes)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_shutdown(cx)
+    }
+}
+#[tokio::test]
+async fn queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel() {
+    use sodashitsu_machines::wire::Kind;
+    use std::sync::atomic::Ordering;
+    for peer_close in [true, false] {
+        let (socket, mut raw, decoder, encoder, mut peer_decoder, mut peer_encoder) =
+            prelude().await;
+        let gate = Arc::new(HalfGate {
+            paused: std::sync::atomic::AtomicBool::new(false),
+            released: std::sync::atomic::AtomicBool::new(true),
+            waker: AtomicWaker::new(),
+        });
+        let (handle, mut owner, mut events) = start(
+            Box::new(PauseWrites {
+                socket,
+                gate: gate.clone(),
+            }),
+            id(1),
+            decoder,
+            encoder,
+        )
+        .unwrap();
+        let open = Control::Open {
+            request_id: id(1040),
+            realm_id: id(3),
+            kind: ChannelKind::Http,
+        };
+        io::write(
+            &mut raw,
+            &mut peer_encoder,
+            Kind::Open,
+            id(40),
+            &open.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+        let event = events.recv().await.unwrap();
+        let mut live = handle.reserve(id(40)).unwrap();
+        handle
+            .send(
+                id(40),
+                &Control::Opened {
+                    request_id: id(1040),
+                },
+            )
+            .unwrap();
+        event.completion.finish(Ok(()));
+        assert_eq!(
+            io::read(&mut raw, &mut peer_decoder)
+                .await
+                .unwrap()
+                .unwrap()
+                .kind(),
+            Kind::Opened
+        );
+        gate.released.store(false, Ordering::Release);
+        handle
+            .send_link(&Control::RealmClosed {
+                request_id: id(5),
+                realm_id: id(6),
+            })
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !gate.paused.load(Ordering::Acquire) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let open = Control::Open {
+            request_id: id(1041),
+            realm_id: id(3),
+            kind: ChannelKind::Http,
+        };
+        io::write(
+            &mut raw,
+            &mut peer_encoder,
+            Kind::Open,
+            id(41),
+            &open.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+        let event = events.recv().await.unwrap();
+        let target = handle.reserve(id(41)).unwrap();
+        handle
+            .send(
+                id(41),
+                &Control::Opened {
+                    request_id: id(1041),
+                },
+            )
+            .unwrap();
+        event.completion.finish(Ok(()));
+        if peer_close {
+            let close = Control::Close {
+                reason: Reason::Cancelled,
+            };
+            io::write(
+                &mut raw,
+                &mut peer_encoder,
+                Kind::Close,
+                id(41),
+                &close.encode().unwrap(),
+            )
+            .await
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    if handle
+                        .0
+                        .lock()
+                        .unwrap()
+                        .flow
+                        .status(id(41))
+                        .unwrap()
+                        .closing
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        } else {
+            handle.abort_channel(id(41), Reason::Expired).unwrap();
+        }
+        drop(target);
+        gate.release();
+        assert_eq!(
+            io::read(&mut raw, &mut peer_decoder)
+                .await
+                .unwrap()
+                .unwrap()
+                .kind(),
+            Kind::RealmClosed
+        );
+        let opened = io::read(&mut raw, &mut peer_decoder)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.kind(), Kind::Opened);
+        assert_eq!(opened.channel_id(), id(41));
+        let close = io::read(&mut raw, &mut peer_decoder)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(close.channel_id(), id(41));
+        assert_eq!(
+            close.kind(),
+            if peer_close {
+                Kind::Closed
+            } else {
+                Kind::Close
+            }
+        );
+        if !peer_close {
+            io::write(&mut raw, &mut peer_encoder, Kind::Closed, id(41), b"")
+                .await
+                .unwrap();
+        }
+        assert!(!handle.is_closed());
+        io::write(
+            &mut raw,
+            &mut peer_encoder,
+            Kind::Data,
+            id(40),
+            b"still live",
+        )
+        .await
+        .unwrap();
+        let mut bytes = [0; 10];
+        tokio::time::timeout(Duration::from_secs(1), live.read_exact(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&bytes, b"still live");
+        assert!(!handle.is_closed());
+        drop(live);
+        owner.stop();
+        assert!(owner.wait().await.physical_joined);
+    }
+}
+
+#[tokio::test]
+async fn rejected_open_acknowledges_actual_crossing_close_without_allocating_or_faulting_live_channel()
+ {
+    use sodashitsu_machines::{control::ErrorCode, wire::Kind};
+    let (socket, mut raw, decoder, encoder, mut peer_decoder, mut peer_encoder) = prelude().await;
+    let (handle, mut owner, mut events) = start(Box::new(socket), id(1), decoder, encoder).unwrap();
+    let open = Control::Open {
+        request_id: id(1040),
+        realm_id: id(3),
+        kind: ChannelKind::Http,
+    };
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        Kind::Open,
+        id(40),
+        &open.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    let event = events.recv().await.unwrap();
+    let mut live = handle.reserve(id(40)).unwrap();
+    handle
+        .send(
+            id(40),
+            &Control::Opened {
+                request_id: id(1040),
+            },
+        )
+        .unwrap();
+    event.completion.finish(Ok(()));
+    assert_eq!(
+        io::read(&mut raw, &mut peer_decoder)
+            .await
+            .unwrap()
+            .unwrap()
+            .kind(),
+        Kind::Opened
+    );
+    let open = Control::Open {
+        request_id: id(1042),
+        realm_id: id(3),
+        kind: ChannelKind::Http,
+    };
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        Kind::Open,
+        id(42),
+        &open.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    let event = events.recv().await.unwrap();
+    handle.reject_incoming(id(42)).unwrap();
+    handle
+        .send(
+            id(42),
+            &Control::Error {
+                request_id: id(1042),
+                code: ErrorCode::Busy,
+            },
+        )
+        .unwrap();
+    event.completion.finish(Ok(()));
+    // The caller cancels before observing our definitive Error. No B stream/job
+    // was ever allocated, and the following Closed acknowledges a real Close.
+    let close = Control::Close {
+        reason: Reason::Cancelled,
+    };
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        Kind::Close,
+        id(42),
+        &close.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        io::read(&mut raw, &mut peer_decoder)
+            .await
+            .unwrap()
+            .unwrap()
+            .kind(),
+        Kind::Error
+    );
+    let ack = io::read(&mut raw, &mut peer_decoder)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ack.kind(), Kind::Closed);
+    assert_eq!(ack.channel_id(), id(42));
+    assert!(handle.0.lock().unwrap().flow.status(id(42)).is_err());
+    assert_eq!(handle.0.lock().unwrap().flow.len(), 1);
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        Kind::Data,
+        id(40),
+        b"still live",
+    )
+    .await
+    .unwrap();
+    let mut bytes = [0; 10];
+    tokio::time::timeout(Duration::from_secs(1), live.read_exact(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&bytes, b"still live");
+    assert!(!handle.is_closed());
+    drop(live);
+    owner.stop();
+    assert!(owner.wait().await.physical_joined);
+}

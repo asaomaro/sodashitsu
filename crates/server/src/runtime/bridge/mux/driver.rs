@@ -251,9 +251,26 @@ async fn reader<R: AsyncRead + Unpin>(
                     .peer_half_close(id)
                     .map_err(|_| Error::InvalidInput)?,
                 Kind::Close => {
-                    state.flow.peer_close(id).map_err(|_| Error::InvalidInput)?;
-                    if let Some(meta) = state.metas.get_mut(&id) {
-                        meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
+                    if state.flow.peer_close(id).is_ok() {
+                        if let Some(meta) = state.metas.get_mut(&id) {
+                            meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
+                        }
+                    } else {
+                        // A cancellation can have crossed our definitive Error.
+                        // There never was an inner job, but this actual Close
+                        // still needs its one real ACK, owned by ControlQueue.
+                        state
+                            .flow
+                            .close_rejected(id)
+                            .map_err(|_| Error::InvalidInput)?;
+                        if state.out_controls >= OUT_CONTROLS {
+                            return Err(Error::Busy);
+                        }
+                        state
+                            .controls
+                            .push(id, &Control::Closed)
+                            .map_err(|_| Error::Busy)?;
+                        state.out_controls += 1;
                     }
                 }
                 Kind::Closed => state

@@ -1,0 +1,50 @@
+[
+  {
+    "guard": "late-opened",
+    "variant": "late-opened-core",
+    "test": "accepted_open_ack_can_follow_cancellation_without_reopening_closed_io",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ecf0aed5367a8758cff062eefeecfd4436cf51638194d31540fb49f4be6b6dda"
+  },
+  {
+    "guard": "late-opened",
+    "variant": "late-opened-unix",
+    "test": "runtime::bridge::mux::tests::queued_opened_survives_peer_close_and_host_abort_without_faulting_another_live_channel",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ecf0aed5367a8758cff062eefeecfd4436cf51638194d31540fb49f4be6b6dda"
+  },
+  {
+    "guard": "rejected-never-opened",
+    "variant": "rejected-never-opened",
+    "test": "accepted_open_ack_can_follow_cancellation_without_reopening_closed_io",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ecf0aed5367a8758cff062eefeecfd4436cf51638194d31540fb49f4be6b6dda"
+  },
+  {
+    "guard": "late-error",
+    "variant": "late-error",
+    "test": "rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ecf0aed5367a8758cff062eefeecfd4436cf51638194d31540fb49f4be6b6dda"
+  },
+  {
+    "guard": "rejected-actual-close",
+    "variant": "rejected-actual-close",
+    "test": "runtime::bridge::mux::tests::rejected_open_acknowledges_actual_crossing_close_without_allocating_or_faulting_live_channel",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "61d80a545ee374da623de08586fa1feed778c4dbd5b31f4f80fe56d8f49a4aa5"
+  },
+  {
+    "guard": "rejected-close-once",
+    "variant": "rejected-close-once",
+    "test": "rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ecf0aed5367a8758cff062eefeecfd4436cf51638194d31540fb49f4be6b6dda"
+  }
+]

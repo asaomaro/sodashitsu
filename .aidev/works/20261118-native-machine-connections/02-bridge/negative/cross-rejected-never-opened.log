@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test accepted_open_ack_can_follow_cancellation_without_reopening_closed_io ... FAILED
+
+failures:
+
+---- accepted_open_ack_can_follow_cancellation_without_reopening_closed_io stdout ----
+
+thread 'accepted_open_ack_can_follow_cancellation_without_reopening_closed_io' (1925351) panicked at crates/machines/tests/flow.rs:25:5:
+assertion failed: rejected.opened(id(2)).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    accepted_open_ack_can_follow_cancellation_without_reopening_closed_io
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

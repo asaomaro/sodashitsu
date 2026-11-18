@@ -89,3 +89,15 @@
 - 決定: service Ownerはphysical/virtual join済みのdrainedと、全runtime broker/Auth IO終了後のfinish/identity cleanupを分離する。通常Server::startが毎boot実serviceを起動する。fixed soda bridgeはcurrent-thread runtime上でOwnedFd pipe/socketをAsyncFd登録し、Connect→actual Located/kernel UID→Attach→検証済Hello→有限copy relay、片方向EOFで他方向待ちを終える。
 - 理由 / 代替案: fake完了やstdin専用blocking threadを導入せずactual IO/FDを所有する。installed Tokio1.54.1の新register_with_interestはunsafe APIのため、private wrapperが独立dup OwnedFdを固定所有/不変FD/borrow syscall/Drop後closeする1箇所だけに安全性根拠を記載し、T5独立点検の対象とする。旧safe with_interestのdeprecated回避を目的にunsafeを一般公開しない。
 - 影響: standalone B actor/realmの全試験をactual Server.startへ更新。cfg(test) weak referenceは観測・直接realm unit用だけで循環所有やwire権限を作らない。A側opened/rejected adapterはactual A consumerが入る03までcfg(test)に限定し、module全体dead_code許容を削除。actual debug server2/bridge3/reject7 processでstdout binary-only/long Unicode inert directory/stdin開放待ち無し/PTY run維持/boot変更時旧realm拒否/entity UUID維持を検証（t5-process-fixture.py/positive.log）。正式release/external smokeはT6。
+
+## D16: T6は恒久入口を追加し、正式検証をtest工程へ引き渡す
+- 背景: B bridgeの通常startupとfixed CLIを今後も起動確認し、debugの単発fixtureだけで受け入れない必要がある。
+- 決定: --machine-bridgeをsmokeCommandsの32本目へ追加し、Core/current server全lib/normal runtime・PTY・WS・binary args回帰とactual production CLI/serverを恒久入口で動かす。Node/Vueに変更はなく、二server/A proxy/served Vue共同受入は03〜05/親へ残す。
+- 理由 / 代替案: full libは起動/Shared/認証/所有の横断変更に対して一度だけ正式外部worktreeで実行し、rootで同じ全体を二重実行しない。Auth lifecycle17/values6のtest-support専用回帰はT2の実測を継承し、通常production featureの全libとnormal Cookie/PTY/WS/restart実processで今回の結線を確認する。
+- 影響: T6のdocs/script実装をcrossへ含め、task本文の例外に従いcoding承認時はT6未チェックのまま、formal committed release/独立target/strict verifyをtest工程で完了してチェックする。全体/資源PSS/他OS/実第二UID/上位全機能移行完了とはしない。
+
+## D17: Cross R1のOpening/取消/拒否を一つの有限状態として整合する
+- 背景: 受付済みOpenedがwriter待ち中にClose/abortが先行すると、単一task内の正常系だけでは見えないphase矛盾でlink全体を落としていた。同じOpeningの拒否Errorと既送信Closeの交差も列挙した。
+- 決定: Core::openedはactual ackをclosing後も記録し、closingを解除せず、重複/definitive rejectedは拒否する。open_rejectedは取消後も実Errorを採用し、既に開始したCloseのwrite/Closedを消さない。未受付側はUUIDに1bitの状態（4096件で固定512bytes）を足し、相関した実Closeを受けた場合だけ一度のClosedをControlQueueで実送信する。未作成stream/jobを作らず、架空ACKでsettledを作らない。
+- 理由 / 代替案: queued応答の黙殺やlink全終了で帳尻を合わせず、実応答・実write・実Close受信を別々に保持する。UUID保管64KiBは維持し、bounded metadata512bytesを明示する。旧Node互換や操作の再送は加えない。
+- 影響: actual Unix writerを停止してpeer Close/host abortを先行させ、別live channelが動く回帰を追加。拒否ErrorとCloseの交差でも未作成channelを割り当てず別channelを維持する。Core状態回帰を追加し、両側のactual read/write/settlementをcross再点検へ提示する。

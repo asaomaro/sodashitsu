@@ -55,3 +55,14 @@ R1のactual Detaching/guard外失効完了/Detached公開と、table取得後の
 CHECK: ok
 FINDINGS: 0
 actual Server.start/physical-virtual drain→accepted broker/Auth/FileIO join→endpoint identity cleanup、fixed soda bridge/current-thread/stdin取消/Hello照合、private OwnedFdの単一unsafe登録箇所を独立点検し指摘なし。復元後bridge46、binary_args1 passed、actual debug server2＋positive bridge3＋reject7 process成功。CLI最大2threads/stdin-open peer EOF終了/PTY run継続/UUID維持/old boot realm拒否/long UTF8 inert directory。7guard（Rust6＋actual rebuilt current-thread process1）が各compile/named FAILED/exact SHA復元、build/fmt/diffcheck無warning成功。生log/fixture/hashはt5-*とnegative/t5*-results.json。T6の正式release/外部target/cross/fresh finalは未受入。
+
+## Cross R1
+CHECK: findings
+FINDINGS: 1
+- [must] queued Openedのwriter待ちにpeer Close/summary失効が先行するとFlowがclosingとなり、後続Flow::openedが失敗してphysical link全体を閉じる。 — 根拠: bridge/link.rs::Open、mux/driver.rs::next_work、machines/flow.rs::opened [conv:-]
+修正前report1。受付済みOpenの確認と実Open/Opened writeの所有をclosingと整合させ、取消後のactual acknowledgementで権限を復活させず、当該channelだけを閉じる。writerを実際に待たせてpeer Close/host abortを先行させる回帰を追加する。
+
+## Cross R2
+CHECK: ok
+FINDINGS: 0
+Openingのactual ackと取消/拒否を横断再点検し追加指摘なし。Core46/bridge48 passed、fmt/diffcheck成功。Cross修正は5logical guard/6variants（queued actual Unix/純Coreの両方を含む）でcompile/named FAILED/exact SHA復元。子累計64logical/65variants。T6恒久入口にprivate identity cleanupのpersist3も含め、正式release/current全lib/関連native回帰はtest工程で一度外部targetへ実行する。

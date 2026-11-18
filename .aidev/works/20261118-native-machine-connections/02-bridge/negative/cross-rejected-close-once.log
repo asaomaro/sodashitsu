@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack ... FAILED
+
+failures:
+
+---- rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack stdout ----
+
+thread 'rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack' (1926516) panicked at crates/machines/tests/flow.rs:33:5:
+assertion failed: responder.close_rejected(id(1)).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

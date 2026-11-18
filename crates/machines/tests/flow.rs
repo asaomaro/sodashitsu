@@ -9,6 +9,50 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(0xa0000000000040008000000000000000 | n)
 }
 #[test]
+fn accepted_open_ack_can_follow_cancellation_without_reopening_closed_io() {
+    let mut flow = Flow::new();
+    flow.open(id(1)).unwrap();
+    flow.begin_close(id(1)).unwrap();
+    flow.opened(id(1)).unwrap();
+    let status = flow.status(id(1)).unwrap();
+    assert!(status.opened && status.closing);
+    assert!(flow.enqueue(id(1), b"never send").is_err());
+    assert!(flow.read(id(1), 1).is_err());
+    assert!(flow.opened(id(1)).is_err());
+    let mut rejected = Flow::new();
+    rejected.open(id(2)).unwrap();
+    rejected.open_rejected(id(2)).unwrap();
+    assert!(rejected.opened(id(2)).is_err());
+}
+#[test]
+fn rejected_open_and_cancel_cross_without_inventing_or_losing_actual_close_ack() {
+    let mut responder = Flow::new();
+    responder.remember_rejected(id(1)).unwrap();
+    assert!(responder.is_empty());
+    responder.close_rejected(id(1)).unwrap();
+    assert!(responder.close_rejected(id(1)).is_err());
+    assert!(responder.close_rejected(id(2)).is_err());
+    assert!(responder.open(id(1)).is_err());
+    let mut caller = Flow::new();
+    caller.open(id(1)).unwrap();
+    caller.begin_close(id(1)).unwrap();
+    caller.start_close(id(1)).unwrap();
+    caller.open_rejected(id(1)).unwrap();
+    assert!(caller.status(id(1)).unwrap().rejected);
+    caller.settled(id(1)).unwrap();
+    assert!(caller.release(id(1)).is_err());
+    caller.close_written(id(1)).unwrap();
+    assert!(caller.release(id(1)).is_err());
+    caller.peer_closed(id(1)).unwrap();
+    caller.release(id(1)).unwrap();
+    let mut unsent = Flow::new();
+    unsent.open(id(1)).unwrap();
+    unsent.begin_close(id(1)).unwrap();
+    unsent.open_rejected(id(1)).unwrap();
+    unsent.settled(id(1)).unwrap();
+    unsent.release(id(1)).unwrap();
+}
+#[test]
 fn definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack() {
     let mut a = Flow::new();
     let mut b = Flow::new();
