@@ -78,7 +78,21 @@ pub(crate) struct Memo {
     pub last_seen: u64,
     pub last_persisted: u64,
 }
+#[cfg(all(feature = "runtime", target_os = "linux"))]
+pub(crate) struct BridgeMemo {
+    pub secret: Secret,
+    pub normal_verifier: Verifier,
+    pub realm_id: Uuid,
+    pub instance_id: Uuid,
+    pub generation: Uuid,
+    pub issued_ms: u64,
+    pub expires_ms: u64,
+}
 pub(crate) struct State {
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub bridges: HashMap<Verifier, BridgeMemo>,
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub bridge_instance: Option<Uuid>,
     pub loaded: bool,
     pub closing: bool,
     pub stopped: bool,
@@ -90,8 +104,18 @@ pub(crate) struct State {
     pub live_index: HashSet<Secret>,
 }
 impl State {
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub fn bridge_raw_collision(&self, normal_verifier: &Verifier) -> bool {
+        self.bridges
+            .values()
+            .any(|memo| &memo.normal_verifier == normal_verifier)
+    }
     pub fn new() -> Self {
         Self {
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            bridges: HashMap::new(),
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            bridge_instance: None,
             loaded: false,
             closing: false,
             stopped: false,
@@ -115,10 +139,17 @@ impl State {
     }
     pub fn take_live(&mut self) -> Vec<Secret> {
         self.live_index.clear();
-        std::mem::take(&mut self.live)
+        let ids: Vec<_> = std::mem::take(&mut self.live)
             .into_iter()
             .map(|(id, _)| id)
-            .collect()
+            .collect();
+        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        let ids = {
+            let mut ids = ids;
+            ids.extend(self.bridges.drain().map(|(_, memo)| memo.secret));
+            ids
+        };
+        ids
     }
     pub fn clear_sessions(&mut self) {
         self.data.sessions.clear();

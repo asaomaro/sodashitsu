@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage ... FAILED
+
+failures:
+
+---- auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage stdout ----
+
+thread 'auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage' (1420881) panicked at crates/server/src/auth/state/bridge/tests.rs:114:5:
+assertion `left != right` failed
+  left: [157, 147, 160, 215, 73, 207, 92, 2, 169, 122, 187, 121, 112, 125, 180, 222, 179, 73, 249, 17, 131, 198, 67, 127, 35, 62, 222, 128, 75, 22, 163, 105]
+ right: [157, 147, 160, 215, 73, 207, 92, 2, 169, 122, 187, 121, 112, 125, 180, 222, 179, 73, 249, 17, 131, 198, 67, 127, 35, 62, 222, 128, 75, 22, 163, 105]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 422 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

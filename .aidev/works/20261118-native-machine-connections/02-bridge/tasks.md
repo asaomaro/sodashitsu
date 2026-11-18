@@ -18,7 +18,7 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC2, AC3, AC6, AC7, AC8, AC9
   点検: taskcheck必須（OS/namespace/保存/所有）。
   検証: private0700 root/0600-nlink1 endpoint、strict version/UUID/derived abstract address、StateFiles actual Flock/current identity、長いabsolute path、safe Tokio abstract Unix/kernel UID双方、symlink/mode/owner/replace拒否、未知形式非修復、own identityだけcleanup、accepted IO取消とactual lease保持。proofはwireから作らない。
-- [ ] T2: 実OS proof由来のephemeral Bridge認証domainと失効を実装する
+- [x] T2: 実OS proof由来のephemeral Bridge認証domainと失効を実装する
   対象: research A3/F3–F4、auth/{secret,crypto,model,state,worker,cookies}.rs、runtime/bridge/peer.rs::VerifiedUnixPeer、runtime/lifecycle.rs::RevocationSink/Clients、auth tests
   依存: T1
   AC: AC3, AC4, AC6, AC7, AC8, AC9
@@ -35,7 +35,7 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   依存: T2, T3
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（authority/role/resume/transport予算）。
-  検証: actual factory/Shared/Auth/Clients/サービス、role exact allowlist/未知provider非告知、一般HTTPはCookieのみでactor override不可、outer guard→known Host正規化、body/URL/header/WS元上限、実B welcome/input run/connection所有、bridge8/realm64-perlink16/normalと共有transport64、resume同UID-instance-realm/token/offline60秒/絶対24h/live二重拒否、受付済みjobのowner継続/非再送、source-changeだけのbounded summary/no端末購読/無poll。
+  検証: actual factory/Shared/Auth/Clients/サービス、role exact allowlist/未知provider非告知、一般HTTPはCookieのみでactor override不可、outer guard→known Host正規化、body/URL/header/WS元上限、実B welcome/input run/connection所有、bridge8/realm64-perlink16/normalと共有transport64、resume同UID-instance-realm/token/offline60秒/絶対24h/live二重拒否、actual auth revocation watchとowned期限timerでexpire_bridgesをguard外から呼ぶ、受付済みjobのowner継続/非再送、source-changeだけのbounded summary/no端末購読/無poll。
 - [ ] T5: actual server startup/shutdownとfixed soda bridge CLIを結線する
   対象: research A2/A4–A5、runtime/mod.rs::Server::start/ServerHandle、runtime/transport.rs::run/wait_transport_resources/cleanup、bin/soda.rs::Action/parse/run、runtime/bridge/{mod,endpoint,io}.rs、CLI tests
   依存: T1, T2, T3, T4

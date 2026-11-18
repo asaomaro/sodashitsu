@@ -1,0 +1,34 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.39s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 23 tests
+test auth::worker::tests::dropping_unpolled_worker_invalidates_owned_authority ... ok
+test auth::state::worker_join_tests::aborted_cold_worker_is_not_reported_successful_by_later_joiners ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_is_closed_once_shutdown_is_admitted ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_never_touches_or_extends_a_session ... ok
+test auth::state::inspection_tests::owner_cleanup_observation_tracks_real_logout_reset_and_shutdown ... ok
+test auth::state::worker_join_tests::cancelled_join_waiter_preserves_worker_and_joins_storage_drop ... ok
+test auth::state::bridge::tests::duplicate_realm_and_entropy_collision_cannot_replace_live_owner ... ok
+test auth::state::bridge::tests::factory_requires_actual_current_peer_and_pinned_runtime ... ok
+test auth::state::bridge::tests::explicit_revoke_notifies_actual_client_and_preserves_normal_owner ... ok
+test auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence ... ok
+test auth::state::bridge::tests::factory_without_loaded_credential_or_bound_runtime_cannot_issue ... ok
+test auth::state::bridge::tests::clock_regression_and_clock_failure_are_not_current_authority ... ok
+test auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage ... ok
+test auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials ... ok
+test auth::state::bridge::tests::absolute_expiry_and_owner_observation_never_extend_on_verification ... ok
+test auth::state::bridge::tests::later_normal_issue_cannot_promote_a_live_bridge_raw_secret ... ok
+test auth::state::bridge::tests::reset_with_dropped_waiter_owns_bridge_and_normal_revocations ... ok
+test auth::state::bridge::tests::trusted_callback_failure_seals_and_notifies_remaining_live_owners_outside_guard ... ok
+test auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants ... ok
+test auth::state::bridge::tests::normal_sessions_still_issue_when_only_bridge_capacity_is_full ... ok
+test auth::state::bridge::tests::shutdown_and_worker_abort_revoke_bridge_without_persisting_it ... ok
+test auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime ... ok
+test auth::state::bridge::tests::bridge_and_persistent_session_budgets_do_not_evict_each_other ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 400 filtered out; finished in 0.10s
+

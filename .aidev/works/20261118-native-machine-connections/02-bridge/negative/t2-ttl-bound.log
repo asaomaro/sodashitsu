@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence ... FAILED
+
+failures:
+
+---- auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence stdout ----
+
+thread 'auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence' (1426746) panicked at crates/server/src/auth/state/bridge/tests.rs:245:9:
+assertion failed: auth.issue_bridge(&peer.proof, id(106), id(1006), expires).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 422 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

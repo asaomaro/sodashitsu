@@ -42,7 +42,7 @@ impl Drop for Guard {
         }
     }
 }
-fn notify(sink: &dyn RevocationSink, ids: &[Secret]) -> bool {
+pub(super) fn notify(sink: &dyn RevocationSink, ids: &[Secret]) -> bool {
     let mut ok = true;
     for id in ids {
         ok &= std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.revoked(id))).is_ok();
@@ -286,6 +286,10 @@ impl Worker {
         let issued_ms = self.env.now_ms()?;
         let data = {
             let mut s = self.state()?;
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            if s.bridge_raw_collision(&verifier(&token)) {
+                return Err(Error::Entropy);
+            }
             s.data.credential = Credential::Active {
                 record: Token {
                     generation,
@@ -352,6 +356,10 @@ impl Worker {
             prune(&mut s, now);
             if s.data.sessions.len() >= MAX_SESSIONS {
                 return Err(Error::LimitExceeded);
+            }
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            if s.bridge_raw_collision(&hash) {
+                return Err(Error::Entropy);
             }
             if s.memo.contains_key(&hash) {
                 return Err(Error::Entropy);

@@ -1,0 +1,7 @@
+{
+  "guard": "reverse-raw-collision",
+  "build": 0,
+  "test": "auth::state::bridge::tests::later_normal_issue_cannot_promote_a_live_bridge_raw_secret",
+  "test_exit": 101,
+  "restored_sha256": "1a20177326bd59011543a22c29c5354121ca144b14173c2e836b01a19afe3d40"
+}

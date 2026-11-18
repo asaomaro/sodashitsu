@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants ... FAILED
+
+failures:
+
+---- auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants stdout ----
+
+thread 'auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants' (1423285) panicked at crates/server/src/auth/state/bridge/tests.rs:585:5:
+assertion failed: auth.issue_bridge(&peer.proof, id(116), id(1016), 2000).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 422 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

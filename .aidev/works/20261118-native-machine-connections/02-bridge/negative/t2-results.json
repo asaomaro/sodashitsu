@@ -1,0 +1,93 @@
+[
+  {
+    "guard": "domain",
+    "test": "auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "c0791859ccebb807231d6868f7ee87609a078aa2d0ad6108a46318357a3cd43c"
+  },
+  {
+    "guard": "cookie",
+    "test": "auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "585dd168d02f45d07944437cb0803099ca82efd7cbaa719f53b0a7e0d83f12c7"
+  },
+  {
+    "guard": "commands",
+    "test": "auth::state::bridge::tests::bridge_domain_preserves_normal_text_hash_cookie_and_auth_storage",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "74596c252453b61287cf52039627f7081546c71c0e39080d055fc482a0eac9b3"
+  },
+  {
+    "guard": "expiry",
+    "test": "auth::state::bridge::tests::absolute_expiry_and_owner_observation_never_extend_on_verification",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "clock-regression",
+    "test": "auth::state::bridge::tests::clock_regression_and_clock_failure_are_not_current_authority",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "bound-runtime",
+    "test": "auth::state::bridge::tests::loaded_ready_auth_requires_binding_before_os_peer_grants",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "other-peer",
+    "test": "auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "capacity",
+    "test": "auth::state::bridge::tests::bridge_and_persistent_session_budgets_do_not_evict_each_other",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "reset-revoke",
+    "test": "auth::state::bridge::tests::reset_with_dropped_waiter_owns_bridge_and_normal_revocations",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3655498af609a7365065080eefce5c84bb00add674d7edb9dfdbd802df7334f8"
+  },
+  {
+    "guard": "notify",
+    "test": "auth::state::bridge::tests::explicit_revoke_notifies_actual_client_and_preserves_normal_owner",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "normal-raw-session",
+    "test": "auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "normal-raw-token",
+    "test": "auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  },
+  {
+    "guard": "ttl-bound",
+    "test": "auth::state::bridge::tests::bridge_absolute_ttl_and_entropy_are_checked_without_persistence",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "596323993141f9ab8be05bffe45aa2da6a6bc34b8f5a66e664ecbf371648d57a"
+  }
+]

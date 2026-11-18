@@ -56,6 +56,9 @@ impl CookieName {
         found
     }
     pub fn build_set(&self, id: &Secret, secure: bool) -> Result<String> {
+        if id.is_bridge() {
+            return Err(Error::InvalidCredential);
+        }
         self.build(id.expose(), SESSION_TTL_MS / 1000, secure)
     }
     pub fn build_clear(&self, secure: bool) -> Result<String> {

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime ... FAILED
+
+failures:
+
+---- auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime stdout ----
+
+thread 'auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime' (1423722) panicked at crates/server/src/auth/state/bridge/tests.rs:629:5:
+assertion failed: auth.issue_bridge(&other.proof, id(118), id(1018), 2000).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::state::bridge::tests::other_actual_peer_instance_cannot_issue_into_this_auth_runtime
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 422 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

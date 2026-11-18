@@ -62,3 +62,6 @@ pub(super) fn authenticate(
         Lifetime(live),
     ))
 }
+
+#[cfg(test)]
+pub(crate) mod fixture;

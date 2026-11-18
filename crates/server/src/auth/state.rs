@@ -145,6 +145,11 @@ impl AuthService {
         Ok(())
     }
     pub fn submit(&self, command: Command) -> Result<Operation> {
+        if matches!(&command, Command::Login{token} if token.is_bridge())
+            || matches!(&command, Command::Logout{session_id} if session_id.is_bridge())
+        {
+            return Err(Error::InvalidCredential);
+        }
         let permit = self
             .0
             .slots
@@ -197,6 +202,10 @@ impl AuthService {
         let Ok(now) = self.0.env.now_ms() else {
             return false;
         };
+        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        if id.is_bridge() {
+            return self.verify_bridge(id, now);
+        }
         let hash = verifier(id);
         let Ok(mut state) = self.0.shared.state.lock() else {
             return false;
@@ -228,12 +237,21 @@ impl AuthService {
         let Ok(state) = self.0.shared.state.lock() else {
             return false;
         };
-        state.loaded
-            && !state.blocked()
-            && state
-                .memo
-                .get(owner)
-                .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+        if !state.loaded || state.blocked() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        if state
+            .bridges
+            .get(owner)
+            .is_some_and(|memo| Self::bridge_memo_current(&state, memo, now))
+        {
+            return true;
+        }
+        state
+            .memo
+            .get(owner)
+            .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
     }
     pub fn credential_version(&self) -> Option<Uuid> {
         self.0.shared.state.lock().ok().and_then(|s| s.version())
@@ -318,3 +336,6 @@ mod worker_join_tests {
         assert_eq!(auth.health(), Health::Stopped);
     }
 }
+
+#[cfg(all(feature = "runtime", target_os = "linux"))]
+mod bridge;

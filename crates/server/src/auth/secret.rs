@@ -2,10 +2,16 @@ use super::{Error, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 /// A canonical 256-bit bearer secret. It has one textual representation.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Secret(String);
+pub struct Secret {
+    value: String,
+    bridge: bool,
+}
 impl Secret {
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(URL_SAFE_NO_PAD.encode(bytes))
+        Self {
+            value: URL_SAFE_NO_PAD.encode(bytes),
+            bridge: false,
+        }
     }
     pub fn parse(value: &str) -> Result<Self> {
         if value.len() != 43 {
@@ -17,10 +23,23 @@ impl Secret {
         if bytes.len() != 32 || URL_SAFE_NO_PAD.encode(&bytes) != value {
             return Err(Error::InvalidCredential);
         }
-        Ok(Self(value.into()))
+        Ok(Self {
+            value: value.into(),
+            bridge: false,
+        })
+    }
+    pub(crate) fn is_bridge(&self) -> bool {
+        self.bridge
+    }
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub(super) fn bridge_from_bytes(bytes: [u8; 32]) -> Self {
+        Self {
+            value: URL_SAFE_NO_PAD.encode(bytes),
+            bridge: true,
+        }
     }
     pub fn expose(&self) -> &str {
-        &self.0
+        &self.value
     }
 }
 impl std::fmt::Debug for Secret {

@@ -1,0 +1,95 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: associated function `bridge_from_bytes` is never used
+  --> crates/server/src/auth/secret.rs:35:19
+   |
+ 9 | impl Secret {
+   | ----------- associated function in this implementation
+...
+35 |     pub(super) fn bridge_from_bytes(bytes: [u8; 32]) -> Self {
+   |                   ^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `realm_id` is never read
+  --> crates/server/src/auth/model.rs:85:9
+   |
+82 | pub(crate) struct BridgeMemo {
+   |                   ---------- field in this struct
+...
+85 |     pub realm_id: Uuid,
+   |         ^^^^^^^^
+
+warning: constant `MAX_BRIDGES` is never used
+ --> crates/server/src/auth/state/bridge.rs:4:7
+  |
+4 | const MAX_BRIDGES: usize = 64;
+  |       ^^^^^^^^^^^
+
+warning: constant `ABSOLUTE_MS` is never used
+ --> crates/server/src/auth/state/bridge.rs:5:7
+  |
+5 | const ABSOLUTE_MS: u64 = 24 * 60 * 60 * 1000;
+  |       ^^^^^^^^^^^
+
+warning: methods `bind_bridge_runtime`, `issue_bridge`, `notify_bridge_revocations`, `revoke_bridge`, and `expire_bridges` are never used
+   --> crates/server/src/auth/state/bridge.rs:8:19
+    |
+  6 | impl AuthService {
+    | ---------------- methods in this implementation
+  7 |     /// Pinned once by actual B startup, never from request/frame headers.
+  8 |     pub(crate) fn bind_bridge_runtime(&self, instance: Uuid) -> Result<()> {
+    |                   ^^^^^^^^^^^^^^^^^^^
+...
+ 47 |     pub(crate) fn issue_bridge(
+    |                   ^^^^^^^^^^^^
+...
+112 |     fn notify_bridge_revocations(&self, ids: Vec<Secret>) -> Result<()> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+131 |     pub(crate) fn revoke_bridge(&self, id: &Secret) -> Result<bool> {
+    |                   ^^^^^^^^^^^^^
+...
+147 |     pub(crate) fn expire_bridges(&self) -> Result<()> {
+    |                   ^^^^^^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 5 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.69s
+     Running tests/auth_lifecycle.rs (target/debug/build/sodashitsu-server/a4f3c36de7a1d74a/out/auth_lifecycle-a4f3c36de7a1d74a)
+
+running 17 tests
+test failed_logout_still_notifies_invalidated_session ... ok
+test queued_rotations_never_reactivate_between_saves ... ok
+test failed_rotation_stays_closed_until_a_successful_rotation ... ok
+test reply_consumption_and_input_rejection_are_explicit ... ok
+test invalid_storage_never_creates_fresh_auth ... ok
+test native_restart_touch_expiry_and_secret_non_disclosure ... ok
+test reset_accepted_before_load_cannot_restore_old_authority ... ok
+test queue_bound_rejects_without_revoking_and_shutdown_drains ... ok
+test runtime_abort_active_logout_notifies ... ok
+test runtime_shutdown_invalidates_loaded_authority ... ok
+test runtime_abort_active_reset_notifies ... ok
+test accepted_work_drains_after_all_callers_drop ... ok
+test runtime_abort_queued_reset_notifies ... ok
+test dropped_reset_ticket_still_saves_and_revokes ... ok
+test sink_panic_fails_service_closed ... ok
+test reset_admission_revokes_during_older_save_and_keeps_write_order ... ok
+test native_session_limit_and_generation_fence ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/auth_values.rs (target/debug/build/sodashitsu-server/9997a9046732b17f/out/auth_values-9997a9046732b17f)
+
+running 6 tests
+test cookies_use_only_canonical_current_credentials ... ok
+test canonical_secret_verifier_and_redaction ... ok
+test uninitialized_credential_rejects_record_even_null_in_either_key_order ... ok
+test invalid_schema_version_unknown_fields_and_records_are_rejected ... ok
+test native_schema_roundtrip_and_required_fields ... ok
+test storage_limits_and_exact_verifier_width ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+

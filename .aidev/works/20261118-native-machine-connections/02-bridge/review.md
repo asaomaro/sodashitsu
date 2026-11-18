@@ -16,3 +16,14 @@ FINDINGS: 0
 CHECK: ok
 FINDINGS: 0
 private endpoint/held Flock/kernel UID proof/actual IO lease/identity cleanup差分を独立点検し指摘なし。normal12（endpoint9/cleanup3）成功、10guardを個別compile→指定named FAILED→bytes/SHA復元、復元後normal12とfmt成功。生出力/復元hashはnegative/t1-results.jsonと各log。actual第二UID process/実Auth/CLI入口は未受入で、T1をbridge全体完成として扱わない。
+
+### T2 R1
+CHECK: findings
+FINDINGS: 1
+- [must] raw collision拒否がnormal→Bridgeだけで逆順が無く、entropy異常で一般IssueSessionが現Bridgeと同raw文字列を保存すると一般Cookieへ昇格する。 — 根拠: auth/state/bridge.rs factory、auth/worker.rs::issue [conv:-]
+修正前report1。両発行側のactual Auth state guard内でraw normal verifier衝突を拒否し、逆順回帰を追加する。
+
+### T2 R2
+CHECK: ok
+FINDINGS: 0
+R1逆順衝突のactual state guard/immutable normal verifierと回帰を独立再点検し追加指摘なし。Normal default auth unit23（新Bridge17を含む）＋native auth_lifecycle17/auth_values6＝46 passed/0 failed/0 skip。auth-only feature check/fmt成功。T2 successful guard14件（R1修正のreverse raw1＋他13）をactual compile/named FAILED/exact復元で確認し、生出力/復元hashはnegative/t2*-results.jsonと各log。T4/T5のactual owner/期限timer/startup未結線を引き続き未受入とする。

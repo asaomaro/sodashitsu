@@ -1,0 +1,15 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: field `issued_ms` is never read
+  --> crates/server/src/auth/model.rs:88:9
+   |
+82 | pub(crate) struct BridgeMemo {
+   |                   ---------- field in this struct
+...
+88 |     pub issued_ms: u64,
+   |         ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.21s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)

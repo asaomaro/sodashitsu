@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials ... FAILED
+
+failures:
+
+---- auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials stdout ----
+
+thread 'auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials' (1426293) panicked at crates/server/src/auth/state/bridge/tests.rs:488:14:
+called `Result::unwrap_err()` on an `Ok` value: Secret([redacted])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth::state::bridge::tests::bridge_raw_text_cannot_collide_with_existing_normal_credentials
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 422 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
