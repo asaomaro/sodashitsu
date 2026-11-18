@@ -43,3 +43,5 @@ events:
   - { ts: 2026-11-18T18:01:31Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 4 } }
   - { ts: 2026-11-18T18:03:50Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 101, commands: 3, failed_index: 1 } }
   - { ts: 2026-11-18T18:04:32Z, phase: test, event: sent_back }
+  - { ts: 2026-11-18T18:24:02Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-18T18:25:22Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 1 } }

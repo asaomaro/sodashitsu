@@ -37,6 +37,12 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
       status: 503, headers: { 'Content-Type': 'application/json' },
     }));
     await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fail(409, 'machine_outcome_unknown');
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(new Response('<h1>Conflict</h1>', { status: 409, headers: { 'Content-Type': 'text/html' } }));
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fail(409, 'invalid_request');
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'conflict' });
 
     fail(503, 'machine_unavailable');
     await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'unavailable' });
@@ -48,7 +54,7 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
     await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'file_busy' });
     fail(404, 'work_not_found');
     await expect(client.workInspect(id(71), 'codex')).rejects.toMatchObject({ code: 'work_not_found' });
-    expect(fetcher.mock.calls.filter(([target]) => String(target).endsWith('/api/v1/workspaces'))).toHaveLength(4);
+    expect(fetcher.mock.calls.filter(([target]) => String(target).endsWith('/api/v1/workspaces'))).toHaveLength(7);
   } finally {
     client.dispose();
     remote.dispose();

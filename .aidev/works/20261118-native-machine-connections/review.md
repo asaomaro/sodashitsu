@@ -38,3 +38,8 @@ FINDINGS: 4
 - [must] Vue の構造変更が、A の物理送信前の 503 と送信後の結果不明 502 を同じ結果不明として扱う。 — 根拠: crates/server/src/runtime/http/machines/relay.rs:172, web/src/client.ts:67, web/src/client.ts:169 [conv:-]
 - [should] リモートのファイル・規約・担当情報の読み取りが、A の確定した世代変更・混雑・接続不能を B のプロトコルエラーとして表示する。 — 根拠: web/src/client.ts:648, web/src/client.ts:656, web/src/client.ts:677 [conv:-]
 - [should] セッション確認と WebSocket upgrade の間に物理接続が変わると、旧 Vue binding の upgrade が新しい物理接続の WS lease を取得できる。 — 根拠: web/src/machine-scope.ts:132, web/src/machine-scope.ts:142, crates/server/src/runtime/http/machines/relay.rs:84, crates/server/src/runtime/machines/scope.rs:587 [conv:-]
+
+## 親の横断再点検 R2
+CHECK: findings
+FINDINGS: 1
+- [must] 503/502、正規の読み取り混雑/失効、旧物理接続のWebSocket拒否は修正済み。ただしその他のHTTPエラーで本文・メディア型が一致しなくてもVueが4xxのステータスだけから確定拒否に分類する。409の不正応答で破壊的な操作の再確認が進み得るため、確定には正規のエラー本文も必要。 — 根拠: web/src/client.ts:67, web/src/client.ts:198, web/src/client.ts:225, web/src/components/WorkspaceSession.vue:369 [conv:-]

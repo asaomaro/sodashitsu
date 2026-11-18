@@ -77,17 +77,28 @@ const relayErrors: Record<number, readonly [wire: string, code: string]> = {
   502: ['machine_outcome_unknown', 'outcome_unknown'],
   503: ['machine_unavailable', 'unavailable'],
 };
+// Fixed HTTP errors shared by A's middleware and B's current handlers.
+const serviceErrors: Record<number, string> = {
+  400: 'invalid_request',
+  401: 'authentication_required',
+  403: 'origin_or_host_rejected',
+  404: 'not_found',
+  409: 'invalid_request',
+  413: 'input_limit',
+  429: 'rate_limit',
+};
 
 function relayError(status: number, raw: string, busyCode: ObservationBusy | undefined): OperationError | null {
-  const fixed = relayErrors[status];
-  if (!fixed) return null;
   let code: unknown;
   try {
     code = object(object(machineJSON(raw, RELAY_ERROR_BYTES), ['error']).error, ['code']).code;
   } catch {
     return null;
   }
-  if (code !== fixed[0] && !(status === 429 && code === 'rate_limit')) return null;
+  if (status === 429 && code === 'rate_limit' && busyCode) return new OperationError(busyCode);
+  if (!busyCode && serviceErrors[status] === code && typeof code === 'string') return httpError(status, false);
+  const fixed = relayErrors[status];
+  if (!fixed || code !== fixed[0]) return null;
   if (busyCode) {
     if (status === 429) return new OperationError(busyCode);
     if (status === 404 || status === 409) return new OperationError('stale_connection');
@@ -185,6 +196,7 @@ export class Client {
   private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
+    const uncertain = mutating ? 'outcome_unknown' : 'unavailable';
     const binding = this.env.binding?.(), epoch = this.epoch;
     const checkBinding = () => {
       if (this.env.binding && (epoch !== this.epoch || binding !== this.env.binding())) {
@@ -195,16 +207,15 @@ export class Client {
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      const relayFailure = !response.ok && this.env.binding !== undefined
-        && Object.hasOwn(relayErrors, response.status)
-        && response.headers.get('content-type')?.split(';')[0] === 'application/json';
-      if (!response.ok && !observation.error && !relayFailure) {
+      const scopedFailure = !response.ok && this.env.binding !== undefined;
+      const jsonResponse = response.headers.get('content-type')?.split(';')[0] === 'application/json';
+      if (!response.ok && !observation.error && (!scopedFailure || !jsonResponse)) {
         await response.body?.cancel().catch(() => {});
         checkBinding();
-        throw httpError(response.status, mutating);
+        throw scopedFailure ? new OperationError(uncertain) : httpError(response.status, mutating);
       }
-      const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??(relayFailure?RELAY_ERROR_BYTES:65536));
-      if (observation.expectedStatus!==undefined && (response.ok&&response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
+      const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??(scopedFailure?RELAY_ERROR_BYTES:65536));
+      if (observation.expectedStatus!==undefined && (response.ok&&response.status!==observation.expectedStatus || !jsonResponse)) {
         await response.body?.cancel().catch(()=>{});throw new ProtocolError();
       }
       const declared=response.headers.get('content-length');
@@ -223,15 +234,15 @@ export class Client {
       } finally { await reader.cancel(); }
       checkBinding();
       if (!response.ok) {
-        const error = relayFailure ? relayError(response.status, raw, observation.busyCode) : null;
-        throw error ?? observation.error?.(response.status, raw) ?? httpError(response.status, mutating);
+        const error = scopedFailure ? relayError(response.status, raw, observation.busyCode) : null;
+        throw error ?? observation.error?.(response.status, raw) ?? (scopedFailure ? new OperationError(uncertain) : httpError(response.status, mutating));
       }
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
       checkBinding();
       if (mutating && this.env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
-      throw new OperationError(mutating ? 'outcome_unknown' : 'unavailable');
+      throw new OperationError(uncertain);
     } finally { finished = true; clearTimeout(timer); }
   }
   private async open(epoch: number): Promise<void> {

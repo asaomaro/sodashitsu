@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 164ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 162ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: expected Error: conflict { code: 'conflict' } to match object { code: 'outcome_unknown' }
+
+- Expected
++ Received
+
+- {
+-   "code": "outcome_unknown",
++ OperationError {
++   "code": "conflict",
+  }
+
+ ❯ tests/machine-scope.test.ts:41:55
+     39|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+     40|     fail(409, 'machine_outcome_unknown');
+     41|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+       |                                                       ^
+     42|     fetcher.mockResolvedValueOnce(new Response('<h1>Conflict</h1>', { …
+     43|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:25:44
+   Duration  583ms (transform 55%, tests 37%, import 7%, worker 1%)
+

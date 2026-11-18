@@ -338,6 +338,7 @@ test('the served Vue workspace sends terminal input through the selected machine
     const relayFailures = [
       { status: 503, code: 'machine_unavailable', note: '接続できませんでした。' },
       { status: 502, code: 'machine_outcome_unknown', note: '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。' },
+      { status: 409, code: 'machine_outcome_unknown', note: '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。' },
     ];
     let failureRequests = 0;
     await page.route(creationPath, route => {
@@ -351,7 +352,7 @@ test('the served Vue workspace sends terminal input through the selected machine
         await create.getByRole('button', { name: '作成して起動' }).click();
         await expect(create.getByRole('alert')).toHaveText(failure.note);
       }
-      expect(failureRequests).toBe(2);
+      expect(failureRequests).toBe(relayFailures.length);
     } finally {
       await page.unroute(creationPath);
     }
