@@ -19,3 +19,11 @@
 ## D4: 未実装runtimeの観測頻度を明確化する
 - HTTP全般の入場は同時数/認証の境界で、agent観測の開始回数を制限しないことをRootが`runtime/http.rs`/`lifecycle.rs`で確認した。consumerの明示操作だけに依存せず、AC4の頻度境界をserverにも置く。
 - runtime受理は全体8回/秒、同一runは250ms間隔以上。上限時は既定のBusyで追加IO/queue無し。既存Windowを再利用し、常時timer/pollを作らない。scope/DTO/owned Core契約/兄弟分割は変えず、未実装runtimeのbudgetを固定する。designの追加を独立R2で点検する。
+
+## D5: 親統合は実run/通常restartとcurrent Vueの結線を確認する
+- 全3子review完了後に親testを開始した。01のactual caller/HTTP/DOMの穴は02と03、02のVue/interactionの穴は03で閉じた。親はnative process→VT→core→actual owner/auth/API→served Vueと、stop/new run/通常server restartの非再利用を追加結合testで確認する。
+- `agent-observation-family.spec.ts`を既存恒久UI configへ足す（UI13＋親1＝14browser）。private fixtureのJS/CSS asset照合を毎server起動に適用。停止中の再openはIO無し、通常保存workspace/pane UUIDを保持し、旧run409、新run/担当UUIDを再利用しないことを実DOMとbrowser応答で確認する。Node移行/互換ではない。
+- 子で全server397/core73/web475と関連8DOMが成功し、Rust/source変更が無いため理由なく全体を二重に流さない。親正式外部testはcommitted独立targetで恒久UI64unit+14browserと同じserver binaryのactual runtime process smoke1へ絞る。core/runtimeのguard/全体回帰/独立smokeは各子記録から継承する。
+
+## D6: architectureの初期化時点を実装に合わせて明確化
+- Rootがowner/observation.rs::beginを直読し、owned probeはowner開始時に受け取るがTrackerは初回のactual Hub/current run検証後に生成することを再確認した。architectureの「run開始時にprobe/Tracker」をこの遅延初期化へ明確化した。未操作paneのproc IOを増やさず、current/owned/上限の設計を変更するものではない。公開protocolやproductコード差分無し。親cross/finalへこの文書差分も渡す。

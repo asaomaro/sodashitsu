@@ -11,3 +11,6 @@ FINDINGS: 0
 - architecture doccheck R2: CHECK ok / FINDINGS 0。
 - 親tasks doccheck R1: CHECK ok / FINDINGS 0。
 - design補足R2: CHECK ok / FINDINGS 0。未実装runtimeの頻度をglobal8開始/秒/run250ms以上と明確化、Busyの既存契約/scope/DTO/Core/分割は不変。追加と周辺を独立点検しautonomous design gateを再記録した。
+
+## タスクをまたぐ独立点検
+- cross R1: 01core→02runtime→03Vueのcurrent run/foreground/sample/Tracker/DTO/HTTP/expiry、取消/stop/shutdown ownershipとnon-grant境界を点検。`CHECK: ok / FINDINGS: 0`。子で受入済みのlocal課題を再掲せず、初期化時点の文書明確化D6も含めた。
