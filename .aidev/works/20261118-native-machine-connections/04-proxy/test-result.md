@@ -67,3 +67,40 @@ aidev: 対象作業が不明です（.aidev/current 無し）。aidev new か sl
 - スコープの関連25件が成功。実Unix muxで、同じB 503応答を変更操作で結果不明、読み取りで確認済みとして扱うことを確認。
 - 実OpenSSHとBの大きな現行状態ファイルを用い、1 MiB超の `state_read` と実操作後の `state_changed`、その後の端末購読と入力を確認。
 - 二つの修正をそれぞれ外し、ビルド・該当ケースの失敗・元bytes/SHA復元を確認した。記録は `negative/review-r1/`。
+
+### 修正後再試験の失敗
+別の利用者がログアウトすると、共有SSH上の継続中のWebSocketにEOFが届いた。完全ログは `external-ssh-proxy-r2.log`。
+
+```text
+smoke: 20261118-native-machine-connections/04-proxy
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-ssh
+{"cli_receipt_boundaries": 9, "cli_remote_scope_and_input_boundaries": 4, "cli_redirect_denied": true, "cli_no_post_replay": true}
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_ssh.py", line 702, in <module>
+    check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_ssh.py", line 310, in check_websocket_logout
+    assert pane in json.dumps(survivor.state()), 'other owner websocket remains current'
+                              ^^^^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 59, in state
+    def state(self):return self.request(1,'state_read')['result']
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 57, in request
+    event=self.event()
+          ^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 37, in event
+    opcode,data=self.frame();assert opcode==1
+                ^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 30, in frame
+    header=self.exact(2);assert header[0]&0x80 and not header[1]&0x80
+           ^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 23, in exact
+    part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
+                                                    ^^^^
+AssertionError: unexpected websocket EOF
+smoke: fail (exit 1)
+```
+
+### 共有回線の取消を修正
+- スコープの関連25件で、実先頭pollを止めた状態から0バイトの要求のみを閉じ、同じ回線で途切れないsequenceとPing/Pongを確認した。1バイト途中で取り消した場合は物理回収と結果不明を確認した。
+- 0バイトのとき回線を閉じる変異と、未送信フレームの番号を誤って消費する変異を別々に加え、build・指定FAILED・元bytes/SHA復元を確認した。記録は `negative/review-r2-writer/`。

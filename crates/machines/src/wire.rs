@@ -188,6 +188,7 @@ impl Decoder {
         Ok(())
     }
 }
+#[derive(Clone)]
 pub struct Encoder {
     next: u64,
 }

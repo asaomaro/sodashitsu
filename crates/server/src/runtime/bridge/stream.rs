@@ -48,10 +48,8 @@ impl MuxStream {
                 };
                 meta.reason = Reason::Cancelled;
                 meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
-                // The writer may already have reserved a wire sequence; stop
-                // the link if that frame cannot safely be completed.
-                let writer_claimed = meta.data_writing;
-                state.flow.begin_close(self.id).is_err() || writer_claimed
+                let partial = meta.data_partial;
+                state.flow.begin_close(self.id).is_err() || partial
             }
             Ok(_) => return,
             Err(_) => true,

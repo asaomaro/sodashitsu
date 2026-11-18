@@ -1112,12 +1112,15 @@ impl tokio::io::AsyncWrite for DataGate {
     ) -> std::task::Poll<std::io::Result<usize>> {
         use std::{pin::Pin, task::Poll};
         let own = self.get_mut();
-        if own.reached.is_none() {
+        if own.reached.is_none() && own.partial {
             return Poll::Pending;
         }
         if bytes.starts_with(b"SDB1")
             && bytes.get(4) == Some(&(sodashitsu_machines::wire::Kind::Data as u8))
         {
+            if own.reached.is_none() {
+                return Poll::Pending;
+            }
             let result = if own.partial {
                 Pin::new(&mut own.socket).poll_write(cx, &bytes[..1])
             } else {
@@ -1207,25 +1210,54 @@ async fn proxy_cancel_at_first_physical_write(partial: bool) {
         .await
         .unwrap()
         .unwrap();
-    assert!(wire.wait().await.complete);
-    let mut physical = Vec::new();
-    tokio::time::timeout(
-        Duration::from_secs(1),
-        peer.socket.read_to_end(&mut physical),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let expected = if partial {
+        assert!(wire.wait().await.complete);
+        let mut physical = Vec::new();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            peer.socket.read_to_end(&mut physical),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        physical == b"S" && matches!(result, Err(Failure::Unconfirmed))
+    } else {
+        // A cancelled write with no physical progress keeps the same link
+        // usable, with no DATA delivered and no gap in its frame sequence.
+        let closed_channel = tokio::time::timeout(
+            Duration::from_secs(1),
+            crate::runtime::bridge::io::read(&mut peer.socket, &mut peer.decoder),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .is_some_and(|frame| {
+            frame.channel_id() == open.channel_id()
+                && matches!(frame.control(), Ok(Control::Close { .. }))
+        });
+        if closed_channel {
+            let ack = Control::Closed;
+            crate::runtime::bridge::io::write(
+                &mut peer.socket,
+                &mut peer.encoder,
+                ack.kind(),
+                open.channel_id(),
+                &ack.encode().unwrap(),
+            )
+            .await
+            .unwrap();
+            let ping = id();
+            peer.send(Control::Ping { id: ping }).await;
+            assert!(matches!(peer.read().await.control(), Ok(Control::Pong { id }) if id == ping));
+        }
+        closed_channel && matches!(result, Err(Failure::Before(_)))
+    };
     drop(peer);
+    assert!(wire.wait().await.complete);
     assert!(relay.drained().await);
     local.finish().await;
-    if partial {
-        assert_eq!(physical, b"S");
-        assert!(matches!(result, Err(Failure::Unconfirmed)));
-    } else {
-        assert!(physical.is_empty());
-        assert!(matches!(result, Err(Failure::Before(_))));
-    }
+    assert!(expected);
 }
 
 #[tokio::test]

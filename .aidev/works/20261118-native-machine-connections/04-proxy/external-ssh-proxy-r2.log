@@ -1,0 +1,27 @@
+smoke: 20261118-native-machine-connections/04-proxy
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-ssh
+{"cli_receipt_boundaries": 9, "cli_remote_scope_and_input_boundaries": 4, "cli_redirect_denied": true, "cli_no_post_replay": true}
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_ssh.py", line 702, in <module>
+    check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_ssh.py", line 310, in check_websocket_logout
+    assert pane in json.dumps(survivor.state()), 'other owner websocket remains current'
+                              ^^^^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 59, in state
+    def state(self):return self.request(1,'state_read')['result']
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 57, in request
+    event=self.event()
+          ^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 37, in event
+    opcode,data=self.frame();assert opcode==1
+                ^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 30, in frame
+    header=self.exact(2);assert header[0]&0x80 and not header[1]&0x80
+           ^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/native_ws.py", line 23, in exact
+    part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
+                                                    ^^^^
+AssertionError: unexpected websocket EOF
+smoke: fail (exit 1)

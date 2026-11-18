@@ -109,6 +109,20 @@ fn next_work(state: &mut State, prefer_data: bool) -> Result<Work> {
     }
     Ok(state.flow.take_data().map(Work::Data).unwrap_or(Work::Wait))
 }
+async fn data_cancelled(shared: &Shared, id: Uuid) {
+    loop {
+        let notice = shared.changed.notified();
+        tokio::pin!(notice);
+        notice.as_mut().enable();
+        if shared.lock().map_or(true, |mut state| {
+            state.flow.status(id).map_or(true, |status| status.closing)
+        }) {
+            return;
+        }
+        notice.await;
+    }
+}
+
 async fn writer<W: AsyncWrite + Unpin>(
     mut output: W,
     shared: Arc<Shared>,
@@ -117,55 +131,28 @@ async fn writer<W: AsyncWrite + Unpin>(
     let mut status = shared.status.subscribe();
     let mut controls = 0u8;
     loop {
-        let notified = shared.changed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
         let (work, fence) = {
-            let mut state = shared.lock()?;
-            let work = next_work(&mut state, controls >= 8)?;
-            let fence = match &work {
-                Work::Data(item) => {
-                    let meta = state
-                        .metas
-                        .get_mut(&item.channel_id())
-                        .ok_or(Error::Internal)?;
-                    if meta.send_fence.is_none() {
-                        meta.data_writing = true;
-                    }
-                    meta.send_fence.clone()
-                }
-                _ => None,
-            };
-            (work, fence)
-        };
-        let work = match (work, &fence) {
-            (Work::Data(item), Some(fence)) => {
-                // Call the authority outside the mux lock: grants may refer back
-                // to the owning link during a currentness check.
-                let allowed = fence.upgrade().is_some_and(|check| check());
+            let notified = shared.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let (work, fence) = {
                 let mut state = shared.lock()?;
-                let id = item.channel_id();
-                let started = allowed
-                    && state.closed.is_none()
-                    && !state.flow.status(id).map_err(|_| Error::Internal)?.closing;
-                let meta = state.metas.get_mut(&id).ok_or(Error::Internal)?;
-                if started {
-                    meta.data_writing = true;
-                    Work::Data(item)
-                } else {
-                    meta.reason = Reason::Cancelled;
-                    meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
-                    state
-                        .flow
-                        .discard_unwritten(item)
-                        .map_err(|_| Error::InvalidInput)?;
-                    drop(state);
-                    shared.wake();
-                    shared.timer.notify_one();
-                    continue;
-                }
+                let work = next_work(&mut state, controls >= 8)?;
+                let fence = match &work {
+                    Work::Data(item) => state
+                        .metas
+                        .get(&item.channel_id())
+                        .ok_or(Error::Internal)?
+                        .send_fence
+                        .clone(),
+                    _ => None,
+                };
+                (work, fence)
+            };
+            if matches!(work, Work::Wait) {
+                tokio::select! { biased; _ = status.changed() => return Err(Error::Closed), _ = &mut notified => continue }
             }
-            (work, _) => work,
+            (work, fence)
         };
         let (kind, id, payload) = match &work {
             Work::Queued(c) => (c.kind(), c.channel_id(), c.payload().to_vec()),
@@ -176,21 +163,26 @@ async fn writer<W: AsyncWrite + Unpin>(
                 shared.timer.notify_one();
                 continue;
             }
-            Work::Wait => {
-                tokio::select! {biased;_ = status.changed()=>return Err(Error::Closed),_=&mut notified=>continue};
-            }
+            Work::Wait => return Err(Error::Internal),
         };
         // Phase publication above is visible before the peer's resulting bytes.
         shared.wake_readers();
+        let mut candidate = encoder.clone();
+        let mut started = false;
+        let mut cancelled = false;
         let result = tokio::select! {
             biased;
             _ = status.changed() => Err(Error::Closed),
-            result = io::write_with(&mut encoder, kind, id, &payload, |cx, bytes| {
+            _ = data_cancelled(&shared, id), if fence.is_some() => {
+                cancelled = true;
+                Err(Error::Closed)
+            },
+            result = io::write_with(&mut candidate, kind, id, &payload, |cx, bytes| {
                 if kind != Kind::Data {
                     return std::pin::Pin::new(&mut output).poll_write(cx, bytes);
                 }
-                // The fence can inspect the link. Evaluate it before taking the
-                // mux lock, then serialize each physical poll with cancellation.
+                // Scope checks can inspect the link. Evaluate them outside the
+                // mux lock, then serialize the physical poll with cancellation.
                 let allowed = fence.as_ref().is_none_or(|check| {
                     check.upgrade().is_some_and(|check| check())
                 });
@@ -200,22 +192,33 @@ async fn writer<W: AsyncWrite + Unpin>(
                 let Ok(mut state) = shared.lock() else {
                     return denied();
                 };
-                if !allowed
-                    || state.closed.is_some()
-                    || (fence.is_some() && state.flow.status(id).is_ok_and(|state| state.closing))
-                {
+                if state.closed.is_some() {
                     return denied();
                 }
-                let Some(meta) = state.metas.get(&id) else {
+                if !allowed || (fence.is_some() && state.flow.status(id).is_ok_and(|state| state.closing)) {
+                    cancelled = true;
+                    return denied();
+                }
+                let Some(meta) = state.metas.get_mut(&id) else {
                     return denied();
                 };
                 let result = std::pin::Pin::new(&mut output).poll_write(cx, bytes);
-                if matches!(result, Poll::Ready(Ok(count)) if count > 0) {
+                if let Poll::Ready(Ok(count)) = result
+                    && count > 0
+                {
+                    started = true;
+                    meta.data_partial = count < bytes.len();
                     meta.signals.data_started.store(true, std::sync::atomic::Ordering::Release);
                 }
                 result
             }) => result,
         };
+        // Only a wholly written frame consumes its sequence. A cancelled
+        // frame with zero bytes can be discarded while other channels continue.
+        let discarded = cancelled && !started;
+        if result.is_ok() {
+            encoder = candidate;
+        }
         {
             let mut state = shared.lock()?;
             match work {
@@ -230,8 +233,15 @@ async fn writer<W: AsyncWrite + Unpin>(
                         .metas
                         .get_mut(&item.channel_id())
                         .ok_or(Error::Internal)?;
-                    meta.data_writing = false;
-                    if result.is_ok() {
+                    meta.data_partial = false;
+                    if discarded {
+                        meta.reason = Reason::Cancelled;
+                        meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
+                        state
+                            .flow
+                            .discard_unwritten(item)
+                            .map_err(|_| Error::InvalidInput)?;
+                    } else if result.is_ok() {
                         state.flow.data_written(item).map_err(|_| Error::Internal)?;
                     } else {
                         let _ = state.flow.data_failed(item);
@@ -262,6 +272,9 @@ async fn writer<W: AsyncWrite + Unpin>(
         }
         shared.wake_readers();
         shared.timer.notify_one();
+        if discarded {
+            continue;
+        }
         result?;
         if kind == Kind::Goaway {
             shared.close(Error::Closed);
@@ -596,7 +609,7 @@ mod tests {
                 dropped: false,
                 window: None,
                 send_fence: None,
-                data_writing: false,
+                data_partial: false,
                 reason: Reason::Closed,
                 deadline: None,
                 open_deadline: Instant::now() + CHANNEL_TIMEOUT,

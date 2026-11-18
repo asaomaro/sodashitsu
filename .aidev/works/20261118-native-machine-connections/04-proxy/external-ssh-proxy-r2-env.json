@@ -1,0 +1,28 @@
+{
+  "product_head": "db21768bf4191bc8c84f52d25c976130eab1cfe9",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "9864f985dc088a7c78a928fc42b8b37ac187c8676ecc7b43dfcb7e6f3b090038",
+  "config_command_count": 33,
+  "scope": "B native bridge and actual A OpenSSH/scoped HTTP/WS/metadata/CLI. Vue and second UID excluded.",
+  "private_home_cwd_path": true,
+  "exit": 4,
+  "status": "fail",
+  "reported_rust_tests": 0,
+  "failed": 0,
+  "ignored": 0,
+  "process_outcomes": 0,
+  "bridge_results": [],
+  "cli_results": [
+    {
+      "cli_receipt_boundaries": 9,
+      "cli_remote_scope_and_input_boundaries": 4,
+      "cli_redirect_denied": true,
+      "cli_no_post_replay": true
+    }
+  ],
+  "ssh_results": [],
+  "log_sha256": "9771c590997ff7ca2c6b3872b5b5ddd8352c4c2cc405e2f1fa7b7eadbe6a82db",
+  "external_tracked_clean": true,
+  "config_exact_bytes_restored": true
+}

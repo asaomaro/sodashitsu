@@ -1,0 +1,14 @@
+{
+  "zero-byte-cancel-breaks-shared-link": {
+    "named_failure": "selected_data_blocked_before_any_physical_byte_is_before_send",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "835be2b0e049ff64f3361db1446e7e5ec0cfaf010c081d103eff199dd65d9d9c"
+  },
+  "discarded-frame-does-not-consume-sequence": {
+    "named_failure": "selected_data_blocked_before_any_physical_byte_is_before_send",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "835be2b0e049ff64f3361db1446e7e5ec0cfaf010c081d103eff199dd65d9d9c"
+  }
+}
