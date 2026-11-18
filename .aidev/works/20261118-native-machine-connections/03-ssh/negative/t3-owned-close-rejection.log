@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_realm_ownership' (2559294) panicked at crates/server/src/runtime/machines/link/tests.rs:795:5:
+failed owned revocation must not leave a live unowned realm
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_realm_ownership ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_realm_ownership
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 505 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

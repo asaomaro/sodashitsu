@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm' (2545408) panicked at crates/server/src/runtime/machines/link/tests.rs:703:5:
+an expired owned Close must seal the link rather than disappear
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 502 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

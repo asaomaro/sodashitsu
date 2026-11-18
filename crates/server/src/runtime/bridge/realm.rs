@@ -110,6 +110,20 @@ fn new_id() -> Result<Uuid> {
 }
 impl Realms {
     #[cfg(test)]
+    pub(super) fn detached_for_test(&self, id: Uuid) -> bool {
+        self.0
+            .entries
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|e| e.link.is_none() && !e.detaching)
+    }
+    #[cfg(test)]
+    pub(super) fn count_for_test(&self) -> usize {
+        self.0.entries.lock().unwrap().len()
+    }
+
+    #[cfg(test)]
     pub(super) fn stop_on_next_prune_for_test(&self) {
         self.0.stop_before_prune.store(true, Ordering::Release);
         self.0.changed.notify_one();

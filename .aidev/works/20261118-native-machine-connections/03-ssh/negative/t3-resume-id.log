@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability' (2425482) panicked at crates/server/src/runtime/machines/link/tests.rs:445:9:
+assertion failed: unknown(&result) && complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 498 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

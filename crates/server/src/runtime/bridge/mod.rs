@@ -10,5 +10,7 @@ pub(in crate::runtime) mod service;
 #[cfg(test)]
 mod service_tests;
 pub(super) mod stdio;
-mod stream;
+pub(in crate::runtime) mod stream;
 mod summary;
+#[cfg(test)]
+pub(in crate::runtime) mod test_client;

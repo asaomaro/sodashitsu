@@ -1,0 +1,338 @@
+//! A physical link's bounded requests. This transport issues no local grants.
+use super::{
+    super::{
+        Error, Result,
+        bridge::{mux, stream::MuxStream},
+    },
+    ssh,
+};
+use sodashitsu_machines::{
+    ResumeToken,
+    control::{ChannelKind, Role},
+};
+use std::sync::Arc;
+use tokio::{
+    sync::{Semaphore, mpsc, oneshot, watch},
+    task::JoinHandle,
+    time::Instant,
+};
+use uuid::Uuid;
+mod driver;
+const REQUESTS: usize = 32;
+const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+#[derive(Clone)]
+pub(super) struct Info {
+    pub connection: Uuid,
+    pub peer: Uuid,
+    pub capabilities: Vec<String>,
+}
+#[derive(Clone)]
+pub(super) struct Ready {
+    pub peer: Uuid,
+    pub role: Role,
+    pub realm: Uuid,
+    pub token: ResumeToken,
+    pub remaining_ms: u64,
+    pub started: Instant,
+}
+enum Wanted {
+    Create(Role),
+    Resume {
+        realm: Uuid,
+        role: Role,
+        token: ResumeToken,
+    },
+    Close(Uuid),
+    Open {
+        realm: Uuid,
+        kind: ChannelKind,
+    },
+}
+enum Reply {
+    Ready(Delivery),
+    Closed,
+    Stream(MuxStream),
+}
+#[derive(Clone)]
+struct DeliveryContext {
+    queue: mpsc::Sender<Job>,
+    stop: watch::Sender<bool>,
+    closed: watch::Receiver<bool>,
+}
+/// An unreceived value retains the realm's cleanup and its original request slot.
+/// Only a typed API poll disarms it: oneshot send success is not adoption.
+struct Delivery {
+    ready: Option<Ready>,
+    cleanup: Option<Job>,
+    context: DeliveryContext,
+    deadline: Instant,
+}
+impl Delivery {
+    fn new(ready: Ready, job: Job, context: DeliveryContext) -> Result<Self> {
+        let deadline = job.started + DEADLINE;
+        let request = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let cleanup = Job {
+            request,
+            wanted: Wanted::Close(ready.realm),
+            reply: None,
+            started: Instant::now(),
+            _permit: job._permit,
+        };
+        Ok(Self {
+            ready: Some(ready),
+            cleanup: Some(cleanup),
+            context,
+            deadline,
+        })
+    }
+    fn adopt(mut self) -> Result<Ready> {
+        if *self.context.stop.borrow()
+            || *self.context.closed.borrow()
+            || self.context.closed.has_changed().is_err()
+            || Instant::now() >= self.deadline
+        {
+            return Err(Error::OutcomeUnknown);
+        }
+        drop(self.cleanup.take());
+        self.ready.take().ok_or(Error::Internal)
+    }
+}
+impl Drop for Delivery {
+    fn drop(&mut self) {
+        if let Some(mut job) = self.cleanup.take() {
+            job.started = Instant::now();
+            // This slot leaves at most 31 other jobs in the 32-entry queue.
+            // An unavailable receiver seals the link instead of losing intent.
+            if self.context.queue.try_send(job).is_err() {
+                self.context.stop.send_replace(true);
+            }
+        }
+    }
+}
+struct Job {
+    request: Uuid,
+    wanted: Wanted,
+    reply: Option<oneshot::Sender<Result<Reply>>>,
+    started: Instant,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
+#[derive(Clone)]
+pub(super) struct Handle {
+    info: Arc<Info>,
+    send: mpsc::Sender<Job>,
+    slots: Arc<Semaphore>,
+    stop: watch::Sender<bool>,
+    closed: watch::Receiver<bool>,
+    #[cfg(test)]
+    hooks: Arc<std::sync::Mutex<Option<EventPause>>>,
+}
+#[cfg(test)]
+struct EventPause {
+    entered: oneshot::Sender<()>,
+    release: oneshot::Receiver<()>,
+}
+impl Handle {
+    pub fn info(&self) -> &Info {
+        &self.info
+    }
+    pub fn is_closed(&self) -> bool {
+        *self.stop.borrow() || *self.closed.borrow() || self.closed.has_changed().is_err()
+    }
+    pub fn closed(&self) -> watch::Receiver<bool> {
+        self.closed.clone()
+    }
+    pub fn stop(&self) {
+        self.stop.send_replace(true);
+    }
+    fn submit(&self, wanted: Wanted) -> Result<oneshot::Receiver<Result<Reply>>> {
+        if self.is_closed() || *self.stop.borrow() {
+            return Err(Error::Closed);
+        }
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        let request = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let (reply, observer) = oneshot::channel();
+        self.send
+            .try_send(Job {
+                request,
+                wanted,
+                reply: Some(reply),
+                started: Instant::now(),
+                _permit: permit,
+            })
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })?;
+        Ok(observer)
+    }
+    async fn request(&self, wanted: Wanted) -> Result<Reply> {
+        self.submit(wanted)?
+            .await
+            .map_err(|_| Error::OutcomeUnknown)?
+    }
+    pub async fn realm(&self, role: Role) -> Result<Ready> {
+        match self.request(Wanted::Create(role)).await? {
+            Reply::Ready(delivery) => delivery.adopt(),
+            _ => Err(Error::Internal),
+        }
+    }
+    pub async fn resume(&self, ready: &Ready) -> Result<Ready> {
+        if ready.peer != self.info.peer {
+            return Err(Error::Conflict);
+        }
+        match self
+            .request(Wanted::Resume {
+                realm: ready.realm,
+                role: ready.role,
+                token: ready.token.clone(),
+            })
+            .await?
+        {
+            Reply::Ready(delivery) => delivery.adopt(),
+            _ => Err(Error::Internal),
+        }
+    }
+    /// This acknowledges realm admission closure, never cancellation of B jobs.
+    pub async fn close_realm(&self, realm: Uuid) -> Result<()> {
+        match self.request(Wanted::Close(realm)).await? {
+            Reply::Closed => Ok(()),
+            _ => Err(Error::Internal),
+        }
+    }
+    pub async fn open(&self, realm: Uuid, kind: ChannelKind) -> Result<MuxStream> {
+        match self.request(Wanted::Open { realm, kind }).await? {
+            Reply::Stream(stream) => Ok(stream),
+            _ => Err(Error::Internal),
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) struct Exit {
+    pub complete: bool,
+    pub error: Error,
+}
+struct WireOwner {
+    handle: Handle,
+    task: Option<JoinHandle<Exit>>,
+    exit: Option<Exit>,
+}
+impl WireOwner {
+    async fn wait(&mut self) -> Exit {
+        if let Some(task) = self.task.as_mut() {
+            self.exit = Some(task.await.unwrap_or(Exit {
+                complete: false,
+                error: Error::ShutdownIncomplete,
+            }));
+            self.task.take();
+        }
+        self.exit.unwrap_or(Exit {
+            complete: false,
+            error: Error::ShutdownIncomplete,
+        })
+    }
+}
+impl Drop for WireOwner {
+    fn drop(&mut self) {
+        self.handle.stop();
+    }
+}
+pub(super) struct Owner {
+    wire: WireOwner,
+    process: ssh::ProcessOwner,
+}
+impl Owner {
+    pub fn stop(&self) {
+        self.wire.handle.stop();
+        self.process.stop();
+    }
+    pub async fn wait(&mut self) -> Exit {
+        let mut exit = self.wire.wait().await;
+        self.process.stop();
+        let child = self.process.wait().await;
+        exit.complete &= child.complete;
+        if !exit.complete {
+            exit.error = Error::ShutdownIncomplete;
+        }
+        exit
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+pub(super) fn start(transport: ssh::Transport) -> Result<(Handle, Owner)> {
+    let ssh::Transport {
+        peer,
+        capabilities,
+        nonce,
+        handle,
+        owner,
+        incoming,
+        process,
+    } = transport;
+    let (handle, wire) = start_wire(peer, capabilities, nonce, handle, owner, incoming)?;
+    Ok((handle, Owner { wire, process }))
+}
+fn start_wire(
+    peer: Uuid,
+    capabilities: Vec<String>,
+    nonce: Uuid,
+    mux: mux::Handle,
+    owner: mux::Owner,
+    incoming: mpsc::Receiver<mux::Incoming>,
+) -> Result<(Handle, WireOwner)> {
+    let connection = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+    let info = Arc::new(Info {
+        connection,
+        peer,
+        capabilities,
+    });
+    let (send, queue) = mpsc::channel(REQUESTS);
+    let (stop, shutdown) = watch::channel(false);
+    let (closed, status) = watch::channel(false);
+    let delivery = DeliveryContext {
+        queue: send.clone(),
+        stop: stop.clone(),
+        closed: status.clone(),
+    };
+    #[cfg(test)]
+    let hooks = Arc::new(std::sync::Mutex::new(None));
+    let handle = Handle {
+        info: info.clone(),
+        send,
+        slots: Arc::new(Semaphore::new(REQUESTS)),
+        stop,
+        closed: status,
+        #[cfg(test)]
+        hooks: hooks.clone(),
+    };
+    let task = tokio::spawn(driver::run(
+        info,
+        nonce,
+        mux,
+        owner,
+        incoming,
+        queue,
+        shutdown,
+        closed,
+        delivery,
+        #[cfg(test)]
+        hooks,
+    ));
+    Ok((
+        handle.clone(),
+        WireOwner {
+            handle,
+            task: Some(task),
+            exit: None,
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests;

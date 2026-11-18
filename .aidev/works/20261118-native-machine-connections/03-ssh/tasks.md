@@ -30,7 +30,7 @@
   AC: AC2, AC3, AC6, AC7, AC9
   点検: taskcheck必須（argv/child/pipe/reaper/secret）。
   検証: strictTarget/fixed soda bridge/state stdin、10s接続＋5sHello/nonce/version/capabilities/peer UUID、EOF/不正/stderr上限、取消後actual child/read/write/reap、slot返却前実join、private HOME/config/key/known_hostsのactual OpenSSH、未知hostkey拒否。
-- [ ] T3: A側有限control requestと実mux channelを結線する
+- [x] T3: A側有限control requestと実mux channelを結線する
   対象: research A1/A4、bridge/mux.rs::Handle::{opened,rejected}/Owner、bridge/io.rs、machines::{control,flow}、runtime/machines/link.rs（新）
   依存: T2
   AC: AC2, AC4, AC6, AC7, AC8, AC9

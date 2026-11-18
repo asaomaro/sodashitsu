@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption' (2424515) panicked at crates/server/src/runtime/machines/link/tests.rs:354:9:
+assertion failed: unknown(&result) && complete && h.is_closed()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 498 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

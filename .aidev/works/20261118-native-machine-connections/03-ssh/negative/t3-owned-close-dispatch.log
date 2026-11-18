@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::explicit_realm_close_is_owned_even_when_its_observer_disappears_before_dispatch' (2558353) panicked at crates/server/src/runtime/machines/link/tests.rs:740:5:
+accepted revocation intent must survive observer drop before send
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::explicit_realm_close_is_owned_even_when_its_observer_disappears_before_dispatch ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::explicit_realm_close_is_owned_even_when_its_observer_disappears_before_dispatch
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 505 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

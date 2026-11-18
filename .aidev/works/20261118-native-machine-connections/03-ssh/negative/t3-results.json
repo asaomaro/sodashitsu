@@ -1,0 +1,177 @@
+[
+  {
+    "guard": "pending-capacity",
+    "test": "runtime::machines::link::tests::thirty_two_pending_requests_hold_capacity_after_queue_is_empty_and_stop_is_immediately_closed",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "334f22d3e7a8dd620766be7317cd075b742788afb02bec11328edfc58a6aecf3"
+  },
+  {
+    "guard": "pending-deadline",
+    "test": "runtime::machines::link::tests::pending_control_deadline_closes_link_and_never_reports_unconfirmed_request_as_unexecuted",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "334f22d3e7a8dd620766be7317cd075b742788afb02bec11328edfc58a6aecf3"
+  },
+  {
+    "guard": "stop-current",
+    "test": "runtime::machines::link::tests::thirty_two_pending_requests_hold_capacity_after_queue_is_empty_and_stop_is_immediately_closed",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "334f22d3e7a8dd620766be7317cd075b742788afb02bec11328edfc58a6aecf3"
+  },
+  {
+    "guard": "request-correlation",
+    "test": "runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "create-role",
+    "test": "runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "resume-id",
+    "test": "runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "resume-role",
+    "test": "runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "resume-token",
+    "test": "runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "opened-channel",
+    "test": "runtime::machines::link::tests::mismatched_opened_request_and_channel_never_grant_either_pending_stream",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "late-adoption",
+    "test": "runtime::machines::link::tests::reply_held_until_after_absolute_deadline_is_never_adopted_even_before_timer_branch_runs",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "foreign-peer",
+    "test": "runtime::machines::link::tests::same_actual_b_realm_resumes_fixed_token_on_new_connection_and_foreign_peer_is_not_sent_capability",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "334f22d3e7a8dd620766be7317cd075b742788afb02bec11328edfc58a6aecf3"
+  },
+  {
+    "guard": "late-realm-cleanup",
+    "test": "runtime::machines::link::tests::unobserved_actual_realm_ready_is_closed_with_its_owned_cleanup_request",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "actual-opened",
+    "test": "runtime::machines::link::tests::correlated_actual_opened_enables_stream_only_after_its_real_ack_adoption",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "actual-rejected",
+    "test": "runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "unknown-outcome",
+    "test": "runtime::machines::link::tests::thirty_two_pending_requests_hold_capacity_after_queue_is_empty_and_stop_is_immediately_closed",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "3808f25c59726bb3e24e7a1d0b26fee561cf4212635a5237290cab342f345300"
+  },
+  {
+    "guard": "r2-unreceived-drop",
+    "test": "runtime::machines::link::tests::buffered_unreceived_actual_realm_ready_retains_slot_and_closes_on_receiver_drop",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9a04376f33c47796b30fb3fffbecec3d7fbaaa4c197e475c106323f3f8783107"
+  },
+  {
+    "guard": "r2-adopt-deadline",
+    "test": "runtime::machines::link::tests::buffered_delivery_cannot_be_adopted_after_its_deadline_or_stop_request",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9a04376f33c47796b30fb3fffbecec3d7fbaaa4c197e475c106323f3f8783107"
+  },
+  {
+    "guard": "r2-adopt-stop",
+    "test": "runtime::machines::link::tests::buffered_delivery_cannot_be_adopted_after_its_deadline_or_stop_request",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9a04376f33c47796b30fb3fffbecec3d7fbaaa4c197e475c106323f3f8783107"
+  },
+  {
+    "guard": "r2-delivery-slot",
+    "test": "runtime::machines::link::tests::buffered_unreceived_actual_realm_ready_retains_slot_and_closes_on_receiver_drop",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9a04376f33c47796b30fb3fffbecec3d7fbaaa4c197e475c106323f3f8783107"
+  },
+  {
+    "guard": "r2-adopt-disarm",
+    "test": "runtime::machines::link::tests::actually_adopted_delivery_disarms_unreceived_cleanup_instead_of_closing_live_realm",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9a04376f33c47796b30fb3fffbecec3d7fbaaa4c197e475c106323f3f8783107"
+  },
+  {
+    "guard": "queued-cleanup-deadline",
+    "test": "runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b7a25965a39708fba319a680a5591bd3a46ae0df05c27c8c0929661f8b94381d"
+  },
+  {
+    "guard": "owned-close-expiry-internal",
+    "test": "runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e6810ef780d46c0c24cf515d9cd5c885c172252c20c75a4eae9a7386e0c7d07c"
+  },
+  {
+    "guard": "owned-close-dispatch",
+    "test": "runtime::machines::link::tests::explicit_realm_close_is_owned_even_when_its_observer_disappears_before_dispatch",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e6810ef780d46c0c24cf515d9cd5c885c172252c20c75a4eae9a7386e0c7d07c"
+  },
+  {
+    "guard": "owned-close-expiry-explicit",
+    "test": "runtime::machines::link::tests::expired_queued_explicit_close_is_fail_closed_even_with_a_live_response_observer",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e6810ef780d46c0c24cf515d9cd5c885c172252c20c75a4eae9a7386e0c7d07c"
+  },
+  {
+    "guard": "owned-close-rejection",
+    "test": "runtime::machines::link::tests::rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_realm_ownership",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e6810ef780d46c0c24cf515d9cd5c885c172252c20c75a4eae9a7386e0c7d07c"
+  }
+]

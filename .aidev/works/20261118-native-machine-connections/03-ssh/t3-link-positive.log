@@ -1,0 +1,20 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.46s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 12 tests
+test runtime::machines::link::tests::pending_control_deadline_closes_link_and_never_reports_unconfirmed_request_as_unexecuted ... ok
+test runtime::machines::link::tests::correlated_actual_opened_enables_stream_only_after_its_real_ack_adoption ... ok
+test runtime::machines::link::tests::reply_held_until_after_absolute_deadline_is_never_adopted_even_before_timer_branch_runs ... ok
+test runtime::machines::link::tests::mismatched_opened_request_and_channel_never_grant_either_pending_stream ... ok
+test runtime::machines::link::tests::thirty_two_pending_requests_hold_capacity_after_queue_is_empty_and_stop_is_immediately_closed ... ok
+test runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption ... ok
+test runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability ... ok
+test runtime::machines::link::tests::unobserved_actual_opened_closes_its_real_b_virtual_transport_without_losing_link ... ok
+test runtime::machines::link::tests::unobserved_actual_realm_ready_is_closed_with_its_owned_cleanup_request ... ok
+test runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel ... ok
+test runtime::machines::link::tests::actual_b_realm_and_http_use_current_service_without_normal_credential_save_or_pty_stop ... ok
+test runtime::machines::link::tests::same_actual_b_realm_resumes_fixed_token_on_new_connection_and_foreign_peer_is_not_sent_capability ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 487 filtered out; finished in 0.51s
+

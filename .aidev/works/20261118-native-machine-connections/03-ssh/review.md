@@ -17,3 +17,17 @@ worker自身のactual grant/intent拒否とatomic ConditionChangedを区別し�
 CHECK: ok
 FINDINGS: 0
 fixed remote argv/Connect stdin、actual authenticated SSH/Hello/caps/seq、unreaped leaderとgroup signal/reap/FD実join、waiter取消とactual budget2/4保持を独立点検し追加指摘なし。復元後19関連試験（catalog12/SSH7）成功、T2重要guard9はcompile/namedFAILED/exact SHA復元。子累計26有効guard。Root一次Tokio/OpenSSH/既存kernel所有pattern照合済、新unsafe無し。actualRust Bとの共同受入/公開サービス/正式外部/全移行完了をここで代替しない。
+
+### T3 R1
+CHECK: findings
+FINDINGS: 1
+- [must] RealmReadyのoneshot送信成功後、receiverの未poll取消でbuffer内Readyだけがdropし、B realmが未回収になる。送信成功と利用側の実採用を区別し、未受領値dropにも実RealmCloseの所有を持たせる。 — 根拠: runtime/machines/link/driver.rs::event(RealmReady)、link.rs::request [conv:-]
+修正前report1。未採用ReadyをRAII deliveryで包み、元のrequest permitとbounded cleanup intentを持たせる。typed APIの実pollでだけadoptし、送信前/送信後buffered dropの両方でactual RealmCloseへ移す。Drop中に新unbounded taskを起こさず、同じ32slot/queueを使い、受付不可ならlinkを閉じる。独立R2/陰性/関連再検証を行う。
+
+### T3 R2
+CHECK: findings
+FINDINGS: 1
+- [must] 未受領Readyのcleanupがqueue中で5秒を超えると通常要求と同じ期限切れ分岐でintentを破棄し、B realmと所有権を失う。期限切れcleanupはlink停止などで終結させる。R1のbuffered取消はRAIIで修正済み。 — 根拠: runtime/machines/link/driver.rs::send、link.rs::Delivery::drop [conv:-]
+修正前report1。通常の未送信user要求と、既にB realmを所有する内部Closeを期限切れ分岐で区別し、後者はfail closedとする。個別taskcheckは上限2に達したため追加ラウンドを作らず、この最小修正/回帰/旧guard陰性を記録してcrossとfresh finalへ判断を渡す。
+
+T3 R2修正の一次再確認: Wanted::Closeは観測者が消えても送信し、queue期限/Close拒否なら当該linkをsealする。未送信queryの取消/期限、32slot共有、Ready delivery drop/adopt/stop、control相関不正/未知応答/physical IO failureの全経路をRootが点検。新規回帰4件と追加陰性5実行（改修途中の再確認含む）を成功。T3 control19、復元後関連38/0failed/0ignored、fmt/check/diffcheck成功。mustは修正済み、最後の最小差分の独立判断は個別上限に従いcross/fresh finalで行う。追加個別ラウンドを記録していない。

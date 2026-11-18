@@ -37,3 +37,21 @@
 - 影響: 7normal試験は実認証SSH10接続（valid1/reject5/cancel1/取消waiter1/予算4/Owner drop1は複数構成のため単純7件とprocess数を同一視しない）。9重要guardは各compile/namedFAILED/exact復元。Root現在test/正式metricsはRust試験件数としてのみ数え、actualRust B/二server/proxy共同受入はT7/T8/親へ残す。初回依存不足をpositive/陰性成功へ数えない。
 
 D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件数には採用しない。未知hostではSSH認証へ到達しないなど経路も異なるため、現在の正式なscoped検証件数は7 Rust試験（保存を含む関連19試験）の成功だけとする。
+
+## D7: A control ownerはfinite queue/相関/実mux終結を単独で保持する
+- 背景: T3はT2の実SSH/Hello/decoder/encoder/child ownerを消費する。callerがreply futureをdropしても、既に送ったrealm/channel要求と遅いackを無所有にできない。
+- 決定: 32個のpermitをqueuedとpendingで共有し、5秒の絶対request期限、actual request/channel/role/realm/token相関をactor内で検査する。期限後/不正/不明応答は当該linkを閉じ、再送しない。遅いRealmReadyのobserverが消えていれば実RealmCloseを所有し、遅いOpenedはactual Flow adoption後に当該streamを閉じる。
+- 理由 / 代替案: physical muxの実ownerとRPC pendingは同じwire actorがdrainし、外側ownerはその結果とT2 childのactual joinを両方保持する。unit境界はactual Unix B serviceへのwire ownerで検証でき、SSH childの無い試験で架空のchild完了を作る必要がない。
+- 影響: production opened/rejectedのA consumerを結線し、T3だけでlocal CallerGrant/scope/proxyを受入しない。T4/5がimmutable実connection ID/peer/capabilities/currentを消費する。全二server/SSH公開操作は親共同受入へ残す。
+
+## D8: 未受領のRealmReady自体に実cleanupと原request slotを持たせる
+- 背景: T3 R1 must1。oneshot send成功後にもreceiverがbufferを未pollでdropでき、従来のsend失敗だけの回収ではB realmが残った。Rootがinstalled Tokio1.54.1 oneshot::Receiver::is_emptyを確認し、受領せずbuffer状態だけを観測する実B回帰を追加した。actualB test fixture aliasの位置をresearch A4から再探索したためT3 unplanned_lookups=1（子累計2）。
+- 決定: Readyを非Serialize/非DebugのDeliveryで包み、元request permitとbounded Close intentを保管する。typed realm/resume APIが期限/stop/actual closedを照合してadoptした時だけdisarmする。送信失敗/未受領buffer破棄/採用不可時は同じ32slot/queueへ実Closeを移し、受付不能なら当該linkをsealする。Dropで新task/外部IOを起こさない。
+- 理由 / 代替案: send成功は利用側adoptionの証拠ではない。queue/pending/buffered/cleanupが同じ32permitを共有するため、cleanupだけ無制限に受ける構造や別budgetを作らず、実RealmClosedまでslotを保持できる。adopt後のReadyはT4のowned scope registryが所有する。
+- 影響: 15通常試験/20有効guard（初期15＋書き直したDelivery所有の5）で検証する。受領前drop/受領後採用/期限後/stop後/原slot保持と実B閉鎖を区別。内部oneshot sender喪失はpublic request APIでOutcomeUnknownへ正規化し、内部receiver試験の当初誤ったassertは修正した。時計試験は実childのないadversarial Unix fixtureに限定、5秒境界にはTokioのms粒度2msだけを許し、実装定数を写して試験を通さない。
+
+## D9: revocation intentは観測者の有無ではなくCloseの種類で所有する
+- 背景: T3 taskcheck R2 must1。Deliveryのowned Closeもqueue内で期限を超えると通常要求の期限分岐が捨てていた。Rootは同じ不変条件の全経路を一次点検し、明示Closeのreceiver取消/queue期限/peerによるClose拒否にも同じ所有が必要と確認した。
+- 決定: Wanted::Closeはobserverが消えてもdispatchする。queue期限とdefinitive Close拒否では成功を作らず、そのmachine linkをsealして実IO/child回収へ進む。通常の未送信create/resume/openだけはobserver取消/期限で既知未送信として終えられる。
+- 理由 / 代替案: reply=Noneだけでは内部cleanupしか守れず、user側の明示的失効も同じ所有条件を満たさない。送信後の相関不正/期限/forward失敗もlinkの実終結へ集約し、Close ACKはadmission撤回だけでremote job/PTY停止の成功にはしない。Rootがinstalled Tokio clock::advance（時刻変更後にyield）を読んでqueue内期限をactual Unix fixtureで制御した。
+- 影響: taskcheck上限2のため追加独立ラウンドは作らず、最小修正/個別陰性/通常関連再検証を記録してcross/fresh finalへ渡す。T3通常19（actual B service6、adversarial component13）、有効陰性実行25（改修途中の同じガード再検証を含む）、子累計51有効陰性実行。未解消mustとして放置せず修正済みだが、この最後の差分の独立再点検はcross/fresh final待ち。

@@ -216,7 +216,6 @@ impl Handle {
         Ok(MuxStream::new(self.0.clone(), id, signals))
     }
     /// Host calls only after matching actual role/current request and real resource admission.
-    #[cfg(test)] // A-side consumer is enabled with the actual SSH owner in 03-ssh.
     pub fn opened(&self, id: Uuid) -> Result<()> {
         let mut state = self.0.lock()?;
         if state.closed.is_some() {
@@ -241,7 +240,6 @@ impl Handle {
             .map_err(|_| Error::InvalidInput)
     }
     /// Called only for a host-correlated definitive Error of an outbound Open.
-    #[cfg(test)] // B does not originate Opens; the actual A owner follows in 03-ssh.
     pub fn rejected(&self, id: Uuid) -> Result<()> {
         let mut state = self.0.lock()?;
         if state.closed.is_some() {

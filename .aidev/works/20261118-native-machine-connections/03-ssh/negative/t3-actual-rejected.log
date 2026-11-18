@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel' (2429399) panicked at crates/server/src/runtime/machines/link/tests.rs:117:5:
+assertion failed: all_rejected && unrelated && alive && complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 498 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
