@@ -57,3 +57,18 @@ FINDINGS: 2
 - [must] 32件の表示操作が保持上限に達すると、結果不明のreceiptを追跡中でも追い出せる。 — 根拠: web/src/display-operations.ts:37、web/src/display-operations.ts:49 [conv:-]
 - [should] 選んだペインのズーム解除が失敗すると、旧ワークスペースに残るのに確定前にドラフトが消える。 — 根拠: web/src/App.vue:436、web/src/components/WorkspaceSession.vue:449 [conv:-]
 R2上限後、表示・アプリ操作の追跡中のIDを上限到達時も保持し、実際に切替が成立してからドラフトを削除するよう修正した。crossと最終独立レビューに修正差分を渡す。
+
+### T4 R1
+CHECK: findings
+FINDINGS: 3
+- [must] 202は受付だけを返すため、状態確認まで「このPCへ戻る」が進まない。管理画面を閉じると復帰の選択が消える。 — 根拠: web/src/App.vue:380、web/src/App.vue:509 [conv:-]
+- [should] 別の変更を行うまで期限切れの記録が残り、照会・取消を送れる。 — 根拠: web/src/machine-operations.ts:41、web/src/machine-operations.ts:80 [conv:-]
+- [should] 明示した復帰の閉開経路と、revisionが変わった確認の送信拒否を実ブラウザーで観測する。 — 根拠: web/tests/machine-workspace.spec.ts:229 [conv:-]
+
+### T4 R2
+CHECK: findings
+FINDINGS: 3
+- [must] 復帰を選んだ場合の自動照会は、親設計の管理操作の規約に反する。 — 根拠: web/src/App.vue:439、親design.md:39 [conv:-]
+- [must] 遅い完了応答で別の管理フォームの編集中にもダイアログを閉じ、入力とフォーカスを失わせる。 — 根拠: web/src/App.vue:431、web/src/components/MachineManager.vue:174 [conv:-]
+- [should] 照会が期限後に応答した際に一時的に結果を公開し、別に作った期限で復帰を判定する。 — 根拠: web/src/machine-operations.ts:109、web/src/App.vue:403 [conv:-]
+「状態確認で完了を確認したらこのPCへ戻る」と明示し、画面の閉開を越えて同じID・元scopeの選択を保持する。手動照会の成功だけを使い、別の編集中の管理フォームを閉じない。記録を所有する単一の期限で遅い応答を棄却する。R2上限後の差分はcross・最終独立レビューへ渡す。

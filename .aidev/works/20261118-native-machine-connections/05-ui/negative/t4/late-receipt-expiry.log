@@ -1,0 +1,58 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-operations.test.ts (6 tests | 1 failed | 5 skipped) 14ms
+   ❯ root machine operation ownership (6)
+     × keeps the request alive through expiry and does not publish its late success 13ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-operations.test.ts > root machine operation ownership > keeps the request alive through expiry and does not publish its late success
+AssertionError: expected [ { reference: { …(2) }, …(8) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "accepted": true,
++     "action": null,
++     "cancelAttempted": false,
++     "error": null,
++     "kind": "rename",
++     "label": "B",
++     "machine": "00000000-0000-4000-8000-000000000003",
++     "record": {
++       "cancel_allowed": false,
++       "cleanup_incomplete": false,
++       "error": null,
++       "machine_id": "00000000-0000-4000-8000-000000000003",
++       "operation_id": "3e7a9e79-aaf0-4f26-951c-1f84013f18c8",
++       "runtime_id": "00000000-0000-4000-8000-000000000001",
++       "save_effect": "none",
++       "status": "succeeded",
++     },
++     "reference": {
++       "operation_id": "3e7a9e79-aaf0-4f26-951c-1f84013f18c8",
++       "runtime_id": "00000000-0000-4000-8000-000000000001",
++     },
++   },
++ ]
+
+ ❯ tests/machine-operations.test.ts:144:27
+    142|     deliver(receipt(intent, 'succeeded'));
+    143|     await advance();
+    144|     expect(store.records).toEqual([]);
+       |                           ^
+    145|   });
+    146| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:49:18
+   Duration  251ms (transform 79%, import 10%, tests 9%, worker 2%)
+

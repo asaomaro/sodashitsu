@@ -1,0 +1,32 @@
+{
+  "duplicate-unknown": {
+    "test": "keeps the actual reference after a lost reply, coalesces overlap and reads without replay",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "21fb0bde25ff9fba38abeffd06bd8ed2a0692ad9181ea5ca55b1b9fcb8e5c1e8"
+  },
+  "cancel-unknown": {
+    "test": "allows only one unknown cancellation of an accepted receipt and keeps status lookup available",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "21fb0bde25ff9fba38abeffd06bd8ed2a0692ad9181ea5ca55b1b9fcb8e5c1e8"
+  },
+  "root-authority": {
+    "test": "invalidates the in-flight result at the root login boundary",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "21fb0bde25ff9fba38abeffd06bd8ed2a0692ad9181ea5ca55b1b9fcb8e5c1e8"
+  },
+  "expire-without-change": {
+    "test": "expires an idle receipt without another user action and blocks its late status and cancel requests",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "21fb0bde25ff9fba38abeffd06bd8ed2a0692ad9181ea5ca55b1b9fcb8e5c1e8"
+  },
+  "late-receipt-expiry": {
+    "test": "keeps the request alive through expiry and does not publish its late success",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "21fb0bde25ff9fba38abeffd06bd8ed2a0692ad9181ea5ca55b1b9fcb8e5c1e8"
+  }
+}

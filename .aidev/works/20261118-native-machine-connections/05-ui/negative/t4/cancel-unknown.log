@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-operations.test.ts (6 tests | 1 failed | 5 skipped) 13ms
+   ❯ root machine operation ownership (6)
+     × allows only one unknown cancellation of an accepted receipt and keeps status lookup available 12ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-operations.test.ts > root machine operation ownership > allows only one unknown cancellation of an accepted receipt and keeps status lookup available
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/machine-operations.test.ts:68:47
+     66|     expect(store.cancel(intent.operation_id)).toBe(false);
+     67|     await advance();
+     68|     expect(store.cancel(intent.operation_id)).toBe(false);
+       |                                               ^
+     69|     expect(store.status(intent.operation_id)).toBe(true);
+     70|     await advance();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:49:00
+   Duration  306ms (transform 71%, import 10%, worker 10%, tests 7%)
+

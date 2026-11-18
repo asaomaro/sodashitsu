@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-operations.test.ts (6 tests | 1 failed | 5 skipped) 13ms
+   ❯ root machine operation ownership (6)
+     × keeps the actual reference after a lost reply, coalesces overlap and reads without replay 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-operations.test.ts > root machine operation ownership > keeps the actual reference after a lost reply, coalesces overlap and reads without replay
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/machine-operations.test.ts:42:41
+     40|     transport.status.mockResolvedValue(receipt(intent, 'succeeded'));
+     41|     expect(store.change(intent, 'B')).toBe(true);
+     42|     expect(store.change(rename(), 'B')).toBe(false);
+       |                                         ^
+     43|     expect(store.status(intent.operation_id)).toBe(false);
+     44|     await advance();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:48:53
+   Duration  301ms (transform 68%, import 24%, tests 6%, worker 1%)
+

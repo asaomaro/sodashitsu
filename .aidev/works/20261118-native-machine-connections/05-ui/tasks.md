@@ -20,7 +20,7 @@
   AC: AC2, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   点検: taskcheck（同一peerと別peer、競合する選択、有限ledger、旧owner非介入）。
   検証: 現在PC/実接続先/実workspaceを明示、失効で入力停止と手動復帰、dirty/unknown確認の既定は戻る、結果やドラフトの漏洩なし、退避した結果の元所有/ID保持。キーボードで一覧を選び、切替確認を実行・取消できる。64件保持しているときは新規の未確定結果を捨てて切替せず、期限で枠が空いた後に再開できる。旧ownerの遅延応答で新しい画面やfocusが変わらないことを確かめる。
-- [ ] T4: 接続先の管理dialogを公開
+- [x] T4: 接続先の管理dialogを公開
   対象: research A6、web/src/{App.vue,components/MachineManager.vue,style.css,machine-client.ts}、既存のnative form/modal/focus
   依存: T1, T3
   AC: AC1, AC2, AC6, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

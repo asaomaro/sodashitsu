@@ -1,0 +1,58 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-operations.test.ts (6 tests | 1 failed | 5 skipped) 16ms
+   ❯ root machine operation ownership (6)
+     × expires an idle receipt without another user action and blocks its late status and cancel requests 14ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-operations.test.ts > root machine operation ownership > expires an idle receipt without another user action and blocks its late status and cancel requests
+AssertionError: expected [ { reference: { …(2) }, …(8) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "accepted": true,
++     "action": null,
++     "cancelAttempted": false,
++     "error": null,
++     "kind": "rename",
++     "label": "B",
++     "machine": "00000000-0000-4000-8000-000000000003",
++     "record": {
++       "cancel_allowed": true,
++       "cleanup_incomplete": false,
++       "error": null,
++       "machine_id": "00000000-0000-4000-8000-000000000003",
++       "operation_id": "eca4961b-dbf1-4b36-b834-be7ac4250674",
++       "runtime_id": "00000000-0000-4000-8000-000000000001",
++       "save_effect": "none",
++       "status": "accepted",
++     },
++     "reference": {
++       "operation_id": "eca4961b-dbf1-4b36-b834-be7ac4250674",
++       "runtime_id": "00000000-0000-4000-8000-000000000001",
++     },
++   },
++ ]
+
+ ❯ tests/machine-operations.test.ts:121:27
+    119|     await advance();
+    120|     await vi.advanceTimersByTimeAsync(900000);
+    121|     expect(store.records).toEqual([]);
+       |                           ^
+    122|     expect(store.status(intent.operation_id)).toBe(false);
+    123|     expect(store.cancel(intent.operation_id)).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:49:12
+   Duration  273ms (transform 75%, import 12%, tests 9%, worker 3%)
+

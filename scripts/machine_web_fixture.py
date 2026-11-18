@@ -63,7 +63,7 @@ def main():
                     ssh.until(lambda: any(trace.roundtrip for trace in peer.traces) or peer.errors, 24)
                     assert not peer.errors and peer.executions == 1
                     print(json.dumps({'url': url, 'token': login_token, 'pane': pane,
-                                      'machine': machine, 'workspace': workspace}), flush=True)
+                                      'machine': machine, 'workspace': workspace, 'stateDir': str(bstate)}), flush=True)
                     for line in sys.stdin:
                         command = line.strip()
                         if command == 'disconnect':
@@ -75,7 +75,7 @@ def main():
                             break
                         else:
                             raise AssertionError('private browser fixture command')
-                    ssh.stop_a(a, connected=True)
+                    ssh.stop_a(a)
                     assert draft.read_text() == 'private local original\n'
                     assert receipt_file.read_text() == 'private receipt intentionally saved'
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)

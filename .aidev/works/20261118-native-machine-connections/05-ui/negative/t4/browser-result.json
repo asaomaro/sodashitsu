@@ -1,0 +1,10 @@
+{
+  "test": "served receipt arriving during a new management draft",
+  "exit": 1,
+  "expected_failure": true,
+  "restored_sha256": "5af4664acf6002b1262ee0cb3285ec1d98a6f132938b73633a6e968c0d39665e",
+  "restored_assets": {
+    "app.js": "68021c7dae3c7eea759a90cdbd3126acd75b53480e56640723dc58a7a624572f",
+    "app.css": "0bb3c0a8cb495042715c6c68885d2caa855acec77b4888a99388b8496ba2002f"
+  }
+}

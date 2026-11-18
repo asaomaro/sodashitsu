@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-operations.test.ts (6 tests | 1 failed | 5 skipped) 11ms
+   ❯ root machine operation ownership (6)
+     × invalidates the in-flight result at the root login boundary 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-operations.test.ts > root machine operation ownership > invalidates the in-flight result at the root login boundary
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/machine-operations.test.ts:84:29
+     82|     expect(signal?.aborted).toBe(false);
+     83|     store.clear();
+     84|     expect(signal?.aborted).toBe(true);
+       |                             ^
+     85|     resolve(receipt(intent));
+     86|     await advance();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:49:06
+   Duration  247ms (transform 78%, import 12%, tests 8%, worker 3%)
+
