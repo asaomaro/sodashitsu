@@ -369,6 +369,16 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(page.locator(`.pane-surface[data-pane-id="${newPane}"]`)).toBeVisible();
     const createdGroup = page.locator('.workspace-group').filter({ has: page.getByRole('heading', { name: ready.remoteProject }) });
     await expect(createdGroup.getByRole('button')).toHaveAttribute('aria-current', 'true');
+    await page.getByRole('button', { name: '停止', exact: true }).click();
+    const stop = page.getByRole('dialog', { name: '端末を停止しますか？' });
+    const stopped = page.waitForResponse(response => new URL(response.url()).pathname === prefix + `/api/v1/panes/${newPane}/stop`);
+    await stop.getByRole('button', { name: '停止する', exact: true }).click();
+    expect(await (await stopped).json()).toMatchObject({ stopped: true, exit: {
+      leader_reaped: true, io_drained: true, timed_out: false, group_signal_error: false,
+    } });
+    await expect(stop).toBeHidden();
+    await page.getByRole('button', { name: '起動', exact: true }).click();
+    await expect(page.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'ファイル', exact: true }).click();
     await expect(files.getByText('接続先のワークスペースにプロジェクトフォルダが設定されていません。')).toBeVisible();
     await expect(files.getByText(/「アプリ\/ビュー」/)).toHaveCount(0);

@@ -22,14 +22,16 @@ class FakeSocket implements Socket {
 const tick=async()=>{for(let i=0;i<50;i++)await Promise.resolve();};
 const clients:Client[]=[];
 afterEach(()=>{for(const c of clients.splice(0))c.dispose();vi.useRealTimers();});
-function fixture(){
+function fixture(scoped=false){
   const sockets:FakeSocket[]=[], notices:string[]=[], phases:string[]=[], rendered:unknown[]=[];
   let inputReply=true, status:PaneStatus={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
   const fetches:{path:string;init:RequestInit|undefined}[]=[];
   let sleep: (ms:number)=>Promise<void>=async()=>{};
   let http:(path:string,init?:RequestInit)=>Response|Promise<Response>=path=>Response.json(path.endsWith('/status')?status:{authenticated:true});
   const hooks:Hooks={phase:v=>phases.push(v),state:()=>{},status:()=>{},notice:v=>notices.push(v),render:async s=>{rendered.push(s);return true;}};
+  const physical = {};
   const c=new Client(hooks,{
+    ...(scoped ? { binding: () => physical } : {}),
     fetch:(async(path,init)=>{fetches.push({path:String(path),init});return http(String(path),init);}) as typeof fetch,
     sleep:ms=>sleep(ms),socket:()=>{
       const s=new FakeSocket();s.handler=value=>{
@@ -53,6 +55,18 @@ function fixture(){
   };
 }
 describe('current browser connection and input ownership',()=>{
+  it('keeps an incomplete remote exit report from confirming stop', async () => {
+    const f = fixture(true);
+    await f.selected();
+    const complete = { code: 0, signal: null, leader_reaped: true, io_drained: true, timed_out: false, group_signal_error: false };
+    for (const field of ['leader_reaped', 'io_drained', 'timed_out', 'group_signal_error'] as const) {
+      f.setHttp(() => Response.json({ stopped: true, exit: { ...complete, [field]: !complete[field] } }));
+      await expect(f.c.stopPane(P)).rejects.toMatchObject({ code: 'outcome_unknown' });
+    }
+    f.setHttp(path => path.endsWith('/stop') ? Response.json({ stopped: true, exit: complete }) :
+      Response.json({ pane_id: P, run_id: R, status: 'exited', pid: null, exit: complete, terminal: null, error: null }));
+    await expect(f.c.stopPane(P)).resolves.toBeUndefined();
+  });
   it('waits for renderer completion before ACK and uses the socket grant for raw bytes',async()=>{
     const f=fixture();await f.ready();let paint!:()=>void;
     f.hooks.render=()=>new Promise<boolean>(resolve=>{paint=()=>resolve(true);});

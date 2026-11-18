@@ -870,7 +870,7 @@ export class Client {
   ): Promise<T> {
     const epoch = this.epoch;
     const scoped = this.env.binding !== undefined;
-    const result = await this.http(path, init, undefined, scoped ? { expectedStatus } : {});
+    const result = await this.http(path, init, undefined, scoped ? { expectedStatus, parse: machineJSON } : {});
     // A result from a previous view or unusable acknowledgement cannot prove
     // whether the current connection's mutation was applied.
     if ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready')) {
@@ -906,7 +906,10 @@ export class Client {
     await this.workspaceMutation(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }, 200, value => {
       const result = object(value, ['stopped', 'exit']);
       if (result.stopped !== true) throw new ProtocolError();
-      if (this.env.binding) exitReport(result.exit);
+      if (this.env.binding) {
+        const exit = exitReport(result.exit);
+        if (!exit.leader_reaped || !exit.io_drained || exit.timed_out || exit.group_signal_error) throw new ProtocolError();
+      }
     });
     if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }

@@ -134,3 +134,10 @@ CHECK: ok
 FINDINGS: 0
 
 `a2fb7b4..1167b4e` の限定差分で、正規のA/Bエラーだけを確定とし、不一致JSON・非JSONを結果不明にする修正を確認した。通常のBの409、認証と読み取り、ローカルの経路、実ブラウザーと負対照を照合した。
+
+## 独立最終 R6
+CHECK: findings
+FINDINGS: 2
+
+- [must] 成功応答の通常JSONパースが重複キーを上書きし、矛盾する削除結果を成功にできる。 — 根拠: web/src/client.ts:240, web/src/client.ts:873, web/src/client.ts:888 [conv:-]
+- [should] 停止の成功応答が終了報告の型だけを検証し、リーダーや入出力を回収していない状態でも成功と表示する。 — 根拠: web/src/client.ts:906, web/src/protocol.ts:144, crates/server/src/runtime/panes/snapshot.rs:76 [conv:-]

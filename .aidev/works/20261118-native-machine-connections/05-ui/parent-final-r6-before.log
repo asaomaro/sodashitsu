@@ -1,0 +1,60 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (70 tests | 1 failed | 69 skipped) 33ms
+   ❯ current browser connection and input ownership (16)
+     × keeps an incomplete remote exit report from confirming stop 32ms
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 135ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 134ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > current browser connection and input ownership > keeps an incomplete remote exit report from confirming stop
+AssertionError: expected Error: invalid current protocol to match object { code: 'outcome_unknown' }
+
+- Expected
++ Received
+
+- {
+-   "code": "outcome_unknown",
++ ProtocolError {
++   "message": "invalid current protocol",
+  }
+
+ ❯ tests/client.test.ts:64:36
+     62|     for (const field of ['leader_reaped', 'io_drained', 'timed_out', '…
+     63|       f.setHttp(() => Response.json({ stopped: true, exit: { ...comple…
+     64|       await expect(f.c.stopPane(P)).rejects.toMatchObject({ code: 'out…
+       |                                    ^
+     65|     }
+     66|     f.setHttp(path => path.endsWith('/stop') ? Response.json({ stopped…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ tests/machine-scope.test.ts:57:40
+     55|       headers: { 'Content-Type': 'application/json' },
+     56|     }));
+     57|     await expect(client.remove(id(71))).rejects.toMatchObject({ code: …
+       |                                        ^
+     58|     fetcher.mockResolvedValueOnce(Response.json({ started: false }));
+     59|     await expect(client.startPane(id(71))).rejects.toMatchObject({ cod…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 76 skipped (78)
+   Start at  03:51:33
+   Duration  580ms (transform 70%, tests 19%, import 10%, worker 1%)
+

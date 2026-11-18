@@ -51,6 +51,10 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
     await expect(client.edit({ op: 'rename_pane', pane_id: id(71), label: 'renamed' })).rejects.toMatchObject({ code: 'outcome_unknown' });
     fetcher.mockResolvedValueOnce(Response.json({ removed: false }));
     await expect(client.remove(id(71))).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(new Response('{"removed":false,"removed":true}', {
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    await expect(client.remove(id(71))).rejects.toMatchObject({ code: 'outcome_unknown' });
     fetcher.mockResolvedValueOnce(Response.json({ started: false }));
     await expect(client.startPane(id(71))).rejects.toMatchObject({ code: 'outcome_unknown' });
 
