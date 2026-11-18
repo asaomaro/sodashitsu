@@ -178,3 +178,5 @@ pub mod pane_invocation;
 pub mod subagent_report;
 #[cfg(feature = "json")]
 pub mod work_binding;
+#[cfg(feature = "json")]
+pub mod work_memory;
