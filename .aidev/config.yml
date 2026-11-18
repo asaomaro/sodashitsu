@@ -33,6 +33,7 @@ smokeCommands:
   - ./scripts/smoke --machine-core
   - ./scripts/smoke --machine-bridge
   - ./scripts/smoke --machine-ssh
+  - ./scripts/smoke --machine-web
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

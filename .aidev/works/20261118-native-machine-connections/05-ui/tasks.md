@@ -32,7 +32,7 @@
   AC: AC3, AC4, AC5, AC6, AC7, AC9, AC-I1, AC-I4, AC-I5
   点検: taskcheck（実WS/PJ、readonlyを表示と処理で強制、未対応route/ownerの排除）。
   検証: workspace並び・作成・端末入力/resize、別peer stale、実Bファイル一覧/内容/検索・read-only・閲覧からの復帰、スキル・エージェントの読み取り、unsupported local代用なし。
-- [ ] T6: ブラウザー回帰・利用手順・恒久起動確認を整える
+- [x] T6: ブラウザー回帰・利用手順・恒久起動確認を整える
   対象: research A7、web/e2e、webのPlaywright設定、scripts/smoke、.aidev/config.yml、docs/machine-bridge.md
   依存: T1, T2, T3, T4, T5
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

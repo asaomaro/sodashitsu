@@ -13,6 +13,14 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --machine-web)
+    pnpm --dir web exec vitest run tests/machine-client.test.ts tests/machine-leave.test.ts tests/machine-operations.test.ts tests/machine-scope.test.ts tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.machine.config.ts
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.config.ts browser.spec.ts --grep 'login, cancel|network reconnect|malformed current frames'
+    exit 0
+    ;;
   --machine-ssh)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     python3 scripts/smoke_machine_cli.py "$soda_target/release/sodactl"
@@ -257,5 +265,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --machine-ssh, --machine-bridge, --machine-core, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --machine-web, --machine-ssh, --machine-bridge, --machine-core, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

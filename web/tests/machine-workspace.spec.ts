@@ -300,13 +300,16 @@ test('the served Vue workspace sends terminal input through the selected machine
     });
     await managementOpener.press('Space');
     await expect(manager.getByRole('heading', { name: '接続先の管理' })).toBeFocused();
+    const beforeManagerInput = sockets.reduce((count, socket) => count + socket.input.length, 0);
+    await manager.hover();
+    await page.mouse.wheel(0, 180);
+    await expect(manager.getByRole('heading', { name: '接続先の管理' })).toBeFocused();
     const added = manager.getByRole('button', { name: '接続先を追加' });
     await expect(added).toBeEnabled();
     await page.keyboard.press('Shift+Tab');
     await expect(manager.getByRole('button', { name: '削除', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(manager.getByRole('button', { name: '閉じる', exact: true })).toBeFocused();
-    const beforeManagerInput = sockets.reduce((count, socket) => count + socket.input.length, 0);
     await added.press('Space');
     const name = manager.getByLabel('接続先の名前');
     await expect(name).toBeFocused();
