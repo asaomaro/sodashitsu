@@ -78,6 +78,40 @@ async fn disabled_fixture(f: &AgentHttpFixture) -> Profile {
 }
 
 #[tokio::test]
+async fn stopping_a_distinguishes_unsent_scoped_changes_from_generic_unavailability() {
+    use hyper::service::Service;
+    use hyper_util::service::TowerToHyperService;
+
+    let fixture = AgentHttpFixture::new().await;
+    let shared = fixture.server.shared.clone();
+    let http = TowerToHyperService::new(super::super::router(shared.clone()));
+    shared.clients.stop();
+    let scoped = format!("/api/v1/machine-channels/{}/api/v1/workspaces", id());
+    let mut outcomes = Vec::new();
+    for path in [scoped.as_str(), "/api/v1/workspaces"] {
+        let request = Request::post(path).body(Body::empty()).unwrap();
+        let reply = http.call(request).await.unwrap();
+        let status = reply.status();
+        let body = axum::body::to_bytes(reply.into_body(), 512).await.unwrap();
+        outcomes.push((status, serde_json::from_slice::<Value>(&body).unwrap()));
+    }
+    fixture.finish().await;
+    assert_eq!(
+        outcomes,
+        [
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"error":{"code":"machine_unavailable"}})
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"error":{"code":"unavailable"}})
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn machine_management_uses_normal_http_auth_host_origin_and_private_current_data() {
     let f = AgentHttpFixture::new().await;
     let p = disabled_fixture(&f).await;

@@ -45,3 +45,12 @@ FINDINGS: 1
 - [must] 503/502、正規の読み取り混雑/失効、旧物理接続のWebSocket拒否は修正済み。ただしその他のHTTPエラーで本文・メディア型が一致しなくてもVueが4xxのステータスだけから確定拒否に分類する。409の不正応答で破壊的な操作の再確認が進み得るため、確定には正規のエラー本文も必要。 — 根拠: web/src/client.ts:67, web/src/client.ts:198, web/src/client.ts:225, web/src/components/WorkspaceSession.vue:369 [conv:-]
 
 親横断 R2 の1件は `1167b4e` で修正し、05-ui の独立 R5 と Vue 508件、実 A/B、二つの負対照を通過した。親の最終レビューで修正を含む結線を確認する。
+
+## 親の独立最終 R1
+CHECK: findings
+FINDINGS: 2
+
+- [should] A の停止・障害時の HTTP 入口の503は汎用の本文を返し、Vue の送信前の判定が適用されない。対象操作は中継へ入る前なので、確定した接続不能を返せる。 — 根拠: crates/server/src/runtime/http.rs:127, crates/server/src/runtime/machines/proxy.rs:266, web/src/client.ts:235 [conv:-]
+- [should] B の成功ステータスに正規スキーマを満たさない JSON が付くと、Vue のエンドポイントの応答検査が結果不明の変換の外にあり、変更を照合する案内にならない。 — 根拠: crates/server/src/runtime/machines/proxy.rs:311, web/src/client.ts:850, web/src/components/WorkspaceSession.vue:79 [conv:-]
+
+独立レビューは `f14ed14` を対象に行った。親横断 R1/R2 の修正と子の負対照、全15基準への接続、独立環境の824件、ログSHA、同一UIDの検証範囲を確認した。

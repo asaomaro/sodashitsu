@@ -127,7 +127,11 @@ fn machine_body_limit(_request: &Request) -> Option<usize> {
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
-        failure(StatusCode::SERVICE_UNAVAILABLE)
+        #[cfg(target_os = "linux")]
+        let scoped = machines::admission_unavailable(&request);
+        #[cfg(not(target_os = "linux"))]
+        let scoped: Option<Response> = None;
+        scoped.unwrap_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE))
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
     } else if let Some(response) = artifacts::preflight(&request, &shared) {

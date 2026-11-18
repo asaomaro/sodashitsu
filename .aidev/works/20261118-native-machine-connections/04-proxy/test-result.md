@@ -128,3 +128,7 @@ smoke: pass (exit 0)
 - 負対照は中継前のエラー変換を外すと指定 Rust 試験が失敗。WebSocket のみ物理 ID 照合を迂回した release では実 A/B の同じ負経路が409に代わり101を返し、試験が指定の箇所で失敗した。Rust ソースは SHA-256 `6fb656592513c5d2ffc7ac35f9219f9dc66de85972550a219001bdda507c8114` に復元。ログは `parent-negative-*.log`。
 
 負対照後、コミット `04ba6d3` のreleaseを再ビルドし、実SSH/CLIの共同用途と物理ID不一致の拒否を再度確認した。
+
+## 親最終 R1 からの HTTP 入場修正
+
+現行ルーターの外側でサーバー停止を発行し、ペイン操作より前の共通HTTP入口を通した。接続先への変更は `503 machine_unavailable`、同じ停止中の通常HTTPは `503 unavailable` を返し、同居する現在のAPIの意味を保つ。HTTP machine の関連7件が通過した。中継前503の分類を無効にした実ビルドで指定のケースが失敗し、`http.rs` は SHA-256 `2de4524def4db5fe316146a507f501cc1e8157e8df097bf096c30a0b443c069b` に完全復元した。生出力は `parent-final-admission-negative.log`。

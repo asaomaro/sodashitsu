@@ -48,3 +48,6 @@ events:
   - { ts: 2026-11-18T18:30:35Z, phase: test, event: start, metrics: { marks: 2 } }
   - { ts: 2026-11-18T18:36:52Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 3 } }
   - { ts: 2026-11-18T18:37:26Z, phase: test, event: approved, metrics: { passed: 824, failed: 0 } }
+  - { ts: 2026-11-18T18:37:26Z, phase: review, event: start, metrics: { marks: 7 } }
+  - { ts: 2026-11-18T18:41:24Z, phase: review, event: sent_back }
+  - { ts: 2026-11-18T18:41:24Z, phase: test, event: sent_back, metrics: { by: unapprove } }

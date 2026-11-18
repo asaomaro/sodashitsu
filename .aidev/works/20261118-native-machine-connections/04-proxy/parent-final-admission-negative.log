@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.86s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::http::machines::tests::stopping_a_distinguishes_unsent_scoped_changes_from_generic_unavailability ... FAILED
+
+failures:
+
+---- runtime::http::machines::tests::stopping_a_distinguishes_unsent_scoped_changes_from_generic_unavailability stdout ----
+
+thread 'runtime::http::machines::tests::stopping_a_distinguishes_unsent_scoped_changes_from_generic_unavailability' (582353) panicked at crates/server/src/runtime/http/machines/tests.rs:99:5:
+assertion `left == right` failed
+  left: [(503, Object {"error": Object {"code": String("unavailable")}}), (503, Object {"error": Object {"code": String("unavailable")}})]
+ right: [(503, Object {"error": Object {"code": String("machine_unavailable")}}), (503, Object {"error": Object {"code": String("unavailable")}})]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::machines::tests::stopping_a_distinguishes_unsent_scoped_changes_from_generic_unavailability
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 608 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

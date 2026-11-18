@@ -43,6 +43,10 @@ pub(super) fn sanitize(response: &Response) -> Option<Response> {
         .or_else(|| relay::sanitize(response))
 }
 
+pub(super) fn admission_unavailable(request: &Request) -> Option<Response> {
+    relay::body_limit(request).map(|_| Failure(Error::Unavailable).response())
+}
+
 fn authenticate<'a>(
     headers: &HeaderMap,
     shared: &'a Shared,
