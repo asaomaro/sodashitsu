@@ -50,3 +50,12 @@ smoke: pass (exit 0)
 ## 最終レビュー指摘の再実装
 
 明示停止を受理すると、そのrunの親報告と子一覧をその場で解放する。停止完了の後、状態照会や再起動を挟まずに保持値を直接確認した。トポロジーと報告の12試験がすべて通過した。修正前の実行は、同じ保持値の検査で失敗した。外部ツリーの追跡状態を復元した。[負対照の生出力](runtime-negative-explicit-stop.log) [検証情報](runtime-negative-explicit-stop.json)
+
+## 修正後の起動確認
+
+コミット `f1c9c4c` の配布用ビルドで隔離環境を再検証し、停止の回帰試験を含むRust728件（protocol24、CLI62、server642）と実起動2本が通過した。config37入口のバイト単位での復元と外部ツリーのクリーン状態を再確認した。負対照は最終的に6件。総合判定730件合格、失敗0。[生出力](external-subagent-reports-r2.log) [検証情報](external-subagent-reports-r2.json)
+
+```text
+native subagent report smoke passed: official child hook input in real PTYs, local counts and parent scope, cross-pane and stale-run denial, restart
+smoke: pass (exit 0)
+```

@@ -115,3 +115,6 @@ T7表示service進行: T7表示serviceは20261116-native-extension-displayで仕
 ペイン内CLIの接続と現行runの認証を `20261118-native-pane-invocation` の全6基準で受け入れた。実PTYとsodactl、実Unix資格、期限・枠・停止後の回収、既存HTTP・ブリッジを独立環境で確認した。Rust706件と実起動2本が成功、独立最終レビュー0件。T8はエージェント報告・会話・作業先固定・Git・質問・予約・遠隔操作へ進む。T7残とT9〜T13、正式PSS/CPU比較・他OS・最終pushは引き続き上位計画で扱う。[検証記録](../20261118-native-pane-invocation/test-result.md)
 
 Claude Code・Codexの会話報告を `20261118-native-agent-reports` の全6基準で受け入れた。実PTYのRust CLIから公式JSON入力を受け、現行runの報告を通常HTTPで参照できる。Rust718件と実起動2本、負対照6件、独立最終レビュー0件。T8では引き続きサブエージェント、作業先固定、メモ・会話、Git・質問・予約・遠隔操作を扱う。実アカウント、他OS、T7残・T9〜T13と正式資源比較は引き続き上位の対象。[検証記録](../20261118-native-agent-reports/test-result.md)
+
+
+**Linux のサブエージェント報告を受け入れた。** Claude Codeの公式開始・終了フックを実行中のペインと親会話に結び付け、通常ログインのHTTPで現在の件数・種類・IDを参照できる。最大256件を保持して64件を返し、記録上限による件数不明を明示する。同じ会話の再開では保持し、別会話・明示停止・新runで以前の一覧は使えなくなる。配布用ビルド `f1c9c4c` でRust728件と実起動2本、負対照6件、独立最終レビューの残指摘0件。実アカウントのフック発火は未検証。サブエージェントの説明・入れ子・グラフと画面、作業先固定などT8の残りは継続する。[検証記録](../../../.aidev/works/20261118-native-subagent-reports/test-result.md)
