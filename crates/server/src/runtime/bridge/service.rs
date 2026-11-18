@@ -19,6 +19,8 @@ use uuid::Uuid;
 const PHYSICAL: usize = 8;
 pub(in crate::runtime) struct Owner {
     stop: watch::Sender<bool>,
+    finish: watch::Sender<bool>,
+    drained: watch::Receiver<Option<Result<()>>>,
     task: Option<JoinHandle<Result<()>>>,
     outcome: Option<Result<()>>,
 }
@@ -27,12 +29,27 @@ impl Owner {
         self.stop.send_replace(true);
     }
     pub(in crate::runtime) async fn wait(&mut self) -> Result<()> {
+        self.finish.send_replace(true);
         if let Some(task) = self.task.as_mut() {
             let outcome = task.await.unwrap_or(Err(Error::ShutdownIncomplete));
             self.task.take();
             self.outcome = Some(outcome);
         }
         self.outcome.unwrap_or(Err(Error::ShutdownIncomplete))
+    }
+    /// Physical/virtual IO is gone; the runtime still owns accepted broker IO.
+    /// It calls wait only after those brokers/auth/file operations have joined.
+    pub(in crate::runtime) async fn drained(&mut self) -> Result<()> {
+        self.stop();
+        loop {
+            if let Some(result) = *self.drained.borrow_and_update() {
+                return result;
+            }
+            self.drained
+                .changed()
+                .await
+                .map_err(|_| Error::ShutdownIncomplete)?;
+        }
     }
 }
 impl Drop for Owner {
@@ -45,21 +62,26 @@ pub(in crate::runtime) async fn start(shared: Arc<Shared>) -> Result<Owner> {
     let realms = Realms::new(shared.clone(), instance)?;
     let (listener, published) = endpoint::bind(shared.files.clone(), instance).await?;
     let (stop, shutdown) = watch::channel(false);
+    let (finish, finished) = watch::channel(false);
+    let (drained, drained_state) = watch::channel(None);
     let owned_stop = stop.clone();
     let task = tokio::spawn(async move {
         run(
             listener,
             Arc::new(published),
             shared,
-            instance,
             realms,
             owned_stop,
             shutdown,
+            drained,
+            finished,
         )
         .await
     });
     Ok(Owner {
         stop,
+        finish,
+        drained: drained_state,
         task: Some(task),
         outcome: None,
     })
@@ -133,11 +155,13 @@ async fn run(
     listener: UnixListener,
     published: Arc<Published>,
     shared: Arc<Shared>,
-    instance: Uuid,
     realms: Realms,
     stop: watch::Sender<bool>,
     mut shutdown: watch::Receiver<bool>,
+    drained: watch::Sender<Option<Result<()>>>,
+    mut finish: watch::Receiver<bool>,
 ) -> Result<()> {
+    let instance = published.record().instance();
     let mut status = shared.clients.subscribe();
     let slots = Arc::new(Semaphore::new(PHYSICAL));
     let mut links = JoinSet::new();
@@ -168,10 +192,18 @@ async fn run(
         complete &= !matches!(done, Err(_) | Ok(Err(Error::ShutdownIncomplete)));
     }
     complete &= slots.acquire_many(PHYSICAL as u32).await.is_ok();
-    let cleanup = published.cleanup().await;
-    if !complete {
-        return Err(Error::ShutdownIncomplete);
+    let result = if complete {
+        result
+    } else {
+        Err(Error::ShutdownIncomplete)
+    };
+    drained.send_replace(Some(result));
+    while !*finish.borrow_and_update() {
+        if finish.changed().await.is_err() {
+            break;
+        }
     }
+    let cleanup = published.cleanup().await;
     result?;
     cleanup
 }
@@ -182,6 +214,61 @@ mod tests {
     use crate::runtime::http::AgentHttpFixture;
     fn id() -> Uuid {
         sodashitsu_domain::new_id().unwrap()
+    }
+    #[tokio::test]
+    async fn actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles() {
+        use crate::runtime::{Error, Server};
+        use sodashitsu_persist::operation::Outcome;
+        let f = AgentHttpFixture::new().await;
+        let config = f.config.clone();
+        let root = f.root.clone();
+        let files = f.server.shared.files.clone();
+        let owned = files.clone();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let operation = files
+            .pool
+            .start(Duration::from_secs(5), move |ctx| {
+                let _actual_parent = owned.checked_parent(ctx).unwrap();
+                entered.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(4)).unwrap();
+                ctx.ensure_live()?;
+                Ok(())
+            })
+            .unwrap();
+        let monitor = operation.cancellation();
+        ready.await.unwrap();
+        let mut stopping = tokio::spawn(f.server.shutdown());
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut stopping).await;
+        let retained_endpoint = config.state_dir.join("bridge.json").is_file();
+        let locked = matches!(Server::start(config.clone()).await, Err(Error::StateInUse));
+        release.send(()).unwrap();
+        let outcome = operation.wait().await;
+        monitor.settled().await;
+        let report = match early {
+            Ok(report) => report,
+            Err(_) => stopping.await,
+        }
+        .unwrap()
+        .unwrap();
+        drop(files);
+        assert!(matches!(outcome, Outcome::Finished(Ok(()))));
+        assert!(
+            locked && retained_endpoint,
+            "endpoint/file ownership was released before actual IO settled"
+        );
+        assert!(report.complete);
+        assert!(!config.state_dir.join("bridge.json").exists());
+        let restarted = Server::start(config).await.unwrap();
+        assert!(restarted.shutdown().await.unwrap().complete);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    async fn finish_server(f: AgentHttpFixture) {
+        let state = f.config.state_dir.clone();
+        let root = f.root.clone();
+        assert!(f.server.shutdown().await.unwrap().complete);
+        assert!(!state.join("bridge.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
     async fn attach(located: &endpoint::Located, expected: Uuid) -> (UnixStream, Decoder) {
         let mut stream = located.connect().await.unwrap();
@@ -213,7 +300,6 @@ mod tests {
     #[tokio::test]
     async fn actual_eight_physical_links_gate_ninth_until_real_previous_link_join() {
         let f = AgentHttpFixture::new().await;
-        let mut owner = start(f.server.shared.clone()).await.unwrap();
         let located = endpoint::Located::read(f.config.state_dir.clone())
             .await
             .unwrap();
@@ -235,9 +321,6 @@ mod tests {
         );
         drop(streams.pop());
         hello(&mut ninth, &mut decoder, instance).await;
-        owner.stop();
-        owner.wait().await.unwrap();
-        assert!(!f.config.state_dir.join("bridge.json").exists());
         let status = f
             .client
             .get(format!("{}/api/v1/panes/{}/status", f.server.url(), f.pane))
@@ -252,13 +335,11 @@ mod tests {
         drop(streams);
         drop(ninth);
         drop(located);
-        drop(owner);
-        f.finish().await;
+        finish_server(f).await;
     }
     #[tokio::test]
     async fn bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned() {
-        let f = AgentHttpFixture::new().await;
-        let mut owner = start(f.server.shared.clone()).await.unwrap();
+        let mut f = AgentHttpFixture::new().await;
         let located = endpoint::Located::read(f.config.state_dir.clone())
             .await
             .unwrap();
@@ -274,22 +355,15 @@ mod tests {
         hello(&mut good, &mut decoder, located.record.instance()).await;
         let pending = located.connect().await.unwrap();
         assert!(
-            tokio::time::timeout(Duration::from_millis(1), owner.wait())
+            tokio::time::timeout(Duration::from_millis(1), f.server.wait())
                 .await
                 .is_err()
         );
-        assert!(owner.task.is_some());
-        owner.stop();
-        tokio::time::timeout(Duration::from_secs(5), owner.wait())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!f.config.state_dir.join("bridge.json").exists());
+        assert!(f.server.manager.is_some());
         drop(bad);
         drop(good);
         drop(pending);
         drop(located);
-        drop(owner);
-        f.finish().await;
+        finish_server(f).await;
     }
 }

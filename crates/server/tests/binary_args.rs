@@ -11,6 +11,8 @@ fn invalid_flags_and_nonloopback_listeners_fail_before_creating_state() {
     for args in [
         vec![],
         vec!["serve"],
+        vec!["bridge", "--state-dir", path],
+        vec!["bridge", "extra"],
         vec!["token", "reset"],
         vec!["serve", "--state-dir", "relative"],
         vec!["serve", "--state-dir", path, "--state-dir", path],

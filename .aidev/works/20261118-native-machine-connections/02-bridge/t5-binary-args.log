@@ -1,0 +1,9 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.93s
+     Running tests/binary_args.rs (target/debug/build/sodashitsu-server/de0230346a5fac70/out/binary_args-de0230346a5fac70)
+
+running 1 test
+test invalid_flags_and_nonloopback_listeners_fail_before_creating_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

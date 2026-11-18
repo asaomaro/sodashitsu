@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned ... FAILED
+
+failures:
+
+---- runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned stdout ----
+
+thread 'runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned' (1860743) panicked at crates/server/src/runtime/bridge/service.rs:362:9:
+assertion failed: f.server.manager.is_some()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 459 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,6 +1,6 @@
 //! Actual private root/kernel peer, current Auth/Hub, and Unix mux fixtures.
 use super::*;
-use crate::runtime::{Error, Shared, http::AgentHttpFixture};
+use crate::runtime::{Shared, http::AgentHttpFixture};
 use sodashitsu_machines::{
     control::{ChannelKind, Control, ErrorCode, Role},
     wire::{Decoder, Encoder},
@@ -8,8 +8,7 @@ use sodashitsu_machines::{
 use std::sync::Arc;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{UnixListener, UnixStream},
-    task::JoinHandle,
+    net::UnixStream,
 };
 use uuid::Uuid;
 fn id() -> Uuid {
@@ -19,29 +18,32 @@ pub(super) struct Fixture {
     pub(super) f: AgentHttpFixture,
     pub(super) realms: realm::Realms,
     instance: Uuid,
-    listener: UnixListener,
-    published: endpoint::Published,
 }
 pub(super) struct Peer {
     pub(super) proof: peer::VerifiedUnixPeer,
     pub(super) lifetime: peer::Lifetime,
-    a: UnixStream,
-    b: UnixStream,
+    _a: UnixStream,
+    _b: UnixStream,
 }
 impl Fixture {
     pub(super) async fn new() -> Self {
         let f = AgentHttpFixture::new().await;
-        let instance = id();
-        let (listener, published) = endpoint::bind(f.server.shared.files.clone(), instance)
+        let located = endpoint::Located::read(f.config.state_dir.clone())
             .await
             .unwrap();
-        let realms = realm::Realms::new(f.server.shared.clone(), instance).unwrap();
+        let instance = located.record.instance();
+        let realms = f
+            .server
+            .shared
+            .bridge_realms
+            .get()
+            .unwrap()
+            .upgrade()
+            .unwrap();
         Self {
             f,
             realms,
             instance,
-            listener,
-            published,
         }
     }
     pub(super) fn shared(&self) -> Arc<Shared> {
@@ -51,37 +53,31 @@ impl Fixture {
         let located = endpoint::Located::read(self.f.config.state_dir.clone())
             .await
             .unwrap();
-        let (b, a) = tokio::join!(self.listener.accept(), located.connect());
-        let (b, _) = b.unwrap();
-        let a = a.unwrap();
-        let root = self.published.current_root().await.unwrap();
+        let (a, b) = UnixStream::pair().unwrap();
+        // Unit realm tests retain a real kernel socket and the actual checked
+        // server root/instance. Full service tests below use its live listener.
         let (proof, lifetime) =
-            peer::authenticate(&b, &root, self.instance, self.instance).unwrap();
+            peer::authenticate(&b, &located.root, self.instance, self.instance).unwrap();
         Peer {
             proof,
             lifetime,
-            a,
-            b,
+            _a: a,
+            _b: b,
         }
     }
     pub(super) async fn finish(self) {
         self.realms.prune_for_test();
-        self.published.cleanup().await.unwrap();
         drop(self.realms);
-        drop(self.published);
-        drop(self.listener);
         self.f.finish().await;
     }
     async fn connection(&self) -> Connection {
-        let Peer {
-            proof,
-            lifetime,
-            mut a,
-            mut b,
-        } = self.peer().await;
+        let located = endpoint::Located::read(self.f.config.state_dir.clone())
+            .await
+            .unwrap();
+        let mut a = located.connect().await.unwrap();
         let nonce = id();
-        let (mut ae, mut be) = (Encoder::new(), Encoder::new());
-        let (mut ad, mut bd) = (Decoder::new(), Decoder::new());
+        let mut ae = Encoder::new();
+        let mut ad = Decoder::new();
         let attach = Control::Attach {
             expected_instance_id: self.instance,
         };
@@ -94,57 +90,21 @@ impl Fixture {
         )
         .await
         .unwrap();
-        let frame = io::read(&mut b, &mut bd).await.unwrap().unwrap();
-        assert!(
-            matches!(frame.control().unwrap(), Control::Attach { expected_instance_id } if expected_instance_id == self.instance)
-        );
-        let hello = Control::Hello {
-            server_instance_id: self.instance,
-            capabilities: sodashitsu_machines::control::CAPABILITIES
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
-        };
-        io::write(
-            &mut b,
-            &mut be,
-            hello.kind(),
-            nonce,
-            &hello.encode().unwrap(),
-        )
-        .await
-        .unwrap();
         assert!(
             matches!(io::read(&mut a, &mut ad).await.unwrap().unwrap().control().unwrap(), Control::Hello { server_instance_id, .. } if server_instance_id == self.instance)
         );
         let (handle, owner, events) = mux::start(Box::new(a), nonce, ad, ae).unwrap();
-        let (bh, bo, br) = mux::start(Box::new(b), nonce, bd, be).unwrap();
-        let (stop, shutdown) = tokio::sync::watch::channel(false);
-        let server = tokio::spawn(link::run(
-            self.shared(),
-            self.realms.clone(),
-            proof,
-            lifetime,
-            bh,
-            bo,
-            br,
-            shutdown,
-        ));
         Connection {
             handle,
             owner,
             events,
-            server,
-            _stop: stop,
         }
     }
 }
 struct Connection {
-    _stop: tokio::sync::watch::Sender<bool>,
     handle: mux::Handle,
     owner: mux::Owner,
     events: tokio::sync::mpsc::Receiver<mux::Incoming>,
-    server: JoinHandle<crate::runtime::Result<()>>,
 }
 impl Connection {
     async fn event(&mut self) -> mux::Incoming {
@@ -219,11 +179,6 @@ impl Connection {
     async fn finish(mut self) {
         self.handle.stop();
         assert!(self.owner.wait().await.physical_joined);
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), self.server)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(result, Err(Error::Closed)));
     }
 }
 

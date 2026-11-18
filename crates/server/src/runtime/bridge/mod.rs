@@ -1,5 +1,4 @@
-//! Private OS-authenticated bridge. Runtime/service wiring follows the endpoint producer.
-#![allow(dead_code)] // Intermediate producer; removed when runtime startup is connected in T5.
+//! Private OS-authenticated bridge, owned by the actual server startup and drain.
 mod dispatch;
 mod endpoint;
 pub(in crate::runtime) mod io;
@@ -10,5 +9,6 @@ pub(in crate::runtime) mod realm;
 pub(in crate::runtime) mod service;
 #[cfg(test)]
 mod service_tests;
+pub(super) mod stdio;
 mod stream;
 mod summary;

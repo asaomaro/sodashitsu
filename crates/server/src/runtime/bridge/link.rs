@@ -6,7 +6,7 @@ use super::{
     realm::Realms,
     summary,
 };
-use sodashitsu_machines::control::{ChannelKind, Control, ErrorCode, Role};
+use sodashitsu_machines::control::{ChannelKind, Control, ErrorCode, Reason, Role};
 use std::sync::Arc;
 use tokio::{sync::mpsc, task::JoinSet};
 use uuid::Uuid;
@@ -118,7 +118,13 @@ pub(super) async fn run(
                                         let shared = shared.clone();
                                         if kind == ChannelKind::Summary {
                                             summary_open = true;
-                                            jobs.spawn(async move { let _resource = resource; let _ = summary::run(stream, shared, actor).await; true });
+                                            let channel_owner = handle.clone();
+                                            jobs.spawn(async move { let _resource = resource;
+                                                if summary::run(stream, shared, actor).await.is_err() {
+                                                    let _ = channel_owner.abort_channel(channel, Reason::Unavailable);
+                                                }
+                                                true
+                                            });
                                         } else {
                                             let permit = permit.ok_or(Error::Internal)?;
                                             jobs.spawn(async move { dispatch::serve(stream, shared, actor, kind, permit, resource).await; false });
@@ -145,6 +151,10 @@ pub(super) async fn run(
     while let Some(done) = jobs.join_next().await {
         complete &= done.is_ok();
     }
+    let result = match result {
+        Err(Error::Closed) if exit.reason != Error::Closed => Err(exit.reason),
+        result => result,
+    };
     complete &= resources.acquire_many(16).await.is_ok();
     if !complete {
         return Err(Error::ShutdownIncomplete);

@@ -82,6 +82,14 @@ struct Inner {
 }
 #[derive(Clone)]
 pub(super) struct Realms(Arc<Inner>);
+#[cfg(test)]
+pub(in crate::runtime) struct WeakRealms(std::sync::Weak<Inner>);
+#[cfg(test)]
+impl WeakRealms {
+    pub(super) fn upgrade(&self) -> Option<Realms> {
+        self.0.upgrade().map(Realms)
+    }
+}
 pub(super) struct Ready {
     pub realm_id: Uuid,
     pub role: Role,
@@ -126,15 +134,20 @@ impl Realms {
             .auth
             .bind_bridge_runtime(instance)
             .map_err(|_| Error::Unauthorized)?;
-        Ok(Self(Arc::new(Inner {
-            shared,
+        let realms = Self(Arc::new(Inner {
+            shared: shared.clone(),
             instance,
             entries: Mutex::new(BTreeMap::new()),
             changed: Notify::new(),
             sealed: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             resume_wait: Mutex::new(None),
-        })))
+        }));
+        #[cfg(test)]
+        let _ = shared
+            .bridge_realms
+            .set(WeakRealms(Arc::downgrade(&realms.0)));
+        Ok(realms)
     }
     fn peer(&self, peer: &VerifiedUnixPeer, link: Uuid) -> Result<()> {
         if self.0.sealed.load(Ordering::Acquire)

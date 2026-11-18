@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles ... FAILED
+
+failures:
+
+---- runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles stdout ----
+
+thread 'runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles' (1860161) panicked at crates/server/src/runtime/bridge/service.rs:256:9:
+endpoint/file ownership was released before actual IO settled
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 459 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -8,13 +8,17 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TLS is required for LAN; TUI is not implemented yet.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TLS is required for LAN; TUI is not implemented yet.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
     Help,
+    Bridge,
 }
 fn parse(args: &[OsString]) -> Result<Action, ()> {
+    if args == [OsString::from("bridge")] {
+        return Ok(Action::Bridge);
+    }
     if args == [OsString::from("--help")] {
         return Ok(Action::Help);
     }
@@ -110,6 +114,10 @@ impl Signals {
 async fn run(action: Action) -> Result<(), Error> {
     let mut signals = Signals::new()?;
     match action {
+        Action::Bridge => tokio::select! {
+            _ = signals.wait() => Ok(()),
+            result = sodashitsu_server::runtime::bridge_stdio() => result,
+        },
         Action::Serve(config) => {
             let mut server = Server::start(config).await?;
             tokio::select! { biased;
@@ -151,12 +159,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .max_blocking_threads(4)
-        .enable_all()
-        .build()
-    {
+    let bridge = matches!(action, Action::Bridge);
+    let mut builder = if bridge {
+        tokio::runtime::Builder::new_current_thread()
+    } else {
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.worker_threads(2);
+        builder
+    };
+    let runtime = match builder.max_blocking_threads(4).enable_all().build() {
         Ok(runtime) => runtime,
         Err(_) => {
             eprintln!("{{\"error\":{{\"code\":\"runtime_unavailable\"}}}}");
@@ -168,6 +179,10 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            if bridge {
+                eprintln!("{{\"error\":{{\"code\":\"bridge_unavailable\"}}}}");
+                return ExitCode::from(1);
+            }
             let code = match error {
                 Error::InvalidConfig => 2,
                 Error::StateInUse => 4,

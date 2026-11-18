@@ -111,6 +111,8 @@ struct Shared {
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     actor: Option<bridge::realm::Actor>,
+    #[cfg(all(test, target_os = "linux"))]
+    bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,11 +248,22 @@ impl Server {
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             #[cfg(target_os = "linux")]
             actor: None,
+            #[cfg(all(test, target_os = "linux"))]
+            bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
+        #[cfg(target_os = "linux")]
+        let bridge = bridge::service::start(shared.clone()).await?;
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;
-            transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await
+            #[cfg(target_os = "linux")]
+            {
+                transport::run(listener, owned, tls.map(|tls| tls.acceptor), bridge).await
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await
+            }
         });
         Ok(ServerHandle {
             address,
@@ -309,6 +322,19 @@ impl Drop for ServerHandle {
 }
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Fixed `soda bridge` stdio entry point. Its directory arrives only in the
+/// bounded Connect frame, never a shell argument or an environment override.
+pub async fn bridge_stdio() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        bridge::stdio::run().await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(Error::Unsupported)
+    }
+}
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {

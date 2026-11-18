@@ -1,0 +1,7 @@
+{
+  "guard": "current-thread-runtime",
+  "build": 0,
+  "test_exit": 1,
+  "named_failure": "current-thread-runtime ... FAILED",
+  "restored_sha256": "e9e7ca1e3aa69feefb78692cd07e1d589b1081e2ca5a7beb42495cefed683329"
+}

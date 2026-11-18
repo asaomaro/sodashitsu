@@ -146,6 +146,7 @@ pub(super) async fn run(
     listener: TcpListener,
     shared: Arc<Shared>,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
 ) -> Result<StopReport> {
     let slots = shared.transport_slots.clone();
     let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
@@ -186,6 +187,8 @@ pub(super) async fn run(
                 shared.clients.fault();
             }
         }
+        #[cfg(target_os = "linux")]
+        let bridge_drained = bridge.drained().await;
         shared.clients.drained().await;
         let work = shared
             .work
@@ -206,7 +209,14 @@ pub(super) async fn run(
         let extensions = shared.extensions.wait_stopped().await;
         let displays = shared.displays.wait_stopped().await;
         let auth = super::finish_auth(&shared.auth, &shared.files).await;
+        #[cfg(target_os = "linux")]
+        let bridge_finished = bridge.wait().await;
         wait_transport_resources(&slots, &handshakes).await?;
+        #[cfg(target_os = "linux")]
+        {
+            bridge_drained?;
+            bridge_finished?;
+        }
         work?;
         workspace_files?;
         panes?;

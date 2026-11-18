@@ -83,3 +83,9 @@
 - 決定: detachは旧linkを保持したDetachingを立ててactorを閉じ、guard外のactual Clients通知が完了してからDetached（link=None）を公開する。resume/openはtable取得後にpeer/sealed/時刻を再確認する。
 - 理由 / 代替案: 通知をguard内へ移すとlock順序を壊すため、状態の二段階遷移でresumeだけを待たせる。grace期限はdetach開始からで、通知待ちで延ばさない。
 - 影響: actual Clients mutexを保持して通知を止める試験と、actual table lock待ち中に期限を越す試験を追加。cfg(test)の通知hookはlock前へ到達したことだけを知らせ、時刻や権限/結果を注入しない。旧遷移と旧時刻取得位置を各々再現した2変異がcompile成功/指定named FAILED/exact SHA復元した（negative/t4-r1-results.json）。T4累計successful guard23（server19/Core4）。
+
+## D15: actual startupと二段階drain、cancel可能なstdioへ結線する
+- 背景: endpointをvirtual/physical drainだけで消すと、通常runtimeの受付済みbroker IOが残る間にprivate namespaceが消える。Tokio stdinのblocking workerは入力を開いたままpeerが終了する場面でprocessを残す可能性がある。
+- 決定: service Ownerはphysical/virtual join済みのdrainedと、全runtime broker/Auth IO終了後のfinish/identity cleanupを分離する。通常Server::startが毎boot実serviceを起動する。fixed soda bridgeはcurrent-thread runtime上でOwnedFd pipe/socketをAsyncFd登録し、Connect→actual Located/kernel UID→Attach→検証済Hello→有限copy relay、片方向EOFで他方向待ちを終える。
+- 理由 / 代替案: fake完了やstdin専用blocking threadを導入せずactual IO/FDを所有する。installed Tokio1.54.1の新register_with_interestはunsafe APIのため、private wrapperが独立dup OwnedFdを固定所有/不変FD/borrow syscall/Drop後closeする1箇所だけに安全性根拠を記載し、T5独立点検の対象とする。旧safe with_interestのdeprecated回避を目的にunsafeを一般公開しない。
+- 影響: standalone B actor/realmの全試験をactual Server.startへ更新。cfg(test) weak referenceは観測・直接realm unit用だけで循環所有やwire権限を作らない。A側opened/rejected adapterはactual A consumerが入る03までcfg(test)に限定し、module全体dead_code許容を削除。actual debug server2/bridge3/reject7 processでstdout binary-only/long Unicode inert directory/stdin開放待ち無し/PTY run維持/boot変更時旧realm拒否/entity UUID維持を検証（t5-process-fixture.py/positive.log）。正式release/external smokeはT6。

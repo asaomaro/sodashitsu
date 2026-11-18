@@ -1,0 +1,44 @@
+[
+  {
+    "guard": "nonblocking-fd",
+    "test": "runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ead5c96dcedb78c94f3c180cd2f51f9b5d234a8f6aee156d77513655e9ffd081"
+  },
+  {
+    "guard": "fd-flag-restore",
+    "test": "runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ead5c96dcedb78c94f3c180cd2f51f9b5d234a8f6aee156d77513655e9ffd081"
+  },
+  {
+    "guard": "hello-nonce",
+    "test": "runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ead5c96dcedb78c94f3c180cd2f51f9b5d234a8f6aee156d77513655e9ffd081"
+  },
+  {
+    "guard": "hello-instance",
+    "test": "runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "ead5c96dcedb78c94f3c180cd2f51f9b5d234a8f6aee156d77513655e9ffd081"
+  },
+  {
+    "guard": "runtime-io-cleanup",
+    "test": "runtime::bridge::service::tests::actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "965d8ff15bbe43904aa261115dcecad2f8c832ae2d74f075806f42c1a422a128"
+  },
+  {
+    "guard": "cancelled-runtime-wait",
+    "test": "runtime::bridge::service::tests::bad_attach_is_link_local_and_cancelled_owner_wait_keeps_bootstrap_cleanup_owned",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "8ef3930f8b17ca5e6519ddb778870a4e2eaa0d9d5c27647186bffa222585a890"
+  }
+]

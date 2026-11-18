@@ -1,0 +1,6 @@
+current-thread-runtime ... FAILED
+Traceback (most recent call last):
+  File "/tmp/soda-machine-bridge-process.py", line 108, in <module>
+    print('current-thread-runtime ... FAILED',flush=True);raise AssertionError('current-thread-runtime')
+                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: current-thread-runtime

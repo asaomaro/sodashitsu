@@ -50,3 +50,8 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 R1のactual Detaching/guard外失効完了/Detached公開と、table取得後の時刻・peer確認を独立再点検し追加指摘なし。復元後bridge42（endpoint9/IO2/mux15/realm8/service2/実service5/summary1）passed、Core44とnormal transport1成功、fmt/diffcheck成功。T4 successful guard23（初期server17/Core4＋R1回帰2）は各actual compile/named FAILED/exact SHA復元。T5のnormal起動/CLI入口/最終cleanup順序とdeadcodeallow除去は引き続き未受入。
+
+### T5 R1
+CHECK: ok
+FINDINGS: 0
+actual Server.start/physical-virtual drain→accepted broker/Auth/FileIO join→endpoint identity cleanup、fixed soda bridge/current-thread/stdin取消/Hello照合、private OwnedFdの単一unsafe登録箇所を独立点検し指摘なし。復元後bridge46、binary_args1 passed、actual debug server2＋positive bridge3＋reject7 process成功。CLI最大2threads/stdin-open peer EOF終了/PTY run継続/UUID維持/old boot realm拒否/long UTF8 inert directory。7guard（Rust6＋actual rebuilt current-thread process1）が各compile/named FAILED/exact SHA復元、build/fmt/diffcheck無warning成功。生log/fixture/hashはt5-*とnegative/t5*-results.json。T6の正式release/外部target/cross/fresh finalは未受入。

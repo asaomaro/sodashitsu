@@ -1,0 +1,22 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags ... FAILED
+
+failures:
+
+---- runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags stdout ----
+
+thread 'runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags' (1857698) panicked at crates/server/src/runtime/bridge/stdio.rs:276:9:
+assertion failed: OFlag::from_bits_truncate(fcntl(&left,
+                FcntlArg::F_GETFL).unwrap()).contains(OFlag::O_NONBLOCK)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::stdio::tests::private_owned_pollable_fd_cancellation_and_drop_restore_original_flags
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 459 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

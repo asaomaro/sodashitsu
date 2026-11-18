@@ -1,0 +1,32 @@
+warning: unused variable: `server_instance_id`
+   --> crates/server/src/runtime/bridge/stdio.rs:153:94
+    |
+153 |             || !matches!(hello.control().map_err(|_| Error::InvalidInput)?, Control::Hello { server_instance_id, .. } if true)
+    |                                                                                              ^^^^^^^^^^^^^^^^^^ help: try ignoring the field: `server_instance_id: _`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout ... FAILED
+
+failures:
+
+---- runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout stdout ----
+
+thread 'runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout' (1859534) panicked at crates/server/src/runtime/bridge/stdio.rs:267:13:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Unauthorized)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::stdio::tests::unproven_hello_nonce_or_instance_never_reaches_binary_stdout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 459 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
