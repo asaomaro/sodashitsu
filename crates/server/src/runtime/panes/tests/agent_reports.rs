@@ -7,6 +7,9 @@ use sodashitsu_protocol::{
     pane_invocation::Operation as Invocation,
 };
 
+#[path = "subagent_reports.rs"]
+mod subagents;
+
 const A_SESSION: &str = "test_report_a";
 const B_SESSION: &str = "test_report_b";
 
@@ -234,16 +237,26 @@ async fn queued_report_and_read_jobs_observe_separate_budgets_and_deadlines() {
         .agents
         .bind(shared.agents.caller(secret).unwrap(), f.target())
         .unwrap();
-    let mut reads: Vec<_> = (0..4)
-        .map(|_| {
-            let hub = shared.panes.clone();
-            let bound = bound.clone();
-            tokio::spawn(async move { hub.reported_agent(bound).await })
-        })
-        .collect();
+    let mut reads: Vec<_> = [
+        crate::runtime::panes::ReportKind::Parent,
+        crate::runtime::panes::ReportKind::Subagents,
+    ]
+    .into_iter()
+    .map(|kind| {
+        let hub = shared.panes.clone();
+        let bound = bound.clone();
+        tokio::spawn(async move { hub.read_agent_report(bound, kind).await })
+    })
+    .collect();
+    let http_reads = ["reported", "subagents"].map(|path| {
+        let request = f.post(path).json(&f.target());
+        tokio::spawn(async move { request.send().await.unwrap() })
+    });
     wait_queue(&shared, capacity - 6).await;
-    let refused = f.post("reported").json(&f.target()).send().await.unwrap();
-    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    for path in ["reported", "subagents"] {
+        let refused = f.post(path).json(&f.target()).send().await.unwrap();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
     let cancelled = reads.pop().unwrap();
     cancelled.abort();
     assert!(matches!(cancelled.await, Err(error) if error.is_cancelled()));
@@ -254,6 +267,14 @@ async fn queued_report_and_read_jobs_observe_separate_budgets_and_deadlines() {
             Err(agents::Failure::Cancelled)
         ));
     }
+    for read in http_reads {
+        let response = read.await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            "agent_cancelled"
+        );
+    }
     assert_eq!(shared.panes.report_reads.available_permits(), 0);
     assert!(!expired.is_finished());
     drop(release);
@@ -263,6 +284,10 @@ async fn queued_report_and_read_jobs_observe_separate_budgets_and_deadlines() {
         Reply::Rejected(Failure::Unavailable)
     );
     assert_eq!(inspect(&f, f.target()).await["status"], "unreported");
+    assert_eq!(
+        subagents::inspect(&f, f.target()).await.0["status"],
+        "unreported"
+    );
     assert_eq!(shared.panes.report_reads.available_permits(), 4);
     assert_eq!(shared.panes.invocation_jobs.available_permits(), 16);
     f.finish().await;
@@ -275,6 +300,11 @@ async fn real_logout_after_admission_prevents_disclosure_before_the_deadline() {
     let secret = f.secret();
     let (address, mut request) = child_scope(&f.server, &secret, f.pane).await;
     request.operation = start(Engine::Claude, A_SESSION);
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+    request.operation = subagents::start_child(A_SESSION, "active_child", "Explore");
     assert_eq!(
         invoke(&address, &request).await,
         Reply::ReportAccepted(request.target)
@@ -302,11 +332,11 @@ async fn real_logout_after_admission_prevents_disclosure_before_the_deadline() {
         .unwrap()
         .unwrap();
     let capacity = shared.panes.send.capacity();
-    let read = {
-        let request = f.post("reported").json(&f.target());
+    let reads = ["reported", "subagents"].map(|path| {
+        let request = f.post(path).json(&f.target());
         tokio::spawn(async move { request.send().await.unwrap() })
-    };
-    wait_queue(&shared, capacity - 1).await;
+    });
+    wait_queue(&shared, capacity - 2).await;
 
     let logout = f
         .client
@@ -318,12 +348,14 @@ async fn real_logout_after_admission_prevents_disclosure_before_the_deadline() {
     assert_eq!(logout.status(), StatusCode::OK);
     drop(release);
     edit.await.unwrap().unwrap();
-    let response = read.await.unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["code"],
-        "authentication_required"
-    );
+    for read in reads {
+        let response = read.await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            "authentication_required"
+        );
+    }
     assert_eq!(shared.panes.report_reads.available_permits(), 4);
     f.finish().await;
 }

@@ -8,8 +8,8 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 親会話の境界、型、件数、受理順と旧イベント拒否。
   検証: 親だけ／未知の終了は未報告、開始・重複・終了でreportedの0、同じrun・親の再開保持、親の切替/終了からの再開で初期化。256件後の枠再利用とcount_incompleteの維持、先頭64件とエスケープの上限、不正値と従来報告・statusのwireを確認する。
-- [ ] T2: 現在の実行と親会話に結線し、専用の読み取りを認証済みHTTPで提供する。
-  対象: `crates/server/src/runtime/{panes/hub,panes/mod,panes/tests/agent_reports,http/agents,bridge/service_tests}.rs`。
+- [x] T2: 現在の実行と親会話に結線し、専用の読み取りを認証済みHTTPで提供する。
+  対象: `crates/server/src/runtime/{panes/hub,panes/mod,panes/tests/agent_reports,panes/tests/subagent_reports,http/agents,bridge/service_tests}.rs`。
   依存: T1
   AC: AC2, AC3, AC4, AC5
   点検: 通常認証、同一runと親、共有する専用4枠、期限と退役、最大符号化。

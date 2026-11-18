@@ -48,7 +48,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     capability: Option<Capability>,
     #[cfg(target_os = "linux")]
-    report: agent_report::State,
+    report: agent_report::Reports,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -64,7 +64,7 @@ impl Slot {
             #[cfg(target_os = "linux")]
             capability: None,
             #[cfg(target_os = "linux")]
-            report: agent_report::State::default(),
+            report: agent_report::Reports::default(),
             terminal: None,
             exit: None,
             error: None,
@@ -77,7 +77,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability = run.capability;
-            self.report = agent_report::State::default();
+            self.report = agent_report::Reports::default();
         }
     }
 
@@ -92,7 +92,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability.take();
-            self.report = agent_report::State::default();
+            self.report = agent_report::Reports::default();
         }
         let Some(handle) = self.handle.as_mut() else {
             return Ok(());
@@ -661,16 +661,17 @@ impl State {
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(target),
             pane_invocation::Operation::AgentReport(event) => {
-                if matches!(event, agent_report::Event::Subagent { .. }) {
-                    return Reply::Rejected(Failure::InvalidRequest);
+                if slot.report.apply(event) {
+                    Reply::ReportAccepted(target)
+                } else {
+                    Reply::Rejected(Failure::StalePane)
                 }
-                slot.report.apply(event);
-                Reply::ReportAccepted(target)
             }
         }
     }
     #[cfg(target_os = "linux")]
     fn report_read(&self, job: super::ReportRead) {
+        use super::{ReportKind, ReportSnapshot};
         use crate::runtime::agents::Failure;
 
         let overdue = || job.reply.is_closed() || tokio::time::Instant::now() >= job.deadline;
@@ -687,7 +688,10 @@ impl State {
                 .get(&request.pane_id())
                 .filter(|slot| slot.active_run(request.run_id()))
                 .ok_or(Failure::Changed)?;
-            Ok(slot.report.clone())
+            Ok(match job.kind {
+                ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
+                ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
+            })
         });
         let _ = job.reply.send(result);
     }

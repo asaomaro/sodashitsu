@@ -1,5 +1,7 @@
 //! Fixed, readonly agent snapshots over the actual native session and owned pane.
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::runtime::panes::{ReportKind, ReportSnapshot};
 use crate::runtime::{agents::Failure, caller::CallerGrant};
 use axum::{extract::DefaultBodyLimit, http::Method};
 use sodashitsu_agent_observation::{self as core, limits};
@@ -7,19 +9,29 @@ use sodashitsu_agent_observation::{self as core, limits};
 const OBSERVE: &str = "/api/v1/agents/observe";
 #[cfg(target_os = "linux")]
 const REPORTED: &str = "/api/v1/agents/reported";
+#[cfg(target_os = "linux")]
+const SUBAGENTS: &str = "/api/v1/agents/subagents";
+#[cfg(target_os = "linux")]
+const REPORT_RESPONSE_BYTES: usize = 24 * 1024;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
     let router = Router::new().route(OBSERVE, post(observe));
     #[cfg(target_os = "linux")]
-    let router = router.route(REPORTED, post(reported));
+    let router = router
+        .route(REPORTED, post(reported))
+        .route(SUBAGENTS, post(subagents));
     router.layer(DefaultBodyLimit::max(limits::REQUEST_BYTES))
 }
 fn known(path: &str) -> bool {
     #[cfg(target_os = "linux")]
-    if path == REPORTED {
+    if report_read_path(path) {
         return true;
     }
     path == OBSERVE
+}
+#[cfg(target_os = "linux")]
+fn report_read_path(path: &str) -> bool {
+    matches!(path, REPORTED | SUBAGENTS)
 }
 fn namespace(path: &str) -> bool {
     path == "/api/v1/agents" || path.starts_with("/api/v1/agents/")
@@ -34,7 +46,7 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
         return None;
     }
     #[cfg(target_os = "linux")]
-    if request.uri().path() == REPORTED && shared.actor.is_some() {
+    if report_read_path(request.uri().path()) && shared.actor.is_some() {
         return Some(error(Failure::NotFound));
     }
     if let Err(reason) = caller(request.headers(), shared) {
@@ -125,6 +137,21 @@ async fn observe(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: By
 
 #[cfg(target_os = "linux")]
 async fn reported(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    read_report(shared, headers, body, ReportKind::Parent).await
+}
+
+#[cfg(target_os = "linux")]
+async fn subagents(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    read_report(shared, headers, body, ReportKind::Subagents).await
+}
+
+#[cfg(target_os = "linux")]
+async fn read_report(
+    shared: Arc<Shared>,
+    headers: HeaderMap,
+    body: Bytes,
+    kind: ReportKind,
+) -> Response {
     use sodashitsu_protocol::agent_report::State as Report;
 
     let result = async {
@@ -133,19 +160,39 @@ async fn reported(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: B
         }
         let target = bind_request(&shared, &headers, &body)?;
         let request = target.request();
-        let report = shared.panes.reported_agent(target).await?;
-        let (status, agent) = match report {
-            Report::Unreported => ("unreported", serde_json::Value::Null),
-            Report::Ended => ("ended", serde_json::Value::Null),
-            Report::Reported { engine, session, source } => (
-                "reported",
-                json!({"engine":engine.as_str(), "session_id":session.as_str(), "source":source.as_str()}),
-            ),
-        };
-        Ok(Json(json!({
+        let mut reply = json!({
             "version":1, "workspace_id":request.workspace_id(), "pane_id":request.pane_id(),
-            "run_id":request.run_id(), "status":status, "agent":agent,
-        })).into_response())
+            "run_id":request.run_id(),
+        });
+        match shared.panes.read_agent_report(target, kind).await? {
+            ReportSnapshot::Parent(report) => {
+                let (status, agent) = match report {
+                    Report::Unreported => ("unreported", serde_json::Value::Null),
+                    Report::Ended => ("ended", serde_json::Value::Null),
+                    Report::Reported { engine, session, source } => (
+                        "reported",
+                        json!({"engine":engine.as_str(), "session_id":session.as_str(), "source":source.as_str()}),
+                    ),
+                };
+                reply["status"] = json!(status);
+                reply["agent"] = agent;
+            }
+            ReportSnapshot::Subagents(snapshot) => {
+                let agents: Vec<_> = snapshot.agents.iter()
+                    .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str()}))
+                    .collect();
+                reply["status"] = json!(if snapshot.count.is_some() { "reported" } else { "unreported" });
+                reply["count"] = json!(snapshot.count);
+                reply["agents"] = json!(agents);
+                reply["list_truncated"] = json!(snapshot.list_truncated);
+                reply["count_incomplete"] = json!(snapshot.count_incomplete);
+            }
+        }
+        let response = serde_json::to_vec(&reply).map_err(|_| Failure::Internal)?;
+        if response.len() > REPORT_RESPONSE_BYTES {
+            return Err(Failure::Internal);
+        }
+        Ok(([(header::CONTENT_TYPE, "application/json")], response).into_response())
     }
     .await;
     result.unwrap_or_else(error)

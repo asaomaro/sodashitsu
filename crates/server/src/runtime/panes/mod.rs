@@ -48,10 +48,22 @@ struct AuthenticatedJob {
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
 #[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(super) enum ReportKind {
+    Parent,
+    Subagents,
+}
+#[cfg(target_os = "linux")]
+pub(super) enum ReportSnapshot {
+    Parent(sodashitsu_protocol::agent_report::State),
+    Subagents(sodashitsu_protocol::subagent_report::Snapshot),
+}
+#[cfg(target_os = "linux")]
 struct ReportRead {
     target: super::agents::Target,
+    kind: ReportKind,
     deadline: tokio::time::Instant,
-    reply: oneshot::Sender<super::agents::Result<sodashitsu_protocol::agent_report::State>>,
+    reply: oneshot::Sender<super::agents::Result<ReportSnapshot>>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 enum Job {
@@ -296,10 +308,11 @@ impl Hub {
         receive.await.map_err(|_| Failure::Internal)?
     }
     #[cfg(target_os = "linux")]
-    pub(super) async fn reported_agent(
+    pub(super) async fn read_agent_report(
         &self,
         target: super::agents::Target,
-    ) -> super::agents::Result<sodashitsu_protocol::agent_report::State> {
+        kind: ReportKind,
+    ) -> super::agents::Result<ReportSnapshot> {
         use super::agents::Failure;
         use tokio::time::{Instant, timeout_at};
 
@@ -317,6 +330,7 @@ impl Hub {
         self.send
             .try_send(Job::ReportRead(ReportRead {
                 target,
+                kind,
                 deadline,
                 reply,
                 _permit: permit,

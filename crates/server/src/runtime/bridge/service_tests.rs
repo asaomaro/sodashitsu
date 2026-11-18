@@ -119,10 +119,13 @@ async fn verified_bridge_session_cannot_submit_a_local_agent_report_read() {
     let shared = f.shared();
     let caller = shared.agents.caller(secret).unwrap();
     let target = shared.agents.bind(caller, f.f.target()).unwrap();
-    assert!(matches!(
-        shared.panes.reported_agent(target).await,
-        Err(crate::runtime::agents::Failure::Unauthorized)
-    ));
+    use crate::runtime::panes::ReportKind;
+    for kind in [ReportKind::Parent, ReportKind::Subagents] {
+        assert!(matches!(
+            shared.panes.read_agent_report(target.clone(), kind).await,
+            Err(crate::runtime::agents::Failure::Unauthorized)
+        ));
+    }
     f.realms.close(link, realm.realm_id).unwrap();
     drop(peer);
     f.finish().await;
