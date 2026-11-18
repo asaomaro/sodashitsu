@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (13 tests | 1 failed | 12 skipped) 13ms
+   ❯ known operation ownership independent of a dialog (13)
+     × refuses a new display write when capacity only contains completed uncertain results 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > refuses a new display write when capacity only contains completed uncertain results
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/display-operations.test.ts:99:65
+     97|     await tick();
+     98|     expect(f.store.views.every(entry => entry.record?.status === 'unce…
+     99|     expect(() => f.store.submit(crypto.randomUUID(), intent())).toThro…
+       |                                                                 ^
+    100|     expect(f.store.views.map(entry => entry.id)).toEqual(ids);
+    101|     expect(f.sends).toHaveLength(32);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  01:35:20
+   Duration  476ms (transform 84%, import 12%, tests 3%, worker 1%)
+

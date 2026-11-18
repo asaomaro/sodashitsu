@@ -10,6 +10,7 @@ interface Ready {
   token: string;
   machine: string;
   pane: string;
+  workspace: string;
 }
 
 test('the served Vue workspace sends terminal input through the selected machine scope', async ({ page }) => {
@@ -62,10 +63,48 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(page.locator('.connection')).toHaveText('接続済み');
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toBeVisible();
 
-    await page.locator('[data-machine-picker]').click();
-    await expect(page.getByLabel('接続先', { exact: true }).locator('option', { hasText: 'private native B' })).toBeEnabled();
-    await page.getByLabel('接続先', { exact: true }).selectOption(ready.machine);
-    await page.getByRole('button', { name: '切り替える', exact: true }).click();
+    const pickerOpener = page.locator('[data-machine-picker]');
+    const picker = page.getByRole('dialog', { name: '接続先を切り替える' });
+    const machines = picker.getByLabel('接続先', { exact: true });
+    const workspaces = picker.getByLabel('ワークスペース', { exact: true });
+    const apply = picker.getByRole('button', { name: '切り替える', exact: true });
+    await pickerOpener.press('Space');
+    await expect(machines).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(apply).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(machines).toBeFocused();
+    await machines.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })));
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeVisible();
+    await machines.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(pickerOpener).toBeFocused();
+
+    await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+    const files = page.getByRole('dialog', { name: 'プロジェクトのファイル' });
+    const editor = files.getByRole('textbox', { name: 'ファイル本文' });
+    await files.getByRole('button', { name: 'ファイル: draft.txt' }).click();
+    await editor.fill('private local draft');
+    const fromFiles = files.getByRole('button', { name: '接続先を切り替える' });
+    const chooseB = async () => {
+      await fromFiles.click();
+      await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
+      await machines.selectOption(ready.machine);
+      await expect(workspaces.locator(`option[value="${ready.workspace}"]`)).toHaveCount(1);
+      await workspaces.selectOption(ready.workspace);
+      await apply.press('Enter');
+      await expect(picker.getByRole('button', { name: '戻る', exact: true })).toBeFocused();
+      await expect(picker.getByText('現在の画面の未保存の変更を破棄します。')).toBeVisible();
+    };
+    await chooseB();
+    await page.keyboard.press('Enter');
+    await expect(machines).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveValue('private local draft');
+    await chooseB();
+    await picker.getByRole('button', { name: '未保存を破棄して切り替える' }).press('Enter');
     await expect(page.locator('[data-machine-picker]')).toHaveText(/private native B/);
     await expect(page.locator('.connection')).toHaveText('接続済み');
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toHaveCount(0);
@@ -98,6 +137,46 @@ test('the served Vue workspace sends terminal input through the selected machine
     await page.getByLabel('接続先', { exact: true }).selectOption('');
     await page.getByRole('button', { name: '切り替える', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toBeVisible();
+
+    const saveRequests: string[] = [];
+    await page.route('**/api/v1/files/save', async route => {
+      const { document_id: id } = route.request().postDataJSON();
+      saveRequests.push(id);
+      const accepted = await route.fetch({ maxRetries: 0 });
+      expect(accepted.status()).toBe(200);
+      // The server receives the actual request. Only the response is lost to the browser.
+      await route.abort('connectionreset');
+    });
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+    await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+    await files.getByRole('button', { name: 'ファイル: receipt.txt' }).click();
+    await editor.fill('private receipt intentionally saved');
+    await files.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(files.getByRole('status').filter({ hasText: '結果不明' })).toBeVisible();
+    await files.getByRole('button', { name: '閉じる', exact: true }).click();
+    await files.getByRole('button', { name: '確認して続行' }).click();
+    await expect(files).toHaveCount(0);
+
+    const sibling = page.locator('.workspace-group').filter({ has: page.getByRole('heading', { name: 'local sibling fixture' }) });
+    await sibling.getByRole('button').click();
+    await expect(picker.getByRole('button', { name: '戻る', exact: true })).toBeFocused();
+    await expect(picker.getByText('確認できていない操作は、元の接続先と操作IDを保持します。')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(sibling.getByRole('button')).not.toHaveAttribute('aria-current', 'true');
+
+    await pickerOpener.click();
+    await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
+    await machines.selectOption(ready.machine);
+    await apply.press('Enter');
+    await picker.getByRole('button', { name: '結果確認を保留して切り替える' }).press('Enter');
+    await expect(pickerOpener).toHaveText(/private native B/);
+    await pickerOpener.click();
+    await picker.getByText('確認を保留した操作', { exact: true }).click();
+    expect(saveRequests).toHaveLength(1);
+    await expect(picker.getByText(`このPC · ${saveRequests[0]}`, { exact: true })).toBeVisible();
+    await expect(picker.getByText('private receipt intentionally saved')).toHaveCount(0);
+    await expect(picker.getByText('receipt.txt')).toHaveCount(0);
   } finally {
     reader.close();
     child.stdin.end('stop\n');

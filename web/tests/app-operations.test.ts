@@ -91,6 +91,10 @@ describe('application-scoped app intents and read-only results',()=>{
   await vi.advanceTimersByTimeAsync(2000);expect(f.store.get(id)?.polls).toBe(1);expect(f.store.get(id)?.automatic).toBe(true);
   f.setRead(async()=>appOperation({...rawAppOperationFixture('config',id),status:'uncertain',effect:'applied',delivery:'unknown',cleanup_incomplete:true,error:'persistence_failed',result_json:JSON.stringify({outcome:null,published:true,source_revision:2})},'config'));
   await vi.advanceTimersByTimeAsync(2000);expect(f.store.get(id)?.record?.effect).toBe('applied');expect(f.store.get(id)?.uncertain).toBe(true);await vi.advanceTimersByTimeAsync(10000);expect(f.reads).toHaveLength(2);
+  for(let count=1;count<32;count++)f.store.submit(crypto.randomUUID(),intent());
+  await tick();
+  expect(()=>f.store.submit(crypto.randomUUID(),intent())).toThrow('busy');
+  expect(f.store.get(id)?.record?.status).toBe('uncertain');
  });
  it('does not start a mutation queued before a disconnect and never replays it after reconnect',async()=>{
   const f=fixture(),id=crypto.randomUUID();f.store.submit(id,intent());f.store.setConnected(false);await tick();expect(f.sends).toHaveLength(0);expect(f.store.get(id)?.attempted).toBe(false);expect(f.store.get(id)?.uncertain).toBe(false);

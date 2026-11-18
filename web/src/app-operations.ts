@@ -53,7 +53,8 @@ export class AppOperations {
   if(this.#entries.has(id))throw new OperationError('conflict');
   if(this.#jobs.size>=LIMIT)throw new OperationError('busy');
   if(this.#entries.size>=LIMIT){
-   const old=[...this.#entries.values()].find(entry=>!entry.sending&&!entry.read&&(this.#settled(entry)||!entry.attempted));
+   const old=[...this.#entries.values()].find(entry=>!entry.sending&&!entry.read&&
+    (this.#settled(entry)&&entry.record?.status!=='uncertain'||!entry.attempted));
    if(!old)throw new OperationError('busy');if(old.timer!==null)clearTimeout(old.timer);this.#entries.delete(old.id);
   }
   freeze(intent);

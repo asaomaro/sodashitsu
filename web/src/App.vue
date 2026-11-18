@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import WorkspaceSession from './components/WorkspaceSession.vue';
+import MachinePicker from './components/MachinePicker.vue';
 import { Client, type Phase } from './client';
 import { MachineClient, MachineRequestError } from './machine-client';
+import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
 import { scopeMatches, type MachineCatalog, type MachinePacket, type MachineRow } from './machine-model';
 import { MachineRecovery, MachineTransport } from './machine-scope';
 import type { UUID } from './protocol';
@@ -10,7 +12,12 @@ import type { UUID } from './protocol';
 interface RemoteView {
   readonly transport: MachineTransport;
   readonly label: string;
+  readonly workspace: UUID | null;
 }
+
+interface Destination { machine: UUID | null; workspace: UUID | null; pane: UUID | null; authority: string | null }
+interface Confirmation { destination: Destination; origin: string; protection: WorkspaceProtection }
+type SummaryPacket = Extract<MachinePacket, { kind: 'summary' }>;
 
 const workspace = ref<InstanceType<typeof WorkspaceSession>>();
 const remote = shallowRef<RemoteView | null>(null);
@@ -18,6 +25,13 @@ const catalog = shallowRef<MachineCatalog | null>(null);
 const phase = ref<Phase>('connecting');
 const open = ref(false);
 const chosen = ref('');
+const chosenWorkspace = ref('');
+let chosenPane: UUID | null = null;
+const confirmation = shallowRef<Confirmation | null>(null);
+const confirmationRevision = ref(0);
+const summaries = shallowRef(new Map<UUID, SummaryPacket>());
+const ledger = new DeferredOperations();
+const records = shallowRef<readonly DeferredOperation[]>([]);
 const switching = ref(false);
 const disconnected = ref(false);
 const problem = ref('');
@@ -26,6 +40,8 @@ let monitor: Client | null = null;
 let opening: AbortController | null = null;
 let monitorObserved = false;
 let disposed = false;
+let filesOrigin: InstanceType<typeof WorkspaceSession> | undefined;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 const recovery = new MachineRecovery(restoreBinding, needsRestore);
 const row = (id: UUID) => catalog.value?.machines.find(machine => machine.id === id);
 const machineName = computed(() => {
@@ -34,6 +50,22 @@ const machineName = computed(() => {
 });
 const viewKey = computed(() => remote.value?.transport.identity.scope_id ?? 'local');
 const controlsBlocked = computed(() => open.value || switching.value || disconnected.value);
+const workspaceChoices = computed(() => {
+  const selected = chosen.value;
+  if ((remote.value?.transport.identity.machine_id ?? '') === selected && !disconnected.value) {
+    return workspace.value?.workspaceChoices() ?? [];
+  }
+  return summaries.value.get(selected)?.summary.workspaces ?? [];
+});
+const confirmationKind = computed(() => {
+  const value = confirmation.value?.protection;
+  if (!value) return null;
+  return value.draft ? (value.operations.length ? 'both' : 'draft') : 'operations';
+});
+const canChoose = computed(() => {
+  if (chosen.value ? phase.value !== 'ready' || row(chosen.value)?.status !== 'online' : !remote.value && phase.value !== 'ready') return false;
+  return !chosenWorkspace.value || workspaceChoices.value.some(entry => entry.workspace_id === chosenWorkspace.value);
+});
 
 function describe(error: unknown): string {
   const code = error instanceof MachineRequestError ? error.code : 'machine_unavailable';
@@ -52,29 +84,44 @@ function suspend(): void {
   disconnected.value = true;
 }
 
+function matchesSummary(packet: SummaryPacket): boolean {
+  const machine = row(packet.machine_id);
+  return machine?.status === 'online' && machine.profile_generation === packet.profile_generation &&
+    machine.connection_id === packet.connection_id && machine.peer_instance_id === packet.peer_instance_id;
+}
+
 function receiveMachines(packet: MachinePacket): void {
-  if (packet.kind !== 'catalog') return;
+  if (packet.kind === 'summary') {
+    if (matchesSummary(packet)) summaries.value = new Map(summaries.value).set(packet.machine_id, packet);
+    return;
+  }
+  if (packet.catalog?.runtime_id !== catalog.value?.runtime_id) summaries.value = new Map();
   catalog.value = packet.catalog;
+  summaries.value = new Map([...summaries.value].filter(([, value]) => matchesSummary(value)));
+  checkCurrentScope();
+}
+
+function checkCurrentScope(): void {
   const current = remote.value;
-  if (!current || switching.value) return;
+  if (!current) return;
   const identity = current.transport.identity;
   const machine = row(identity.machine_id);
-  if (!packet.catalog || packet.catalog.runtime_id !== identity.runtime_id || !machine ||
+  if (catalog.value?.runtime_id !== identity.runtime_id || !machine ||
     machine.profile_generation !== identity.profile_generation || machine.peer_instance_id !== identity.peer_instance_id ||
     machine.status !== 'online') {
-    opening?.abort();
     suspend();
     return;
   }
   if (current.transport.connection !== machine.connection_id) {
     suspend();
-    void restore();
+    if (!switching.value) void restore();
   }
 }
 
 function resetMachines(): void {
   monitorObserved = false;
   catalog.value = null;
+  summaries.value = new Map();
   opening?.abort();
   suspend();
 }
@@ -92,7 +139,10 @@ function startMonitor(): void {
     phase: value => {
       if (monitor !== observer) return;
       phase.value = value;
-      if (value === 'auth_required') void returnLocal(false);
+      if (value === 'auth_required') {
+        clearLedger();
+        void returnLocal();
+      }
     },
     state: () => {}, status: () => {}, render: async () => false, notice: () => {},
   });
@@ -156,12 +206,35 @@ async function restoreBinding(): Promise<void> {
   }
 }
 
-async function selectMachine(machine: MachineRow): Promise<void> {
+function retainProtection(protection: WorkspaceProtection): boolean {
+  const retained = ledger.remember(remote.value?.transport.identity.machine_id ?? null, protection.operations);
+  refreshLedger();
+  if (retained) return true;
+  problem.value = '保留した操作が上限に達しました。保留期限が過ぎてから切り替えてください。';
+  return false;
+}
+
+function confirmProtection(destination: Destination, approved?: WorkspaceProtection): WorkspaceProtection | null {
+  const protection = workspace.value?.protection();
+  if (!protection?.canSwitch) {
+    problem.value = '開いている操作を確認してから切り替えてください。';
+    return null;
+  }
+  if ((protection.draft || protection.operations.length) && (!approved || !coversProtection(approved, protection))) {
+    confirmation.value = { destination, origin: viewKey.value, protection };
+    confirmationRevision.value++;
+    problem.value = '';
+    return null;
+  }
+  return protection;
+}
+
+async function selectMachine(machine: MachineRow, destination: Destination, approved: WorkspaceProtection): Promise<void> {
   const source = catalog.value;
   const previous = workspace.value;
-  if (!source || !previous || phase.value !== 'ready' || switching.value || opening || machine.status !== 'online') return;
-  if (!previous.canLeave()) {
-    problem.value = '開いている操作や変更を確認してから接続先を切り替えてください。';
+  if (!source || !previous || phase.value !== 'ready' || switching.value || machine.status !== 'online') return;
+  if (opening) {
+    problem.value = '接続を確認しています。完了後にもう一度切り替えてください。';
     return;
   }
   const controller = new AbortController();
@@ -172,16 +245,27 @@ async function selectMachine(machine: MachineRow): Promise<void> {
     const current = catalog.value;
     const matchingRow = row(machine.id);
     if (disposed || controller.signal.aborted || !current || !matchingRow ||
-      !scopeMatches(scope, current.runtime_id, matchingRow) || workspace.value !== previous || !previous.canLeave()) return;
-    const old = remote.value;
-    if (scope.scope_id === old?.transport.identity.scope_id) {
-      if (old.transport.rebind(scope)) {
-        disconnected.value = false;
-        workspace.value?.resume();
-      }
-      open.value = false;
+      !scopeMatches(scope, current.runtime_id, matchingRow) || workspace.value !== previous || !canChoose.value) {
+      if (!disposed) problem.value = describe(new MachineRequestError('machine_changed'));
       return;
     }
+    const protection = confirmProtection(destination, approved);
+    if (!protection) return;
+    const old = remote.value;
+    if (scope.scope_id === old?.transport.identity.scope_id) {
+      if (!old.transport.rebind(scope)) throw new MachineRequestError('machine_changed');
+      disconnected.value = false;
+      workspace.value?.resume();
+      // Wait for the workspace to resume before changing its pane.
+      if (destination.workspace && destination.workspace !== previous.activeWorkspace()) {
+        problem.value = '接続を復旧しました。ワークスペースをもう一度選んでください。';
+        confirmation.value = null;
+        return;
+      }
+      finishPicker();
+      return;
+    }
+    if (!retainProtection(protection)) return;
     old?.transport.dispose();
     startMonitor();
     await previous.retire();
@@ -192,27 +276,22 @@ async function selectMachine(machine: MachineRow): Promise<void> {
     const currentScope = monitorObserved && !controller.signal.aborted && !!latest && !!latestRow &&
       scopeMatches(scope, latest.runtime_id, latestRow);
     if (!currentScope) transport.suspend();
-    remote.value = { transport, label: matchingRow.label };
+    remote.value = { transport, label: matchingRow.label, workspace: destination.workspace };
     disconnected.value = !currentScope;
-    problem.value = '';
-    open.value = false;
+    finishPicker();
   } catch (error) {
     if (!controller.signal.aborted) problem.value = describe(error);
   } finally {
     if (opening === controller) opening = null;
     switching.value = false;
-    if (remote.value && monitor?.phase === 'auth_required') void returnLocal(false);
-    else if (remote.value && disconnected.value && monitorObserved) void restore();
+    if (remote.value && monitor?.phase === 'auth_required') void returnLocal();
+    else checkCurrentScope();
   }
 }
 
-async function returnLocal(check = true): Promise<void> {
+async function returnLocal(): Promise<void> {
   const previous = workspace.value;
   if (!remote.value || switching.value || !previous) return;
-  if (check && !previous.canLeave()) {
-    problem.value = '開いている操作や変更を確認してからこのPCへ戻ってください。';
-    return;
-  }
   switching.value = true;
   opening?.abort();
   remote.value.transport.dispose();
@@ -220,11 +299,11 @@ async function returnLocal(check = true): Promise<void> {
   stopMonitor();
   if (!disposed) {
     catalog.value = null;
+    summaries.value = new Map();
     remote.value = null;
     phase.value = 'connecting';
     disconnected.value = false;
-    problem.value = '';
-    open.value = false;
+    finishPicker();
   }
   switching.value = false;
 }
@@ -234,48 +313,147 @@ async function logout(): Promise<void> {
   if (!observer) return;
   try {
     await observer.logout();
-    await returnLocal(false);
+    clearLedger();
+    await returnLocal();
   } catch (error) {
     if (monitor === observer) problem.value = describe(error);
   }
 }
 
 function workspacePhase(value: Phase): void {
-  if (remote.value || switching.value) return;
+  if (remote.value) return;
   phase.value = value;
   if (value === 'auth_required') {
-    open.value = false;
-    problem.value = '';
+    clearLedger();
+    finishPicker();
     resetMachines();
   }
 }
 
-function toggle(): void {
-  open.value = !open.value;
+function clearLedger(): void {
+  ledger.clear();
+  refreshLedger();
+}
+
+function refreshLedger(): void {
+  clearTimeout(expiryTimer);
+  records.value = ledger.records;
+  if (!records.value.length) return;
+  const deadline = Math.min(...records.value.map(record => record.expires));
+  expiryTimer = setTimeout(refreshLedger, Math.max(1, Math.ceil(deadline - performance.now())));
+}
+
+function showPicker(fromFiles = false): void {
+  if (open.value || switching.value) return;
+  filesOrigin = fromFiles ? workspace.value : undefined;
   chosen.value = remote.value?.transport.identity.machine_id ?? '';
-  if (open.value && !remote.value) catalog.value = null;
-  if (!open.value) {
+  chosenWorkspace.value = workspace.value?.activeWorkspace() ?? '';
+  chosenPane = null;
+  if (!remote.value) {
+    catalog.value = null;
+    summaries.value = new Map();
+  }
+  refreshLedger();
+  open.value = true;
+}
+
+function finishPicker(): void {
+  const visible = open.value;
+  filesOrigin = undefined;
+  confirmation.value = null;
+  problem.value = '';
+  open.value = false;
+  if (visible) void nextTick(() => {
+    if (!open.value && document.activeElement === document.body) document.querySelector<HTMLElement>('[data-machine-picker]:not(:disabled)')?.focus();
+  });
+}
+
+function cancelPicker(): void {
+  if (confirmation.value) {
+    confirmation.value = null;
     problem.value = '';
-    void nextTick(() => document.querySelector<HTMLElement>('[data-machine-picker]')?.focus());
+    return;
+  }
+  const origin = filesOrigin;
+  finishPicker();
+  if (origin && workspace.value === origin) void nextTick(() => {
+    if (!open.value && workspace.value === origin) origin.reopenFiles();
+  });
+}
+
+function chooseMachine(id: string): void {
+  chosen.value = id;
+  chooseWorkspace('');
+  problem.value = '';
+}
+
+function chooseWorkspace(id: string): void {
+  chosenWorkspace.value = id;
+  chosenPane = null;
+}
+
+async function navigateWorkspace(id: UUID, pane: UUID): Promise<void> {
+  if (!workspace.value || open.value || switching.value || disconnected.value) return;
+  const protection = workspace.value.protection();
+  if (!protection.canSwitch) return;
+  if (protection.draft || protection.operations.length) {
+    showPicker();
+    chosenWorkspace.value = id;
+    chosenPane = pane;
+    await select();
+  } else {
+    await workspace.value.selectWorkspace(id, false, pane, true);
   }
 }
 
-function select(): void {
-  if (!chosen.value) { void returnLocal(); return; }
-  const machine = row(chosen.value);
-  if (machine && machine.status === 'online') void selectMachine(machine);
+async function select(): Promise<void> {
+  if (switching.value || !canChoose.value) return;
+  const previous = workspace.value;
+  if (!previous) return;
+  const destination = {
+    machine: chosen.value || null, workspace: chosenWorkspace.value || null, pane: chosenPane,
+    authority: machineDestination(catalog.value, row(chosen.value)),
+  };
+  const approved = confirmation.value;
+  if (approved && (approved.origin !== viewKey.value || destination.machine !== approved.destination.machine ||
+    destination.workspace !== approved.destination.workspace || destination.pane !== approved.destination.pane ||
+    destination.authority !== approved.destination.authority)) {
+    confirmation.value = null;
+    problem.value = '接続先が変わりました。選択内容を確認してください。';
+    return;
+  }
+  const same = destination.machine === (remote.value?.transport.identity.machine_id ?? null) && !disconnected.value;
+  if (same && (!destination.workspace || destination.workspace === previous.activeWorkspace())) {
+    cancelPicker();
+    return;
+  }
+  const protection = confirmProtection(destination, approved?.protection);
+  if (!protection) return;
+  if (same && destination.workspace) {
+    if (!retainProtection(protection)) return;
+    switching.value = true;
+    try {
+      if (await previous.selectWorkspace(destination.workspace, protection.draft, destination.pane)) finishPicker();
+      else problem.value = 'ワークスペースを開けませんでした。一覧を確認してください。';
+    } finally {
+      switching.value = false;
+      if (remote.value && monitor?.phase === 'auth_required') void returnLocal();
+      else checkCurrentScope();
+    }
+  } else if (!destination.machine) {
+    if (retainProtection(protection)) await returnLocal();
+  } else {
+    const machine = row(destination.machine);
+    if (machine) await selectMachine(machine, destination, protection);
+  }
 }
 
 watch([open, workspace, remote], () => {
   if (!remote.value) workspace.value?.setMachineOverview(open.value);
 }, { flush: 'post' });
-watch(open, async value => {
-  if (!value) return;
-  await nextTick();
-  document.getElementById('machine-choice')?.focus();
-});
 onBeforeUnmount(() => {
   disposed = true;
+  clearTimeout(expiryTimer);
   opening?.abort();
   remote.value?.transport.dispose();
   stopMonitor();
@@ -287,6 +465,7 @@ onBeforeUnmount(() => {
     :key="viewKey"
     ref="workspace"
     :environment="remote?.transport.environment"
+    :workspace="remote?.workspace"
     :capabilities="remote?.transport.identity.capabilities"
     :controls-blocked="controlsBlocked"
     @phase="workspacePhase"
@@ -294,24 +473,21 @@ onBeforeUnmount(() => {
     @machines-reset="() => { if (!remote && !switching) resetMachines(); }"
     @logout="logout"
     @reconnect="restore"
+    @choose-machine="showPicker(true)"
+    @navigate-workspace="navigateWorkspace"
   >
     <template #machines="{ disabled }">
       <button type="button" class="quiet" data-machine-picker :aria-expanded="open"
-        :disabled="disabled || switching || (!remote && phase !== 'ready')" @click="toggle">
+        :disabled="disabled || switching || (!remote && phase !== 'ready')" @click="showPicker()">
         接続先 · {{ machineName }}
       </button>
+      <span v-if="disconnected && !open" role="status">{{ problem || '接続先との通信が途切れました。' }}</span>
+      <button v-if="disconnected && !open" type="button" class="quiet" :disabled="disabled || switching"
+        @click="showPicker(); chooseMachine('')">このPCへ戻る</button>
     </template>
   </WorkspaceSession>
-  <div v-if="open" class="machine-picker" @keydown.esc.stop="toggle">
-    <label for="machine-choice">接続先</label>
-    <select id="machine-choice" v-model="chosen" :disabled="switching">
-      <option value="">このPC</option>
-      <option v-for="machine in catalog?.machines ?? []" :key="machine.id" :value="machine.id"
-        :disabled="machine.status !== 'online'">{{ machine.label }}</option>
-    </select>
-    <button type="button" :disabled="switching || (chosen !== '' && row(chosen)?.status !== 'online')"
-      @click="select">切り替える</button>
-    <button type="button" class="quiet" @click="toggle">閉じる</button>
-  </div>
-  <p v-if="problem" role="alert">{{ problem }}</p>
+  <MachinePicker :open="open" :machines="catalog?.machines ?? []" :workspaces="workspaceChoices"
+    :machine="chosen" :workspace="chosenWorkspace" :current-label="machineName" :ready="canChoose"
+    :busy="switching" :error="problem" :confirmation="confirmationKind" :confirmation-revision="confirmationRevision" :records="records"
+    @machine="chooseMachine" @workspace="chooseWorkspace" @confirm="select" @cancel="cancelPicker" />
 </template>

@@ -51,8 +51,11 @@ describe('known operation ownership independent of a dialog', () => {
   it('retains unknown sends, reads their result, and never retries a mutation after an error', async () => {
     const f = fixture(), id = crypto.randomUUID(); f.setSend(async () => { throw new OperationError('outcome_unknown'); });
     f.store.submit(id, intent()); await tick(); expect(f.store.get(id)?.error).toBe('outcome_unknown');
-    f.setRead(async id => saved(id)); await vi.advanceTimersByTimeAsync(2000);
+    f.setRead(async () => { throw new OperationError('not_found'); }); await vi.advanceTimersByTimeAsync(2000);
+    expect(f.store.get(id)?.needsTracking).toBe(true);
+    f.setRead(async id => saved(id)); await f.store.read(id);
     expect(f.store.get(id)?.record?.effect).toBe('applied'); expect(f.sends).toHaveLength(1);
+    expect(f.store.get(id)?.needsTracking).toBe(false);
   });
   it('does not observe before the original send settles, so a late send cannot overwrite an observed result', async () => {
     const f = fixture(), id = crypto.randomUUID(), pending = deferred<ReturnType<typeof queued>>(); f.setSend(() => pending.promise);
@@ -73,7 +76,8 @@ describe('known operation ownership independent of a dialog', () => {
     const unknown = displayOperation({ ...queued(id), status: 'uncertain', effect: 'applied', cleanup_incomplete: true, error: 'persistence_failed',
       result: { preferences: { schema_version: 1, version: V, script_html_enabled: true }, changed: true } }, 'settings');
     f.setRead(async () => unknown); f.store.submit(id, intent()); await tick(); await vi.advanceTimersByTimeAsync(2000);
-    expect(f.store.get(id)?.record).toEqual(unknown); await vi.advanceTimersByTimeAsync(100000); expect(f.reads).toHaveLength(1);
+    expect(f.store.get(id)?.record).toEqual(unknown); expect(f.store.get(id)?.needsTracking).toBe(true);
+    await vi.advanceTimersByTimeAsync(100000); expect(f.reads).toHaveLength(1);
   });
   it('bounds ownership at 32 and evicts only a settled record, never pending or interrupted unknown IDs', async () => {
     const f = fixture(), ids = Array.from({ length: 32 }, () => crypto.randomUUID());
@@ -82,6 +86,19 @@ describe('known operation ownership independent of a dialog', () => {
     f.setRead(async id => saved(id)); await f.store.read(ids[0]!);
     const next = crypto.randomUUID(); f.store.submit(next, intent()); await tick();
     expect(f.store.views).toHaveLength(32); expect(f.store.get(ids[0]!)).toBeNull(); expect(f.store.get(ids[1]!)).not.toBeNull(); expect(f.store.get(next)?.id).toBe(next);
+  });
+  it('refuses a new display write when capacity only contains completed uncertain results', async () => {
+    const f = fixture(), ids = Array.from({ length: 32 }, () => crypto.randomUUID());
+    f.setSend(async id => displayOperation({
+      ...queued(id), status: 'uncertain', effect: 'unknown', error: 'persistence_failed',
+      result: { preferences: { schema_version: 1, version: V, script_html_enabled: false }, changed: false },
+    }, 'settings'));
+    for (const id of ids) f.store.submit(id, intent());
+    await tick();
+    expect(f.store.views.every(entry => entry.record?.status === 'uncertain' && entry.needsTracking)).toBe(true);
+    expect(() => f.store.submit(crypto.randomUUID(), intent())).toThrow('busy');
+    expect(f.store.views.map(entry => entry.id)).toEqual(ids);
+    expect(f.sends).toHaveLength(32);
   });
   it('coalesces manual observation and survives a synchronous transport read error without a stuck reading flag', async () => {
     const f = fixture(), id = crypto.randomUUID(), pending = deferred<ReturnType<typeof queued>>();
@@ -102,5 +119,30 @@ describe('known operation ownership independent of a dialog', () => {
     const f = fixture(), id = crypto.randomUUID(), pending = deferred<ReturnType<typeof queued>>(); f.setSend(() => pending.promise);
     f.store.submit(id, intent()); f.store.dispose(); pending.resolve(queued(id)); await tick(); await vi.advanceTimersByTimeAsync(100000);
     expect(f.sends).toHaveLength(1); expect(f.reads).toHaveLength(0); expect(() => f.store.submit(crypto.randomUUID(), intent())).toThrow('unavailable');
+  });
+  it('waits for an old write and read to settle and suppresses both late results', async () => {
+    const f = fixture(), reading = crypto.randomUUID(), writing = crypto.randomUUID();
+    const delayedRead = deferred<ReturnType<typeof queued>>(), delayedWrite = deferred<ReturnType<typeof queued>>();
+    let readCancelled = false, retired = false;
+    f.store.submit(reading, intent()); await tick();
+    f.setRead((_id, _kind, cancelled) => {
+      void cancelled?.then(() => { readCancelled = true; });
+      return delayedRead.promise;
+    });
+    const read = f.store.read(reading); await tick();
+    f.setSend(() => delayedWrite.promise);
+    f.store.submit(writing, intent());
+    const closing = f.store.dispose();
+    expect(f.store.dispose()).toBe(closing);
+    void closing.then(() => { retired = true; });
+    await tick();
+    expect(readCancelled).toBe(true);
+    expect(retired).toBe(false);
+    delayedRead.resolve(saved(reading)); await read; await tick();
+    expect(f.store.get(reading)?.record?.status).toBe('queued');
+    expect(retired).toBe(false);
+    delayedWrite.resolve(saved(writing)); await closing;
+    expect(retired).toBe(true);
+    expect(f.store.get(writing)?.record).toBeNull();
   });
 });

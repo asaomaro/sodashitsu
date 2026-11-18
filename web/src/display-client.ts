@@ -270,13 +270,13 @@ export class DisplayClient {
   dispose(): Promise<void> {
     if (this.#disposal) return this.#disposal;
     this.#active = false; this.#revision++; this.#subscription = null;
-    this.#clear(); this.operations.dispose(); this.#disposed = true;
+    this.#clear(); const operations = this.operations.dispose(); this.#disposed = true;
     // Application teardown also closes Client's physical socket. Standalone consumers
     // release the resource subscription; caller cancellation cannot replay a mutation.
     const pending = [...this.#jobs].map(slot => slot.job!).concat([...this.#server.values()].map(job => job.then(() => {})));
     this.#disposal = Promise.resolve().then(async () => {
       const unsubscribe = this.transport.phase === 'ready' ? this.transport.displaySubscribe([], this.#caps) : Promise.resolve();
-      const results = await Promise.allSettled([...pending, unsubscribe]);
+      const results = await Promise.allSettled([...pending, operations, unsubscribe]);
       const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
     });
     return this.#disposal;

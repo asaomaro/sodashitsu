@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-leave.test.ts (4 tests | 1 failed | 3 skipped) 5ms
+   ❯ protection before a workspace switch (2)
+     × binds a confirmation to the destination runtime, profile and peer across a physical reconnect 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-leave.test.ts > protection before a workspace switch > binds a confirmation to the destination runtime, profile and peer across a physical reconnect
+AssertionError: expected '["00000000-0000-4000-8000-00000000000…' not to be '["00000000-0000-4000-8000-00000000000…' // Object.is equality
+ ❯ tests/machine-leave.test.ts:30:92
+     28|     expect(machineDestination(catalog, { ...row, connection_id: operat…
+     29|     expect(machineDestination(catalog, { ...row, profile_generation: o…
+     30|     expect(machineDestination(catalog, { ...row, peer_instance_id: ope…
+       |                                                                                            ^
+     31|     expect(machineDestination({ ...catalog, runtime_id: operation(8).i…
+     32|     expect(machineDestination(catalog, { ...row, status: 'paused' })).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  01:35:02
+   Duration  146ms (transform 65%, import 20%, tests 10%, worker 5%)
+

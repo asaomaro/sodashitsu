@@ -14,7 +14,7 @@
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I4, AC-I5
   点検: taskcheck（不変のview主体、現在のscope、root操作とremote許可経路、実input/runの所有）。
   検証: 既存local単独の回帰、同一UUIDの二view分離、Bの実WS lease、失効したfetch/ACK/input/resize拒否、同peerへの復旧で既存DOM保持、新peerで停止、未対応ownerを起動しない。
-- [ ] T3: 接続先とワークスペースの切替、未保存と結果未確定を処理
+- [x] T3: 接続先とワークスペースの切替、未保存と結果未確定を処理
   対象: research A6、web/src/{App.vue,machine-scope.ts,components/MachinePicker.vue,components/WorkspaceSession.vue,file-operations.ts,app-operations.ts}
   依存: T2
   AC: AC2, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

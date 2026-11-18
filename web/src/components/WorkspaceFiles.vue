@@ -6,7 +6,7 @@ import type {FileClient} from '../file-client';
 import type {FileOperations,FileReadStamp} from '../file-operations';
 import type {FileSearchMode} from '../files';
 const props=defineProps<{open:boolean;phase:Phase;revision:number;explorer:FileClient;owner:FileOperations;workspace:Workspace|null}>();
-const emit=defineEmits<{close:[]}>();
+const emit=defineEmits<{close:[];chooseMachine:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),continuing=ref<HTMLButtonElement>();
 const editor=ref<HTMLTextAreaElement>(),composing=ref(false);
 const query=ref(''),mode=ref<FileSearchMode>('name'),caseSensitive=ref(false),message=ref('');
@@ -25,6 +25,10 @@ async function ask(label:string,run:()=>void,always=false){
  await nextTick();if(!disposed&&props.open&&g===generation&&confirm.value)continuing.value?.focus();
 }
 function close(){if(composing.value)return;if(confirm.value){back();return;}void ask('未保存の入力を破棄して閉じますか？',finishClose);}
+function chooseMachine(){
+ if(composing.value||confirm.value||props.owner.busy)return;
+ resetRead();emit('chooseMachine');
+}
 async function back(){const before=confirm.value;confirm.value=null;const g=generation;await nextTick();if(disposed||!props.open||g!==generation)return;if(doc.value?.dirty&&usable(editor.value??null))editor.value!.focus();else if(usable(before?.opener??null))before!.opener!.focus();else heading.value?.focus();}
 function accept(){const action=confirm.value;if(!action)return;confirm.value=null;action.run();void focusHeading();}
 async function focusHeading(){const g=generation;await nextTick();if(!disposed&&props.open&&g===generation)heading.value?.focus();}
@@ -71,6 +75,7 @@ const stateNames:Record<string,string>={idle:'未受付',queued:'待機中',writ
  <template v-if="confirm"><h3>{{confirm.label}}</h3><div class="dialog-actions"><button ref="continuing" type="button" @click="back">編集を続ける</button><button type="button" class="danger" @click="accept">確認して続行</button></div></template>
  <div v-show="!confirm" :inert="!!confirm">
   <p>ワークスペース: {{workspace?.label??'未選択'}} · プロジェクト: {{workspace?.project_dir??'未設定'}}</p>
+  <button v-if="doc?.dirty || result" type="button" :disabled="owner.busy || composing" @click="chooseMachine">接続先を切り替える</button>
   <p v-if="!workspace?.project_dir">「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。</p>
   <p v-if="phase!=='ready'" role="status">接続の復旧を待っています。入力と既知の保存結果を保持しています。</p>
   <p v-if="message" role="alert">{{message}}</p><p v-if="explorer.problem" role="alert">ファイル操作を完了できませんでした（{{explorer.problem}}）。自動再試行はしません。</p>

@@ -1,0 +1,38 @@
+{
+  "ledger-capacity": {
+    "test": "rejects a whole switch that cannot fit and makes room at the expiry boundary",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "0d91458995089b840f73fb98eceb199df49050b12bc35944aacbed8d0c956e0b"
+  },
+  "consent-peer": {
+    "test": "binds a confirmation to the destination runtime, profile and peer across a physical reconnect",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "0d91458995089b840f73fb98eceb199df49050b12bc35944aacbed8d0c956e0b"
+  },
+  "consent-content": {
+    "test": "requires fresh approval for an unreviewed operation, a new draft or a blocked view",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "0d91458995089b840f73fb98eceb199df49050b12bc35944aacbed8d0c956e0b"
+  },
+  "display-drain": {
+    "test": "waits for an old write and read to settle and suppresses both late results",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "ba4b7e2f4b8e22a68e75f781897b376522ef95f0f610cffe25a619830d2cce9b"
+  },
+  "display-unknown-eviction": {
+    "test": "refuses a new display write when capacity only contains completed uncertain results",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "ba4b7e2f4b8e22a68e75f781897b376522ef95f0f610cffe25a619830d2cce9b"
+  },
+  "app-unknown-eviction": {
+    "test": "keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "67adaeeeb6c578789e7fd18cd0f59ff4363a0f158e9bb9aca5c3e5671f0c5c45"
+  }
+}

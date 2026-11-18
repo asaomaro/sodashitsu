@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-leave.test.ts (4 tests | 1 failed | 3 skipped) 7ms
+   ❯ deferred operation records (2)
+     × rejects a whole switch that cannot fit and makes room at the expiry boundary 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-leave.test.ts > deferred operation records > rejects a whole switch that cannot fit and makes room at the expiry boundary
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/machine-leave.test.ts:42:67
+     40|     expect(ledger.remember(null, Array.from({ length: 63 }, (_, index)…
+     41|     const before = ledger.records;
+     42|     expect(ledger.remember(null, [operation(63), operation(64)])).toBe…
+       |                                                                   ^
+     43|     expect(ledger.records).toEqual(before);
+     44|     expect(ledger.remember(null, [operation(63)])).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  01:34:56
+   Duration  138ms (transform 60%, import 20%, tests 14%, worker 6%)
+

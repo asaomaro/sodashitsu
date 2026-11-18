@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-operations.test.ts (13 tests | 1 failed | 12 skipped) 16ms
+   ❯ application-scoped app intents and read-only results (12)
+     × keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes 14ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-operations.test.ts > application-scoped app intents and read-only results > keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/app-operations.test.ts:96:60
+     94|   for(let count=1;count<32;count++)f.store.submit(crypto.randomUUID(),…
+     95|   await tick();
+     96|   expect(()=>f.store.submit(crypto.randomUUID(),intent())).toThrow('bu…
+       |                                                            ^
+     97|   expect(f.store.get(id)?.record?.status).toBe('uncertain');
+     98|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  01:35:26
+   Duration  340ms (transform 81%, import 12%, tests 6%, worker 1%)
+

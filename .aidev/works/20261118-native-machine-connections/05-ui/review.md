@@ -40,3 +40,20 @@ CHECK: findings
 FINDINGS: 1
 - [should] 監視購読が不正なACKを返すとscopeは停止するが自動再接続しない。 — 根拠: web/src/client.ts:214, web/src/client.ts:251 [conv:-]
 根本の送信/表示、最新接続の併合、bodyの照合、確定した購読失敗の扱いは再点検済み。不正ACKも監視専用の既存の有界再接続へ入れた。R2上限のためcross・最終独立レビューで修正差分を確認する。
+
+### T3 R1
+CHECK: findings
+FINDINGS: 6
+- [must] 確認中に同じ接続先UUIDへ新しいpeer/profileが付いても古い同意を再利用する。 — 根拠: web/src/App.vue:18、web/src/App.vue:375 [conv:-]
+- [must] 普段のサイドバーとモバイルの一覧がドラフト確認と台帳の記録を迂回する。 — 根拠: web/src/components/WorkspaceSession.vue:469、web/src/components/WorkspaceSession.vue:472 [conv:-]
+- [must] 切替中に元scopeが失効し、宛先openも失敗すると元の入力権限を再照合しない。 — 根拠: web/src/App.vue:99、web/src/App.vue:278 [conv:-]
+- [must] 終結済みの結果不明を示す表示receiptの操作IDを落とす。 — 根拠: web/src/components/WorkspaceSession.vue:414、web/src/displays.ts:149 [conv:-]
+- [should] 旧表示ownerが実送信・照会の終結まで保持されない。 — 根拠: web/src/display-client.ts:270、web/src/display-operations.ts:51 [conv:-]
+- [should] 開いているダイアログと台帳に15分を過ぎたIDが残る。 — 根拠: web/src/machine-leave.ts:51、web/src/App.vue:337 [conv:-]
+
+### T3 R2
+CHECK: findings
+FINDINGS: 2
+- [must] 32件の表示操作が保持上限に達すると、結果不明のreceiptを追跡中でも追い出せる。 — 根拠: web/src/display-operations.ts:37、web/src/display-operations.ts:49 [conv:-]
+- [should] 選んだペインのズーム解除が失敗すると、旧ワークスペースに残るのに確定前にドラフトが消える。 — 根拠: web/src/App.vue:436、web/src/components/WorkspaceSession.vue:449 [conv:-]
+R2上限後、表示・アプリ操作の追跡中のIDを上限到達時も保持し、実際に切替が成立してからドラフトを削除するよう修正した。crossと最終独立レビューに修正差分を渡す。

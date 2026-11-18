@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (13 tests | 1 failed | 12 skipped) 12ms
+   ❯ known operation ownership independent of a dialog (13)
+     × waits for an old write and read to settle and suppresses both late results 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > waits for an old write and read to settle and suppresses both late results
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/display-operations.test.ts:140:21
+    138|     await tick();
+    139|     expect(readCancelled).toBe(true);
+    140|     expect(retired).toBe(false);
+       |                     ^
+    141|     delayedRead.resolve(saved(reading)); await read; await tick();
+    142|     expect(f.store.get(reading)?.record?.status).toBe('queued');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  01:35:14
+   Duration  339ms (transform 83%, import 11%, tests 5%, worker 1%)
+
