@@ -44,3 +44,5 @@ events:
   - { ts: 2026-11-18T17:33:25Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-18T17:33:25Z, phase: coding, event: start }
   - { ts: 2026-11-18T17:45:59Z, phase: coding, event: approved, metrics: { tasks_done: 6, unplanned_lookups: 2, task_checks: 5, task_check_findings: 27, task_check_mode: delegated } }
+  - { ts: 2026-11-18T17:45:59Z, phase: test, event: start, metrics: { marks: 2 } }
+  - { ts: 2026-11-18T17:47:52Z, phase: test, event: approved, metrics: { passed: 511, failed: 0 } }
