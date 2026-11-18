@@ -35,6 +35,10 @@ impl State {
             }
             handle.stop();
             slot.stop_pending = true;
+            #[cfg(target_os = "linux")]
+            {
+                slot.report = agent_report::Reports::default();
+            }
             Ok(Ok(handle.completion()))
         })();
         match prepared {

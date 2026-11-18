@@ -112,3 +112,25 @@ CHECK: ok
 FINDINGS: 0
 
 利用手順、恒久スモークの各モード、実ペインとブリッジの否定ケースを確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+公式入力から一行の報告、現在runと親会話への適用、参照の権限・期限、実PTYと実ブリッジまで、複数の層にまたがる条件を点検した。
+
+## 最終独立レビュー R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] 明示停止後に記録が参照不能となっても、後の状態操作まで最大256件が保持される。停止の受理時に解放し、その時点の保持状態を検証する。 — 根拠: crates/server/src/runtime/panes/stop_jobs.rs:36 [conv:regression-negative-control]
+
+Claude Codeのcommandとargsを併記する設定例は公式仕様と照合した。受け入れ基準の対応、配布用のRust727件・実起動2本、負対照5件の復元情報には追加指摘なし。
+
+### T5 R1
+
+CHECK: ok
+FINDINGS: 0
+
+T5の独立タスク点検で、通常認証・接続権限とrunが合った明示停止でのみ報告を解放し、既存の停止完了の待ち方が保たれることを確認した。実PTYから報告し、停止後の状態更新を促す前に実Hubの保持値を確認した。

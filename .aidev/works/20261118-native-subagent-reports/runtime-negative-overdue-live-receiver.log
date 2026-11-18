@@ -1,0 +1,249 @@
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling unicode-ident v1.0.27
+   Compiling memchr v2.8.3
+   Compiling smallvec v1.16.5
+   Compiling itoa v1.0.19
+   Compiling getrandom v0.4.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling bitflags v2.13.2
+   Compiling bytes v1.12.1
+   Compiling regex-syntax v0.8.11
+   Compiling pin-project-lite v0.2.17
+   Compiling scopeguard v1.2.0
+   Compiling serde_core v1.0.229
+   Compiling parking_lot_core v0.9.12
+   Compiling typenum v1.20.1
+   Compiling zmij v1.0.23
+   Compiling rustix v1.1.6
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling once_cell v1.21.4
+   Compiling autocfg v1.5.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling fastrand v2.5.0
+   Compiling lock_api v0.4.14
+   Compiling tinyvec v1.13.3
+   Compiling futures-core v0.3.34
+   Compiling cfg_aliases v0.2.2
+   Compiling utf_types v1.0.0
+   Compiling find-msvc-tools v0.1.15
+   Compiling litemap v0.8.3
+   Compiling nix v0.31.3
+   Compiling writeable v0.6.4
+   Compiling shlex v2.0.1
+   Compiling gix-trace v0.3.1
+   Compiling icu_properties_data v2.4.0
+   Compiling version_check v0.9.5
+   Compiling icu_normalizer_data v2.4.0
+   Compiling heapless v0.8.0
+   Compiling utf8_iter v1.1.0
+   Compiling cc v1.11.2
+   Compiling byteorder v1.5.0
+   Compiling faster-hex v0.10.1
+   Compiling httparse v1.10.1
+   Compiling same-file v1.0.6
+   Compiling unicode-normalization v0.1.26
+   Compiling log v0.4.35
+   Compiling percent-encoding v2.3.2
+   Compiling aho-corasick v1.1.5
+   Compiling hash32 v0.3.1
+   Compiling walkdir v2.5.0
+   Compiling gix-parallel v0.50.1
+   Compiling http v1.5.0
+   Compiling generic-array v0.14.7
+   Compiling futures-task v0.3.34
+   Compiling zerocopy v0.8.63
+   Compiling slab v0.4.12
+   Compiling getrandom v0.3.4
+   Compiling futures-sink v0.3.34
+   Compiling zeroize v1.9.1
+   Compiling jiff-core v0.1.7
+   Compiling rustversion v1.0.23
+   Compiling tower-service v0.3.3
+   Compiling sha1dc v0.1.5
+   Compiling const-oid v0.10.3
+   Compiling untrusted v0.9.0
+   Compiling hybrid-array v0.4.15
+   Compiling rustls-pki-types v1.16.0
+   Compiling unicode-width v0.2.3
+   Compiling cpufeatures v0.3.1
+   Compiling subtle v2.6.1
+   Compiling try-lock v0.2.5
+   Compiling rustls v0.23.46
+   Compiling hashbrown v0.17.1
+   Compiling want v0.3.2
+   Compiling form_urlencoded v1.2.2
+   Compiling tracing-core v0.1.36
+   Compiling sync_wrapper v1.0.2
+   Compiling httpdate v1.0.3
+   Compiling atomic-waker v1.1.2
+   Compiling base64 v0.22.1
+   Compiling syn v3.0.10
+   Compiling signal-hook v0.4.6
+   Compiling thiserror v2.0.21
+   Compiling tower-layer v0.3.3
+   Compiling num-traits v0.2.19
+   Compiling futures-channel v0.3.34
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling http-body v1.1.0
+   Compiling tracing v0.1.44
+   Compiling core_detect v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling multiversion_no_op v1.0.0
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling ipnet v2.12.2
+   Compiling base64 v0.23.1
+   Compiling cursor-icon v1.2.0
+   Compiling cpufeatures v0.2.17
+   Compiling digest v0.10.7
+   Compiling arrayvec v0.7.8
+   Compiling http-body-util v0.1.5
+   Compiling openssl-probe v0.2.2
+   Compiling arraydeque v0.5.1
+   Compiling home v0.5.12
+   Compiling jiff v0.2.45
+   Compiling regex-automata v0.4.18
+   Compiling sha1 v0.10.7
+   Compiling anstyle v1.0.14
+   Compiling vte v0.15.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/third_party/vte)
+   Compiling unicode-bom v2.0.3
+   Compiling data-encoding v2.11.1
+   Compiling granit-parser v2.2.0
+   Compiling rustls-native-certs v0.8.5
+   Compiling mime v0.3.18
+   Compiling annotate-snippets v0.12.18
+   Compiling matchit v0.8.4
+   Compiling axum-core v0.5.6
+   Compiling ring v0.17.14
+   Compiling digest v0.11.3
+   Compiling encoding_rs v0.8.44
+   Compiling sha2 v0.11.1
+   Compiling errno v0.3.15
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling getrandom v0.2.17
+   Compiling memmap2 v0.9.12
+   Compiling gix-sec v0.16.1
+   Compiling parking_lot v0.12.5
+   Compiling rand_core v0.9.5
+   Compiling uuid v1.29.2
+   Compiling serde_path_to_error v0.1.20
+   Compiling prodash v31.0.1
+   Compiling encoding_rs_io v0.1.8
+   Compiling serde-saphyr v2.1.1
+   Compiling tempfile v3.27.0
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling synstructure v0.14.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling bstr v1.13.1
+   Compiling alacritty_terminal v0.26.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/third_party/alacritty_terminal)
+   Compiling rand_chacha v0.9.0
+   Compiling tokio-macros v2.7.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling serde_derive v1.0.229
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling futures-macro v0.3.34
+   Compiling thiserror-impl v2.0.21
+   Compiling rand v0.9.5
+   Compiling gix-error v0.5.2
+   Compiling gix-utils v0.5.2
+   Compiling gix-validate v0.13.1
+   Compiling gix-hash v0.28.1
+   Compiling gix-date v0.18.1
+   Compiling tokio v1.54.1
+   Compiling gix-path v0.14.1
+   Compiling futures-util v0.3.34
+   Compiling gix-hashtable v0.18.1
+   Compiling gix-actor v0.44.1
+   Compiling gix-fs v0.24.1
+   Compiling gix-config-value v0.21.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling gix-object v0.66.1
+   Compiling rustls-webpki v0.103.17
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling gix-tempfile v26.0.1
+   Compiling gix-glob v0.29.1
+   Compiling tungstenite v0.29.0
+   Compiling gix-lock v26.0.1
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling gix-ref v0.69.1
+   Compiling icu_provider v2.4.0
+   Compiling gix-config v0.62.2
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/domain)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/machines)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/display)
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.8
+   Compiling sodashitsu-terminal v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/terminal)
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling hyper v1.12.0
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.6
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling tokio-tungstenite v0.29.0
+   Compiling sodashitsu-pty v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/pty)
+   Compiling tower-http v0.6.11
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling hyper-util v0.1.21
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling hyper-rustls v0.27.10
+   Compiling axum v0.8.9
+   Compiling reqwest v0.13.5
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: field `deadline` is never read
+  --> crates/server/src/runtime/panes/mod.rs:65:5
+   |
+62 | struct ReportRead {
+   |        ---------- field in this struct
+...
+65 |     deadline: tokio::time::Instant,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 04s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::subagents::hub_discards_expired_child_read_with_reply_channel_still_open ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::subagents::hub_discards_expired_child_read_with_reply_channel_still_open stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::subagents::hub_discards_expired_child_read_with_reply_channel_still_open' (1045839) panicked at crates/server/src/runtime/panes/tests/subagent_reports.rs:220:5:
+assertion failed: tokio::time::timeout(Duration::from_secs(1), receive).await.unwrap().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::subagents::hub_discards_expired_child_read_with_reply_channel_still_open
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 617 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

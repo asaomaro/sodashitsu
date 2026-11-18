@@ -626,6 +626,13 @@ impl State {
             Job::Agent(job) => self.agent_job(job).await,
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
+            #[cfg(all(test, target_os = "linux"))]
+            Job::RetainedAgentReport(pane, reply) => {
+                if let Some(slot) = self.slots.get(&pane) {
+                    let _ =
+                        reply.send((slot.report.parent().clone(), slot.report.children().count));
+                }
+            }
             #[cfg(target_os = "linux")]
             Job::CurrentInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()

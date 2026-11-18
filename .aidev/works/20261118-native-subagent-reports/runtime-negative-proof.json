@@ -1,0 +1,20 @@
+[
+  {
+    "id": "overdue-live-receiver",
+    "test": "hub_discards_expired_child_read_with_reply_channel_still_open",
+    "exit": 101,
+    "restored_sha256": "6425ea256fdf42b07ab3b8b5ee19f58979a707af3b2cf26cc369d05dc2dd1abb"
+  },
+  {
+    "id": "large-claude-start",
+    "test": "child_hooks_reject_invalid_identifiers_engines_and_event_specific_input_sizes",
+    "exit": 101,
+    "restored_sha256": "192813b908e70904c5e13e0cfce33bd566d89723069377b87f3cb50ef1d498a7"
+  },
+  {
+    "id": "bridge-principal",
+    "test": "verified_bridge_session_cannot_submit_a_local_agent_report_read",
+    "exit": 101,
+    "restored_sha256": "5f6565170979b4dffd891bc26b587cbfd47f34724e2b169483167d42a7815ee2"
+  }
+]

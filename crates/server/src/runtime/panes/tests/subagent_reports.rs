@@ -232,6 +232,56 @@ async fn hub_discards_expired_child_read_with_reply_channel_still_open() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_stop_releases_retained_agent_reports_without_a_pane_refresh() {
+    use crate::runtime::panes::Job;
+    use sodashitsu_protocol::agent_report::State;
+
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let secret = f.secret();
+    let (address, mut request) = child_scope(&f.server, &secret, f.pane).await;
+    for operation in [
+        start(Engine::Claude, A_SESSION),
+        start_child(A_SESSION, "active_child", "Explore"),
+    ] {
+        request.operation = operation;
+        assert_eq!(
+            invoke(&address, &request).await,
+            Reply::ReportAccepted(request.target)
+        );
+    }
+    let retained = || async {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        shared
+            .panes
+            .send
+            .try_send(Job::RetainedAgentReport(f.pane, reply))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), receive)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(matches!(
+        retained().await,
+        (State::Reported { .. }, Some(1))
+    ));
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    shared
+        .panes
+        .call(secret, Operation::Stop(f.pane, f.run, grant))
+        .await
+        .unwrap();
+    assert!(matches!(retained().await, (State::Unreported, None)));
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn maximum_child_snapshot_fits_and_preserves_the_two_capacity_indicators() {
     let f = AgentHttpFixture::new().await;
     let (address, mut request) = child_scope(&f.server, &f.secret(), f.pane).await;

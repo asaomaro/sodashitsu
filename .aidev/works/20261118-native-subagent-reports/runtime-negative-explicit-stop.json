@@ -1,0 +1,8 @@
+{
+  "test": "explicit_stop_releases_retained_agent_reports_without_a_pane_refresh",
+  "negative_exit": 101,
+  "before_sha256": "ca037183ce282aab844f35f375a48190b616a0a1be69dc48798633eab97ea14f",
+  "testbed": "/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree",
+  "tracked_clean_after": true,
+  "positive_source_sha256": "a1cbdab3da9278f6584d169c65051749902d05a8c463530a61b1d84f22aabb8f"
+}

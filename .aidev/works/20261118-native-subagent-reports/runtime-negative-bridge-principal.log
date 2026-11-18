@@ -1,0 +1,35 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: method `is_local_session` is never used
+   --> crates/server/src/runtime/agents/binding.rs:103:31
+    |
+101 | impl Target {
+    | ----------- method in this implementation
+102 |     #[cfg(target_os = "linux")]
+103 |     pub(in crate::runtime) fn is_local_session(&self) -> bool {
+    |                               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.84s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service_tests::verified_bridge_session_cannot_submit_a_local_agent_report_read ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::verified_bridge_session_cannot_submit_a_local_agent_report_read stdout ----
+
+thread 'runtime::bridge::service_tests::verified_bridge_session_cannot_submit_a_local_agent_report_read' (1057286) panicked at crates/server/src/runtime/bridge/service_tests.rs:124:9:
+assertion failed: matches!(shared.panes.read_agent_report(target.clone(), kind).await,
+    Err(crate::runtime::agents::Failure::Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::verified_bridge_session_cannot_submit_a_local_agent_report_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 617 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
