@@ -1,5 +1,6 @@
 use super::*;
-use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use crate::runtime::ws::{FRAME_BYTES, STATE_BYTES};
+use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use futures_util::{Sink, SinkExt, StreamExt};
 use tokio_tungstenite::{
     client_async_with_config,
@@ -13,7 +14,6 @@ use tokio_tungstenite::{
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(in crate::runtime) const INPUT_BYTES: usize = 16 * 1024;
-const OUTPUT_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const PROTOCOL: &str = "soda.v1";
 
 pub(in crate::runtime) struct Upgrade {
@@ -188,9 +188,9 @@ async fn exchange(
     let config = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_write_buffer_size(OUTPUT_BYTES + 8192)
-        .max_message_size(Some(OUTPUT_BYTES))
-        .max_frame_size(Some(OUTPUT_BYTES));
+        .max_write_buffer_size(INPUT_BYTES + 8192)
+        .max_message_size(Some(STATE_BYTES))
+        .max_frame_size(Some(STATE_BYTES));
     let authority = boundary.fence.clone();
     let io = HandshakeIo {
         inner: &mut *boundary,
@@ -283,8 +283,15 @@ async fn exchange(
             };
             let message = message.map_err(|_| Error::Closed)?;
             let message = match message {
-                RemoteMessage::Text(text) => Message::Text(text.as_str().into()),
-                RemoteMessage::Binary(bytes) => Message::Binary(bytes),
+                // Native text includes state documents as well as terminal
+                // frames, whose smaller per-frame limit is enforced by B.
+                RemoteMessage::Text(text) => Message::Text(
+                    Utf8Bytes::try_from(Bytes::from(text)).map_err(|_| Error::InvalidInput)?,
+                ),
+                RemoteMessage::Binary(bytes) if bytes.len() <= FRAME_BYTES => {
+                    Message::Binary(bytes)
+                }
+                RemoteMessage::Binary(_) => return Err(Error::ObservationLimit),
                 RemoteMessage::Close(frame) => Message::Close(frame.map(|frame| CloseFrame {
                     code: frame.code.into(),
                     reason: frame.reason.as_str().into(),

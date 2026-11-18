@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.26s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::proxy_mutation_with_ambiguous_peer_503_is_unconfirmed' (3765095) panicked at crates/server/src/runtime/machines/scope/tests.rs:994:13:
+assertion failed: matches!(result, Err(Failure::Unconfirmed))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::proxy_mutation_with_ambiguous_peer_503_is_unconfirmed ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::proxy_mutation_with_ambiguous_peer_503_is_unconfirmed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 605 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

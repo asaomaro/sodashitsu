@@ -62,7 +62,7 @@ add/replace/enableは実SSH/bridge helloを確認してから保存・公開す�
 - 1link16channel、per-channel各方向credit64KiB、1data chunk16KiB、credit超過/二重返却/overflowを拒否する。WINDOWはactual downstream consume分だけ返す。fair writerは各channel1chunkずつ、control queue128/合計512KiB以内。in/out受信queueはcreditで合計2MiB/link以内、lazy allocation。
 - catalog32/active SSH4、connect並列2/待ち8、connect10秒＋hello5秒、Unix connect/hello5秒、channel open5秒。1profile同時child1。B bridge physical8、全virtual HTTP/WSは既存transport64枠も共有し、realm global64/perlink16。inactive/空のtableにpollを置かない。
 - link ping15秒/last-response silence45秒。再接続backoff1→2→4→…→60秒、60秒healthyでreset。config poll無し、metadataは実state_changedのみで端末購読無し。one summary stream/link、workspace label/id/tab/pane件数だけ（64workspace/32KiB/profile、global128KiB）。proc agent状態やhistoryを背景pollしない。
-- HTTPはrequest/response各4MiB+8KiB、headers16KiB/64以下、URL512bytes/query無し、元route body上限も維持。JSON control/callback/frame上限を相互に代用しない。WS incoming user16KiB、remote native message1MiB/transaction16MiB、既存ACK/visible/run fenceを維持する。
+- HTTPはrequest/response各4MiB+8KiB、headers16KiB/64以下、URL512bytes/query無し、元route body上限も維持。JSON control/callback/frame上限を相互に代用しない。WS incoming user16KiB、remote端末のframe1MiB/transaction16MiB、既存の状態と応答のJSON textは4MiB+8KiBまで保持し、binaryは1MiBまで、既存ACK/visible/run fenceを維持する。
 
 ## proxy / scope / error
 - local browserはAへ通常Cookieで接続する。`/api/v1/machine-channels/{scope_id}/ws`と同prefixのcurrent API proxyだけを使い、Aはactual owner/registry generation/peer instance/realm/currentを入場・送信・採用時に検査する。local Cookie/Authorization/Origin/Hostをremoteへ転送しない。scope UUID自体は認証ではない。
@@ -70,7 +70,7 @@ add/replace/enableは実SSH/bridge helloを確認してから保存・公開す�
 - allowlist: state/session確認、workspace create/delete/operations、pane info/status/start-stop-resize、native WS state/pane subscribe-unsubscribe-ACK/input/ping、files scope/list/read/search、work inspect/read、agents observe。summary roleはstate/pingだけ。session確認はAのactual authを用い、credential操作をBへ送らない。remote capabilitiesはこの実allowlistだけを告知する。
 - Aの一般local WSにはmachines_subscribe/unsubscribeとbounded machines_changedを追加する。既存welcomeは変えず、明示subscriberにだけ一覧を送る。B private WSではmachine再購読を拒否する。
 - A HTTP root sessionからremote scopeを使うときもreadonly requestを入力grantに変換しない。Soda-Connection-Id等が必要な操作は、B actual welcome由来の値をBが同realmで照合する。
-- 入場前は400 invalid/401 auth/404 missing/409 generation conflict/429 busy/503 unavailable。Bへbytesを送った後の切断/期限/取消で結果未確認なら502 machine_outcome_unknownとし、未実行と断定する409へ落とさない。Bから完結した既知responseは元のstatus/固定errorを保つ。Clientはmutation unknownを再送しない。SSH stderrは上限8KiBで破棄/固定分類し自由文をAPIへ返さない。
+- 入場前は400 invalid/401 auth/404 missing/409 generation conflict/429 busy/503 unavailable。Bへbytesを送った後の切断/期限/取消、または副作用を伴う操作のBが汎用5xxを返して結果を判別できない場合は502 machine_outcome_unknownとし、未実行と断定する409へ落とさない。Bから完結した既知responseは元のstatus/固定errorを保つ。Clientはmutation unknownを再送しない。SSH stderrは上限8KiBで破棄/固定分類し自由文をAPIへ返さない。
 - malformed/bad remote/timeoutはそのlink/realmへ閉じ、local server/別machineをfaultにしない。local catalog保存の不明/unsafe namespaceはmachine admissionを閉じて結果不明を残す。accepted IO/child/channel/creditはcaller futureが消えてもgroup ownerが実join/drainまで保持し、終了Reportはそれを待つ。
 
 ## Web / CLI / 操作

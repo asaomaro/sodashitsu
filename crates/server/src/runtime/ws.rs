@@ -21,7 +21,8 @@ use std::{
 };
 use uuid::Uuid;
 
-const FRAME_BYTES: usize = 1024 * 1024;
+pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
+pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -539,7 +540,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     &shared,
                     &mut lease,
                     &json!({"event":"state_changed","state":document.as_ref()}),
-                    sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192,
+                    STATE_BYTES,
                 )
                 .await
                 .is_err()
@@ -806,15 +807,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         json!({"id":request.id,"error":{"code":if is_display && error==Error::Conflict {"conflict"}else{category(error)}}})
                     }
                 };
-                if json_send(
-                    &mut socket,
-                    &shared,
-                    &mut lease,
-                    &reply,
-                    sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192,
-                )
-                .await
-                .is_err()
+                if json_send(&mut socket, &shared, &mut lease, &reply, STATE_BYTES)
+                    .await
+                    .is_err()
                 {
                     break;
                 }

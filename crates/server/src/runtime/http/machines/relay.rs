@@ -111,7 +111,7 @@ async fn websocket(
             .write_buffer_size(0)
             .max_message_size(proxy::INPUT_BYTES)
             .max_frame_size(proxy::INPUT_BYTES)
-            .max_write_buffer_size(1024 * 1024 + 8192);
+            .max_write_buffer_size(crate::runtime::ws::STATE_BYTES + 8192);
         if upgrade.selected_protocol().map(|value| value.as_bytes())
             != Some(proxy::PROTOCOL.as_bytes())
         {

@@ -1,0 +1,40 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `STATE_BYTES`
+ --> crates/server/src/runtime/machines/proxy/websocket.rs:2:39
+  |
+2 | use crate::runtime::ws::{FRAME_BYTES, STATE_BYTES};
+  |                                       ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-server` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 38.70s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 223, in check_websocket
+    state = json.dumps(ws.state())
+                       ^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 59, in state
+    def state(self):return self.request(1,'state_read')['result']
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 57, in request
+    event=self.event()
+          ^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 37, in event
+    opcode,data=self.frame();assert opcode==1
+                ^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 30, in frame
+    header=self.exact(2);assert header[0]&0x80 and not header[1]&0x80
+           ^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 23, in exact
+    part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
+                                                    ^^^^
+AssertionError: unexpected websocket EOF
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 701, in <module>
+    check_websocket(aurl, first_cookie, scope, previous['run_id'], pane)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 225, in check_websocket
+    raise AssertionError('large scoped state_read failed') from exc
+AssertionError: large scoped state_read failed

@@ -219,8 +219,22 @@ def check_websocket(url, cookie, scope, remote_run, pane):
                 pong = payload
                 break
         assert pong == b'bounded-native-pong'
-        assert pane in json.dumps(ws.state())
-        assert 'local duplicate UUID fixture' not in json.dumps(ws.state())
+        try:
+            state = json.dumps(ws.state())
+        except (OSError, AssertionError, KeyError) as exc:
+            raise AssertionError('large scoped state_read failed') from exc
+        assert len(state.encode()) > 1024 * 1024 and pane in state
+        assert 'local duplicate UUID fixture' not in state
+        result, _, _ = http(url, 'POST', prefix + '/api/v1/workspace-operations',
+                            {'op': 'rename_pane', 'pane_id': pane, 'label': 'native large state change'}, cookie)
+        assert result == 200
+        for _ in range(30):
+            event = ws.event()
+            if event.get('event') == 'state_changed' and 'native large state change' in json.dumps(event):
+                assert len(json.dumps(event).encode()) > 1024 * 1024
+                break
+        else:
+            raise AssertionError('large scoped state_changed failed')
         assert 'local duplicate UUID fixture' in json.dumps(local.state())
         ws.subscribe(pane, remote_run)
         for _ in range(60):
@@ -642,6 +656,13 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
     os.chmod(root, 0o700)
     env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
     bstate = root / ('B 状態 ' + 'あ' * 40 + ' $(inert)')
+    bstate.mkdir(mode=0o700)
+    bsession = bstate / 'session.json'
+    bsession.write_text(json.dumps({'schema_version': 1, 'snapshot': {
+        'saved_ms': 1, 'workspaces': [], 'focus': None,
+        'groups': [{'id': str(uuid.uuid4()), 'label': 'g' * 16384, 'collapsed': False} for _ in range(72)],
+    }}))
+    os.chmod(bsession, 0o600)
     with server(bstate, env, root) as (b, burl, token):
         status, headers, _ = http(burl, 'POST', '/api/v1/login', {'token': token})
         assert status == 200
@@ -725,4 +746,4 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         'actual_cli_management_and_scoped_reads': bool(cli_binary),
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))
+        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'actual_large_native_ws_state': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))

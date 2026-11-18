@@ -8,7 +8,7 @@ use crate::runtime::{
 };
 use axum::{
     body::{Body, Bytes, to_bytes},
-    http::{HeaderMap, Request, StatusCode, header},
+    http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use hyper_util::rt::TokioIo;
 use std::{
@@ -247,12 +247,28 @@ async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply
         .await
         .map_err(|_| Error::Unavailable)?;
     let path = request.uri().path().to_owned();
+    let may_mutate = matches!(request.method(), &Method::POST | &Method::DELETE)
+        && !matches!(
+            path.as_str(),
+            "/api/v1/files/scope"
+                | "/api/v1/files/list"
+                | "/api/v1/files/read"
+                | "/api/v1/files/search"
+                | "/api/v1/work/inspect"
+                | "/api/v1/work/read"
+                | "/api/v1/agents/observe"
+        );
     let exchange = async {
         let response = sender
             .send_request(request)
             .await
             .map_err(|_| Error::Unavailable)?;
         let status = response.status();
+        // A private B operation can already have changed state when its
+        // normal HTTP handler returns a generic server error.
+        if may_mutate && status.is_server_error() {
+            return Err(Error::OutcomeUnknown);
+        }
         if !(status.is_success() || status.is_client_error() || status.is_server_error())
             || !valid_header_budget(response.headers())
             || response.headers().contains_key(header::CONTENT_ENCODING)

@@ -76,3 +76,7 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 実muxの終了、取消と初回pollが競合した場合の境界を再点検済み。
+
+## ラウンド 1 独立レビュー
+- [must] 現行Bからの1 MiB超の状態応答・通知を転送が切断する。現行状態文書と端末の個別予算を両方維持する。 — 根拠: crates/server/src/runtime/ws.rs:542、crates/server/src/runtime/machines/proxy/websocket.rs:188 [conv:-]
+- [must] 副作用を伴うB操作の「結果不明」が汎用503に変換されたとき、Aが確認済み扱いで中継する。区別できない送信後の5xxは不明として扱う。 — 根拠: crates/server/src/runtime/http.rs:439、crates/server/src/runtime/machines/proxy.rs:325 [conv:-]

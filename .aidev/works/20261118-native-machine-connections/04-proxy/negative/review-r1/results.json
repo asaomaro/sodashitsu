@@ -1,0 +1,14 @@
+{
+  "ambiguous-peer-mutation-503": {
+    "named_failure": "proxy_mutation_with_ambiguous_peer_503_is_unconfirmed",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "0608232e8e158d29453f9d6deb477c0898564fd4309b828c47dada8b11f9795b"
+  },
+  "large-current-b-state": {
+    "named_failure": "large scoped state_read failed",
+    "exit": 1,
+    "valid": true,
+    "restored_sha256": "aae0cdcd6b6e6c70459208adb7bd38d8fae9c36630143aae0e8aa964d14bd9dc"
+  }
+}

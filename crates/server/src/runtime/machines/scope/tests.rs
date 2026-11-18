@@ -882,7 +882,14 @@ async fn resume_ack_after_original_grace_closes_adopted_realm_without_reactivati
     assert!(refused && complete);
 }
 
-async fn proxy_disconnection(after_request_bytes: bool) {
+#[derive(Clone, Copy)]
+enum ProxyPeer {
+    CloseBefore,
+    CloseAfter,
+    ReplyUnavailable,
+}
+
+async fn proxy_peer_reply(behavior: ProxyPeer, mutating: bool) {
     use crate::runtime::machines::proxy::{Failure, Relay};
     use axum::{body::Body, http::Request};
     use sodashitsu_machines::{control::Control, wire::Kind};
@@ -903,12 +910,21 @@ async fn proxy_disconnection(after_request_bytes: bool) {
         service.store.clone(),
         service.manager.clone(),
     );
+    let (method, path, body) = if mutating {
+        (
+            "POST",
+            "/api/v1/workspaces",
+            Body::from(r#"{"cwd":"/","shell":"/bin/cat"}"#),
+        )
+    } else {
+        ("GET", "/api/v1/state", Body::empty())
+    };
     let request = Request::builder()
-        .method("POST")
-        .uri("/api/v1/workspaces")
+        .method(method)
+        .uri(path)
         .header("host", "machine.invalid")
         .header("content-type", "application/json")
-        .body(Body::from(r#"{"cwd":"/","shell":"/bin/cat"}"#))
+        .body(body)
         .unwrap();
     let observer = relay.http(scope, grant, request).unwrap();
     let open = transport.read().await;
@@ -922,7 +938,7 @@ async fn proxy_disconnection(after_request_bytes: bool) {
     };
     assert_eq!(realm_id, expected_realm);
     assert_eq!(kind, ChannelKind::Http);
-    if after_request_bytes {
+    if !matches!(behavior, ProxyPeer::CloseBefore) {
         let opened = Control::Opened { request_id };
         crate::runtime::bridge::io::write(
             &mut transport.socket,
@@ -938,33 +954,71 @@ async fn proxy_disconnection(after_request_bytes: bool) {
         assert_eq!(data.channel_id(), open.channel_id());
         assert!(
             data.payload()
-                .starts_with(b"POST /api/v1/workspaces HTTP/1.1\r\n")
+                .starts_with(format!("{method} {path} HTTP/1.1\r\n").as_bytes())
         );
     }
-    drop(transport);
+
+    let mut transport = Some(transport);
+    let unavailable_body = br#"{"error":{"code":"unavailable"}}"#;
+    if matches!(behavior, ProxyPeer::ReplyUnavailable) {
+        let transport = transport.as_mut().unwrap();
+        let mut reply = format!(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            unavailable_body.len(),
+        ).into_bytes();
+        reply.extend_from_slice(unavailable_body);
+        crate::runtime::bridge::io::write(
+            &mut transport.socket,
+            &mut transport.encoder,
+            Kind::Data,
+            open.channel_id(),
+            &reply,
+        )
+        .await
+        .unwrap();
+    } else {
+        drop(transport.take());
+    }
     let result = tokio::time::timeout(Duration::from_secs(3), observer)
         .await
         .unwrap()
         .unwrap();
+    drop(transport);
     assert!(wire.wait().await.complete);
     assert!(relay.drained().await);
     assert!(scopes.wait().await);
     a.finish().await;
-    if after_request_bytes {
-        assert!(matches!(result, Err(Failure::Unconfirmed)));
-    } else {
-        assert!(matches!(result, Err(Failure::Before(_))));
+    match (behavior, mutating) {
+        (ProxyPeer::CloseBefore, _) => assert!(matches!(result, Err(Failure::Before(_)))),
+        (ProxyPeer::CloseAfter, _) | (ProxyPeer::ReplyUnavailable, true) => {
+            assert!(matches!(result, Err(Failure::Unconfirmed)));
+        }
+        (ProxyPeer::ReplyUnavailable, false) => {
+            let reply = result.expect("confirmed read-only B error");
+            assert_eq!(reply.status, 503);
+            assert_eq!(reply.body.as_ref(), unavailable_body);
+        }
     }
 }
 
 #[tokio::test]
 async fn proxy_disconnect_after_bytes_is_unconfirmed() {
-    proxy_disconnection(true).await;
+    proxy_peer_reply(ProxyPeer::CloseAfter, true).await;
 }
 
 #[tokio::test]
 async fn proxy_disconnect_before_bytes_is_an_admission_failure() {
-    proxy_disconnection(false).await;
+    proxy_peer_reply(ProxyPeer::CloseBefore, true).await;
+}
+
+#[tokio::test]
+async fn proxy_mutation_with_ambiguous_peer_503_is_unconfirmed() {
+    proxy_peer_reply(ProxyPeer::ReplyUnavailable, true).await;
+}
+
+#[tokio::test]
+async fn proxy_read_only_with_valid_peer_503_preserves_the_known_status() {
+    proxy_peer_reply(ProxyPeer::ReplyUnavailable, false).await;
 }
 
 #[tokio::test]
