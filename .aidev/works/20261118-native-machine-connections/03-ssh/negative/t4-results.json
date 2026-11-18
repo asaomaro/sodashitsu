@@ -1,0 +1,107 @@
+[
+  {
+    "guard": "pin-owner",
+    "test": "runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "actual-runtime-owner",
+    "test": "runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "scope-epoch",
+    "test": "runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "summary-role",
+    "test": "runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "terminal-budget",
+    "test": "runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "global-budget",
+    "test": "runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "late-stream-adopt",
+    "test": "runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "actual-close",
+    "test": "runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "new-peer-revocation",
+    "test": "runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "ttl-retention",
+    "test": "runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "unknown-no-replay",
+    "test": "runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "stop-admission",
+    "test": "runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "09367ea954c2b4b248ed8b3f83e4c2285d1b5c80a54dff506e024fe94fb65d42"
+  },
+  {
+    "guard": "actual-io-join",
+    "test": "runtime::machines::scope::tests::admission_close_does_not_publish_drained_until_actual_owned_io_ends",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "d03666e5e1c78012a5b574b461724624af6ad800f78f21f7dfc1a293c7fbecfc"
+  },
+  {
+    "guard": "owned-close-capacity",
+    "test": "runtime::machines::scope::tests::logout_waits_for_occupied_control_slots_without_disconnecting_another_owner",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "668164ca2c9799f4e775b6b5f007906926c12f65281f432884e57848dddc5487"
+  },
+  {
+    "guard": "resume-cap-retention",
+    "test": "runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "993333449f0fa97a0e2e46c184f42df46a15641443f0305d52505b39aebeeb9a"
+  }
+]

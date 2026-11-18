@@ -35,6 +35,10 @@ impl CallerGrant {
             Ok(())
         }
     }
+    /// Cleanup observation must not refresh an idle login's last_seen.
+    pub(super) fn owner_current(&self) -> bool {
+        self.clients.status() == Status::Running && self.auth.session_owner_current(&self.owner())
+    }
     pub(super) fn session(&self) -> Secret {
         self.secret.clone()
     }

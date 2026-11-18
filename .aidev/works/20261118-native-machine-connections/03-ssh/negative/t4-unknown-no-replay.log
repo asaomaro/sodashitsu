@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect' (2641093) panicked at crates/server/src/runtime/machines/scope/tests.rs:410:5:
+assertion failed: matches!(result, Err(Error::OutcomeUnknown))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

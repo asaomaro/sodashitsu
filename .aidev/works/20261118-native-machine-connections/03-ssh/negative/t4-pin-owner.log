@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access' (2635823) panicked at crates/server/src/runtime/machines/scope/tests.rs:97:5:
+assertion failed: pin.check(&stranger).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

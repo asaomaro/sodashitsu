@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm' (2651548) panicked at crates/server/src/runtime/machines/scope/tests.rs:775:9:
+unconfirmed resume must retain its original scope/capability
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 521 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

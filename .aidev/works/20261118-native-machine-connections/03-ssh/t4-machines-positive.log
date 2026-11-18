@@ -1,0 +1,61 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 53 tests
+test runtime::machines::link::tests::explicit_realm_close_is_owned_even_when_its_observer_disappears_before_dispatch ... ok
+test runtime::machines::link::tests::pending_control_deadline_closes_link_and_never_reports_unconfirmed_request_as_unexecuted ... ok
+test runtime::machines::link::tests::buffered_delivery_cannot_be_adopted_after_its_deadline_or_stop_request ... ok
+test runtime::machines::link::tests::resumed_realm_cannot_replace_its_id_role_or_fixed_capability ... ok
+test runtime::machines::link::tests::thirty_two_pending_requests_hold_capacity_after_queue_is_empty_and_stop_is_immediately_closed ... ok
+test runtime::machines::link::tests::unknown_request_and_wrong_realm_role_are_rejected_before_capability_adoption ... ok
+test runtime::machines::link::tests::actually_adopted_delivery_disarms_unreceived_cleanup_instead_of_closing_live_realm ... ok
+test runtime::machines::link::tests::expired_queued_explicit_close_is_fail_closed_even_with_a_live_response_observer ... ok
+test runtime::machines::link::tests::cleanup_expired_while_queued_seals_physical_link_instead_of_forgetting_owned_realm ... ok
+test runtime::machines::link::tests::reply_held_until_after_absolute_deadline_is_never_adopted_even_before_timer_branch_runs ... ok
+test runtime::machines::link::tests::mismatched_opened_request_and_channel_never_grant_either_pending_stream ... ok
+test runtime::machines::link::tests::rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_realm_ownership ... ok
+test runtime::machines::link::tests::correlated_actual_opened_enables_stream_only_after_its_real_ack_adoption ... ok
+test runtime::machines::catalog::tests::cancellation_after_prepare_checks_actual_intent_again_and_preserves_old_catalog ... ok
+test runtime::machines::catalog::tests::known_rename_with_failed_post_read_reports_saved_catalog_but_seals_uncertain_disk ... ok
+test runtime::machines::catalog::tests::missing_catalog_is_native_empty_and_actual_save_restores_exact_ids_and_private_mode ... ok
+test runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission ... ok
+test runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog ... ok
+test runtime::machines::catalog::tests::actual_namespace_damage_before_commit_faults_clients_and_never_publishes_candidate ... ok
+test runtime::machines::catalog::tests::same_expected_revision_is_serialized_and_eight_actual_owners_bound_queue ... ok
+test runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename ... ok
+test runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save ... ok
+test runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired ... ok
+test runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout ... ok
+test runtime::machines::catalog::tests::a_second_accepted_save_cannot_run_while_first_actual_worker_is_paused ... ok
+test runtime::machines::scope::tests::admission_close_does_not_publish_drained_until_actual_owned_io_ends ... ok
+test runtime::machines::link::tests::buffered_unreceived_actual_realm_ready_retains_slot_and_closes_on_receiver_drop ... ok
+test runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm ... ok
+test runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit ... ok
+test runtime::machines::link::tests::unobserved_actual_realm_ready_is_closed_with_its_owned_cleanup_request ... ok
+test runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization ... ok
+test runtime::machines::scope::tests::caller_drop_after_acceptance_still_owns_late_ready_until_actual_close_ack ... ok
+test runtime::machines::link::tests::unobserved_actual_opened_closes_its_real_b_virtual_transport_without_losing_link ... ok
+test runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream ... ok
+test runtime::machines::link::tests::actual_b_definitive_role_error_releases_open_without_faulting_unrelated_channel ... ok
+test runtime::machines::link::tests::actual_b_realm_and_http_use_current_service_without_normal_credential_save_or_pty_stop ... ok
+test runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect ... ok
+test runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role ... ok
+test runtime::machines::scope::tests::logout_waits_for_occupied_control_slots_without_disconnecting_another_owner ... ok
+test runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles ... ok
+test runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll ... ok
+test runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation ... ok
+test runtime::machines::link::tests::same_actual_b_realm_resumes_fixed_token_on_new_connection_and_foreign_peer_is_not_sent_capability ... ok
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... ok
+test runtime::machines::scope::tests::actual_new_peer_cannot_receive_old_resume_capability_or_replace_old_scope ... ok
+test runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty ... ok
+test runtime::machines::scope::tests::actual_same_peer_resume_changes_only_current_binding_and_keeps_old_pin_closed ... ok
+test runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake ... ok
+test runtime::machines::ssh::tests::dropping_attempt_keeps_actual_child_budget_until_background_reaper_really_finishes ... ok
+test runtime::machines::ssh::tests::actual_cancel_during_hello_joins_child_and_stderr_before_budget_is_returned ... ok
+test runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue ... ok
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... ok
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... ok
+
+test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 4.37s
+

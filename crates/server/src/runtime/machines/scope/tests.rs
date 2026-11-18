@@ -1,0 +1,814 @@
+use super::*;
+use crate::{
+    auth::{Command, Reply},
+    runtime::{auth_command, bridge::test_client, http::AgentHttpFixture, machines::link},
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+fn id() -> Uuid {
+    sodashitsu_domain::new_id().unwrap()
+}
+fn caller(f: &AgentHttpFixture) -> CallerGrant {
+    CallerGrant::new(
+        f.server.shared.auth.clone(),
+        f.server.shared.clients.clone(),
+        f.secret(),
+    )
+    .unwrap()
+}
+async fn other(f: &AgentHttpFixture) -> CallerGrant {
+    let Reply::Login {
+        session_id: Some(secret),
+    } = auth_command(
+        &f.server.shared.auth,
+        Command::Login {
+            token: f.token.clone(),
+        },
+    )
+    .await
+    .unwrap()
+    else {
+        panic!("login")
+    };
+    CallerGrant::new(
+        f.server.shared.auth.clone(),
+        f.server.shared.clients.clone(),
+        secret,
+    )
+    .unwrap()
+}
+async fn attach(f: &AgentHttpFixture) -> (Handle, link::WireOwner) {
+    let (peer, caps, nonce, mux, owner, incoming) = test_client::attach(f.config.state_dir.clone())
+        .await
+        .unwrap();
+    link::start_wire(peer, caps, nonce, mux, owner, incoming).unwrap()
+}
+async fn settled(registry: &Registry, scope: Uuid) {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if !registry.0.entries.lock().unwrap().contains_key(&scope) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+async fn get(pin: &Pin, caller: &CallerGrant) -> Vec<u8> {
+    let mut stream = pin.open(caller, ChannelKind::Http).await.unwrap();
+    stream
+        .write_all(
+            b"GET /api/v1/state HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    stream.shutdown().await.unwrap();
+    let mut bytes = vec![];
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        stream.take(128 * 1024).read_to_end(&mut bytes),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    bytes
+}
+#[tokio::test]
+async fn actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access()
+{
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let stranger = other(&a).await;
+    let foreign = caller(&b);
+    let (h, mut wire) = attach(&b).await;
+    let runtime = id();
+    let (registry, owner) = Registry::new(runtime, a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    assert!(matches!(
+        registry.open(&foreign, &epoch, h.clone()).await,
+        Err(Error::Unauthorized)
+    ));
+    let pin = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    assert_eq!(pin.runtime(), runtime);
+    assert_eq!(pin.peer(), h.info().peer);
+    assert_eq!(pin.machine(), epoch.machine());
+    assert_eq!(pin.generation(), epoch.generation());
+    assert!(pin.check(&stranger).is_err());
+    assert!(registry.pin(&stranger, pin.id()).is_err());
+    assert!(pin.check(&foreign).is_err());
+    assert!(matches!(
+        pin.open(&grant, ChannelKind::Summary).await,
+        Err(Error::Unsupported)
+    ));
+    let same = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    assert_eq!(same.id(), pin.id());
+    assert_eq!(test_client::count(&b.server), 1);
+    assert!(get(&pin, &grant).await.starts_with(b"HTTP/1.1 200"));
+    assert!(owner.wait().await);
+    assert!(pin.check(&grant).is_err());
+    assert_eq!(test_client::count(&b.server), 0);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+#[tokio::test]
+async fn actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let other = other(&a).await;
+    let (h, mut wire) = attach(&b).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let pin = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    let remaining = registry.open(&other, &epoch, h.clone()).await.unwrap();
+    auth_command(
+        &a.server.shared.auth,
+        Command::Logout {
+            session_id: grant.session(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(pin.check(&grant).is_err());
+    settled(&registry, pin.id()).await;
+    assert_eq!(test_client::count(&b.server), 1);
+    assert!(!h.is_closed());
+    assert!(get(&remaining, &other).await.starts_with(b"HTTP/1.1 200"));
+    let state: serde_json::Value = b
+        .client
+        .get(format!("{}/api/v1/panes/{}/status", b.server.url(), b.pane))
+        .header("cookie", &b.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(state["run_id"], b.run.to_string());
+    assert!(owner.wait().await);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+#[tokio::test]
+async fn actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire) = attach(&b).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let old = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    epoch.invalidate();
+    assert!(old.check(&grant).is_err());
+    assert!(registry.open(&grant, &epoch, h.clone()).await.is_err());
+    settled(&registry, old.id()).await;
+    let next = Epoch::new(epoch.machine()).unwrap();
+    let new = registry.open(&grant, &next, h.clone()).await.unwrap();
+    assert_ne!(old.id(), new.id());
+    assert_ne!(old.generation(), new.generation());
+    auth_command(&a.server.shared.auth, Command::ResetToken)
+        .await
+        .unwrap();
+    assert!(new.check(&grant).is_err());
+    settled(&registry, new.id()).await;
+    assert_eq!(test_client::count(&b.server), 0);
+    assert!(owner.wait().await);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+#[tokio::test]
+async fn actual_same_peer_resume_changes_only_current_binding_and_keeps_old_pin_closed() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire) = attach(&b).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let old = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    h.stop();
+    assert!(wire.wait().await.complete);
+    assert!(h.drained().await);
+    test_client::detached(&b.server, old.realm()).await;
+    let (next, mut next_wire) = attach(&b).await;
+    registry.resume(old.id(), next.clone()).await.unwrap();
+    let current = registry.pin(&grant, old.id()).unwrap();
+    assert_eq!(current.id(), old.id());
+    assert_eq!(current.realm(), old.realm());
+    assert_eq!(current.peer(), old.peer());
+    assert_ne!(current.connection(), old.connection());
+    assert!(old.check(&grant).is_err());
+    assert!(old.open(&grant, ChannelKind::Http).await.is_err());
+    assert!(get(&current, &grant).await.starts_with(b"HTTP/1.1 200"));
+    for _ in 0..14 {
+        registry
+            .open(&grant, &Epoch::new(id()).unwrap(), next.clone())
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        registry
+            .open(&grant, &Epoch::new(id()).unwrap(), next.clone())
+            .await,
+        Err(Error::Busy)
+    ));
+
+    assert!(owner.wait().await);
+    next.stop();
+    assert!(next_wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+#[tokio::test]
+async fn actual_new_peer_cannot_receive_old_resume_capability_or_replace_old_scope() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire) = attach(&a).await;
+    let (foreign, mut foreign_wire) = attach(&b).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let old = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    assert!(matches!(
+        registry.resume(old.id(), foreign.clone()).await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(test_client::count(&b.server), 0);
+    let new = registry
+        .open(&grant, &epoch, foreign.clone())
+        .await
+        .unwrap();
+    assert_ne!(old.id(), new.id());
+    assert_ne!(old.peer(), new.peer());
+    assert!(owner.wait().await);
+    h.stop();
+    foreign.stop();
+    assert!(wire.wait().await.complete);
+    assert!(foreign_wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+
+// Adversarial wire component: actual local authentication, no claimed B service.
+struct Raw {
+    socket: tokio::net::UnixStream,
+    decoder: sodashitsu_machines::wire::Decoder,
+    encoder: sodashitsu_machines::wire::Encoder,
+    nonce: Uuid,
+}
+impl Raw {
+    async fn read(&mut self) -> sodashitsu_machines::wire::Frame {
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            crate::runtime::bridge::io::read(&mut self.socket, &mut self.decoder),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+    }
+    async fn send(&mut self, control: sodashitsu_machines::control::Control) {
+        crate::runtime::bridge::io::write(
+            &mut self.socket,
+            &mut self.encoder,
+            control.kind(),
+            self.nonce,
+            &control.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    async fn ready(&mut self, remaining_ms: u64) -> Uuid {
+        use sodashitsu_machines::control::Control;
+        let frame = self.read().await;
+        let Control::RealmOpen { request_id, role } = frame.control().unwrap() else {
+            panic!("realm open")
+        };
+        assert_eq!(role, Role::TerminalClient);
+        let realm_id = id();
+        self.send(Control::RealmReady {
+            request_id,
+            role,
+            realm_id,
+            resume_token: sodashitsu_machines::ResumeToken::from_bytes([17; 32]),
+            remaining_ms,
+        })
+        .await;
+        realm_id
+    }
+    async fn acknowledge_close(&mut self, realm: Uuid) {
+        use sodashitsu_machines::control::Control;
+        let frame = self.read().await;
+        let Control::RealmClose {
+            request_id,
+            realm_id,
+        } = frame.control().unwrap()
+        else {
+            panic!("owned close")
+        };
+        assert_eq!(realm_id, realm);
+        self.send(Control::RealmClosed {
+            request_id,
+            realm_id,
+        })
+        .await;
+    }
+}
+fn raw(peer: Uuid) -> (Handle, link::WireOwner, Raw) {
+    use sodashitsu_machines::wire::{Decoder, Encoder};
+    let (a, b) = tokio::net::UnixStream::pair().unwrap();
+    let nonce = id();
+    let (mux, owner, incoming) =
+        crate::runtime::bridge::mux::start(Box::new(a), nonce, Decoder::new(), Encoder::new())
+            .unwrap();
+    let (handle, owner) = link::start_wire(
+        peer,
+        vec!["workspace-v1".into(), "terminal-v1".into()],
+        nonce,
+        mux,
+        owner,
+        incoming,
+    )
+    .unwrap();
+    (
+        handle,
+        owner,
+        Raw {
+            socket: b,
+            decoder: Decoder::new(),
+            encoder: Encoder::new(),
+            nonce,
+        },
+    )
+}
+#[tokio::test]
+async fn caller_drop_after_acceptance_still_owns_late_ready_until_actual_close_ack() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire, mut raw) = raw(id());
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let waiter = {
+        let (r, c, e, h) = (registry.clone(), grant.clone(), epoch.clone(), h.clone());
+        tokio::spawn(async move { r.open(&c, &e, h).await })
+    };
+    // The local accepted entry, not the caller future, owns the request.
+    while registry.0.entries.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    waiter.abort();
+    let _ = waiter.await;
+    let realm = raw.ready(60_000).await;
+    epoch.invalidate();
+    raw.acknowledge_close(realm).await;
+    assert!(owner.wait().await);
+    assert_eq!(registry.0.slots.available_permits(), SCOPES);
+    h.stop();
+    drop(raw);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+#[tokio::test]
+async fn remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire, mut raw) = raw(id());
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, realm) = tokio::join!(registry.open(&grant, &epoch, h.clone()), raw.ready(200));
+    let pin = pin.unwrap();
+    // Reopening the same scope must not move its absolute expiry.
+    let same = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    assert_eq!(same.expires, pin.expires);
+    raw.acknowledge_close(realm).await;
+    settled(&registry, pin.id()).await;
+    assert!(pin.check(&grant).is_err());
+    assert!(owner.wait().await);
+    h.stop();
+    drop(raw);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+#[tokio::test]
+async fn unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let peer = id();
+    let (h, mut wire, mut raw) = raw(peer);
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (result, ()) = tokio::join!(registry.open(&grant, &epoch, h.clone()), async {
+        let _ = raw.read().await;
+        drop(raw);
+    });
+    assert!(matches!(result, Err(Error::OutcomeUnknown)));
+    assert!(wire.wait().await.complete);
+    assert_eq!(registry.0.entries.lock().unwrap().len(), 1);
+    let (next, mut next_wire, mut raw) = self::raw(peer);
+    assert!(matches!(
+        registry.open(&grant, &epoch, next.clone()).await,
+        Err(Error::OutcomeUnknown)
+    ));
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(30),
+            crate::runtime::bridge::io::read(&mut raw.socket, &mut raw.decoder)
+        )
+        .await
+        .is_err()
+    );
+    assert!(owner.wait().await);
+    next.stop();
+    drop(raw);
+    assert!(next_wire.wait().await.complete);
+    a.finish().await;
+}
+#[tokio::test]
+async fn actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire) = attach(&a).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    for _ in 0..15 {
+        registry
+            .open(&grant, &Epoch::new(id()).unwrap(), h.clone())
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        registry
+            .open(&grant, &Epoch::new(id()).unwrap(), h.clone())
+            .await,
+        Err(Error::Busy)
+    ));
+    let summary = h.realm(Role::Summary).await.unwrap();
+    assert_eq!(test_client::count(&a.server), 16);
+    h.close_realm(summary.realm).await.unwrap();
+    assert!(owner.wait().await);
+    assert_eq!(test_client::count(&a.server), 0);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+#[tokio::test]
+async fn new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire) = attach(&a).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let old = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    registry.peer_changed(&epoch, id());
+    assert!(old.check(&grant).is_err());
+    settled(&registry, old.id()).await;
+    assert_eq!(test_client::count(&a.server), 0);
+    assert!(owner.wait().await);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+#[tokio::test]
+async fn global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let mut links = vec![];
+    for count in [15, 15, 15, 15, 4] {
+        let (h, wire, mut raw) = raw(id());
+        let mut realms = vec![];
+        for _ in 0..count {
+            let epoch = Epoch::new(id()).unwrap();
+            let (pin, realm) =
+                tokio::join!(registry.open(&grant, &epoch, h.clone()), raw.ready(60_000));
+            pin.unwrap();
+            realms.push(realm);
+        }
+        links.push((h, wire, raw, realms));
+    }
+    assert_eq!(registry.0.slots.available_permits(), 0);
+    assert!(matches!(
+        registry
+            .open(&grant, &Epoch::new(id()).unwrap(), links[4].0.clone())
+            .await,
+        Err(Error::Busy)
+    ));
+    owner.stop();
+    // All cleanup jobs are accepted before any private peer confirms closure.
+    tokio::task::yield_now().await;
+    assert_eq!(registry.0.slots.available_permits(), 0);
+    for (h, mut wire, mut raw, realms) in links {
+        let mut remaining = realms;
+        while !remaining.is_empty() {
+            use sodashitsu_machines::control::Control;
+            let frame = raw.read().await;
+            let Control::RealmClose {
+                request_id,
+                realm_id,
+            } = frame.control().unwrap()
+            else {
+                panic!("owned close")
+            };
+            let index = remaining.iter().position(|r| *r == realm_id).unwrap();
+            remaining.swap_remove(index);
+            raw.send(Control::RealmClosed {
+                request_id,
+                realm_id,
+            })
+            .await;
+        }
+        h.stop();
+        drop(raw);
+        assert!(wire.wait().await.complete);
+    }
+    assert!(owner.wait().await);
+    assert_eq!(registry.0.slots.available_permits(), 64);
+    a.finish().await;
+}
+#[tokio::test]
+async fn invalidated_scope_never_adopts_a_late_opened_stream() {
+    use sodashitsu_machines::control::Control;
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire, mut raw) = raw(id());
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, _) = tokio::join!(registry.open(&grant, &epoch, h.clone()), raw.ready(60_000));
+    let pin = pin.unwrap();
+    let opening = {
+        let (p, c) = (pin.clone(), grant.clone());
+        tokio::spawn(async move { p.open(&c, ChannelKind::Http).await })
+    };
+    let frame = raw.read().await;
+    let channel = frame.channel_id();
+    let Control::Open { request_id, .. } = frame.control().unwrap() else {
+        panic!("open")
+    };
+    epoch.invalidate();
+    crate::runtime::bridge::io::write(
+        &mut raw.socket,
+        &mut raw.encoder,
+        Control::Opened { request_id }.kind(),
+        channel,
+        &Control::Opened { request_id }.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    let rejected = opening.await.unwrap().is_err();
+    // Joining the link is sufficient for cleanup here, not evidence of B service.
+    h.stop();
+    drop(raw);
+    assert!(wire.wait().await.complete);
+    assert!(owner.wait().await);
+    a.finish().await;
+    assert!(rejected, "invalidated late stream must not be adopted");
+}
+#[tokio::test]
+async fn completed_stop_closes_admission_even_after_an_earlier_successful_authorization() {
+    use std::{future::Future, task::Poll};
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (h, mut wire, mut raw) = raw(id());
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (entered, paused) = oneshot::channel();
+    let (release, wait) = oneshot::channel();
+    *registry.0.admission.lock().unwrap() = Some((entered, wait));
+    let mut opening = Box::pin(registry.open(&grant, &epoch, h.clone()));
+    assert!(std::future::poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx).is_pending())).await);
+    paused.await.unwrap();
+    assert!(owner.wait().await);
+    release.send(()).unwrap();
+    let outcome = std::future::poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx))).await;
+    let rejected = matches!(outcome, Poll::Ready(Err(Error::Closed)));
+    let no_post_shutdown_job = registry.0.slots.available_permits() == 64;
+    drop(opening);
+    assert!(owner.wait().await);
+    let no_remote_request = tokio::time::timeout(
+        Duration::from_millis(30),
+        crate::runtime::bridge::io::read(&mut raw.socket, &mut raw.decoder),
+    )
+    .await
+    .is_err();
+    h.stop();
+    drop(raw);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+    assert!(
+        rejected && no_post_shutdown_job && no_remote_request,
+        "completed shutdown must close the actual admission boundary"
+    );
+}
+#[tokio::test]
+async fn logout_waits_for_occupied_control_slots_without_disconnecting_another_owner() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let other = other(&a).await;
+    let (h, mut wire) = attach(&a).await;
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let leaving = registry.open(&grant, &epoch, h.clone()).await.unwrap();
+    let remaining = registry.open(&other, &epoch, h.clone()).await.unwrap();
+    let (paused, release) = h.pause_event();
+    let mut normal = vec![];
+    for _ in 0..32 {
+        let h = h.clone();
+        normal.push(tokio::spawn(async move { h.realm(Role::Summary).await }));
+    }
+    paused.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while h.available_requests() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    auth_command(
+        &a.server.shared.auth,
+        Command::Logout {
+            session_id: grant.session(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut phase = leaving.changed();
+    while !matches!(*phase.borrow_and_update(), Phase::Closed) {
+        phase.changed().await.unwrap();
+    }
+    tokio::task::yield_now().await;
+    let unrelated_still_current = !h.is_closed() && remaining.check(&other).is_ok();
+    release.send(()).unwrap();
+    for job in normal {
+        if let Ok(ready) = job.await.unwrap() {
+            if !h.is_closed() {
+                h.close_realm(ready.realm).await.unwrap();
+            }
+        }
+    }
+    settled(&registry, leaving.id()).await;
+    let link_survived = !h.is_closed() && remaining.check(&other).is_ok();
+    let response = if link_survived {
+        get(&remaining, &other).await
+    } else {
+        vec![]
+    };
+    assert!(owner.wait().await);
+    h.stop();
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+    assert!(
+        unrelated_still_current && link_survived && response.starts_with(b"HTTP/1.1 200"),
+        "temporary request pressure must retain only this owner's revocation"
+    );
+}
+
+// Retain the actual IO object during destruction. No sleep is used to pretend
+// that an admission-close notification means its underlying IO has joined.
+struct HeldIo {
+    socket: tokio::net::UnixStream,
+    entered: Option<oneshot::Sender<()>>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+impl tokio::io::AsyncRead for HeldIo {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_read(cx, buf)
+    }
+}
+impl tokio::io::AsyncWrite for HeldIo {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.socket).poll_write(cx, buf)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_shutdown(cx)
+    }
+}
+impl Drop for HeldIo {
+    fn drop(&mut self) {
+        let _ = self.entered.take().unwrap().send(());
+        let _ = self.release.recv_timeout(Duration::from_secs(3));
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admission_close_does_not_publish_drained_until_actual_owned_io_ends() {
+    use sodashitsu_machines::wire::{Decoder, Encoder};
+    let (socket, peer) = tokio::net::UnixStream::pair().unwrap();
+    let (entered, held) = oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let nonce = id();
+    let (mux, owner, incoming) = crate::runtime::bridge::mux::start(
+        Box::new(HeldIo {
+            socket,
+            entered: Some(entered),
+            release: wait,
+        }),
+        nonce,
+        Decoder::new(),
+        Encoder::new(),
+    )
+    .unwrap();
+    let (handle, mut owner) = link::start_wire(id(), vec![], nonce, mux, owner, incoming).unwrap();
+    handle.stop();
+    held.await.unwrap();
+    let retained = tokio::time::timeout(Duration::from_millis(30), handle.drained())
+        .await
+        .is_err();
+    release.send(()).unwrap();
+    let complete = owner.wait().await.complete;
+    drop(peer);
+    assert!(handle.drained().await && complete);
+    assert!(
+        retained,
+        "admission closure must not return the actual IO ownership early"
+    );
+}
+#[tokio::test]
+async fn lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm() {
+    use sodashitsu_machines::{ResumeToken, control::Control};
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let peer = id();
+    let (h, mut wire, mut raw) = raw(peer);
+    let (registry, owner) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, realm) = tokio::join!(registry.open(&grant, &epoch, h.clone()), raw.ready(60_000));
+    let pin = pin.unwrap();
+    h.stop();
+    drop(raw);
+    assert!(wire.wait().await.complete);
+    let (next, mut next_wire, mut raw) = self::raw(peer);
+    let (unknown, ()) = tokio::join!(registry.resume(pin.id(), next.clone()), async {
+        let frame = raw.read().await;
+        assert!(
+            matches!(frame.control().unwrap(), Control::RealmResume { realm_id, .. } if realm_id == realm)
+        );
+        drop(raw); // B could have attached the realm, but its ACK is unconfirmed.
+    });
+    assert!(matches!(unknown, Err(Error::OutcomeUnknown)));
+    assert!(next_wire.wait().await.complete);
+    let retained = registry.0.entries.lock().unwrap().contains_key(&pin.id());
+    // Record the assertion after actual cleanup even for the negative variant.
+    if !retained {
+        assert!(owner.wait().await);
+        a.finish().await;
+        assert!(
+            retained,
+            "unconfirmed resume must retain its original scope/capability"
+        );
+        return;
+    }
+    let (current, mut current_wire, mut raw) = self::raw(peer);
+    let (resumed, ()) = tokio::join!(registry.resume(pin.id(), current.clone()), async {
+        let frame = raw.read().await;
+        let Control::RealmResume {
+            request_id,
+            realm_id,
+            resume_token,
+        } = frame.control().unwrap()
+        else {
+            panic!("resume must not create another realm")
+        };
+        assert_eq!(realm_id, realm);
+        assert!(resume_token.matches(&ResumeToken::from_bytes([17; 32])));
+        raw.send(Control::RealmReady {
+            request_id,
+            realm_id,
+            resume_token,
+            role: Role::TerminalClient,
+            remaining_ms: 55_000,
+        })
+        .await;
+    });
+    resumed.unwrap();
+    let same = registry.pin(&grant, pin.id()).unwrap();
+    assert_eq!(same.realm(), realm);
+    assert_eq!(same.id(), pin.id());
+    assert!(pin.check(&grant).is_err());
+    let (complete, ()) = tokio::join!(owner.wait(), raw.acknowledge_close(realm));
+    assert!(complete);
+    current.stop();
+    drop(raw);
+    assert!(current_wire.wait().await.complete);
+    a.finish().await;
+}

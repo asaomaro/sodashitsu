@@ -221,6 +221,7 @@ pub(super) async fn run(
     mut queue: mpsc::Receiver<Job>,
     mut stop: watch::Receiver<bool>,
     closed: watch::Sender<bool>,
+    done: watch::Sender<Option<bool>>,
     delivery: DeliveryContext,
     #[cfg(test)] hooks: Arc<std::sync::Mutex<Option<EventPause>>>,
 ) -> Exit {
@@ -264,6 +265,7 @@ pub(super) async fn run(
         let _ = reply(job, Err(Error::Closed));
     }
     let actual = owner.wait().await;
+    done.send_replace(Some(actual.physical_joined));
     let mut error = result.err().unwrap_or(Error::Closed);
     if error == Error::Closed && actual.reason != Error::Closed {
         error = actual.reason;

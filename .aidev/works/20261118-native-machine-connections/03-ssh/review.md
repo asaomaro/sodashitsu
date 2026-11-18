@@ -31,3 +31,15 @@ FINDINGS: 1
 修正前report1。通常の未送信user要求と、既にB realmを所有する内部Closeを期限切れ分岐で区別し、後者はfail closedとする。個別taskcheckは上限2に達したため追加ラウンドを作らず、この最小修正/回帰/旧guard陰性を記録してcrossとfresh finalへ判断を渡す。
 
 T3 R2修正の一次再確認: Wanted::Closeは観測者が消えても送信し、queue期限/Close拒否なら当該linkをsealする。未送信queryの取消/期限、32slot共有、Ready delivery drop/adopt/stop、control相関不正/未知応答/physical IO failureの全経路をRootが点検。新規回帰4件と追加陰性5実行（改修途中の再確認含む）を成功。T3 control19、復元後関連38/0failed/0ignored、fmt/check/diffcheck成功。mustは修正済み、最後の最小差分の独立判断は個別上限に従いcross/fresh finalで行う。追加個別ラウンドを記録していない。
+
+### T4 R1
+CHECK: findings
+FINDINGS: 2
+- [must] stop/drainと新規scope受付が同じ境界で直列化されず、終了成功の後に新しいowned taskが起動できる。 — 根拠: runtime/machines/scope.rs::Owner::{stop,wait}、Registry::open [conv:-]
+- [must] control32枠の一時的不足でowner logoutのclose_realmがBusyとなり、共有link全体を閉じて他ownerの接続を失わせる。失効要求を有限に保持する。 — 根拠: runtime/machines/scope.rs::close、link.rs::Handle::close_realm、親architecture「realmと再接続」 [conv:-]
+修正前にreport2。Owner.stopとRegistry.openのaccepted slot取得を同じentries admissionで直列化し、owned workerも送信前にcurrentを確認する。Closeはscope workerが元の5秒絶対期限とintentを保持したままSemaphoreの空きを待ち、入場後も元期限を使う。飽和回帰は実32件のcontrol要求/実Bを使う（初回はvirtual channel16上限で32枠が埋まらず停止した試験構成を破棄、成功/陰性件数外）。受付競合と他owner維持の回帰を追加し、重要guard陰性/復元/独立R2へ渡す。
+
+### T4 R2
+CHECK: ok
+FINDINGS: 0
+stop/admission直列化とfinite owned Closeのslot待ち修正を独立再点検し追加指摘なし。Root最終一次点検でresume ACK不明時の既存scope/capability保持を最小修正し、専用回帰と旧guard個別陰性を追加した。このR2は最後の一行差分の独立判定を代替しない。上限2を守り、cross/fresh finalでその差分を必ず確認する。

@@ -1555,3 +1555,377 @@ test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_
 test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 3.37s
 
 ```
+
+## T4 scope担当slice（正式外部検証前）
+
+actual local login/B service/owner logout-reset/epoch/newpeer/同peer resume/旧pin/late Opened/未知createの再送無し/TTL/64global・15terminal/32control飽和時の他owner維持/stop受付競合/actual IO終了を15件で検証。飽和fixture初回はchannel16上限のため32枠へ到達せず中止（t4-saturation-fixture-incomplete.log）、合否/陰性件数外。fixtureを実control32件へ替えた後に全件成功。外部test工程・公開proxy/CLI/UI/正式性能・他OSは未受入。
+
+### T4個別guard陰性14実行
+全件compile成功、指定test FAILED/nonzeroを確認し、元bytes/SHAをfinallyで復元。SHA/exitはnegative/t4-results.json、buildと生出力は同directoryのt4-*.log。
+
+#### pin-owner
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access' (2635823) panicked at crates/server/src/runtime/machines/scope/tests.rs:97:5:
+assertion failed: pin.check(&stranger).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### actual-runtime-owner
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access' (2636230) panicked at crates/server/src/runtime/machines/scope/tests.rs:106:5:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### scope-epoch
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation' (2636646) panicked at crates/server/src/runtime/machines/scope/tests.rs:167:5:
+assertion failed: old.check(&grant).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### summary-role
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access' (2637289) panicked at crates/server/src/runtime/machines/scope/tests.rs:100:5:
+assertion failed: matches!(pin.open(&grant, ChannelKind::Summary).await,
+    Err(Error::Unsupported))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### terminal-budget
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role' (2637845) panicked at crates/server/src/runtime/machines/scope/tests.rs:444:5:
+assertion failed: matches!(registry.open(&grant, &Epoch::new(id()).unwrap(), h.clone()).await,
+    Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### global-budget
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles' (2638264) panicked at crates/server/src/runtime/machines/scope/tests.rs:494:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### late-stream-adopt
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream' (2638797) panicked at crates/server/src/runtime/machines/scope/tests.rs:569:5:
+invalidated late stream must not be adopted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### actual-close
+
+```text
+warning: unused variable: `ready`
+   --> crates/server/src/runtime/machines/scope.rs:432:17
+    |
+432 |     if let Some(ready) = ready {
+    |                 ^^^^^ help: if this is intentional, prefix it with an underscore: `_ready`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty' (2639375) panicked at crates/server/src/runtime/machines/scope/tests.rs:137:5:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### new-peer-revocation
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm' (2639904) panicked at crates/server/src/runtime/machines/scope/tests.rs:468:5:
+assertion failed: old.check(&grant).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### ttl-retention
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll' (2640450) panicked at crates/server/src/runtime/machines/scope/tests.rs:272:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 2.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### unknown-no-replay
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect' (2641093) panicked at crates/server/src/runtime/machines/scope/tests.rs:410:5:
+assertion failed: matches!(result, Err(Error::OutcomeUnknown))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### stop-admission
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization' (2641623) panicked at crates/server/src/runtime/machines/scope/tests.rs:602:5:
+completed shutdown must close the actual admission boundary
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### actual-io-join
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::admission_close_does_not_publish_drained_until_actual_owned_io_ends' (2642220) panicked at crates/server/src/runtime/machines/scope/tests.rs:741:5:
+admission closure must not return the actual IO ownership early
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::admission_close_does_not_publish_drained_until_actual_owned_io_ends ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::admission_close_does_not_publish_drained_until_actual_owned_io_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### owned-close-capacity
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::logout_waits_for_occupied_control_slots_without_disconnecting_another_owner' (2642940) panicked at crates/server/src/runtime/machines/scope/tests.rs:664:5:
+temporary request pressure must retain only this owner's revocation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::logout_waits_for_occupied_control_slots_without_disconnecting_another_owner ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::logout_waits_for_occupied_control_slots_without_disconnecting_another_owner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T4 最後のresume ACK不明保持（Root一次点検）
+再接続の確認応答不明で既存Ready/tokenを破棄すると、次の利用時に別realmを作れるため、論理scope/固定capabilityを保持してsamepeer actual detach後のresumeだけを再試行できるよう修正。closedな試行も元capabilityの失効とはしない。入力/業務操作の再送はしない。追加adversarial component回帰と元guard陰性を実行。T4点検上限2後の最小差分なので独立判断は予定のcross/fresh finalへ明記して渡す。
+
+#### resume-cap-retention
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm' (2651548) panicked at crates/server/src/runtime/machines/scope/tests.rs:775:9:
+unconfirmed resume must retain its original scope/capability
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreating_realm
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 521 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T4復元後最終関連: `t4-machines-final-positive.log` 54 passed/0 failed/0 ignored（catalog12/SSH7/link19/scope16）。`t4-check.log` production cargo check成功、cargo fmt -- --check成功。T4 guard陰性15/子累計66有効実行、compile失敗/中止fixtureは含めない。T4 R2 zero後のresume fatal条件最小差分は予定cross/fresh finalで独立確認する。

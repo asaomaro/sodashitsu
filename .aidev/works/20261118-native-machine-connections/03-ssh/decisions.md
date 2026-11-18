@@ -55,3 +55,21 @@ D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件�
 - 決定: Wanted::Closeはobserverが消えてもdispatchする。queue期限とdefinitive Close拒否では成功を作らず、そのmachine linkをsealして実IO/child回収へ進む。通常の未送信create/resume/openだけはobserver取消/期限で既知未送信として終えられる。
 - 理由 / 代替案: reply=Noneだけでは内部cleanupしか守れず、user側の明示的失効も同じ所有条件を満たさない。送信後の相関不正/期限/forward失敗もlinkの実終結へ集約し、Close ACKはadmission撤回だけでremote job/PTY停止の成功にはしない。Rootがinstalled Tokio clock::advance（時刻変更後にyield）を読んでqueue内期限をactual Unix fixtureで制御した。
 - 影響: taskcheck上限2のため追加独立ラウンドは作らず、最小修正/個別陰性/通常関連再検証を記録してcross/fresh finalへ渡す。T3通常19（actual B service6、adversarial component13）、有効陰性実行25（改修途中の同じガード再検証を含む）、子累計51有効陰性実行。未解消mustとして放置せず修正済みだが、この最後の差分の独立再点検はcross/fresh final待ち。
+
+## D10: logical scopeはactual local callerとepoch/peer/realmへ固定し、physical pinだけをverified resumeで更新する
+- 背景: T4はT3 actual controlとB-issued realmのconsumer。scope UUIDやowner hashを権限とせず、実CallerGrant/Clients/Authを使い、caller取消後も採用したcapabilityの後始末を所有する必要がある。
+- 決定: Registryは64 lifecycle owner、physical linkごとterminal15枠（summary用1枠を別途残す）を持つ。epochはmanagerだけが発行/失効し、label-onlyなら保持する。Ready/tokenはworker内部のみ、public Pinはimmutableなconnection/realm/expiryへ固定する。samepeerのactual旧IO終了＋B-issued token resume後だけcurrent bindingを交換する。newpeer通知は旧scopeを直ちに失効し、旧Pin/IO/入力を再利用しない。
+- 理由 / 代替案: cleanup観測にCallerGrant.checkを繰り返すとログインTTLを延長するため、既存AuthService.session_owner_currentのpure観測を使う。B24h上限/返却TTLとdetach60秒の期限のみを保持し、空table/idleでpollしない。resume成功は元absolute期限を延長せず、detach graceを新しいabsolute期限にもしない。unknown createは有限recordを保持し同peerで自動再送しない。
+- 影響: scope workerはobserver drop後もReady採用→close ACKまたはactual physical IO終了まで保持する。T3のadmission closedとは別のdrained watchをmux owner.waitの後にpublishするproducer refinementを含む。SSH childの実reapは引き続きT5/SSH Ownerの責務。公開POST machines/open/proxyは04へ残す。
+
+## D11: scope停止と受付を直列化し、owner失効のcontrol枠待ちを元の期限で所有する
+- 背景: T4 taskcheck R1 must2。停止と新規受付の競合、および一時的slot不足による他ownerの共有link切断が指摘された。
+- 決定: stopはentries admissionを閉じてから実64slotの終了を待つ。openは同じ境界内で再確認/slot取得/worker作成を済ませ、workerも送信前currentを再確認する。close_realmは元の5秒絶対期限でnormal control枠を待ち、取得後のqueued requestも元startedを引き継ぐ。期限/physical faultで失効未確認のときだけlink終結へ進む。
+- 理由 / 代替案: 一時Busyを共有接続の故障と混同しない。無制限のcleanup task/queue/新しい32枠は追加せず、scope64の既存owned workerとTokio Semaphoreの有限待ちを使う。Rootがinstalled Tokio1.54.1 acquire_owned/permit ownershipを一次確認した。
+- 影響: 以前のsubmit.tryの通常受付は変更しない。Closeだけが有限owner待ちを使い、受付済みCloseのobserver取消後所有はT3のまま。各回帰/個別陰性/再点検を行う。全体cross/fresh finalも省略しない。
+
+## D12: 再接続のACK不明/試行切断でも既存scopeと固定resume capabilityを保持する
+- 背景: T4 R2 zero後のRoot一次点検。既存realmへのresumeが不明となっただけでentryを削除すると、後のopenが別realmのcreateになり得る。
+- 決定: resumeのOutcomeUnknown/Closedだけではlifecycle workerを終了しない。試行した新linkのactual IO終了は引き続き待つ。既存token/realm/scopeを残し、元absolute/detach期限とactual owner/epoch/currentの範囲内で同peerのverified resumeのみを許す。local stop/epoch/owner失効/期限/実join不完全は従来どおり終結する。
+- 理由 / 代替案: ACK喪失はrealmの不存在や完了を証明しない。固定capabilityを持つ同realm resumeは入力/業務操作の再送ではない。unknown createには元のcapabilityが無いので既存unknown記録を保持し新createへ変えない。
+- 影響: 狭いfatal条件一行と専用adversarial回帰/旧guard陰性を追加。taskcheckは上限2なので第三ラウンドは行わず、この最後の差分の独立判断をcross/fresh finalへ渡す。T4有効陰性15実行、子累計66実行（同じguardの途中改修後再検証を含み、unique logical guard数ではない）。

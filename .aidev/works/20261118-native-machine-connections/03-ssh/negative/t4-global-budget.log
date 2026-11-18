@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles' (2638264) panicked at crates/server/src/runtime/machines/scope/tests.rs:494:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

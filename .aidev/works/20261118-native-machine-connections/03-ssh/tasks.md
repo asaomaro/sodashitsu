@@ -36,7 +36,7 @@
   AC: AC2, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（actual ack/credit/相関/取消/所有）。
   検証: 実Hello後のsequence継続、pending32/5s/current channel/request/role相関、Open/Opened/Error/Close、取消caller後の遅いreply実cleanup、reader barrier前のactual adoption、悪いpeer隔離/finitebuffer/fairwrite/EOF/ping silence、未確認IOの自動再送無し。
-- [ ] T4: actual ownerと同peer realmの現在性を保持する
+- [x] T4: actual ownerと同peer realmの現在性を保持する
   対象: research A3/A4、CallerGrant/Clients::revocations/AuthService、machines::token、bridge/realm契約、runtime/machines/scope.rs（新）
   依存: T3
   AC: AC3, AC4, AC6, AC7, AC8, AC9

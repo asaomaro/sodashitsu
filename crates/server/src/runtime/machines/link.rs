@@ -123,6 +123,7 @@ pub(super) struct Handle {
     slots: Arc<Semaphore>,
     stop: watch::Sender<bool>,
     closed: watch::Receiver<bool>,
+    drained: watch::Receiver<Option<bool>>,
     #[cfg(test)]
     hooks: Arc<std::sync::Mutex<Option<EventPause>>>,
 }
@@ -132,6 +133,26 @@ struct EventPause {
     release: oneshot::Receiver<()>,
 }
 impl Handle {
+    #[cfg(test)]
+    pub(super) fn pause_event(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, ready) = oneshot::channel();
+        let (release, wait) = oneshot::channel();
+        assert!(
+            self.hooks
+                .lock()
+                .unwrap()
+                .replace(EventPause {
+                    entered,
+                    release: wait
+                })
+                .is_none()
+        );
+        (ready, release)
+    }
+    #[cfg(test)]
+    pub(super) fn available_requests(&self) -> usize {
+        self.slots.available_permits()
+    }
     pub fn info(&self) -> &Info {
         &self.info
     }
@@ -140,6 +161,17 @@ impl Handle {
     }
     pub fn closed(&self) -> watch::Receiver<bool> {
         self.closed.clone()
+    }
+    pub async fn drained(&self) -> bool {
+        let mut done = self.drained.clone();
+        loop {
+            if let Some(complete) = *done.borrow_and_update() {
+                return complete;
+            }
+            if done.changed().await.is_err() {
+                return false;
+            }
+        }
     }
     pub fn stop(&self) {
         self.stop.send_replace(true);
@@ -153,6 +185,17 @@ impl Handle {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
+        self.submit_permitted(wanted, permit, Instant::now())
+    }
+    fn submit_permitted(
+        &self,
+        wanted: Wanted,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        started: Instant,
+    ) -> Result<oneshot::Receiver<Result<Reply>>> {
+        if self.is_closed() {
+            return Err(Error::Closed);
+        }
         let request = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
         let (reply, observer) = oneshot::channel();
         self.send
@@ -160,7 +203,7 @@ impl Handle {
                 request,
                 wanted,
                 reply: Some(reply),
-                started: Instant::now(),
+                started,
                 _permit: permit,
             })
             .map_err(|e| match e {
@@ -198,7 +241,22 @@ impl Handle {
     }
     /// This acknowledges realm admission closure, never cancellation of B jobs.
     pub async fn close_realm(&self, realm: Uuid) -> Result<()> {
-        match self.request(Wanted::Close(realm)).await? {
+        let started = Instant::now();
+        let mut closed = self.closed();
+        let mut stop = self.stop.subscribe();
+        if self.is_closed() {
+            return Err(Error::Closed);
+        }
+        // Cleanup is owned by the scope task while normal request slots are
+        // temporarily occupied. Its original absolute deadline is not reset.
+        let permit = tokio::select! { biased;
+            _ = closed.changed() => return Err(Error::Closed),
+            _ = stop.changed() => return Err(Error::Closed),
+            permit = tokio::time::timeout_at(started + DEADLINE, self.slots.clone().acquire_owned()) =>
+                permit.map_err(|_| Error::Unavailable)?.map_err(|_| Error::Closed)?,
+        };
+        let reply = self.submit_permitted(Wanted::Close(realm), permit, started)?;
+        match reply.await.map_err(|_| Error::OutcomeUnknown)?? {
             Reply::Closed => Ok(()),
             _ => Err(Error::Internal),
         }
@@ -215,13 +273,13 @@ pub(super) struct Exit {
     pub complete: bool,
     pub error: Error,
 }
-struct WireOwner {
+pub(super) struct WireOwner {
     handle: Handle,
     task: Option<JoinHandle<Exit>>,
     exit: Option<Exit>,
 }
 impl WireOwner {
-    async fn wait(&mut self) -> Exit {
+    pub(super) async fn wait(&mut self) -> Exit {
         if let Some(task) = self.task.as_mut() {
             self.exit = Some(task.await.unwrap_or(Exit {
                 complete: false,
@@ -278,7 +336,7 @@ pub(super) fn start(transport: ssh::Transport) -> Result<(Handle, Owner)> {
     let (handle, wire) = start_wire(peer, capabilities, nonce, handle, owner, incoming)?;
     Ok((handle, Owner { wire, process }))
 }
-fn start_wire(
+pub(super) fn start_wire(
     peer: Uuid,
     capabilities: Vec<String>,
     nonce: Uuid,
@@ -295,6 +353,7 @@ fn start_wire(
     let (send, queue) = mpsc::channel(REQUESTS);
     let (stop, shutdown) = watch::channel(false);
     let (closed, status) = watch::channel(false);
+    let (done, drained) = watch::channel(None);
     let delivery = DeliveryContext {
         queue: send.clone(),
         stop: stop.clone(),
@@ -308,6 +367,7 @@ fn start_wire(
         slots: Arc::new(Semaphore::new(REQUESTS)),
         stop,
         closed: status,
+        drained,
         #[cfg(test)]
         hooks: hooks.clone(),
     };
@@ -320,6 +380,7 @@ fn start_wire(
         queue,
         shutdown,
         closed,
+        done,
         delivery,
         #[cfg(test)]
         hooks,

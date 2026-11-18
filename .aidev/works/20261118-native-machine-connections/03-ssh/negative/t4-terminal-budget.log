@@ -1,0 +1,19 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role' (2637845) panicked at crates/server/src/runtime/machines/scope/tests.rs:444:5:
+assertion failed: matches!(registry.open(&grant, &Epoch::new(id()).unwrap(), h.clone()).await,
+    Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 520 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

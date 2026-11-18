@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.32s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 14 tests
+test runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm ... ok
+test runtime::machines::scope::tests::invalidated_scope_never_adopts_a_late_opened_stream ... ok
+test runtime::machines::scope::tests::completed_stop_closes_admission_even_after_an_earlier_successful_authorization ... ok
+test runtime::machines::scope::tests::caller_drop_after_acceptance_still_owns_late_ready_until_actual_close_ack ... ok
+test runtime::machines::scope::tests::unknown_creation_is_retained_and_never_replayed_on_same_peer_reconnect ... ok
+test runtime::machines::scope::tests::actual_terminal_budget_reserves_sixteenth_realm_for_separate_summary_role ... ok
+test runtime::machines::scope::tests::global_sixty_four_scope_budget_is_retained_until_actual_revocation_settles ... ok
+test runtime::machines::scope::tests::remote_absolute_ttl_closes_owned_scope_without_refresh_or_idle_poll ... ok
+test runtime::machines::scope::tests::actual_new_peer_cannot_receive_old_resume_capability_or_replace_old_scope ... ok
+test runtime::machines::scope::tests::actual_epoch_change_and_local_reset_close_old_scopes_and_never_reuse_generation ... ok
+test runtime::machines::scope::tests::actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access ... ok
+test runtime::machines::scope::tests::actual_logout_closes_only_owner_realm_and_preserves_other_owner_and_remote_pty ... ok
+test runtime::machines::scope::tests::actual_same_peer_resume_changes_only_current_binding_and_keeps_old_pin_closed ... ok
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+Caused by:
+  process didn't exit successfully: `/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058 'runtime::machines::scope::tests'` (signal: 15, SIGTERM: termination signal)
