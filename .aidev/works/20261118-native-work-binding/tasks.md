@@ -1,0 +1,34 @@
+# 作業計画 — 固定先を保存し再確認する
+
+通常ログインと実runに基づく照合を先に確立し、状態保存、HTTP、配布用の起動確認へ順に結線する。各タスクはローカルへ個別にコミットする。
+
+- [ ] T1: 有界なリクエストと応答の型、UUIDと状態の検証を定義する。
+  対象: `crates/protocol/src/{lib,work_binding}.rs`。
+  依存: なし
+  AC: AC1, AC2, AC3, AC4
+  点検: 厳密なJSON、UUID、そのactionに固有の必須項目、返答の状態と公開範囲。
+  検証: setの明示nullと完全UUID、clearのCAS、無効・余分・重複・大き過ぎる入力、状態ごとの返答と1KiB上限、既存のJSON有効・無効ビルド。
+- [ ] T2: 現在のPTY・親会話・利用者の証明をHubで取得し、停止や会話変更で失効させる。
+  対象: `crates/server/src/runtime/panes/{hub,mod,owner,stop_jobs,tests/work_binding_scope}.rs`、`runtime/agents/binding.rs` の既存target。
+  依存: T1
+  AC: AC1, AC2, AC3, AC4
+  点検: 別runtime・bridge拒否、同一runの生存と親世代が異なる条件で失効、並行する終了・認証失効と有界待機。
+  検証: 実PTYと通常認証から生成、現在run・親未報告/終了、同じ親再開・子報告で世代維持、終了からの再開・別親・停止・自然終了・新runで旧証明を拒否し、全PTYの定期走査がないこと。
+- [ ] T3: 状態文書、物理PJ検査、所有するbounded IO、CAS付き保存と解除を実装する。
+  対象: 新規 `crates/server/src/runtime/work_binding/{mod,document,storage,tests}.rs`、`runtime/{mod,storage}.rs` とPJ世代の `runtime/panes/source.rs`、`crates/workspace-files/src/fs.rs::project`。
+  依存: T1、T2
+  AC: AC2, AC3, AC4
+  点検: 私用状態ファイル、64件と1MiB、現在の認証・run・PJ、採用と確定境界、切断と期限・保存の実効果、shutdown。
+  検証: 読取時に保管領域を作らない。無効文書と競合、物理差し替え、構造消失・同じPJ、失効した資格、期限、同時CAS、確定失敗・不明の保存を観測する。記録の更新と解除・上限、実処理の回収まで枠を保持し、他PTYの応答が継続することを確認する。
+- [ ] T4: 通常ログイン向けHTTPを接続する。
+  対象: `crates/server/src/runtime/http/{work,work/binding_tests}.rs`、必要な同 `runtime/bridge/service_tests.rs`。
+  依存: T1、T2、T3
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 通常認証・実ブリッジ、HTTP入出力とエラー、同じ起動中の過去の許可や情報の漏れ。
+  検証: 正常なCookie・実PTYと公式形式・実保存、二つのworkspace、bind/read/clear。未報告と終了、別runと別会話、物理実体差替え、認証失効、不正本文、実ブリッジ、競合を確認する。親報告、既存work照会、PTYを回帰確認する。
+- [ ] T5: 利用手順と外部worktreeの恒久起動確認を追加する。
+  対象: `docs/work-binding.md`、`scripts/{smoke,smoke_work_binding.py}`、`.aidev/config.yml`、受け入れの記録。
+  依存: T1、T2、T3、T4
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 配布用バイナリ・正式smokeの入力と観測、全体横断点検と独立最終レビュー。
+  検証: 状態ディレクトリを保持した正常再起動で旧run拒否、再報告前、同じプロジェクトの回答、解除後の再起動、実CLI・認証HTTP・PTYを検証する。正式な負対照、隔離した配布バイナリ、独立最終レビュー、ローカル着地まで行う。
