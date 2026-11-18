@@ -9,4 +9,4 @@ maxSendBacks: 3
 dependsOn: [20261117-native-agent-observation]
 harnessRev: 197e65302d9d
 subtasks: [01-core, 02-bridge, 03-ssh, 04-proxy, 05-ui]
-activeSubtask: 04-proxy
+activeSubtask: done
