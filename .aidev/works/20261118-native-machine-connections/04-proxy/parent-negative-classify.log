@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.47s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::http::machines::relay::tests::relay_distinguishes_admission_ack_loss_from_unconfirmed_user_effect ... FAILED
+
+failures:
+
+---- runtime::http::machines::relay::tests::relay_distinguishes_admission_ack_loss_from_unconfirmed_user_effect stdout ----
+
+thread 'runtime::http::machines::relay::tests::relay_distinguishes_admission_ack_loss_from_unconfirmed_user_effect' (434929) panicked at crates/server/src/runtime/http/machines/relay.rs:306:9:
+assertion `left == right` failed
+  left: [123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 109, 97, 99, 104, 105, 110, 101, 95, 111, 117, 116, 99, 111, 109, 101, 95, 117, 110, 107, 110, 111, 119, 110, 34, 125, 125]
+ right: [123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 109, 97, 99, 104, 105, 110, 101, 95, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 34, 125, 125]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::machines::relay::tests::relay_distinguishes_admission_ack_loss_from_unconfirmed_user_effect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 607 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

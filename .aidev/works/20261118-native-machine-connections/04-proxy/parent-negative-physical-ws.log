@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 731, in <module>
+    check_websocket_admission(aurl, first_cookie, second_cookie, scope, connection)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 299, in check_websocket_admission
+    assert status == 409 and result == {'error': {'code': 'machine_changed'}}, (status, result)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (101, None)

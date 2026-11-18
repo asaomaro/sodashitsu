@@ -48,6 +48,8 @@ def http(url, method, path, body=None, cookie=None, extra_headers=None):
         reply = connection.getresponse()
         raw = reply.read(4 * 1024 * 1024 + 1)
         assert len(raw) <= 4 * 1024 * 1024
+        if reply.status == 101 and not raw:
+            return reply.status, dict(reply.getheaders()), None
         return reply.status, dict(reply.getheaders()), json.loads(raw)
     finally:
         connection.close()
@@ -184,7 +186,8 @@ def check_http_proxy(url, first_cookie, second_cookie, scope, connection, remote
     assert code == 409, 'stale request attempted a workspace change'
 
     code, headers, state = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie, extra_headers=pin)
-    assert code == 200 and original_pane in json.dumps(state)
+    assert code == 200, (code, state.get('error'))
+    assert original_pane in json.dumps(state), 'scoped state omitted the remote pane'
     assert headers['cache-control'] == 'no-store'
     assert not any(name.lower() in {'set-cookie', 'location', 'access-control-allow-origin'} for name in headers)
     code, _, local = http(url, 'GET', '/api/v1/state', cookie=first_cookie)
@@ -217,7 +220,7 @@ def check_http_proxy(url, first_cookie, second_cookie, scope, connection, remote
 def check_websocket(url, cookie, scope, connection, remote_run, pane):
     token = cookie.split('=', 1)[1]
     prefix = f'/api/v1/machine-channels/{scope}'
-    ws = WebSocket(url, token, path=prefix + '/ws')
+    ws = WebSocket(url, token, path=prefix + f'/ws/{connection}')
     local = WebSocket(url, token)
     try:
         assert ws.connection != local.connection
@@ -276,23 +279,30 @@ def check_websocket(url, cookie, scope, connection, remote_run, pane):
         local.socket.close()
 
 
-def check_websocket_admission(url, first_cookie, second_cookie, scope):
+def check_websocket_admission(url, first_cookie, second_cookie, scope, connection):
     path = f'/api/v1/machine-channels/{scope}/ws'
     headers = {
         'Connection': 'Upgrade', 'Upgrade': 'websocket',
         'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==',
         'Sec-WebSocket-Protocol': 'soda.v1',
     }
-    status, _, _ = http(url, 'GET', path, cookie=second_cookie, extra_headers=headers)
+    current = path + f'/{connection}'
+    status, _, _ = http(url, 'GET', current, cookie=second_cookie, extra_headers=headers)
     assert status == 401
     other_protocol = dict(headers, **{'Sec-WebSocket-Protocol': 'different'})
-    status, _, _ = http(url, 'GET', path, cookie=first_cookie, extra_headers=other_protocol)
+    status, _, _ = http(url, 'GET', current, cookie=first_cookie, extra_headers=other_protocol)
     assert status == 400
+    status, _, result = http(url, 'GET', path, cookie=first_cookie, extra_headers=headers)
+    assert status == 400 and result == {'error': {'code': 'machine_invalid'}}
+    wrong = path + f'/{uuid.uuid4()}'
+    status, _, result = http(url, 'GET', wrong, cookie=first_cookie, extra_headers=headers)
+    assert status == 409 and result == {'error': {'code': 'machine_changed'}}, (status, result)
 
 
 def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second_scope, connection, pane, run):
     def socket_for(cookie, scope):
-        return WebSocket(url, cookie.split('=', 1)[1], path=f'/api/v1/machine-channels/{scope}/ws')
+        path = f'/api/v1/machine-channels/{scope}/ws/{connection}'
+        return WebSocket(url, cookie.split('=', 1)[1], path=path)
     old = socket_for(first_cookie, first_scope)
     survivor = socket_for(second_cookie, second_scope)
     try:
@@ -366,7 +376,7 @@ def check_metadata(url, cookie, scope, remote_url, remote_cookie, root, pane, tr
         until(lambda: trace.summary_closed == 1 and trace.summary_channel_ends == 1)
         assert trace.summary_opened == 1
 
-        scoped = WebSocket(url, token, path=f'/api/v1/machine-channels/{scope}/ws')
+        scoped = WebSocket(url, token, path=f'/api/v1/machine-channels/{scope}/ws/{summary["connection_id"]}')
         try:
             scoped.send(1, json.dumps({'id': 33, 'method': 'machines_subscribe'}).encode())
             scoped.closed()
@@ -718,7 +728,7 @@ if __name__ == '__main__':
                     assert peer.executions == 1
                     first_cookie, second_cookie, scope, second_scope, connection = check_management(aurl, atoken, aboot, instance)
                     check_http_proxy(aurl, first_cookie, second_cookie, scope, connection, burl, cookie, root, pane)
-                    check_websocket_admission(aurl, first_cookie, second_cookie, scope)
+                    check_websocket_admission(aurl, first_cookie, second_cookie, scope, connection)
                     check_websocket(aurl, first_cookie, scope, connection, previous['run_id'], pane)
                     check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, connection, pane, previous['run_id'])
                     check_metadata(aurl, second_cookie, second_scope, burl, cookie, root, pane, peer.traces[0])
@@ -767,4 +777,4 @@ if __name__ == '__main__':
             'actual_cli_management_and_scoped_reads': bool(cli_binary),
             'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
             'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-            'actual_management_scope_open': True, 'actual_scoped_http': True, 'actual_stale_http_connection_rejected': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'actual_large_native_ws_state': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))
+            'actual_management_scope_open': True, 'actual_scoped_http': True, 'actual_stale_http_connection_rejected': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'actual_unpinned_and_mismatched_ws_rejected': True, 'actual_large_native_ws_state': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))

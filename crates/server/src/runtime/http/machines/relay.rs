@@ -13,19 +13,21 @@ const PREFIX: &str = "/api/v1/machine-channels/";
 
 pub(in crate::runtime::http) fn routes() -> Router<Arc<Shared>> {
     Router::new()
-        .route("/api/v1/machine-channels/{scope}/ws", get(websocket))
+        .route(
+            "/api/v1/machine-channels/{scope}/ws/{connection}",
+            get(websocket),
+        )
         .route("/api/v1/machine-channels/{scope}/{*tail}", any(forward))
         .layer(DefaultBodyLimit::max(proxy::BODY_LIMIT))
 }
 
 pub(in crate::runtime::http) fn body_limit(request: &Request) -> Option<usize> {
     let path = request.uri().path();
-    path.starts_with(PREFIX)
-        .then_some(if path.ends_with("/ws") {
-            0
-        } else {
-            proxy::BODY_LIMIT
-        })
+    path.starts_with(PREFIX).then_some(if websocket_path(path) {
+        0
+    } else {
+        proxy::BODY_LIMIT
+    })
 }
 
 fn scoped_path(original: &Uri) -> Result<(Uuid, &str), Error> {
@@ -70,14 +72,9 @@ fn admit<'a>(
         return Err(Error::InvalidInput);
     }
     let (id, upstream) = destination(original, method)?;
-    service.store.check_known()?;
-    service.manager.check_running()?;
-    let scope = service.scopes.pin(&caller, id)?;
     let expected =
         canonical_uuid(single(headers, "soda-machine-connection-id").ok_or(Error::InvalidInput)?)?;
-    if scope.connection() != expected {
-        return Err(Error::Conflict);
-    }
+    let scope = current_scope(service, &caller, id, expected)?;
     Ok((service, caller, scope, upstream))
 }
 
@@ -90,14 +87,38 @@ fn admit_websocket<'a>(
     if !proxy::valid_header_budget(headers) {
         return Err(Error::InvalidInput);
     }
-    let (id, tail) = scoped_path(original)?;
-    if tail != "ws" {
-        return Err(Error::NotFound);
-    }
+    let (id, connection) = websocket_target(original)?;
+    let scope = current_scope(service, &caller, id, connection)?;
+    Ok((service, caller, scope))
+}
+
+fn current_scope(
+    service: &machines::Handle,
+    caller: &CallerGrant,
+    id: Uuid,
+    connection: Uuid,
+) -> Result<Pin, Error> {
     service.store.check_known()?;
     service.manager.check_running()?;
-    let scope = service.scopes.pin(&caller, id)?;
-    Ok((service, caller, scope))
+    let scope = service.scopes.pin(caller, id)?;
+    if scope.connection() != connection {
+        return Err(Error::Conflict);
+    }
+    Ok(scope)
+}
+
+fn websocket_target(original: &Uri) -> Result<(Uuid, Uuid), Error> {
+    let (scope, tail) = scoped_path(original)?;
+    // Browser WebSocket cannot set custom headers. The physical ID is an
+    // address component only; the caller still needs the owning session.
+    let connection = tail.strip_prefix("ws/").ok_or(Error::InvalidInput)?;
+    Ok((scope, canonical_uuid(connection)?))
+}
+
+fn websocket_path(path: &str) -> bool {
+    path.strip_prefix(PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, tail)| tail == "ws" || tail.starts_with("ws/"))
 }
 async fn websocket(
     State(shared): State<Arc<Shared>>,
@@ -105,7 +126,7 @@ async fn websocket(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    complete((|| {
+    scoped_complete((|| {
         let (service, caller, scope) = admit_websocket(&shared, &headers, &original)?;
         if single(&headers, "sec-websocket-protocol").is_none() {
             return Err(Error::InvalidInput);
@@ -131,12 +152,26 @@ pub(in crate::runtime::http) fn preflight(request: &Request, shared: &Shared) ->
     if !request.uri().path().starts_with(PREFIX) {
         return None;
     }
-    let admitted = if request.uri().path().ends_with("/ws") && request.method() == Method::GET {
+    let admitted = if websocket_path(request.uri().path()) && request.method() == Method::GET {
         admit_websocket(shared, request.headers(), request.uri()).map(|_| ())
     } else {
         admit(shared, request.headers(), request.uri(), request.method()).map(|_| ())
     };
-    admitted.err().map(|error| Failure(error).response())
+    admitted.err().map(scoped_failure)
+}
+
+fn scoped_failure(error: Error) -> Response {
+    // A registry or bridge control acknowledgement can be uncertain while
+    // the scoped user request is still known to have sent no HTTP data.
+    let error = match error {
+        Error::OutcomeUnknown => Error::Unavailable,
+        error => error,
+    };
+    Failure(error).response()
+}
+
+fn scoped_complete(result: Result<Response, Error>) -> Response {
+    result.unwrap_or_else(scoped_failure)
 }
 
 fn request(
@@ -208,7 +243,7 @@ async fn forward(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    complete(
+    scoped_complete(
         async {
             let (service, caller, scope, upstream) = admit(&shared, &headers, &original, &method)?;
             if upstream.path() == "/api/v1/session" {
@@ -241,6 +276,45 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn websocket_requires_a_canonical_physical_id_path_segment() {
+        let scope = sodashitsu_domain::new_id().unwrap();
+        let connection = sodashitsu_domain::new_id().unwrap();
+        let parse =
+            |tail: &str| websocket_target(&format!("{PREFIX}{scope}/ws{tail}").parse().unwrap());
+        assert_eq!(
+            parse(&format!("/{connection}")).unwrap(),
+            (scope, connection)
+        );
+        for invalid in [
+            String::new(),
+            "/missing".into(),
+            format!("/{connection}/{connection}"),
+            format!("/{connection}?unexpected=one"),
+            format!("/{}", connection.to_string().to_ascii_uppercase()),
+        ] {
+            assert!(parse(&invalid).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn relay_distinguishes_admission_ack_loss_from_unconfirmed_user_effect() {
+        let before = scoped_failure(Error::OutcomeUnknown);
+        assert_eq!(before.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(before.into_body(), 128).await.unwrap();
+        assert_eq!(
+            body.as_ref(),
+            br#"{"error":{"code":"machine_unavailable"}}"#
+        );
+        let after = unconfirmed();
+        assert_eq!(after.status(), StatusCode::BAD_GATEWAY);
+        let body = axum::body::to_bytes(after.into_body(), 128).await.unwrap();
+        assert_eq!(
+            body.as_ref(),
+            br#"{"error":{"code":"machine_outcome_unknown"}}"#
+        );
+    }
 
     #[test]
     fn relay_matches_the_current_allowlist_without_percent_query_or_nested_proxy() {

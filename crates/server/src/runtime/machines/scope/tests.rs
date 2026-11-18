@@ -989,7 +989,12 @@ async fn proxy_peer_reply(behavior: ProxyPeer, mutating: bool) {
     assert!(scopes.wait().await);
     a.finish().await;
     match (behavior, mutating) {
-        (ProxyPeer::CloseBefore, _) => assert!(matches!(result, Err(Failure::Before(_)))),
+        (ProxyPeer::CloseBefore, _) => {
+            assert!(matches!(
+                result,
+                Err(Failure::Before(Error::OutcomeUnknown))
+            ));
+        }
         (ProxyPeer::CloseAfter, _) | (ProxyPeer::ReplyUnavailable, true) => {
             assert!(matches!(result, Err(Failure::Unconfirmed)));
         }

@@ -38,3 +38,10 @@
 - 決定: Core→B bridge→A SSH→proxy/CLI→UIの5子。親T6はcodingではなく統合test/review/deliverで消化する。
 - 理由・代替案: 一括差分は所有/認証の独立点検を難しくし、独立work化は接続前のsliceを製品完成に見せる。実装はroot直列で、点検だけ別context。
 - 影響: 子reviewまでtask local commit。親全結線が通るまではmachine対応済みとしない。全移行は止まらず継続する。
+
+## D8 別マシンの HTTP 結果と WebSocket 入場を照合
+
+- A の台帳やチャネルを確立する制御メッセージの結果が分からない場合でも、B へ対象 HTTP の DATA を送信していなければ、その利用者の変更は送信前の接続失敗として返す。物理送信後の確認喪失は結果不明として残す。
+- 同じ realm に復帰した直後でも、古い物理接続を指す upgrade は拒否する。A が HTTP のヘッダーと WebSocket パスの固定位置 をそれぞれ読み、同じ照合を通す。相手に転送するパスに識別子を加えない。
+- この WebSocket 契約のサーバー側・Vue 側・配信 asset は同じコミットへ含める。Vue で中継側固有の HTTP 結果を表示する変更は次のコミットで扱う。
+- 作業開始時に計画した利用手順は、子工程が整備した既存の `docs/machine-bridge.md` に統合する。

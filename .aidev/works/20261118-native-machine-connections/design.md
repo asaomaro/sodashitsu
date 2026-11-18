@@ -65,12 +65,12 @@ add/replace/enableは実SSH/bridge helloを確認してから保存・公開す�
 - HTTPはrequest/response各4MiB+8KiB、headers16KiB/64以下、URL512bytes/query無し、元route body上限も維持。JSON control/callback/frame上限を相互に代用しない。WS incoming user16KiB、remote端末のframe1MiB/transaction16MiB、既存の状態と応答のJSON textは4MiB+8KiBまで保持し、binaryは1MiBまで、既存ACK/visible/run fenceを維持する。
 
 ## proxy / scope / error
-- local browserはAへ通常Cookieで接続する。`/api/v1/machine-channels/{scope_id}/ws`と同prefixのcurrent API proxyだけを使い、Aはactual owner/registry generation/peer instance/realm/currentを入場・送信・採用時に検査する。local Cookie/Authorization/Origin/Hostをremoteへ転送しない。scope UUID自体は認証ではない。 HTTPではscope発行時の物理接続IDを `Soda-Machine-Connection-Id` で指定し、Aが異なる物理接続に要求を入れない。
+- local browserはAへ通常Cookieで接続する。`/api/v1/machine-channels/{scope_id}/ws/{connection_id}`と同prefixのcurrent API proxyだけを使い、Aはactual owner/registry generation/peer instance/realm/currentを入場・送信・採用時に検査する。local Cookie/Authorization/Origin/Hostをremoteへ転送しない。scope UUID自体は認証ではない。 発行時の物理接続IDをHTTPの `Soda-Machine-Connection-Id` とWebSocketパスの末尾 `connection_id` で指定し、Aが異なる物理接続に入場させない。末尾のIDはAが消費し、Bへ転送しない。
 - BへはMuxStream上のcurrent HTTP/WSを通す。Bのprivate actor viewとremote actual input grantを使い、HTTP body/inputを勝手に再構成しない。A proxyはresponse Set-Cookie/redirect/CORSを転送せず、fixed status/content-type/no-store/有限bodyだけを返す。root route escape、percent-encoded path/斜線/../query、未知method/namespace、再machine proxyを拒否する。
 - allowlist: state/session確認、workspace create/delete/operations、pane info/status/start-stop-resize、native WS state/pane subscribe-unsubscribe-ACK/input/ping、files scope/list/read/search、work inspect/read、agents observe。summary roleはstate/pingだけ。session確認はAのactual authを用い、credential操作をBへ送らない。remote capabilitiesはこの実allowlistだけを告知する。
 - Aの一般local WSにはmachines_subscribe/unsubscribeとbounded machines_changedを追加する。既存welcomeは変えず、明示subscriberにだけ一覧を送る。B private WSではmachine再購読を拒否する。
 - A HTTP root sessionからremote scopeを使うときもreadonly requestを入力grantに変換しない。Soda-Connection-Id等が必要な操作は、B actual welcome由来の値をBが同realmで照合する。
-- 入場前は400 invalid/401 auth/404 missing/409 generation conflict/429 busy/503 unavailable。Bへbytesを送った後の切断/期限/取消、または副作用を伴う操作のBが汎用5xxを返して結果を判別できない場合は502 machine_outcome_unknownとし、未実行と断定する409へ落とさない。Bから完結した既知responseは元のstatus/固定errorを保つ。Clientはmutation unknownを再送しない。SSH stderrは上限8KiBで破棄/固定分類し自由文をAPIへ返さない。
+- 入場前は400 invalid/401 auth/404 missing/409 generation conflict/429 busy/503 unavailable。チャネル開始のACKや台帳の状態が不明でも、HTTP DATAを送信していない要求は503 machine_unavailableを返す。Bへbytesを送った後の切断/期限/取消、または副作用を伴う操作のBが汎用5xxを返して結果を判別できない場合は502 machine_outcome_unknownとし、未実行と断定する409へ落とさない。Bから完結した既知responseは元のstatus/固定errorを保つ。Clientはmutation unknownを再送しない。SSH stderrは上限8KiBで破棄/固定分類し自由文をAPIへ返さない。
 - malformed/bad remote/timeoutはそのlink/realmへ閉じ、local server/別machineをfaultにしない。local catalog保存の不明/unsafe namespaceはmachine admissionを閉じて結果不明を残す。accepted IO/child/channel/creditはcaller futureが消えてもgroup ownerが実join/drainまで保持し、終了Reportはそれを待つ。
 
 ## Web / CLI / 操作

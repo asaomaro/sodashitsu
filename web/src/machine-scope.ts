@@ -142,7 +142,7 @@ export class MachineTransport {
   private socket(connect: Connect): Socket {
     const { scope } = this.binding();
     this.#socket?.close();
-    const socket = connect(`/api/v1/machine-channels/${scope.scope_id}/ws`);
+    const socket = connect(`/api/v1/machine-channels/${scope.scope_id}/ws/${scope.connection_id}`);
     this.#socket = socket;
     return socket;
   }

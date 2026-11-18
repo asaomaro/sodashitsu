@@ -70,7 +70,7 @@ test('the served Vue workspace sends terminal input through the selected machine
       expect(response.ok).toBe(true);
       expect(Buffer.from(await response.arrayBuffer()).equals(expected)).toBe(true);
     }
-    const sockets: { path: string; input: Buffer[] }[] = [];
+    const sockets: { path: string; physical: string | null; input: Buffer[] }[] = [];
     await page.addInitScript(() => {
       const delay: DelayState = {
         hold: false, digestCount: 0, digestFinished: false, delayedSockets: [],
@@ -123,7 +123,9 @@ test('the served Vue workspace sends terminal input through the selected machine
       if (request.method() === 'POST') requests.push({ path, connection: request.headers()['soda-machine-connection-id'] });
     });
     page.on('websocket', websocket => {
-      const entry = { path: new URL(websocket.url()).pathname, input: [] as Buffer[] };
+      const url = new URL(websocket.url());
+      const match = url.pathname.match(/^(\/api\/v1\/machine-channels\/[a-f0-9-]+\/ws)\/([a-f0-9-]{36})$/);
+      const entry = { path: match?.[1] ?? url.pathname, physical: match?.[2] ?? null, input: [] as Buffer[] };
       sockets.push(entry);
       websocket.on('framesent', frame => {
         try {
@@ -230,6 +232,7 @@ test('the served Vue workspace sends terminal input through the selected machine
     expect(sockets.filter(socket => socket.path === '/api/v1/ws').flatMap(socket => socket.input)).toHaveLength(0);
     const scoped = sockets.filter(socket => /^\/api\/v1\/machine-channels\/[a-f0-9-]+\/ws$/.test(socket.path));
     expect(scoped).toHaveLength(1);
+    expect(scoped[0]!.physical).toMatch(/^[a-f0-9-]{36}$/);
     expect(Buffer.concat(scoped[0]!.input).toString()).toContain('REMOTE_%s');
     const prefix = scoped[0]!.path.slice(0, -3);
     const mark = requests.length;
@@ -269,7 +272,7 @@ test('the served Vue workspace sends terminal input through the selected machine
       '/api/v1/files/scope', '/api/v1/files/list', '/api/v1/files/read', '/api/v1/files/search',
       '/api/v1/work/inspect', '/api/v1/work/read', '/api/v1/agents/observe',
     ]));
-    expect(toolRequests.every(request => request.path.startsWith(prefix) && !!request.connection)).toBe(true);
+    expect(toolRequests.every(request => request.path.startsWith(prefix) && request.connection === scoped[0]!.physical)).toBe(true);
 
     const host = await page.locator('.terminal-host').elementHandle();
     expect(host).not.toBeNull();
@@ -302,6 +305,18 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect.poll(() => sockets.filter(socket => socket.path === scoped[0]!.path).length,
       { timeout: 18_000 }).toBeGreaterThan(1);
     await expect(page.locator('.connection')).toHaveText('接続済み');
+    const resumed = sockets.filter(socket => socket.path === scoped[0]!.path).at(-1)!;
+    expect(resumed.physical).toMatch(/^[a-f0-9-]{36}$/);
+    expect(resumed.physical).not.toBe(scoped[0]!.physical);
+    const staleUpgrade = await page.request.get(ready.url + scoped[0]!.path + '/' + scoped[0]!.physical, {
+      headers: {
+        Origin: ready.url, Connection: 'Upgrade', Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', 'Sec-WebSocket-Protocol': 'soda.v1',
+      },
+      timeout: 4000,
+    });
+    expect(staleUpgrade.status()).toBe(409);
+    expect(await staleUpgrade.json()).toEqual({ error: { code: 'machine_changed' } });
     await expect.poll(() => page.evaluate(element => document.querySelector('.terminal-host') === element, host)).toBe(true);
     await expect(input(page)).toHaveAttribute('tabindex', '0');
     await input(page).click();
@@ -314,7 +329,7 @@ test('the served Vue workspace sends terminal input through the selected machine
       new URL(response.url()).pathname === prefix + `/api/v1/panes/${ready.pane}/resize`);
     await page.setViewportSize({ width: 1080, height: 720 });
     await expect.poll(() => requests.slice(resizeMark).some(request =>
-      request.path === prefix + `/api/v1/panes/${ready.pane}/resize` && !!request.connection)).toBe(true);
+      request.path === prefix + `/api/v1/panes/${ready.pane}/resize` && request.connection === resumed.physical)).toBe(true);
     expect(await (await resized).json()).toEqual({ resized: true });
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();

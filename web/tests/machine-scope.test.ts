@@ -29,7 +29,7 @@ describe('remote workspace transport', () => {
       `/api/v1/machine-channels/${scope.scope_id}/api/v1/files/read`,
     ]);
     remote.environment.socket();
-    expect(connect).toHaveBeenCalledWith(`/api/v1/machine-channels/${scope.scope_id}/ws`);
+    expect(connect).toHaveBeenCalledWith(`/api/v1/machine-channels/${scope.scope_id}/ws/${scope.connection_id}`);
     remote.dispose();
   });
 
