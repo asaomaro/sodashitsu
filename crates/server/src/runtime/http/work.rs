@@ -1,16 +1,29 @@
 //! Readonly inspection over the actual native session.
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::runtime::Error;
 use crate::runtime::{caller::CallerGrant, files::Failure};
 use axum::{extract::DefaultBodyLimit, http::Method};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::work_binding as bindings;
 use sodashitsu_work_inspection::{self as core, limits};
 
+#[cfg(target_os = "linux")]
+const BINDING: &str = "/api/v1/work/binding";
+
 pub(super) fn routes() -> Router<Arc<Shared>> {
-    Router::new()
+    let router = Router::new()
         .route("/api/v1/work/inspect", post(inspect))
-        .route("/api/v1/work/read", post(read))
-        .layer(DefaultBodyLimit::max(limits::SMALL_BYTES))
+        .route("/api/v1/work/read", post(read));
+    #[cfg(target_os = "linux")]
+    let router = router.route(BINDING, post(binding));
+    router.layer(DefaultBodyLimit::max(limits::SMALL_BYTES))
 }
 fn known(path: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if path == BINDING {
+        return true;
+    }
     matches!(path, "/api/v1/work/inspect" | "/api/v1/work/read")
 }
 fn namespace(path: &str) -> bool {
@@ -24,6 +37,10 @@ fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> 
 pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     if !namespace(request.uri().path()) {
         return None;
+    }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == BINDING && shared.actor.is_some() {
+        return Some(error(Failure::NotFound));
     }
     if let Err(failure) = caller(request.headers(), shared) {
         return Some(error(failure));
@@ -41,6 +58,10 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     None
 }
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == BINDING {
+        return Some(bindings::HTTP_BYTES);
+    }
     known(request.uri().path()).then_some(limits::SMALL_BYTES)
 }
 fn input(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {
@@ -64,6 +85,14 @@ fn response(result: Result<Response, Failure>) -> Response {
 #[derive(Clone, Copy)]
 struct WorkFailure(Failure);
 pub(super) fn sanitize(response: &Response) -> Option<Response> {
+    #[cfg(target_os = "linux")]
+    if response
+        .extensions()
+        .get::<BindingOutcomeUnknown>()
+        .is_some()
+    {
+        return Some(binding_error(Error::OutcomeUnknown));
+    }
     response
         .extensions()
         .get::<WorkFailure>()
@@ -132,6 +161,56 @@ async fn read(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes
         }
         .await,
     )
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+struct BindingOutcomeUnknown;
+
+#[cfg(target_os = "linux")]
+fn binding_error(reason: Error) -> Response {
+    let failure = match reason {
+        Error::Unauthorized => Failure::Unauthorized,
+        Error::NotFound => Failure::NotFound,
+        Error::InvalidInput => Failure::Invalid,
+        Error::Conflict => Failure::Changed,
+        Error::Busy => Failure::Busy,
+        Error::Closed => Failure::Cancelled,
+        Error::Unavailable => Failure::Timeout,
+        Error::InvalidState | Error::Persistence | Error::StateInUse => Failure::Io,
+        Error::OutcomeUnknown => {
+            let mut response = (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error":{"code":"work_binding_outcome_unknown"}})),
+            )
+                .into_response();
+            response.extensions_mut().insert(BindingOutcomeUnknown);
+            return response;
+        }
+        _ => Failure::Internal,
+    };
+    error(failure)
+}
+
+#[cfg(target_os = "linux")]
+async fn binding(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    if shared.actor.is_some() {
+        return error(Failure::NotFound);
+    }
+    let caller = match input(&headers, &shared) {
+        Ok(caller) => caller,
+        Err(reason) => return error(reason),
+    };
+    let Some(request) = bindings::Request::parse(&body) else {
+        return error(Failure::Invalid);
+    };
+    match shared.work_binding.execute(caller, request).await {
+        Ok(status) => match status.encode(request.scope) {
+            Some(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+            None => error(Failure::Internal),
+        },
+        Err(reason) => binding_error(reason),
+    }
 }
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

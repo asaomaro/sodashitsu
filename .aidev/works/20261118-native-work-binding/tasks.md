@@ -15,19 +15,19 @@
   点検: 別runtime・bridge拒否、同一runの生存と親世代が異なる条件で失効、並行する終了・認証失効と有界待機。
   検証: 実PTYと通常認証から生成、現在run・親未報告/終了、同じ親再開・子報告で世代維持、終了からの再開・別親・停止・自然終了・新runで旧証明を拒否し、全PTYの定期走査がないこと。
 - [x] T3: 状態文書、物理PJ検査、所有するbounded IO、CAS付き保存と解除を実装する。
-  対象: 新規 `crates/server/src/runtime/work_binding/{mod,document,storage,transaction,tests}.rs`、`runtime/{mod,storage,transport,agents/binding}.rs`、`runtime/panes/{source,work_binding,tests/agent_reports}.rs`、`crates/workspace-files/src/fs.rs::project`。
+  対象: 新規 `crates/server/src/runtime/work_binding/{mod,document,storage,transaction,tests}.rs`、`runtime/{mod,transport,agents/binding}.rs`、`runtime/panes/{source,work_binding,tests/agent_reports}.rs`、`crates/workspace-files/src/fs.rs::project`。
   依存: T1、T2
   AC: AC2, AC3, AC4
   点検: 私用状態ファイル、64件と1MiB、現在の認証・run・PJ、採用と確定境界、切断と期限・保存の実効果、shutdown。
   検証: 読取時に保管領域を作らない。無効文書と競合、物理差し替え、構造消失・同じPJ、失効した資格、期限、同時CAS、確定失敗・不明の保存を観測する。記録の更新と解除・上限、実処理の回収まで枠を保持し、他PTYの応答が継続することを確認する。
-- [ ] T4: 通常ログイン向けHTTPを接続する。
-  対象: `crates/server/src/runtime/http/{work,work/binding_tests}.rs`、必要な同 `runtime/bridge/service_tests.rs`。
+- [x] T4: 通常ログイン向けHTTPを接続する。
+  対象: `crates/server/src/runtime/http/{work,work/binding_tests}.rs`、必要な同 `runtime/{bridge/service_tests,panes/tests/agent_reports}.rs`。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 通常認証・実ブリッジ、HTTP入出力とエラー、同じ起動中の過去の許可や情報の漏れ。
   検証: 正常なCookie・実PTYと公式形式・実保存、二つのworkspace、bind/read/clear。未報告と終了、別runと別会話、物理実体差替え、認証失効、不正本文、実ブリッジ、競合を確認する。親報告、既存work照会、PTYを回帰確認する。
 - [ ] T5: 利用手順と外部worktreeの恒久起動確認を追加する。
-  対象: `docs/work-binding.md`、`scripts/{smoke,smoke_work_binding.py}`、`.aidev/config.yml`、受け入れの記録。
+  対象: `docs/work-binding.md`、`scripts/{smoke,smoke_pane_invocation.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、受け入れの記録。
   依存: T1、T2、T3、T4
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 配布用バイナリ・正式smokeの入力と観測、全体横断点検と独立最終レビュー。

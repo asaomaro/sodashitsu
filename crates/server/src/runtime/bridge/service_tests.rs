@@ -135,6 +135,43 @@ async fn verified_bridge_session_cannot_submit_a_local_agent_report_read() {
     f.finish().await;
 }
 
+#[tokio::test]
+async fn verified_bridge_session_cannot_submit_a_local_work_binding() {
+    use sodashitsu_protocol::work_binding::{Action, Request, Scope};
+
+    let f = Fixture::new().await;
+    let peer = f.peer().await;
+    let link = id();
+    let realm = f
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let secret = f
+        .realms
+        .actor(link, realm.realm_id)
+        .unwrap()
+        .secret()
+        .unwrap();
+    let shared = f.shared();
+    let caller = shared.agents.caller(secret).unwrap();
+    let target = f.f.target();
+    let request = Request {
+        scope: Scope {
+            workspace_id: target.workspace_id(),
+            pane_id: target.pane_id(),
+            run_id: target.run_id(),
+        },
+        action: Action::Read,
+    };
+    assert!(matches!(
+        shared.work_binding.execute(caller, request).await,
+        Err(crate::runtime::Error::Unauthorized)
+    ));
+    f.realms.close(link, realm.realm_id).unwrap();
+    drop(peer);
+    f.finish().await;
+}
+
 struct Connection {
     handle: mux::Handle,
     owner: mux::Owner,
