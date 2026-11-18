@@ -20,8 +20,8 @@
   AC: AC1, AC2, AC4, AC5
   点検: 標準入力と相手の接続を通す単一の期限、厳密な操作、正規な出力なし、HTTPへの切替防止。
   検証: 同一の呼出しで標準入力のEOFとソケットの応答を両方遅らせて期限を開き直さないことを実測する。期限で空出力・終了0。別々に入力上限、前後に余剰データ、重複、不正エンジン、欠落、異なるkernel UID・応答相関、既存statusの回帰も確認する。
-- [ ] T4: 公式設定例、利用方法と独立した配布用の検証を加える。
-  対象: `docs/agent-reports.md`、`scripts/smoke` と専用fixture、`.aidev/config.yml`、受入記録。
+- [x] T4: 公式設定例、利用方法と独立した配布用の検証を加える。
+  対象: `docs/{agent-reports,server-runtime}.md`、`scripts/smoke` とペイン・ブリッジfixture、`.aidev/config.yml`、受入記録。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6
   点検: 方式を足す変更は全差分の横断点検で観測する。独立最終レビューで全体を確認し、修正は再レビューする。

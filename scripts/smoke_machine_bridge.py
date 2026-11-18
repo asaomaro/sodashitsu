@@ -49,11 +49,15 @@ class Bridge:
     def realm(self):
         request=uuid.uuid4();self.control(4,self.nonce,{'request_id':str(request),'role':'terminal-client'})
         return self.response(5,request)
-    def http(self,realm,path):
+    def http(self,realm,path,method='GET',body=None):
         channel=uuid.uuid4();request=uuid.uuid4()
         self.control(9,channel,{'request_id':str(request),'realm_id':realm,'kind':'http'})
         assert self.response(10,request)['credit']==65536
-        data=f'GET {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n\r\n'.encode()
+        headers=f'{method} {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n'
+        payload=json.dumps(body).encode() if body is not None else b''
+        if body is not None:
+            headers+=f'Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n'
+        data=(headers+'\r\n').encode()+payload
         self.send(11,channel,data);self.send(13,channel,b'');result=bytearray();consumed=0
         for _ in range(1024):
             k,c,p=self.read()
@@ -110,6 +114,10 @@ with tempfile.TemporaryDirectory(prefix='soda-bridge-process-') as temporary:
             assert response.startswith(b'HTTP/1.1 200') and workspace.encode() in response and b'set-cookie' not in response.lower()
             response=bridge.http(realm['realm_id'],'/api/v1/pane-invocation')
             assert response.startswith(b'HTTP/1.1 404'), 'terminal-client bridge admitted local pane invocation'
+            report_scope={'workspace_id':workspace,'pane_id':pane,'run_id':run}
+            for path in ('reported','report'):
+                response=bridge.http(realm['realm_id'],f'/api/v1/agents/{path}','POST',report_scope)
+                assert response.startswith(b'HTTP/1.1 404'), 'bridge admitted a local agent report route'
             # Closing the link does not stop the actual B PTY.
             cli.stdin.close();assert cli.wait(timeout=8)==0;assert cli.stderr.read()==b''
         status,_,after=http(ready['url'],'GET',f'/api/v1/panes/{pane}/status',cookie=cookie);assert status==200 and after['run_id']==run
@@ -145,4 +153,4 @@ with tempfile.TemporaryDirectory(prefix='soda-bridge-process-') as temporary:
     for args in [['bridge','--state-dir',str(root/'DO_NOT_ECHO')],['bridge','extra']]:
         result=subprocess.run([binary,*args],input=b'',stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=root,timeout=8)
         assert result.returncode==2 and not result.stdout and b'DO_NOT_ECHO' not in result.stderr
-    print(json.dumps({'scope':'actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending','server_processes':2,'positive_bridge_processes':3,'rejection_processes':7,'binary_stdout_only':True,'private_home_cwd_path':True,'long_unicode_inert_state_path':True,'remote_eof_with_stdin_open':True,'bridge_at_most_two_threads':True,'bridge_disconnect_preserves_pty_run':True,'restart_preserves_entity_uuids':True,'new_boot_rejects_old_realm':True,'terminal_client_pane_invocation_denied':True}))
+    print(json.dumps({'scope':'actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending','server_processes':2,'positive_bridge_processes':3,'rejection_processes':7,'binary_stdout_only':True,'private_home_cwd_path':True,'long_unicode_inert_state_path':True,'remote_eof_with_stdin_open':True,'bridge_at_most_two_threads':True,'bridge_disconnect_preserves_pty_run':True,'restart_preserves_entity_uuids':True,'new_boot_rejects_old_realm':True,'terminal_client_pane_invocation_denied':True,'terminal_client_agent_report_routes_denied':True}))

@@ -15,7 +15,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:])
+assert len(sys.argv) in (3, 4) and (len(sys.argv) == 3 or sys.argv[3] == '--agent-reports')
+SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
 PROBE = """import json, os, pathlib, subprocess, sys, termios
@@ -33,11 +34,16 @@ for line in sys.stdin:
         temp.replace('result.json')
         continue
     argv = [sys.argv[1], 'pane', 'status', '--current']
+    hook = action.get('hook')
+    payload = None
+    if hook is not None:
+        argv = [sys.argv[1], 'agent', 'report-hook', '--engine', action['engine']]
+        payload = json.dumps(hook)
     env = os.environ.copy()
     clean = 'SODA_TOKEN' not in env and 'SODA_SESSION' not in env
     env.update(action.get('env', {}))
     result = subprocess.run(argv + action.get('args', []), env=env,
-                            capture_output=True, text=True, timeout=5)
+                            input=payload, capture_output=True, text=True, timeout=5)
     secret = env.get('SODA_PANE_CAPABILITY')
     if secret and (secret in result.stdout or secret in result.stderr):
         raise RuntimeError('local CLI exposed capability')
@@ -92,7 +98,7 @@ def raw_scope(info):
     return result
 
 
-def run(root):
+def run(root, verify_reports=False):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -155,6 +161,39 @@ def run(root):
         assert json.loads(result['out']) == {
             'version': 1, 'result': {'status': 'running', 'pane_id': pane, 'run_id': run_id}}
 
+    def reported(workspace, pane, run, status, agent=None):
+        value, headers = http('/api/v1/agents/reported', 'POST',
+                              {'workspace_id': workspace, 'pane_id': pane, 'run_id': run})
+        assert headers['Cache-Control'] == 'no-store'
+        assert value == {'version': 1, 'workspace_id': workspace, 'pane_id': pane,
+                         'run_id': run, 'status': status, 'agent': agent}
+
+    def hook(ws, pane, run_id, directory, engine, id, *, source=None, env=None):
+        event = {'hook_event_name': 'SessionEnd' if source is None else 'SessionStart',
+                 'session_id': id, 'cwd': str(root), 'transcript_path': '/ignored-fixture'}
+        if source is not None:
+            event['source'] = source
+        else:
+            event['reason'] = 'other'
+        result = probe(ws, pane, run_id, directory,
+                       {'hook': event, 'engine': engine, 'env': env or {}})
+        assert result == {'code': 0, 'out': '', 'err': '', 'generic_auth_absent': True}
+
+    def report_cycle(ws, directory, engine, ws_id, pane, run_id):
+        first = engine + '_first'
+        fresh = engine + '_fresh'
+        reported(ws_id, pane, run_id, 'unreported')
+        for source in ('startup', 'resume'):
+            hook(ws, pane, run_id, directory, engine, first, source=source)
+            reported(ws_id, pane, run_id, 'reported',
+                     {'engine': engine, 'session_id': first, 'source': source})
+        hook(ws, pane, run_id, directory, engine, fresh, source='clear')
+        hook(ws, pane, run_id, directory, engine, first)
+        reported(ws_id, pane, run_id, 'reported',
+                 {'engine': engine, 'session_id': fresh, 'source': 'clear'})
+        hook(ws, pane, run_id, directory, engine, fresh)
+        reported(ws_id, pane, run_id, 'ended')
+
     with ExitStack() as stack:
         server, url = start(stack)
         token = record(server.stderr)
@@ -164,9 +203,13 @@ def run(root):
         dirs = [root / label for label in ('A', 'B')]
         for directory in dirs:
             directory.mkdir()
-        a, b = [http('/api/v1/workspaces', 'POST',
-                     {'cwd': str(directory), 'shell': str(program)}, expected=201)[0]['pane_id']
-                for directory in dirs]
+        created_a, created_b = [
+            http('/api/v1/workspaces', 'POST',
+                 {'cwd': str(directory), 'shell': str(program)}, expected=201)[0]
+            for directory in dirs
+        ]
+        a, b = created_a['pane_id'], created_b['pane_id']
+        workspace_a, workspace_b = created_a['workspace_id'], created_b['workspace_id']
         for directory in dirs:
             wait_for_result(directory / 'ready')
         a_info, b_info = info(a), info(b)
@@ -176,6 +219,20 @@ def run(root):
         stack.callback(ws.socket.close)
         positive(probe(ws, a, arun, dirs[0], {}), a, arun)
         positive(probe(ws, b, brun, dirs[1], {}), b, brun)
+        if verify_reports:
+            report_cycle(ws, dirs[0], 'claude', workspace_a, a, arun)
+            report_cycle(ws, dirs[1], 'codex', workspace_b, b, brun)
+            hook(ws, a, arun, dirs[0], 'claude', 'a_legitimate', source='startup')
+            reported(workspace_a, a, arun, 'reported',
+                     {'engine': 'claude', 'session_id': 'a_legitimate', 'source': 'startup'})
+            hook(ws, a, arun, dirs[0], 'claude', 'wrong_target', source='resume',
+                 env={PANE: b, RUN: brun})
+            reported(workspace_b, b, brun, 'ended')
+            http('/api/v1/agents/reported', 'POST',
+                 {'workspace_id': workspace_b, 'pane_id': b, 'run_id': brun,
+                  'event': 'start'}, expected=400)
+            http('/api/v1/agents/report', 'POST', {}, expected=404)
+            reported(workspace_b, b, brun, 'ended')
         cross = probe(ws, a, arun, dirs[0], {'env': {PANE: b, RUN: brun}})
         assert cross['code'] == 1 and not cross['out']
         assert json.loads(cross['err'])['error']['message'] == 'unauthorized'
@@ -227,6 +284,11 @@ def run(root):
         assert stale['code'] == 1 and not stale['out']
         assert json.loads(stale['err'])['error']['message'] == 'stale_pane'
         positive(probe(ws, a, fresh, dirs[0], {}), a, fresh)
+        if verify_reports:
+            reported(workspace_a, a, fresh, 'unreported')
+            hook(ws, a, fresh, dirs[0], 'claude', 'restart_fixture', source='fork')
+            reported(workspace_a, a, fresh, 'reported',
+                     {'engine': 'claude', 'session_id': 'restart_fixture', 'source': 'fork'})
 
         ws.close()
         with connect(a_scope[SOCKET]) as pending:
@@ -249,6 +311,16 @@ def run(root):
         restarted, url = start(stack)
         assert info(a)['status'] == 'not_running'
         assert info(b)['status'] == 'not_running'
+        if verify_reports:
+            http('/api/v1/agents/reported', 'POST',
+                 {'workspace_id': workspace_a, 'pane_id': a, 'run_id': fresh}, expected=409)
+            try:
+                old = connect(a_scope[SOCKET])
+            except ConnectionRefusedError:
+                pass
+            else:
+                old.close()
+                raise AssertionError('previous server still accepts the old report socket')
         (dirs[0] / 'ready').unlink()
         http(f'/api/v1/panes/{a}/start', 'POST')
         wait_for_result(dirs[0] / 'ready')
@@ -258,10 +330,15 @@ def run(root):
         ws = WebSocket(url, cookie.split('=', 1)[1])
         stack.callback(ws.socket.close)
         positive(probe(ws, a, after['run_id'], dirs[0], {}), a, after['run_id'])
+        if verify_reports:
+            reported(workspace_a, a, after['run_id'], 'unreported')
         ws.close()
         stop(restarted)
 
 
+verify_reports = len(sys.argv) == 4
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary))
+    run(Path(temporary), verify_reports)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
+if verify_reports:
+    print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
