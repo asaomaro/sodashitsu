@@ -1,0 +1,14 @@
+{
+  "handshake-budget": {
+    "named_failure": "websocket_peer_header_budget_applies_before_native_frames",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "380a3fca6b5bb77a46c23d8e5b9c34cc8b8ff43277f1e8e1a5dbd26adb28947d"
+  },
+  "unopened-upgrade-ownership": {
+    "named_failure": "abandoned_browser_upgrade_releases_reservation_without_opening_a_remote_websocket",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "380a3fca6b5bb77a46c23d8e5b9c34cc8b8ff43277f1e8e1a5dbd26adb28947d"
+  }
+}

@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.96s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::proxy::websocket::tests::automatic_pong_cannot_keep_a_blocked_socket_past_the_write_deadline' (3505424) panicked at crates/server/src/runtime/machines/proxy/websocket.rs:360:27:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::proxy::websocket::tests::automatic_pong_cannot_keep_a_blocked_socket_past_the_write_deadline ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::proxy::websocket::tests::automatic_pong_cannot_keep_a_blocked_socket_past_the_write_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 595 filtered out; finished in 1.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

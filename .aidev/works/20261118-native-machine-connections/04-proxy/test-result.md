@@ -11,3 +11,8 @@
 - 実OpenSSH + Rust 2台で、両方に同じpane UUIDがあってもAのlocal状態とは異なるBのstateを取得でき、実Bでworkspace作成201、確認済み404を保持。別owner、再帰や不許可の経路、percent encodingを拒否。末尾のSSH dataで相手が先に正常終了する場合、fixtureは残留pipeを読み切り、実bridge exitを検証する。
 - 7件のguardと、R2物理DATA境界の2件を個別に変え、コンパイル成功→指定FAILED→SHA/bytes復元。生ログは `negative/t2/`。production check/fmt/diff/smokeスクリプト構文を確認。
 - R2修正後の実起動確認は `t2-ssh-http.log`。WS/summary/CLIと外部独立targetの正式検証は後続。
+
+## T3 スコープ固定の native WebSocket
+- 関連122件。握手の受信上限、未成立のブラウザupgradeの有界所有、実duplexで自動Pongの出力が止まった場合の期限を検証。3件のguardを個別に変え、コンパイル成功→指定FAILED→bytes/SHA復元。生ログは `negative/t3/`。
+- 実OpenSSH + Rust 2台で、soda.v1・welcome・state read・実pane subscribe/ACK・入力後の端末表示・resize・Ping/Pongと通常Closeを確認。Aの接続ID、別B realmの実接続ID、古いrun、別のlocal caller、不正subprotocolを拒否。ログアウト後も別のlocal callerのBソケットが動作し、Bの実PTYは維持された。
+- 生ログは `t3-ssh-native-ws.log`。production check/fmt/diff/スクリプト構文を確認。summary/CLI・Vueと正式外部targetの受入は後続。

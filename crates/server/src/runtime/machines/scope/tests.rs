@@ -954,3 +954,43 @@ async fn proxy_disconnect_after_bytes_is_unconfirmed() {
 async fn proxy_disconnect_before_bytes_is_an_admission_failure() {
     proxy_disconnection(false).await;
 }
+
+#[tokio::test]
+async fn abandoned_browser_upgrade_releases_reservation_without_opening_a_remote_websocket() {
+    use crate::runtime::machines::proxy::Relay;
+
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (link, mut wire, mut remote) = raw(id());
+    let (registry, scopes) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (scope, realm) = tokio::join!(
+        registry.open(&grant, &epoch, link.clone()),
+        remote.ready(60_000)
+    );
+    let service = a.server.shared.machines.get().unwrap();
+    let relay = Relay::new(
+        a.server.shared.clients.clone(),
+        service.store.clone(),
+        service.manager.clone(),
+    );
+    let upgrade = relay.prepare_websocket(scope.unwrap(), grant).unwrap();
+
+    let premature = tokio::time::timeout(Duration::from_millis(40), relay.drained())
+        .await
+        .is_ok();
+    let outbound = tokio::time::timeout(
+        Duration::from_millis(40),
+        crate::runtime::bridge::io::read(&mut remote.socket, &mut remote.decoder),
+    )
+    .await;
+    drop(upgrade);
+    assert!(relay.drained().await);
+    let (complete, ()) = tokio::join!(scopes.wait(), remote.acknowledge_close(realm));
+    assert!(complete);
+    link.stop();
+    drop(remote);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+    assert!(!premature && outbound.is_err());
+}

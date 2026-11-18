@@ -26,3 +26,14 @@ CHECK: findings
 FINDINGS: 1
 - [must] mux ローカルキューに受理しただけの bytes を送信済みと数え、物理送信前に破棄した場合でも502になる。 — 根拠: crates/server/src/runtime/machines/proxy.rs:224、crates/server/src/runtime/bridge/mux/driver.rs:157 [conv:-]
 R1の3件は修正確認済み。R2の限定修正は物理 writer が DATA を開始したことのみを観測し、上限2のため cross/最終独立レビューで確認する。
+
+### T3 R1
+CHECK: findings
+FINDINGS: 2
+- [must] 自動 Pong が送信期限を経ずに滞留できる。Pong の flush も有界にする。 — 根拠: crates/server/src/runtime/machines/proxy/websocket.rs:227 [conv:-]
+- [should] 別 B realm の実際の接続IDを当前の scope に送った場合も B で拒否することを確認する。 — 根拠: scripts/smoke_machine_ssh.py:143、scripts/smoke_machine_ssh.py:169 [conv:-]
+
+### T3 R2
+CHECK: ok
+FINDINGS: 0
+自動Pongの期限付きflush、別realmの実B接続ID拒否を確認。両点修正済み。実OpenSSH/native WS、関連122件、計3負対照が通過。

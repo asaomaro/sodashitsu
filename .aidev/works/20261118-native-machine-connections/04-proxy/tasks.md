@@ -24,7 +24,7 @@ Vue は 05-ui、2 台の実サーバでの機能全体の受入は親の T6 で�
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9
   点検: taskcheck（実送信・採用の current、許可経路、既知応答/送信後不明、IO 終了の所有）。
   検証: A と B の同 UUID、秘密/redirect/Set-Cookie/Origin/Host の分離、パス/サイズ、実B status 維持、送信後切断/失効と自動再送無し、非許可操作。
-- [ ] T3: scope 固定の WS proxy を remote の現行端末契約へ接続
+- [x] T3: scope 固定の WS proxy を remote の現行端末契約へ接続
   対象: research A4、runtime/http.rs::websocket、runtime/ws.rs、bridge/dispatch.rs、machines/proxy.rs、scope::Pin
   依存: T2
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9

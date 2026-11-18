@@ -27,6 +27,9 @@ use tokio::{
     time::Instant,
 };
 
+mod websocket;
+pub(in crate::runtime) use websocket::{INPUT_BYTES, PROTOCOL};
+
 pub(in crate::runtime) const BODY_LIMIT: usize = 4 * 1024 * 1024 + 8192;
 pub(in crate::runtime) const HEADER_BYTES: usize = 16 * 1024;
 pub(in crate::runtime) const HEADER_COUNT: usize = 64;

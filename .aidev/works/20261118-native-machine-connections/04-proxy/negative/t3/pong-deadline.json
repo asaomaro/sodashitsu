@@ -1,0 +1,8 @@
+{
+  "pong-flush-deadline": {
+    "named_failure": "automatic_pong_cannot_keep_a_blocked_socket_past_the_write_deadline",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "7b07758c6406c4a2b634f12c21b308eada5ed38f798f56533315c66b47e9ef5c"
+  }
+}

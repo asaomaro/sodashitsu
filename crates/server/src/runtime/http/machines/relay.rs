@@ -13,19 +13,22 @@ const PREFIX: &str = "/api/v1/machine-channels/";
 
 pub(in crate::runtime::http) fn routes() -> Router<Arc<Shared>> {
     Router::new()
+        .route("/api/v1/machine-channels/{scope}/ws", get(websocket))
         .route("/api/v1/machine-channels/{scope}/{*tail}", any(forward))
         .layer(DefaultBodyLimit::max(proxy::BODY_LIMIT))
 }
 
 pub(in crate::runtime::http) fn body_limit(request: &Request) -> Option<usize> {
-    request
-        .uri()
-        .path()
-        .starts_with(PREFIX)
-        .then_some(proxy::BODY_LIMIT)
+    let path = request.uri().path();
+    path.starts_with(PREFIX)
+        .then_some(if path.ends_with("/ws") {
+            0
+        } else {
+            proxy::BODY_LIMIT
+        })
 }
 
-fn destination(original: &Uri, method: &Method) -> Result<(Uuid, Uri), Error> {
+fn scoped_path(original: &Uri) -> Result<(Uuid, &str), Error> {
     let raw = original.path();
     if raw.len() > 512
         || original.scheme().is_some()
@@ -42,7 +45,10 @@ fn destination(original: &Uri, method: &Method) -> Result<(Uuid, Uri), Error> {
         .strip_prefix(PREFIX)
         .and_then(|value| value.split_once('/'))
         .ok_or(Error::InvalidInput)?;
-    let scope = canonical_uuid(id)?;
+    Ok((canonical_uuid(id)?, tail))
+}
+fn destination(original: &Uri, method: &Method) -> Result<(Uuid, Uri), Error> {
+    let (scope, tail) = scoped_path(original)?;
     // The upstream contains a fixed origin-form path selected by the same
     // allowlist that B enforces. A caller never supplies an upstream host.
     let path = format!("/{tail}");
@@ -70,13 +76,62 @@ fn admit<'a>(
     Ok((service, caller, scope, upstream))
 }
 
+fn admit_websocket<'a>(
+    shared: &'a Shared,
+    headers: &HeaderMap,
+    original: &Uri,
+) -> Result<(&'a machines::Handle, CallerGrant, Pin), Error> {
+    let (caller, service) = authenticate(headers, shared)?;
+    if !proxy::valid_header_budget(headers) {
+        return Err(Error::InvalidInput);
+    }
+    let (id, tail) = scoped_path(original)?;
+    if tail != "ws" {
+        return Err(Error::NotFound);
+    }
+    service.store.check_known()?;
+    service.manager.check_running()?;
+    let scope = service.scopes.pin(&caller, id)?;
+    Ok((service, caller, scope))
+}
+async fn websocket(
+    State(shared): State<Arc<Shared>>,
+    original: Uri,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    complete((|| {
+        let (service, caller, scope) = admit_websocket(&shared, &headers, &original)?;
+        if single(&headers, "sec-websocket-protocol").is_none() {
+            return Err(Error::InvalidInput);
+        }
+        let upgrade = upgrade
+            .protocols([proxy::PROTOCOL])
+            .read_buffer_size(4096)
+            .write_buffer_size(0)
+            .max_message_size(proxy::INPUT_BYTES)
+            .max_frame_size(proxy::INPUT_BYTES)
+            .max_write_buffer_size(1024 * 1024 + 8192);
+        if upgrade.selected_protocol().map(|value| value.as_bytes())
+            != Some(proxy::PROTOCOL.as_bytes())
+        {
+            return Err(Error::InvalidInput);
+        }
+        let prepared = service.relay.prepare_websocket(scope, caller)?;
+        Ok(upgrade.on_upgrade(move |socket| prepared.run(socket)))
+    })())
+}
+
 pub(in crate::runtime::http) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     if !request.uri().path().starts_with(PREFIX) {
         return None;
     }
-    admit(shared, request.headers(), request.uri(), request.method())
-        .err()
-        .map(|error| Failure(error).response())
+    let admitted = if request.uri().path().ends_with("/ws") && request.method() == Method::GET {
+        admit_websocket(shared, request.headers(), request.uri()).map(|_| ())
+    } else {
+        admit(shared, request.headers(), request.uri(), request.method()).map(|_| ())
+    };
+    admitted.err().map(|error| Failure(error).response())
 }
 
 fn request(

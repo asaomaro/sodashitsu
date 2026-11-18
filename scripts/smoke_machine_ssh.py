@@ -10,6 +10,7 @@ import subprocess, sys, tempfile, threading, time, uuid
 if os.environ.get('SODA_TEST_PYTHONPATH'):
     sys.path.insert(0, os.environ['SODA_TEST_PYTHONPATH'])
 import paramiko
+from native_ws import WebSocket
 binary = str(Path(sys.argv[1]).resolve(strict=True))
 
 def line(stream):
@@ -32,13 +33,15 @@ def until(predicate, timeout=8):
         assert time.monotonic() < deadline, 'private fixture deadline'
         time.sleep(.01)
 
-def http(url, method, path, body=None, cookie=None):
+def http(url, method, path, body=None, cookie=None, extra_headers=None):
     from urllib.parse import urlsplit
     target = urlsplit(url)
     connection = http_client.HTTPConnection(target.hostname, target.port, timeout=5)
     headers = {'Content-Type': 'application/json'} if body is not None else {}
     if cookie:
         headers['Cookie'] = cookie
+    if extra_headers:
+        headers.update(extra_headers)
     try:
         connection.request(method, path, json.dumps(body) if body is not None else None, headers)
         reply = connection.getresponse()
@@ -76,7 +79,7 @@ def check_management(url, token, boot, instance):
     code, _, _ = http(url, 'POST', '/api/v1/machines/open', dict(req, expected_generation=str(uuid.uuid4())), first_cookie)
     assert code == 409
 
-    return first_cookie, second_cookie, opened['scope_id']
+    return first_cookie, second_cookie, opened['scope_id'], separate['scope_id']
 
 
 def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote_cookie, root, original_pane):
@@ -111,6 +114,102 @@ def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote
         assert code == 404
     code, _, _ = http(url, 'GET', prefix + '/api/v1/%73tate', cookie=first_cookie)
     assert code == 400
+
+def check_websocket(url, cookie, scope, remote_run, pane):
+    token = cookie.split('=', 1)[1]
+    prefix = f'/api/v1/machine-channels/{scope}'
+    ws = WebSocket(url, token, path=prefix + '/ws')
+    local = WebSocket(url, token)
+    try:
+        assert ws.connection != local.connection
+        ws.send(9, b'bounded-native-pong')
+        pong = None
+        for _ in range(10):
+            opcode, payload = ws.frame()
+            if opcode == 10:
+                pong = payload
+                break
+        assert pong == b'bounded-native-pong'
+        assert pane in json.dumps(ws.state())
+        assert 'local duplicate UUID fixture' not in json.dumps(ws.state())
+        assert 'local duplicate UUID fixture' in json.dumps(local.state())
+        ws.subscribe(pane, remote_run)
+        for _ in range(60):
+            if ws.view is not None:
+                break
+            ws.event()
+        assert ws.view is not None
+        assert ws.input(pane, remote_run, b'native-machine-only-pty\n')
+        for _ in range(80):
+            if 'native-machine-only-pty' in ws.text():
+                break
+            ws.event()
+        assert 'native-machine-only-pty' in ws.text()
+
+        resize = prefix + f'/api/v1/panes/{pane}/resize'
+        size = {'cols': 77, 'rows': 19, 'pixel_width': 0, 'pixel_height': 0}
+        known = {'Soda-Connection-Id': ws.connection, 'Soda-Run-Id': remote_run}
+        code, _, _ = http(url, 'POST', resize, size, cookie, known)
+        assert code == 200
+        code, _, _ = http(url, 'POST', resize, size, cookie, dict(known, **{'Soda-Connection-Id': local.connection}))
+        assert code == 401
+        code, _, _ = http(url, 'POST', resize, size, cookie, dict(known, **{'Soda-Run-Id': str(uuid.uuid4())}))
+        assert code == 409
+        ws.close()
+        local.close()
+    finally:
+        ws.socket.close()
+        local.socket.close()
+
+
+def check_websocket_admission(url, first_cookie, second_cookie, scope):
+    path = f'/api/v1/machine-channels/{scope}/ws'
+    headers = {
+        'Connection': 'Upgrade', 'Upgrade': 'websocket',
+        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==',
+        'Sec-WebSocket-Protocol': 'soda.v1',
+    }
+    status, _, _ = http(url, 'GET', path, cookie=second_cookie, extra_headers=headers)
+    assert status == 401
+    other_protocol = dict(headers, **{'Sec-WebSocket-Protocol': 'different'})
+    status, _, _ = http(url, 'GET', path, cookie=first_cookie, extra_headers=other_protocol)
+    assert status == 400
+
+
+def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second_scope, pane, run):
+    def socket_for(cookie, scope):
+        return WebSocket(url, cookie.split('=', 1)[1], path=f'/api/v1/machine-channels/{scope}/ws')
+    old = socket_for(first_cookie, first_scope)
+    survivor = socket_for(second_cookie, second_scope)
+    try:
+        assert pane in json.dumps(old.state()) and pane in json.dumps(survivor.state())
+        assert old.connection != survivor.connection
+        denied, _, _ = http(url, 'POST',
+            f'/api/v1/machine-channels/{first_scope}/api/v1/panes/{pane}/resize',
+            {'cols': 77, 'rows': 19, 'pixel_width': 0, 'pixel_height': 0}, first_cookie,
+            {'Soda-Connection-Id': survivor.connection, 'Soda-Run-Id': run})
+        assert denied == 401
+        status, _, reply = http(url, 'POST', '/api/v1/logout', cookie=first_cookie)
+        assert status == 200 and reply['authenticated'] is False
+        closed = False
+        try:
+            for _ in range(20):
+                opcode, _ = old.frame()
+                if opcode == 8:
+                    closed = True
+                    break
+        except ConnectionResetError:
+            closed = True
+        except AssertionError as error:
+            assert str(error) == 'unexpected websocket EOF'
+            closed = True
+        assert closed, 'logout must end its active scoped websocket'
+        assert pane in json.dumps(survivor.state()), 'other owner websocket remains current'
+        survivor.close()
+    finally:
+        old.socket.close()
+        survivor.socket.close()
+
 
 @contextlib.contextmanager
 def server(state, env, cwd):
@@ -391,8 +490,11 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
                 until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
                 assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
                 assert peer.executions == 1
-                first_cookie, second_cookie, scope = check_management(aurl, atoken, aboot, instance)
+                first_cookie, second_cookie, scope, second_scope = check_management(aurl, atoken, aboot, instance)
                 check_http_proxy(aurl, first_cookie, second_cookie, scope, burl, cookie, root, pane)
+                check_websocket_admission(aurl, first_cookie, second_cookie, scope)
+                check_websocket(aurl, first_cookie, scope, previous['run_id'], pane)
+                check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
                 stop_a(a, connected=True)
             until(lambda: peer.done == 1 or peer.errors)
             assert not peer.errors, peer.errors
@@ -421,8 +523,8 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         b.send_signal(signal.SIGTERM)
         assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     assert not (bstate / 'bridge.json').exists()
-    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management and scoped HTTP; WebSocket/CLI/Vue pending',
+    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management, scoped HTTP and native WS; CLI/Vue pending',
         'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_second_uid_process_tested': False}))
+        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_second_uid_process_tested': False}))

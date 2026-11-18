@@ -2,12 +2,12 @@
 import base64, hashlib, json, secrets, socket, struct, urllib.parse
 
 class WebSocket:
- def __init__(self,url,session,context=None):
+ def __init__(self,url,session,context=None,path="/api/v1/ws"):
   endpoint=urllib.parse.urlsplit(url)
   self.socket=socket.create_connection((endpoint.hostname,endpoint.port),timeout=4)
   if context is not None:self.socket=context.wrap_socket(self.socket,server_hostname=endpoint.hostname)
   key=base64.b64encode(secrets.token_bytes(16)).decode()
-  request=(f'GET /api/v1/ws HTTP/1.1\r\nHost: {endpoint.netloc}\r\nOrigin: {url}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: soda.v1\r\nCookie: soda_rust_session={session}\r\n\r\n')
+  request=(f'GET {path} HTTP/1.1\r\nHost: {endpoint.netloc}\r\nOrigin: {url}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: soda.v1\r\nCookie: soda_rust_session={session}\r\n\r\n')
   self.socket.sendall(request.encode());headers=b''
   while not headers.endswith(b'\r\n\r\n'):
    assert len(headers)<16384;headers+=self.exact(1)
