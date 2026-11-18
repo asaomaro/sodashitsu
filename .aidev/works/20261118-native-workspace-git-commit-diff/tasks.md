@@ -12,8 +12,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: 既存の固定env/子の制限、匿名の有限入力、同じ期限、用途を固定したコマンド、ls-treeのモードとpathspec。
   検証: 実Gitの通常コミットと最初・空・マージ、blob/tree/tag、SHA-256、相対パスと部分PJ、欠損/外部リンク/外部Git処理、Gitの内容不変。
-- [ ] T3: 履歴と差分を同じ専用枠と認証済み現在性に接続する。
-  対象: `crates/server/src/runtime/git_history/{broker,broker/tests,mod}.rs`。
+- [x] T3: 履歴と差分を同じ専用枠と認証済み現在性に接続する。
+  対象: `crates/server/src/runtime/git_history/{broker,broker/tests}.rs`。
   依存: T1、T2
   AC: AC2, AC3, AC4
   点検: 共通caller/世代、応答の採用、2枠と期限、切断/停止と実回収。

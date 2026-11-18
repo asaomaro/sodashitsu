@@ -1,4 +1,4 @@
-use super::{Failure, Result, io_failure, process::Tool, query};
+use super::{Failure, Result, diff, io_failure, process::Tool, protocol_failure, query};
 use crate::runtime::{
     caller::CallerGrant,
     files,
@@ -6,9 +6,9 @@ use crate::runtime::{
 };
 use sodashitsu_persist::{
     Kind,
-    operation::{OperationPool, Outcome},
+    operation::{Context, OperationPool, Outcome},
 };
-use sodashitsu_workspace_files::ScopeRequest;
+use sodashitsu_workspace_files::{GitCommitDiffRequest, Id, ScopeRequest};
 use std::{
     env, fs,
     os::unix::fs::PermissionsExt,
@@ -20,6 +20,40 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 const CAPACITY: u32 = 2;
 const DEADLINE: Duration = Duration::from_secs(8);
+
+enum Query {
+    History(ScopeRequest),
+    CommitDiff(GitCommitDiffRequest),
+}
+
+impl Query {
+    fn workspace(&self) -> Id {
+        match self {
+            Self::History(request) => *request.workspace_id(),
+            Self::CommitDiff(request) => *request.workspace_id(),
+        }
+    }
+
+    fn read(
+        self,
+        context: &Context,
+        target: &files::InspectionBinding,
+        git: Option<&Tool>,
+    ) -> Result<String> {
+        let project = Path::new(target.project());
+        let workspace = target.workspace();
+        match self {
+            Self::History(_) => query(context, project, git, |history| {
+                history.encode(workspace).map_err(protocol_failure)
+            }),
+            Self::CommitDiff(request) => diff::query(context, project, git, &request, |result| {
+                result
+                    .encode(workspace, request.commit_id().as_str())
+                    .map_err(protocol_failure)
+            }),
+        }
+    }
+}
 
 pub(in crate::runtime) struct Broker {
     clients: Arc<Clients>,
@@ -77,12 +111,31 @@ impl Broker {
         request: ScopeRequest,
         deadline: Instant,
     ) -> Result<String> {
+        self.submit(caller, Query::History(request), deadline).await
+    }
+
+    pub(in crate::runtime) async fn commit_diff(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: GitCommitDiffRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        self.submit(caller, Query::CommitDiff(request), deadline)
+            .await
+    }
+
+    async fn submit(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Query,
+        deadline: Instant,
+    ) -> Result<String> {
         if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
             return Err(Failure::Scope(files::Failure::Unauthorized));
         }
         let binding = self
             .files
-            .inspection_binding(&caller, *request.workspace_id())
+            .inspection_binding(&caller, request.workspace())
             .map_err(Failure::Scope)?;
         let slot = self
             .slots
@@ -90,7 +143,10 @@ impl Broker {
             .try_acquire_owned()
             .map_err(|_| Failure::Scope(files::Failure::Busy))?;
         let (send, receive) = oneshot::channel();
-        tokio::spawn(self.clone().run(caller, binding, deadline, send, slot));
+        tokio::spawn(
+            self.clone()
+                .run(caller, binding, deadline, send, slot, request),
+        );
         receive.await.map_err(|_| Failure::Failed)?
     }
 
@@ -101,6 +157,7 @@ impl Broker {
         deadline: Instant,
         mut reply: oneshot::Sender<Result<String>>,
         _slot: OwnedSemaphorePermit,
+        request: Query,
     ) {
         let mut shutdown = self.clients.subscribe();
         let mut revoked = self.clients.revocations();
@@ -115,16 +172,7 @@ impl Broker {
         let owner = self.clone();
         let target = binding.clone();
         let operation = match self.pool.start(remaining, move |context| {
-            let result = query(
-                context,
-                Path::new(target.project()),
-                owner.git.as_ref(),
-                |history| {
-                    history
-                        .encode(target.workspace())
-                        .map_err(super::protocol_failure)
-                },
-            );
+            let result = request.read(context, &target, owner.git.as_ref());
             if matches!(result, Err(Failure::Cleanup)) {
                 owner.clients.fault();
             }

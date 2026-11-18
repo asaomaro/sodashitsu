@@ -124,7 +124,7 @@ impl Fixture {
             }
         })
         .await
-        .unwrap()
+        .unwrap_or_else(|_| panic!("the child did not create {name}"))
     }
 
     fn request(
@@ -275,5 +275,78 @@ async fn git_history_broker_cancels_actual_process_on_logout() {
     );
     broker.drain().await.unwrap();
     assert!(fs::read_to_string(format!("/proc/{pid}/stat")).is_err());
+    f.server.shutdown().await.unwrap();
+}
+
+fn diff_input(id: uuid::Uuid) -> GitCommitDiffRequest {
+    let payload = json!({"workspace_id":id,"commit_id":"a".repeat(40),"path":null});
+    GitCommitDiffRequest::parse(&serde_json::to_vec(&payload).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn git_commit_diff_and_history_share_capacity_and_deadline_across_actual_children() {
+    let f = Fixture::new().await;
+    let tool = program(
+        &f._dir.0,
+        r#"#!/bin/sh
+case " $* " in
+  *" cat-file "*)
+    printf '%s' "$$" > probe-process
+    /bin/sleep .8
+    printf '%s commit\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    ;;
+  *" show "*)
+    printf '%s' "$$" > diff-process
+    exec /bin/sleep 30
+    ;;
+  *" log "*)
+    printf '%s' "$$" > history-process
+    exec /bin/sleep 30
+    ;;
+esac
+"#,
+    );
+    let broker = f.broker(tool);
+    let started = Instant::now();
+    let pending_diff = {
+        let broker = broker.clone();
+        let caller = f.caller.clone();
+        let input = diff_input(f.workspace);
+        tokio::spawn(async move {
+            broker
+                .commit_diff(caller, input, started + Duration::from_secs(2))
+                .await
+        })
+    };
+    let probe_pid = f.marker("probe-process").await;
+    let pending_history = f.request(&broker, deadline());
+    let history_pid = f.marker("history-process").await;
+    let busy = Err(Failure::Scope(files::Failure::Busy));
+    assert_eq!(
+        broker
+            .commit_diff(f.caller.clone(), diff_input(f.workspace), deadline())
+            .await,
+        busy
+    );
+    assert_eq!(
+        broker
+            .execute(f.caller.clone(), input(f.workspace), deadline())
+            .await,
+        busy
+    );
+    let diff_pid = f.marker("diff-process").await;
+    assert!(fs::read_to_string(format!("/proc/{probe_pid}/stat")).is_err());
+    let limit = tokio::time::Instant::from_std(started + Duration::from_millis(2450));
+    let result = tokio::time::timeout_at(limit, pending_diff)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result, Err(Failure::Scope(files::Failure::Timeout)));
+    pending_history.abort();
+    assert!(pending_history.await.unwrap_err().is_cancelled());
+    broker.drain().await.unwrap();
+    for pid in [history_pid, diff_pid] {
+        assert!(fs::read_to_string(format!("/proc/{pid}/stat")).is_err());
+    }
     f.server.shutdown().await.unwrap();
 }

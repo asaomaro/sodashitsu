@@ -49,3 +49,10 @@ CHECK: ok
 FINDINGS: 0
 
 参照先objectのないgitlinkと、第一親にだけあるgitlinkを実リポジトリで区別できることを確認した。
+
+### T3 R1
+
+CHECK: ok
+FINDINGS: 0
+
+履歴と差分が同じ実Caller、物理PJと設定世代、期限、枠、実回収を使うことを確認した。
