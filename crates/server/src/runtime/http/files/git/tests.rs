@@ -117,7 +117,7 @@ async fn actual_git_history_http_rejects_bad_input_and_revoked_login() {
             json!({"error":{"code":"file_invalid"}})
         );
     }
-    let wide = " ".repeat(BODY_BYTES + 1);
+    let wide = " ".repeat(body_limit(PATH).unwrap() + 1);
     let reply = call(&f)
         .header("content-type", "application/json")
         .body(wide)
@@ -148,5 +148,153 @@ async fn actual_git_history_http_rejects_bad_input_and_revoked_login() {
         checked(revoked, StatusCode::UNAUTHORIZED).await,
         json!({"error":{"code":"authentication_required"}})
     );
+    f.finish().await;
+}
+
+fn commit_diff_call(f: &AgentHttpFixture) -> reqwest::RequestBuilder {
+    f.client
+        .post(format!("{}{DIFF_PATH}", f.server.url()))
+        .header("cookie", &f.cookie)
+}
+
+#[tokio::test]
+async fn actual_git_commit_diff_http_uses_current_scope_and_returns_safe_patch() {
+    let f = AgentHttpFixture::new().await;
+    let repo = f.root.join("repo");
+    let project = repo.join("project");
+    fs::create_dir_all(&project).unwrap();
+    assign(&f, Some(&repo));
+    fixture_git(&repo, &["init", "-b", "main"]);
+    fs::write(project.join("inside"), "first\n").unwrap();
+    fs::write(repo.join("outside"), "outside before\n").unwrap();
+    fixture_git(&repo, &["add", "--", "."]);
+    fixture_git(&repo, &["commit", "-m", "initial"]);
+    fs::write(project.join("inside"), "after\tcolumn\x1b[31m\n").unwrap();
+    fs::write(repo.join("outside"), "out of project\n").unwrap();
+    fixture_git(&repo, &["add", "--", "."]);
+    fixture_git(&repo, &["commit", "-m", "two paths"]);
+    let id = fixture_git(&repo, &["rev-parse", "HEAD"]);
+    let before = fs::read(repo.join(".git/index")).unwrap();
+
+    let request = json!({"workspace_id":f.workspace,"commit_id":id,"path":null});
+    let entire = checked(
+        commit_diff_call(&f).json(&request).send().await.unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(entire["status"], "diff");
+    assert!(
+        entire["patch"]
+            .as_str()
+            .unwrap()
+            .contains("+out of project\n")
+    );
+    let directory = json!({"workspace_id":f.workspace,"commit_id":id,"path":"project"});
+    let refusal = checked(
+        commit_diff_call(&f).json(&directory).send().await.unwrap(),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert_eq!(refusal, json!({"error":{"code":"git_path_not_file"}}));
+
+    assign(&f, Some(&project));
+    let file = json!({"workspace_id":f.workspace,"commit_id":id,"path":"inside"});
+    let narrow = checked(
+        commit_diff_call(&f).json(&file).send().await.unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(narrow["workspace_id"], json!(f.workspace));
+    assert_eq!(narrow["commit_id"], id);
+    let patch = narrow["patch"].as_str().unwrap();
+    assert!(patch.contains("diff --git a/inside b/inside"));
+    assert!(patch.contains("+after\tcolumn\u{fffd}[31m\n"));
+    assert!(!patch.contains("out of project") && !patch.contains('\u{1b}'));
+
+    let wrong = json!({"workspace_id":f.workspace,"commit_id":fixture_git(&repo,&["rev-parse","HEAD:project/inside"]),"path":null});
+    let empty = checked(
+        commit_diff_call(&f).json(&wrong).send().await.unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(empty["status"], "not_commit");
+    assert_eq!(empty["patch"], "");
+    let mut missing = request.clone();
+    missing["commit_id"] = json!("0".repeat(40));
+    let empty = checked(
+        commit_diff_call(&f).json(&missing).send().await.unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(empty["status"], "commit_not_found");
+    assert_eq!(empty["patch"], "");
+    let history = checked(
+        call(&f)
+            .json(&json!({"workspace_id":f.workspace}))
+            .send()
+            .await
+            .unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(history["commits"][0]["id"], id);
+    assert_eq!(fs::read(repo.join(".git/index")).unwrap(), before);
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn actual_git_commit_diff_http_rejects_untrusted_input_and_session() {
+    let f = AgentHttpFixture::new().await;
+    let request = json!({"workspace_id":f.workspace,"commit_id":"a".repeat(40),"path":null});
+    let unauth = f
+        .client
+        .post(format!("{}{DIFF_PATH}", f.server.url()))
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+    for (field, value) in [
+        ("path", json!("../outside")),
+        ("commit_id", json!("HEAD")),
+        ("argv", json!(["--output=/tmp/fixture"])),
+    ] {
+        let mut input = request.clone();
+        input[field] = value;
+        let invalid = checked(
+            commit_diff_call(&f).json(&input).send().await.unwrap(),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(invalid, json!({"error":{"code":"file_invalid"}}));
+    }
+    let encoded = serde_json::to_string(&request)
+        .unwrap()
+        .replace("\"path\":null", "\"path\":null,\"path\":null");
+    let duplicate = commit_diff_call(&f)
+        .header("content-type", "application/json")
+        .body(encoded)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
+    let large = commit_diff_call(&f)
+        .header("content-type", "application/json")
+        .body(vec![b' '; core::limits::SMALL_BYTES + 1])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(large.headers()["cache-control"], "no-store");
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    let denied = commit_diff_call(&f).json(&request).send().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
     f.finish().await;
 }

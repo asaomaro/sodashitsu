@@ -16,7 +16,9 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route("/api/v1/files/save", post(save))
         .route("/api/v1/files/status", post(status));
     #[cfg(target_os = "linux")]
-    let routes = routes.route(git::PATH, post(git::history));
+    let routes = routes
+        .route(git::PATH, post(git::history))
+        .route(git::DIFF_PATH, post(git::commit_diff));
     routes.layer(DefaultBodyLimit::max(limits::LARGE_BYTES))
 }
 fn known_file(path: &str) -> bool {
@@ -44,7 +46,7 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
         return None;
     }
     #[cfg(target_os = "linux")]
-    let (is_git, owner) = if path == git::PATH {
+    let (is_git, owner) = if git::body_limit(path).is_some() {
         (true, git::grant(request.headers(), shared))
     } else {
         (false, caller(request.headers(), shared))
@@ -69,8 +71,8 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
     let path = request.uri().path();
     #[cfg(target_os = "linux")]
-    if path == git::PATH {
-        return Some(git::BODY_BYTES);
+    if let Some(limit) = git::body_limit(path) {
+        return Some(limit);
     }
     known_file(path).then_some(if path == "/api/v1/files/save" {
         limits::LARGE_BYTES

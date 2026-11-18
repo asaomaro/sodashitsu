@@ -208,7 +208,21 @@ async fn verified_bridge_session_cannot_submit_a_local_git_history() {
     assert_eq!(
         shared
             .git_history
-            .execute(caller, request, git_history::deadline())
+            .execute(caller.clone(), request, git_history::deadline())
+            .await,
+        Err(git_history::Failure::Scope(files::Failure::Unauthorized))
+    );
+    let diff = serde_json::to_vec(&serde_json::json!({
+        "workspace_id":f.f.workspace,
+        "commit_id":"a".repeat(40),
+        "path":null,
+    }))
+    .unwrap();
+    let request = sodashitsu_workspace_files::GitCommitDiffRequest::parse(&diff).unwrap();
+    assert_eq!(
+        shared
+            .git_history
+            .commit_diff(caller, request, git_history::deadline())
             .await,
         Err(git_history::Failure::Scope(files::Failure::Unauthorized))
     );
@@ -368,6 +382,7 @@ async fn unsupported_private_providers_and_role_crossing_are_closed_before_servi
         ("POST", "/api/v1/login"),
         ("POST", "/api/v1/files/save"),
         ("POST", "/api/v1/files/git-history"),
+        ("POST", "/api/v1/files/git-commit-diff"),
         ("POST", "/api/v1/work/bind"),
         ("POST", "/api/v1/work/memory"),
         ("GET", "/display-artifacts/abc"),

@@ -18,7 +18,7 @@
   AC: AC2, AC3, AC4
   点検: 共通caller/世代、応答の採用、2枠と期限、切断/停止と実回収。
   検証: 実Git相当の子で2経路を混ぜた枠、別PTY、旧設定・取り消し・ログアウトの後に返答しないことを確認する。先行する子の残り期限でパッチ取得の子を中断する。
-- [ ] T4: 通常ログインと厳密なHTTPの差分を接続する。
+- [x] T4: 通常ログインと厳密なHTTPの差分を接続する。
   対象: `crates/server/src/runtime/{http/files,http/files/git,http/files/git/tests,bridge/service_tests}.rs`。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5

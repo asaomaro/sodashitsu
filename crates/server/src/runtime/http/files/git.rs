@@ -2,7 +2,15 @@ use super::*;
 use crate::runtime::git_history::{self, Failure as GitFailure};
 
 pub(super) const PATH: &str = "/api/v1/files/git-history";
-pub(super) const BODY_BYTES: usize = 1024;
+pub(super) const DIFF_PATH: &str = "/api/v1/files/git-commit-diff";
+
+pub(super) fn body_limit(path: &str) -> Option<usize> {
+    match path {
+        PATH => Some(1024),
+        DIFF_PATH => Some(limits::SMALL_BYTES),
+        _ => None,
+    }
+}
 
 pub(super) fn grant(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {
     if shared.actor.is_some() {
@@ -39,25 +47,54 @@ pub(super) fn sanitize(reply: &Response) -> Option<Response> {
         .map(|reason| git_error(*reason))
 }
 
+fn request_owner(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, GitFailure> {
+    let caller = grant(headers, shared).map_err(GitFailure::Scope)?;
+    json_input(headers).map_err(GitFailure::Scope)?;
+    Ok(caller)
+}
+
+fn output(result: Result<String, GitFailure>) -> Response {
+    match result {
+        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Err(reason) => git_error(reason),
+    }
+}
+
 pub(super) async fn history(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let deadline = git_history::deadline();
-    let result = async {
-        let caller = grant(&headers, &shared).map_err(GitFailure::Scope)?;
-        json_input(&headers).map_err(GitFailure::Scope)?;
-        let request =
-            core::ScopeRequest::parse(&body).map_err(|_| GitFailure::Scope(Failure::Invalid))?;
-        let reply = shared
-            .git_history
-            .execute(caller, request, deadline)
-            .await?;
-        Ok(([(header::CONTENT_TYPE, "application/json")], reply).into_response())
-    }
-    .await;
-    result.unwrap_or_else(git_error)
+    output(
+        async {
+            let caller = request_owner(&headers, &shared)?;
+            let request = core::ScopeRequest::parse(&body)
+                .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
+            shared.git_history.execute(caller, request, deadline).await
+        }
+        .await,
+    )
+}
+
+pub(super) async fn commit_diff(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let deadline = git_history::deadline();
+    output(
+        async {
+            let caller = request_owner(&headers, &shared)?;
+            let request = core::GitCommitDiffRequest::parse(&body)
+                .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
+            shared
+                .git_history
+                .commit_diff(caller, request, deadline)
+                .await
+        }
+        .await,
+    )
 }
 
 #[cfg(test)]
