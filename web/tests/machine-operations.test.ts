@@ -44,14 +44,21 @@ describe('root machine operation ownership', () => {
     await advance();
     expect(store.records[0]).toMatchObject({ accepted: null, action: null, error: 'machine_outcome_unknown' });
     expect(store.change(rename(), 'B')).toBe(false);
-    expect(store.status(intent.operation_id)).toBe(true);
+    const result = vi.fn();
+    expect(store.status(intent.operation_id, result)).toBe(true);
     expect(store.status(intent.operation_id)).toBe(false);
     expect(transport.status.mock.calls[0]).toEqual([
       { runtime_id: runtime, operation_id: intent.operation_id }, { machine, signal: expect.any(AbortSignal) },
     ]);
     await advance();
     expect(store.records[0]).toMatchObject({ accepted: true, record: { status: 'succeeded' } });
+    expect(result).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      reference: { runtime_id: runtime, operation_id: intent.operation_id }, record: { ...receipt(intent, 'succeeded') },
+    }));
     expect(transport.change).toHaveBeenCalledTimes(1);
+    expect(store.change(rename(), 'B')).toBe(true);
+    await advance();
+    expect(result).toHaveBeenCalledTimes(1);
   });
 
   it('allows only one unknown cancellation of an accepted receipt and keeps status lookup available', async () => {

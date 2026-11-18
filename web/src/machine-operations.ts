@@ -4,6 +4,7 @@ import type { UUID } from './protocol';
 
 type Action = 'change' | 'status' | 'cancel';
 type Transport = Pick<MachineClient, Action>;
+type KnownResult = (operation: MachineOperation) => void;
 const MAXIMUM = 8;
 const LIFETIME_MS = 15 * 60 * 1000;
 
@@ -90,21 +91,22 @@ export class MachineOperations {
     return true;
   }
 
-  status(operation: UUID): boolean { return this.observe(operation, false); }
+  status(operation: UUID, onResult?: KnownResult): boolean { return this.observe(operation, false, onResult); }
   cancel(operation: UUID): boolean { return this.observe(operation, true); }
 
-  private observe(operation: UUID, cancel: boolean): boolean {
+  private observe(operation: UUID, cancel: boolean, onResult?: KnownResult): boolean {
     const entry = this.entries.get(operation);
     if (!entry || entry.deadline <= this.now() || entry.view.action || entry.view.accepted === false ||
       cancel && (!entry.view.record?.cancel_allowed || entry.view.cancelAttempted)) return false;
     const action = cancel ? 'cancel' : 'status';
     const { reference, machine } = entry.view;
     this.update(entry, { action, error: null, ...(cancel ? { cancelAttempted: true } : {}) });
-    void this.perform(entry, action, signal => this.transport[action](reference, { machine, signal }));
+    void this.perform(entry, action, signal => this.transport[action](reference, { machine, signal }), onResult);
     return true;
   }
 
-  private async perform(entry: Entry, action: Action, work: (signal: AbortSignal) => Promise<MachineRecord>): Promise<void> {
+  private async perform(entry: Entry, action: Action, work: (signal: AbortSignal) => Promise<MachineRecord>,
+    onResult?: KnownResult): Promise<void> {
     const signal = this.authority.signal;
     const id = entry.view.reference.operation_id;
     const live = () => {
@@ -115,9 +117,9 @@ export class MachineOperations {
       this.changed();
       return false;
     };
+    let record: MachineRecord;
     try {
-      const record = await work(signal);
-      if (live()) this.update(entry, { record, machine: record.machine_id ?? entry.view.machine, action: null, accepted: true });
+      record = await work(signal);
     } catch (error) {
       if (!live()) return;
       const code = error instanceof MachineRequestError ? error.code : 'machine_outcome_unknown';
@@ -125,6 +127,11 @@ export class MachineOperations {
       this.update(entry, { error: code, action: null,
         ...(action === 'change' ? { accepted: uncertain ? null : false } : {}),
         ...(action === 'cancel' && !uncertain ? { cancelAttempted: false } : {}) });
+      return;
+    }
+    if (live()) {
+      this.update(entry, { record, machine: record.machine_id ?? entry.view.machine, action: null, accepted: true });
+      onResult?.(entry.view);
     }
   }
 

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type WebSocketRoute } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,7 +13,9 @@ interface Ready {
   workspace: string;
   stateDir: string;
   remoteProject: string;
+  localProject: string;
   otherPane: string;
+  otherWorkspace: string;
 }
 
 test('the served Vue workspace sends terminal input through the selected machine scope', async ({ page }) => {
@@ -60,6 +62,11 @@ test('the served Vue workspace sends terminal input through the selected machine
       expect(Buffer.from(await response.arrayBuffer()).equals(expected)).toBe(true);
     }
     const sockets: { path: string; input: Buffer[] }[] = [];
+    let localWire: WebSocketRoute | undefined;
+    await page.routeWebSocket('**/api/v1/ws', route => {
+      localWire = route;
+      route.connectToServer();
+    });
     const requests: { path: string; connection: string | undefined }[] = [];
     page.on('request', request => {
       const path = new URL(request.url()).pathname;
@@ -121,6 +128,36 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(machines).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(editor).toHaveValue('private local draft');
+
+    const siblingStatus = ready.url + `/api/v1/panes/${ready.otherPane}/status`;
+    let releaseSelection!: () => void;
+    const holdSelection = new Promise<void>(resolve => { releaseSelection = resolve; });
+    let readingSibling = false;
+    await page.route(siblingStatus, async route => {
+      readingSibling = true;
+      await holdSelection;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await fromFiles.click();
+      await workspaces.selectOption(ready.otherWorkspace);
+      await apply.press('Enter');
+      await picker.getByRole('button', { name: '未保存を破棄して切り替える' }).press('Enter');
+      await expect.poll(() => readingSibling).toBe(true);
+      expect(localWire).toBeDefined();
+      await localWire!.close({ code: 1013, reason: 'isolated selection loss' });
+      await expect(picker.getByRole('alert')).toHaveText('ワークスペースを開けませんでした。一覧を確認してください。');
+    } finally {
+      releaseSelection();
+      await page.unroute(siblingStatus);
+    }
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveValue('private local draft');
+    await expect(files.getByText(`ワークスペース: local duplicate UUID fixture · プロジェクト: ${ready.localProject}`)).toBeVisible();
+    await expect(page.locator('.workspace-group button').filter({ hasText: ready.pane.slice(0, 8) })).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+
     await chooseB();
     await picker.getByRole('button', { name: '未保存を破棄して切り替える' }).press('Enter');
     await expect(page.locator('[data-machine-picker]')).toHaveText(/private native B/);
@@ -378,6 +415,13 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(returnAfterReceipt).not.toBeChecked();
     await manager.getByRole('button', { name: '無効化', exact: true }).press('Enter');
     await expect(manager.getByRole('group', { name: 'private native B の操作' }).getByRole('button', { name: '有効化' })).toBeVisible();
+    const firstDisable = results.locator('li').filter({ hasText: commands.at(-1)!.operation_id });
+    const firstLookup = firstDisable.getByRole('button', { name: '状態を確認' });
+    await expect.poll(async () => {
+      const status = await firstDisable.getByRole('status').textContent();
+      if (status !== '完了' && await firstLookup.isEnabled()) await firstLookup.click();
+      return status;
+    }).toBe('完了');
     await manager.getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(pickerOpener).toHaveText(/private native B/);
     await expect(page.getByRole('button', { name: 'このPCへ戻る', exact: true })).toBeVisible();
@@ -415,10 +459,11 @@ test('the served Vue workspace sends terminal input through the selected machine
       await expect(pickerOpener).toHaveText(/private managed B updated/);
       expect(lookedUp).toEqual([]);
       await managementOpener.press('Space');
-      const explicit = results.locator('li').filter({ hasText: commands.at(-1)!.operation_id });
+      const disableId = commands.at(-1)!.operation_id;
+      const explicit = results.locator('li').filter({ hasText: disableId });
       await explicit.getByRole('button', { name: '状態を確認' }).click();
-      await expect.poll(() => lookedUp).toEqual([commands.at(-1)?.operation_id]);
-      await added.press('Space');
+      await expect.poll(() => lookedUp).toEqual([disableId]);
+      await manager.getByRole('group', { name: 'private native B の操作' }).getByRole('button', { name: '名前を変更' }).click();
       await name.fill('new draft while the old request settles');
       const delivered = page.waitForResponse(response => response.url().endsWith('/api/v1/machines/operation'));
       releaseLookup();
@@ -426,13 +471,16 @@ test('the served Vue workspace sends terminal input through the selected machine
       await expect(name).toHaveValue('new draft while the old request settles');
       await expect(name).toBeFocused();
       await expect(pickerOpener).toHaveText(/private managed B updated/);
-      await back.press('Enter');
+      await preview.press('Enter');
+      await manager.getByRole('button', { name: '名前を変更', exact: true }).press('Enter');
+      await expect(results.getByText('名前を変更 · new draft while the old request settles')).toBeVisible();
+      await expect(pickerOpener).toHaveText(/private managed B updated/);
       await expect(explicit.getByRole('status')).toHaveText('完了');
       await explicit.getByRole('button', { name: '状態を確認' }).click();
     } finally { releaseLookup(); }
     await expect(pickerOpener).toHaveText(/このPC/);
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toBeVisible();
-    expect(commands.map(entry => entry.change.kind)).toEqual(['add', 'disable', 'disable']);
+    expect(commands.map(entry => entry.change.kind)).toEqual(['add', 'disable', 'disable', 'rename']);
   } catch (error) {
     failed = true;
     throw error;

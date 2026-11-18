@@ -47,6 +47,7 @@ let monitor: Client | null = null;
 let opening: AbortController | null = null;
 let monitorObserved = false;
 let disposed = false;
+let managerEpoch = 0;
 let filesOrigin: InstanceType<typeof WorkspaceSession> | undefined;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 const recovery = new MachineRecovery(restoreBinding, needsRestore);
@@ -346,6 +347,7 @@ function clearLogin(): void {
   clearLedger();
   operations.clear();
   moveAfter.clear();
+  managerEpoch++;
   manageOpen.value = false;
   finishPicker();
 }
@@ -375,10 +377,12 @@ function showPicker(fromFiles = false): void {
 function showManager(): void {
   if (open.value || manageOpen.value || switching.value) return;
   if (!remote.value) catalog.value = null;
+  managerEpoch++;
   manageOpen.value = true;
 }
 
 function closeManager(): void {
+  managerEpoch++;
   manageOpen.value = false;
   void nextTick(() => {
     if (!manageOpen.value && !open.value && document.activeElement === document.body) {
@@ -405,33 +409,33 @@ function changeMachine(intent: MachineIntent, label: string, goLocal: boolean, r
 
 function observeMachine(id: UUID, cancel: boolean): void {
   if (!manageOpen.value || !managementReady.value) return;
-  if (cancel) operations.cancel(id);
-  else operations.status(id);
+  if (cancel) { operations.cancel(id); return; }
+  const epoch = managerEpoch;
+  operations.status(id, operation => {
+    if (epoch === managerEpoch) returnAfterReceipt(operation);
+  });
 }
 
-function checkExplicitReturns(): void {
+function pruneReturns(): void {
   for (const [id, origin] of moveAfter) {
     const operation = operationRows.value.find(value => value.reference.operation_id === id);
     if (origin !== viewKey.value || !operation ||
       operation.accepted === false || operation.error === 'machine_not_found' ||
-      operation.error === 'machine_changed' || operation.error === 'authentication_required') {
-      moveAfter.delete(id);
-      continue;
-    }
-    if (operation.action || operation.error || !machineOperationFinished(operation.record)) continue;
-    if (operation.record?.status !== 'succeeded' || operation.machine !== remote.value?.transport.identity.machine_id) {
-      moveAfter.delete(id);
-      continue;
-    }
-    if (!manageOpen.value || !managerDialog.value?.canReturn() || switching.value || open.value ||
-      !workspace.value?.protection().canSwitch) continue;
-    moveAfter.delete(id);
-    closeManager();
-    showPicker();
-    chooseMachine('');
-    void nextTick(() => { if (open.value && viewKey.value === origin && !chosen.value) void select(); });
-    break;
+      operation.error === 'machine_changed' || operation.error === 'authentication_required' ||
+      machineOperationFinished(operation.record) && operation.record?.status !== 'succeeded') moveAfter.delete(id);
   }
+}
+
+function returnAfterReceipt(operation: MachineOperation): void {
+  const id = operation.reference.operation_id, origin = moveAfter.get(id);
+  if (!origin || origin !== viewKey.value || !manageOpen.value || !managementReady.value ||
+    !managerDialog.value?.canReturn() || open.value || !workspace.value?.protection().canSwitch ||
+    operation.record?.status !== 'succeeded' || operation.machine !== remote.value?.transport.identity.machine_id) return;
+  moveAfter.delete(id);
+  closeManager();
+  showPicker();
+  chooseMachine('');
+  void nextTick(() => { if (open.value && viewKey.value === origin && !chosen.value) void select(); });
 }
 
 function finishPicker(): void {
@@ -528,7 +532,7 @@ async function select(): Promise<void> {
 watch([open, manageOpen, workspace, remote], () => {
   if (!remote.value) workspace.value?.setMachineOverview(open.value || manageOpen.value);
 }, { flush: 'post' });
-watch([operationRows, viewKey], checkExplicitReturns);
+watch([operationRows, viewKey], pruneReturns);
 onBeforeUnmount(() => {
   disposed = true;
   clearTimeout(expiryTimer);

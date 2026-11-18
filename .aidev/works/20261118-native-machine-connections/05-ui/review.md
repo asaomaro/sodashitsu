@@ -86,3 +86,16 @@ CHECK: findings
 FINDINGS: 1
 - [should] 保護されたリモートタブの閉じる操作を無効にした理由が画面に出ず、削除の案内も現画面での作業を促す。 — 根拠: web/src/components/WorkspaceSession.vue:502、web/src/components/WorkspaceSession.vue:505 [conv:-]
 接続先の操舵室で行う案内を追加し、保護タブと通常の端末タブの実ブラウザー検証を追加。R2上限後の修正はcrossと最終独立レビューへ渡す。
+
+### cross R1
+CHECK: findings
+FINDINGS: 3
+- [must] ペインの初回表示待ちが切断で解除されても、選択済みUUIDを使ってドラフトを破棄できる。 — 根拠: web/src/components/WorkspaceSession.vue:228、web/src/client.ts:428 [conv:-]
+- [must] 別の管理操作を確定すると全体watcherが旧成功を再評価し、旧操作を再照会していなくても画面を閉じる。 — 根拠: web/src/App.vue:396、web/src/App.vue:531 [conv:-]
+- [should] 恒久smokeに存在しないVitestファイル名が入り、T1の試験を取りこぼす。 — 根拠: scripts/smoke:17、web/tests/machine.test.ts:1 [conv:-]
+
+### cross R2
+CHECK: findings
+FINDINGS: 1
+- [must] 切替失敗時にドラフトを保つが、仮の宛先選択が残り、元のファイル編集を違うプロジェクトの文脈で表示する。 — 根拠: web/src/components/WorkspaceSession.vue:229、web/src/components/WorkspaceSession.vue:468 [conv:-]
+新しい選択を上書きしない範囲で、失敗した切替の前のペインを復元する。実ブラウザーで切断後の元ペイン・プロジェクト・ドラフトを確かめ、R2限定差分を新規コンテキストの最終レビューに渡す。

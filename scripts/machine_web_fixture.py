@@ -107,7 +107,8 @@ def main():
                     assert not peer.errors and peer.executions == 1
                     print(json.dumps({'url': url, 'token': login_token, 'pane': pane,
                                       'machine': machine, 'workspace': workspace, 'stateDir': str(bstate),
-                                      'remoteProject': str(remote_project), 'otherPane': second['pane_id']}), flush=True)
+                                      'remoteProject': str(remote_project), 'localProject': str(project), 'otherPane': second['pane_id'],
+                                      'otherWorkspace': second['workspace_id']}), flush=True)
                     for line in sys.stdin:
                         command = line.strip()
                         if command == 'disconnect':

@@ -213,28 +213,32 @@ function focusUI(){
  if(usable(createButton.value??null))createButton.value!.focus();else if(usable(tab))tab.focus();else document.querySelector<HTMLElement>('.app-shell button:not(:disabled),.app-shell select:not(:disabled)')?.focus();
 }
 function restoreOpener(){if(usable(opener))opener.focus();else focusUI();}
-async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true){
+async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
+ const epoch=client.appGeneration,binding=props.environment?.binding?.();
  try{
   if(pane&&!items.value.some(item=>item.pane.id===pane))await client.refreshState();
-  if(request!==selectionRequest)return;
+  if(request!==selectionRequest)return false;
   let item=items.value.find(item=>item.pane.id===pane);
   if(pane&&!item)throw new OperationError('not_found');
   if (item && user) workspaceUnavailable.value = false;
   if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane){
    if(!user){pane=item.tab.zoomed_pane_id;item=items.value.find(item=>item.pane.id===pane);}
-   else{await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});await client.refreshState();if(request!==selectionRequest)return;}
+   else{await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});await client.refreshState();if(request!==selectionRequest)return false;}
   }
   selected.value=pane;
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
   await client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);await nextTick();
-  if(focusTerminal&&!managementOpen.value&&request===selectionRequest&&focusBefore===focusRevision&&ready.value)terminal.value?.focus();
+  const accepted=ready.value&&request===selectionRequest&&epoch===client.appGeneration&&binding===props.environment?.binding?.();
+  if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision)terminal.value?.focus();
+  return accepted;
  }catch(error){
   if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){
    const candidates=items.value.filter(item=>item.pane.id!==pane),next=recover?(candidates.find(item=>item.pane.id===previous)??candidates[0])?.pane.id??null:null;
    if (recover || !candidates.some(item => item.pane.id === previous)) await choose(next,focusTerminal,false,false);
   }
   client.report(error);
+  return false;
  }
 }
 function activate(pane:UUID,focus:boolean){if(pane!==selected.value||focus)void choose(pane,focus);}
@@ -461,9 +465,14 @@ async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | 
   if (explicitPane && !items.value.some(item => item.workspace.id === id && item.pane.id === explicitPane)) return false;
   if (current.value?.workspace.id === id) return true;
   workspaceUnavailable.value = false;
-  await choose(pane, focus, explicitPane !== null, false);
-  const selectedWorkspace = current.value?.workspace.id === id;
+  const previous = selected.value, request = selectionRequest + 1;
+  const accepted = await choose(pane, focus, explicitPane !== null, false);
+  const selectedWorkspace = accepted && current.value?.workspace.id === id;
   if (selectedWorkspace && discard) fileOps?.clearDocument();
+  if (!selectedWorkspace && !retiring.value && request === selectionRequest && selected.value === pane &&
+    (previous === null || items.value.some(item => item.pane.id === previous))) {
+    void choose(previous, false, false, false);
+  }
   return selectedWorkspace;
 }
 function chooseMachineFromFiles(): void {
