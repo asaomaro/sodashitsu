@@ -49,6 +49,8 @@ struct Slot {
     capability: Option<Capability>,
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
+    #[cfg(target_os = "linux")]
+    report_generation: Option<Arc<()>>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -65,6 +67,8 @@ impl Slot {
             capability: None,
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
+            #[cfg(target_os = "linux")]
+            report_generation: None,
             terminal: None,
             exit: None,
             error: None,
@@ -77,7 +81,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability = run.capability;
-            self.report = agent_report::Reports::default();
+            self.clear_report();
         }
     }
 
@@ -88,11 +92,17 @@ impl Slot {
             && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
     }
 
+    #[cfg(target_os = "linux")]
+    fn clear_report(&mut self) {
+        self.report_generation.take();
+        self.report = agent_report::Reports::default();
+    }
+
     async fn retire(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
             self.capability.take();
-            self.report = agent_report::Reports::default();
+            self.clear_report();
         }
         let Some(handle) = self.handle.as_mut() else {
             return Ok(());
@@ -668,6 +678,9 @@ impl State {
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(target),
             pane_invocation::Operation::AgentReport(event) => {
+                if slot.report_generation.is_some() && slot.report.changes_parent(&event) {
+                    slot.report_generation.take();
+                }
                 if slot.report.apply(event) {
                     Reply::ReportAccepted(target)
                 } else {
@@ -677,8 +690,8 @@ impl State {
         }
     }
     #[cfg(target_os = "linux")]
-    fn report_read(&self, job: super::ReportRead) {
-        use super::{ReportKind, ReportSnapshot};
+    fn report_read(&mut self, job: super::ReportRead) {
+        use super::{BindingScope, ReportKind, ReportSnapshot};
         use crate::runtime::agents::Failure;
 
         let overdue = || job.reply.is_closed() || tokio::time::Instant::now() >= job.deadline;
@@ -692,12 +705,22 @@ impl State {
             let request = job.target.request();
             let slot = self
                 .slots
-                .get(&request.pane_id())
+                .get_mut(&request.pane_id())
                 .filter(|slot| slot.active_run(request.run_id()))
                 .ok_or(Failure::Changed)?;
             Ok(match job.kind {
                 ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
                 ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
+                ReportKind::WorkBinding => {
+                    let run = slot.handle.as_ref().ok_or(Failure::Changed)?.binding_run();
+                    let generation = slot.report_generation.get_or_insert_with(|| Arc::new(()));
+                    ReportSnapshot::WorkBinding(BindingScope::new(
+                        job.target.clone(),
+                        run,
+                        Arc::downgrade(generation),
+                        slot.report.parent().clone(),
+                    ))
+                }
             })
         });
         let _ = job.reply.send(result);

@@ -45,6 +45,25 @@ pub(super) struct Handle {
     lease: Option<JoinHandle<Result<ExitReport>>>,
     observer: ExitObserver,
 }
+#[cfg(target_os = "linux")]
+pub(super) struct BindingRun {
+    stop: watch::Receiver<bool>,
+    completed: watch::Receiver<Option<Result<ExitReport>>>,
+    control: mpsc::WeakSender<Control>,
+}
+#[cfg(target_os = "linux")]
+impl BindingRun {
+    pub(super) fn is_current(&self) -> bool {
+        self.stop.has_changed().is_ok()
+            && !*self.stop.borrow()
+            && self.completed.has_changed().is_ok()
+            && self.completed.borrow().is_none()
+            && self
+                .control
+                .upgrade()
+                .is_some_and(|sender| !sender.is_closed())
+    }
+}
 impl Handle {
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime::panes) fn internal_stop_for_test(&self, reply: oneshot::Sender<()>) {
@@ -89,6 +108,14 @@ impl Handle {
     #[cfg(target_os = "linux")]
     pub(super) fn accepts_invocation(&self) -> bool {
         !*self.stop.borrow() && !self.send.is_closed() && !self.finished()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn binding_run(&self) -> BindingRun {
+        BindingRun {
+            stop: self.stop.subscribe(),
+            completed: self.completed.clone(),
+            control: self.send.downgrade(),
+        }
     }
     pub fn stop(&self) {
         self.activity.stop();

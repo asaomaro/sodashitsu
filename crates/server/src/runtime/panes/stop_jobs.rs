@@ -34,12 +34,11 @@ impl State {
                 return Err(Error::Busy);
             }
             handle.stop();
+            let completion = handle.completion();
             slot.stop_pending = true;
             #[cfg(target_os = "linux")]
-            {
-                slot.report = agent_report::Reports::default();
-            }
-            Ok(Ok(handle.completion()))
+            slot.clear_report();
+            Ok(Ok(completion))
         })();
         match prepared {
             Err(error) => {

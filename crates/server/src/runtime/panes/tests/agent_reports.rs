@@ -9,6 +9,8 @@ use sodashitsu_protocol::{
 
 #[path = "subagent_reports.rs"]
 mod subagents;
+#[path = "work_binding_scope.rs"]
+mod work_binding_scope;
 
 const A_SESSION: &str = "test_report_a";
 const B_SESSION: &str = "test_report_b";
@@ -257,6 +259,10 @@ async fn queued_report_and_read_jobs_observe_separate_budgets_and_deadlines() {
         let refused = f.post(path).json(&f.target()).send().await.unwrap();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
     }
+    assert!(matches!(
+        shared.panes.binding_scope(bound).await,
+        Err(agents::Failure::Busy)
+    ));
     let cancelled = reads.pop().unwrap();
     cancelled.abort();
     assert!(matches!(cancelled.await, Err(error) if error.is_cancelled()));

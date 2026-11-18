@@ -187,6 +187,7 @@ async fn read_report(
                 reply["list_truncated"] = json!(snapshot.list_truncated);
                 reply["count_incomplete"] = json!(snapshot.count_incomplete);
             }
+            ReportSnapshot::WorkBinding(_) => return Err(Failure::Internal),
         }
         let response = serde_json::to_vec(&reply).map_err(|_| Failure::Internal)?;
         if response.len() > REPORT_RESPONSE_BYTES {

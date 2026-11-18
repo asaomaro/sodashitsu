@@ -1,0 +1,55 @@
+//! Private authority from the pane Hub for work on a current conversation.
+use super::owner::BindingRun;
+use crate::runtime::agents::{Failure, Result, Target};
+use sodashitsu_protocol::agent_report::State;
+use std::sync::Weak;
+
+pub(in crate::runtime) struct BindingScope {
+    target: Target,
+    run: BindingRun,
+    generation: Weak<()>,
+    report: State,
+}
+
+impl BindingScope {
+    pub(super) fn new(
+        target: Target,
+        run: BindingRun,
+        generation: Weak<()>,
+        report: State,
+    ) -> Self {
+        Self {
+            target,
+            run,
+            generation,
+            report,
+        }
+    }
+
+    pub(in crate::runtime) fn check_run(&self) -> Result<()> {
+        self.target.with_current(|| self.check_live_run())
+    }
+
+    pub(in crate::runtime) fn check_report(&self) -> Result<&State> {
+        self.target.with_current(|| self.check_live_report())
+    }
+
+    /// Call only while checking the actual session and current Source elsewhere.
+    pub(in crate::runtime) fn check_live_run(&self) -> Result<()> {
+        if self.run.is_current() {
+            Ok(())
+        } else {
+            Err(Failure::Changed)
+        }
+    }
+
+    pub(in crate::runtime) fn check_live_report(&self) -> Result<&State> {
+        self.check_live_run()?;
+        // Never keep a strong reference outside the Hub. A valid read must
+        // not extend this generation for other callers after a transition.
+        if self.generation.strong_count() == 0 {
+            return Err(Failure::Changed);
+        }
+        Ok(&self.report)
+    }
+}

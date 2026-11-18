@@ -6,6 +6,8 @@ pub(super) use source::scope_snapshot;
 mod owner;
 pub(crate) mod render;
 mod snapshot;
+#[cfg(target_os = "linux")]
+mod work_binding;
 use super::{
     Error, Result,
     lifecycle::{Clients, ConnectionGrant, Status},
@@ -20,6 +22,8 @@ use tokio::{
     task::JoinHandle,
 };
 use uuid::Uuid;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use work_binding::BindingScope;
 
 pub(super) enum Operation {
     Create {
@@ -52,11 +56,13 @@ struct AuthenticatedJob {
 pub(super) enum ReportKind {
     Parent,
     Subagents,
+    WorkBinding,
 }
 #[cfg(target_os = "linux")]
 pub(super) enum ReportSnapshot {
     Parent(sodashitsu_protocol::agent_report::State),
     Subagents(sodashitsu_protocol::subagent_report::Snapshot),
+    WorkBinding(BindingScope),
 }
 #[cfg(target_os = "linux")]
 struct ReportRead {
@@ -348,6 +354,19 @@ impl Hub {
             .await
             .map_err(|_| Failure::Cancelled)?
             .map_err(|_| Failure::Cancelled)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn binding_scope(
+        &self,
+        target: super::agents::Target,
+    ) -> super::agents::Result<BindingScope> {
+        match self
+            .read_agent_report(target, ReportKind::WorkBinding)
+            .await?
+        {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
     }
     pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
         self.source.changed()

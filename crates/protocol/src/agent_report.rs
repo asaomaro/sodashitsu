@@ -184,31 +184,28 @@ pub struct Reports {
 }
 
 impl Reports {
-    pub fn apply(&mut self, event: Event) -> bool {
+    pub fn changes_parent(&self, event: &Event) -> bool {
         match event {
             Event::Start {
-                engine,
-                ref session,
-                ..
-            } if !self.parent.matches(engine, session) => {
-                self.children = subagent_report::Tracker::default();
-            }
-            Event::End {
-                engine,
-                ref session,
-            } if self.parent.matches(engine, session) => {
-                self.children = subagent_report::Tracker::default();
-            }
-            Event::Subagent { session, event } => {
-                if !self.parent.matches(Engine::Claude, &session) {
-                    return false;
-                }
-                self.children.apply(event);
-                return true;
-            }
-            _ => {}
+                engine, session, ..
+            } => !self.parent.matches(*engine, session),
+            Event::End { engine, session } => self.parent.matches(*engine, session),
+            Event::Subagent { .. } => false,
         }
-        self.parent.apply(event);
+    }
+
+    pub fn apply(&mut self, event: Event) -> bool {
+        if self.changes_parent(&event) {
+            self.children = subagent_report::Tracker::default();
+        }
+        if let Event::Subagent { session, event } = event {
+            if !self.parent.matches(Engine::Claude, &session) {
+                return false;
+            }
+            self.children.apply(event);
+        } else {
+            self.parent.apply(event);
+        }
         true
     }
 

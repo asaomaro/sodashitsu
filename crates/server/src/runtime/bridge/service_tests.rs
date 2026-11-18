@@ -126,6 +126,10 @@ async fn verified_bridge_session_cannot_submit_a_local_agent_report_read() {
             Err(crate::runtime::agents::Failure::Unauthorized)
         ));
     }
+    assert!(matches!(
+        shared.panes.binding_scope(target).await,
+        Err(crate::runtime::agents::Failure::Unauthorized)
+    ));
     f.realms.close(link, realm.realm_id).unwrap();
     drop(peer);
     f.finish().await;

@@ -8,8 +8,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: 厳密なJSON、UUID、そのactionに固有の必須項目、返答の状態と公開範囲。
   検証: setの明示nullと完全UUID、clearのCAS、無効・余分・重複・大き過ぎる入力、状態ごとの返答と1KiB上限、既存のJSON有効・無効ビルド。
-- [ ] T2: 現在のPTY・親会話・利用者の証明をHubで取得し、停止や会話変更で失効させる。
-  対象: `crates/server/src/runtime/panes/{hub,mod,owner,stop_jobs,tests/work_binding_scope}.rs`、`runtime/agents/binding.rs` の既存target。
+- [x] T2: 現在のPTY・親会話・利用者の証明をHubで取得し、停止や会話変更で失効させる。
+  対象: `crates/protocol/src/agent_report.rs`、`crates/server/src/runtime/panes/{hub,mod,owner,stop_jobs,work_binding,tests/agent_reports,tests/work_binding_scope}.rs`、`runtime/{http/agents,bridge/service_tests}.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 別runtime・bridge拒否、同一runの生存と親世代が異なる条件で失効、並行する終了・認証失効と有界待機。
