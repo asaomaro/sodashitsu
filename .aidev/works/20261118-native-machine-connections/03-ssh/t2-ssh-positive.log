@@ -1,0 +1,15 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.22s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 7 tests
+test runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit ... ok
+test runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake ... ok
+test runtime::machines::ssh::tests::dropping_attempt_keeps_actual_child_budget_until_background_reaper_really_finishes ... ok
+test runtime::machines::ssh::tests::actual_cancel_during_hello_joins_child_and_stderr_before_budget_is_returned ... ok
+test runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue ... ok
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... ok
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 480 filtered out; finished in 3.34s
+

@@ -500,3 +500,261 @@ test runtime::machines::catalog::tests::a_second_accepted_save_cannot_run_while_
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 0.08s
 
 ```
+
+## T2 SSH producerの関連検証（進行中）
+
+private actual OpenSSH/公開鍵/known_hosts/固定exec＋契約peer。7通常試験でnonce/capability/EOF/未知host/stderr超過、actual2handshake/4child予算、取消/observer drop/actualjoin/sequence継続を確認。Bのactual Rust serviceとの共同受入はここで代替しない。9guardは全compile成功・指定FAILED・exact bytes/SHA復元。
+
+### T2 hello-nonce
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected' (2317353) panicked at crates/server/src/runtime/machines/ssh/tests.rs:187:9:
+unproven SSH peer was accepted, exceeded deadline, or changed trust
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.58s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 host-trust
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected' (2317905) panicked at crates/server/src/runtime/machines/ssh/tests.rs:112:9:
+private SSH contract fixture failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 2.49s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 stderr-limit
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected' (2318569) panicked at crates/server/src/runtime/machines/ssh/tests.rs:187:9:
+unproven SSH peer was accepted, exceeded deadline, or changed trust
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 8.37s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 no-handshake-replay
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake' (2325114) panicked at crates/server/src/runtime/machines/ssh/tests.rs:242:5:
+cancelled close waiter must retain actual reaper JoinHandle
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.71s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 reaper-wait-owner
+
+```text
+warning: variable does not need to be mutable
+  --> crates/server/src/runtime/machines/ssh/process.rs:91:21
+   |
+91 |         if let Some(mut task) = self.task.take() {
+   |                     ----^^^^
+   |                     |
+   |                     help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake' (2329081) panicked at crates/server/src/runtime/machines/ssh/tests.rs:242:5:
+cancelled close waiter must retain actual reaper JoinHandle
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.65s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 connect-budget
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections' (2333443) panicked at crates/server/src/runtime/machines/ssh/tests.rs:298:5:
+assertion failed: connect_limited && active_limited && all_complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 3.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 active-budget
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections' (2333972) panicked at crates/server/src/runtime/machines/ssh/tests.rs:298:5:
+assertion failed: connect_limited && active_limited && all_complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 2.86s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 connect-release
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue' (2336907) panicked at crates/server/src/runtime/machines/ssh/tests.rs:157:5:
+assertion `left == right` failed
+  left: (1, 1)
+ right: (1, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.54s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T2 remote-argv
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit' (2338574) panicked at crates/server/src/runtime/machines/ssh/tests.rs:252:5:
+assertion `left == right` failed
+  left: ["fixture", "soda", "bridge", "/状態 ' $(touch MUST_NOT_RUN)"]
+ right: ["--", "fixture", "soda", "bridge"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## T2 復元後の関連19試験
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.86s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 19 tests
+test runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit ... ok
+test runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog ... ok
+test runtime::machines::catalog::tests::actual_namespace_damage_before_commit_faults_clients_and_never_publishes_candidate ... ok
+test runtime::machines::catalog::tests::cancellation_after_prepare_checks_actual_intent_again_and_preserves_old_catalog ... ok
+test runtime::machines::catalog::tests::known_rename_with_failed_post_read_reports_saved_catalog_but_seals_uncertain_disk ... ok
+test runtime::machines::catalog::tests::missing_catalog_is_native_empty_and_actual_save_restores_exact_ids_and_private_mode ... ok
+test runtime::machines::catalog::tests::same_expected_revision_is_serialized_and_eight_actual_owners_bound_queue ... ok
+test runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename ... ok
+test runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission ... ok
+test runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired ... ok
+test runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save ... ok
+test runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout ... ok
+test runtime::machines::catalog::tests::a_second_accepted_save_cannot_run_while_first_actual_worker_is_paused ... ok
+test runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake ... ok
+test runtime::machines::ssh::tests::actual_cancel_during_hello_joins_child_and_stderr_before_budget_is_returned ... ok
+test runtime::machines::ssh::tests::dropping_attempt_keeps_actual_child_budget_until_background_reaper_really_finishes ... ok
+test runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue ... ok
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... ok
+test runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 3.66s
+
+```

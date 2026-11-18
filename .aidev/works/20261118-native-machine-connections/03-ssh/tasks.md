@@ -24,7 +24,7 @@
   AC: AC1, AC6, AC7, AC9
   点検: taskcheck必須（保存/identity/effect/取消/実settlement）。
   検証: missing新規初期化/current strict64KiB/32profiles、private0600/no symlink/owner/nlink/identity、single writer/期待diskとrevision、none/replaced/unknown/cleanup、caller取消後実IO保持、unsafe namespace閉鎖。旧format reader/修復無し。
-- [ ] T2: fixed OpenSSH childとbinary handshakeの実終了を所有する
+- [x] T2: fixed OpenSSH childとbinary handshakeの実終了を所有する
   対象: research F11/F12/A5、explorations/ssh_probe.py、runtime/bridge/{io,stdio}.rs、runtime/machines/ssh.rs（新）、installed Tokio process API（Root一次確認）
   依存: T1
   AC: AC2, AC3, AC6, AC7, AC9

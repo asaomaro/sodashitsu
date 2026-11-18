@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections' (2333443) panicked at crates/server/src/runtime/machines/ssh/tests.rs:298:5:
+assertion failed: connect_limited && active_limited && all_complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 486 filtered out; finished in 3.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

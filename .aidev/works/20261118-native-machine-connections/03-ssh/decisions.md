@@ -23,3 +23,17 @@
 - 決定: workerが実grant/intentチェックで拒否した事実を結果と共に保管する。この場合だけnone/conflictとして既存currentを維持し、atomic側ConditionChangedを含む他の失敗はcatalog admission/currentをsealする。
 - 理由 / 代替案: Errorの名前だけをcauseへ読み替えると、最終read後の外部ファイル出現をcaller取消と誤って扱う。実CreateOnly衝突をChecked pauseから作り、上書き無し/none/既存current非公開を確認した。
 - 影響: 追加回帰1件＋旧分類/書き直したgrantとintentの各陰性3件をcompile/namedFAILED/exact復元。累計12通常試験/17有効guard、独立R2指摘0。過去陰性とSHA/無効試験の履歴は残す。
+
+## D5: SSHは固定remote commandと非対話・専有childで接続する
+- 背景: T2に先立ちRootが公式 https://man.openbsd.org/ssh.1 と https://man.openbsd.org/ssh_config.5 を再読した。command追加argvはremote側で空白結合され、BatchModeは対話を止め、ControlPath=noneは既存masterへの接続も止める。ForkAfterAuthenticationはstdin切断/背景化を伴う。installed Tokio1.54.1 process APIと既存extension-host/process/linux.rsのWNOWAIT/実reap所有も直読した。
+- 決定: profile由来のremote argvはstrict targetだけ、commandはsoda bridge固定、state directoryはConnect stdin。通常OpenSSH設定を読むが、対話/TTY/forward/LocalCommand/background/master共有をCLI側で止め、未知hostkeyを自動登録しない。actual unreaped leaderの所有を保持してprocess groupを終結し、実reapとpipe終結後にのみbudgetを返す。新unsafeは足さない。
+- 理由 / 代替案: local shell無しだけではremote command安全性を満たさず、free directory/argsは渡せない。Tokio Child::start_killは実reapではなく、単にJoinHandleをdropして回収済みとはしない。PID再利用後のgroup signalを防ぐため既存owned kernel patternに従う。
+- 影響: T2はprivate actual OpenSSHと契約peerによるbootstrap/OS所有のslice検証、actual Rust B/二serverの共同受入はT7/T8/親へ残す。SSH connect argvのConnectTimeout10とremote Rust CLIのbootstrap5、Aのouter15を重ねる。system sshにはauth完了のstructured通知が無いため、stderr自由文から架空のphaseを作らない。
+
+## D6: 接続試験はprivate actual OpenSSHと契約peerで行う
+- 背景: T2のSSH実行基盤はT3 link/T7 actual startup前のproducer。Rootの実fixtureで最初にprivate HOMEへ切替えてからPythonを起動すると、user cacheのParamikoが見つからず接続前に終了した。Rootが実module位置を直読して依存cacheとprivate fixture環境を分離した（T2 unplanned_lookups=1）。
+- 決定: fixtureはprivate HOME/config/key/known_hosts/cwd/PATH/portで実OpenSSH公開鍵認証と固定soda bridge execを検証する。tool dependencyだけSODA_TEST_PYTHONPATHまたはhostのPython user-siteから読み、fixtureの資格情報/SSH設定はそこから読まない。private外部runnerにはcache pathを明示する。契約peerはcurrent Hello/control/frameを返しactual Rust Bの代わりに受入しない。
+- 理由 / 代替案: 稼働SSH/実ユーザー設定へ試験接続する代用を禁止する。raw stderr/秘密を公開せず、8KiB超を当該childの固定失敗へ分類する。receiver/future/Ownerが消えてもactual ChildOwnerとreservationがreapまで残る。
+- 影響: 7normal試験は実認証SSH10接続（valid1/reject5/cancel1/取消waiter1/予算4/Owner drop1は複数構成のため単純7件とprocess数を同一視しない）。9重要guardは各compile/namedFAILED/exact復元。Root現在test/正式metricsはRust試験件数としてのみ数え、actualRust B/二server/proxy共同受入はT7/T8/親へ残す。初回依存不足をpositive/陰性成功へ数えない。
+
+D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件数には採用しない。未知hostではSSH認証へ到達しないなど経路も異なるため、現在の正式なscoped検証件数は7 Rust試験（保存を含む関連19試験）の成功だけとする。

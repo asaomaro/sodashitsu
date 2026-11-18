@@ -1,0 +1,65 @@
+[
+  {
+    "guard": "hello-nonce",
+    "test": "runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "7908b37b6df7c868c475008f44d193cc0793366d20332ed77272c03db1d173af"
+  },
+  {
+    "guard": "host-trust",
+    "test": "runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "7908b37b6df7c868c475008f44d193cc0793366d20332ed77272c03db1d173af"
+  },
+  {
+    "guard": "stderr-limit",
+    "test": "runtime::machines::ssh::tests::unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f17cd5e7539d0de327347ea6cd22a28a03073f4732c71d55f86796cef8531c14"
+  },
+  {
+    "guard": "no-handshake-replay",
+    "test": "runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "7908b37b6df7c868c475008f44d193cc0793366d20332ed77272c03db1d173af"
+  },
+  {
+    "guard": "reaper-wait-owner",
+    "test": "runtime::machines::ssh::tests::dropping_handshake_observer_keeps_actual_child_and_cannot_replay_partial_handshake",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f17cd5e7539d0de327347ea6cd22a28a03073f4732c71d55f86796cef8531c14"
+  },
+  {
+    "guard": "connect-budget",
+    "test": "runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f17cd5e7539d0de327347ea6cd22a28a03073f4732c71d55f86796cef8531c14"
+  },
+  {
+    "guard": "active-budget",
+    "test": "runtime::machines::ssh::tests::real_child_budget_limits_two_unproven_handshakes_and_four_proven_connections",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f17cd5e7539d0de327347ea6cd22a28a03073f4732c71d55f86796cef8531c14"
+  },
+  {
+    "guard": "connect-release",
+    "test": "runtime::machines::ssh::tests::private_real_openssh_auth_fixed_command_fragmented_hello_and_both_sequences_continue",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "7908b37b6df7c868c475008f44d193cc0793366d20332ed77272c03db1d173af"
+  },
+  {
+    "guard": "remote-argv",
+    "test": "runtime::machines::ssh::tests::profile_path_never_reaches_remote_command_and_ssh_modes_are_explicit",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "7908b37b6df7c868c475008f44d193cc0793366d20332ed77272c03db1d173af"
+  }
+]
