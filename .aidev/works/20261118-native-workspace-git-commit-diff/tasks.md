@@ -24,8 +24,8 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 16KiBとno-store、ワークスペースの実検証、Git型の定形応答、ブリッジと既存入口。
   検証: 通常Cookieと実Git、ルートと部分PJ、空と誤型、パスがディレクトリ、余分/重複欄、匿名/失効/実ブリッジ、既存ファイルと履歴。
-- [ ] T5: 使い方、実Gitと配布用起動、負対照と最終独立レビュー。
-  対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
+- [x] T5: 使い方、実Gitと配布用起動、負対照と最終独立レビュー。
+  対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、`runtime/git_history/diff/tests.rs`、検証記録。
   依存: T1、T2、T3、T4
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 実サーバーとGit、私用リポジトリ、既存回帰と着地の検証。

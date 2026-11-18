@@ -68,8 +68,8 @@ async fn git_commit_diff_uses_the_first_parent_and_nearest_project_scope() {
     assert!(patch.contains("diff --git a/inside.txt b/inside.txt"));
     assert!(patch.contains("-first\n+updated\tvalue\n"));
     assert!(!patch.contains("second-branch"));
-    assert_eq!(diff(&part, &topic, None).await.unwrap()["patch"], patch);
     assert_eq!(diff(&part, &out, None).await.unwrap()["patch"], "");
+    assert_eq!(diff(&part, &topic, None).await.unwrap()["patch"], patch);
     assert_eq!(
         diff(&part, &out, Some("outside.txt")).await.unwrap()["patch"],
         ""

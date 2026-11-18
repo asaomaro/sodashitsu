@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.67s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/da75c4934c1704e5/out/sodashitsu_server-da75c4934c1704e5)
+
+running 1 test
+test runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope ... FAILED
+
+failures:
+
+---- runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope' (1743650) panicked at crates/server/src/runtime/git_history/diff/tests.rs:71:5:
+assertion `left == right` failed
+  left: String("diff --git a/outside.txt b/outside.txt\nnew file mode 100644\nindex 0000000..a49f6c0\n--- /dev/null\n+++ b/outside.txt\n@@ -0,0 +1 @@\n+NEVER-IN-FOLDER\n")
+ right: ""
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 670 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

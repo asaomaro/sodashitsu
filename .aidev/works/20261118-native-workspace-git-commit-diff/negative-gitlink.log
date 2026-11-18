@@ -1,0 +1,41 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/domain)
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling vte v0.15.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/third_party/vte)
+   Compiling sodashitsu-pty v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/pty)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/machines)
+   Compiling alacritty_terminal v0.26.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/third_party/alacritty_terminal)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/display)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/apps)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-terminal v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/terminal)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 47.73s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/da75c4934c1704e5/out/sodashitsu_server-da75c4934c1704e5)
+
+running 1 test
+test runtime::git_history::diff::tests::git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects ... FAILED
+
+failures:
+
+---- runtime::git_history::diff::tests::git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects' (1740005) panicked at crates/server/src/runtime/git_history/diff/tests.rs:192:5:
+assertion `left == right` failed
+  left: Ok(Object {"commit_id": String("7b46dcf1990bde488806fce94b78ba38f5eefe0b"), "patch": String(""), "status": String("diff"), "version": Number(1), "workspace_id": String("9518227d-159b-4ac9-95f0-3e7fde3b1462")})
+ right: Err(NotFile)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::diff::tests::git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 670 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

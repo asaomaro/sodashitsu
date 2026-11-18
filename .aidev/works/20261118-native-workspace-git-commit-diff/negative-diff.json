@@ -1,0 +1,17 @@
+{
+  "base": "36024d542efd1f4797474941391e96a138666eef",
+  "fixture_sha256": "31fae62e851fe5bd3813a78120158ed0b534672a7e970b2065a04f5bab8f07b1",
+  "trials": [
+    {
+      "test": "git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects",
+      "exit": 101,
+      "log_sha256": "ffd2efb221650e001394ccbe15a48335ae39ae92225e780dcc9d2ca1d1f89d2e"
+    },
+    {
+      "test": "git_commit_diff_uses_the_first_parent_and_nearest_project_scope",
+      "exit": 101,
+      "log_sha256": "c29f89f3cc694f853ca6dd2aa940ec7c3bcaa09a728e986e0e33473b51b88785"
+    }
+  ],
+  "restored_clean": true
+}
