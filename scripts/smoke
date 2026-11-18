@@ -13,6 +13,13 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --agent-observation-ui)
+    pnpm --dir web exec vitest run tests/agent-observation.test.ts tests/agent-transport.test.ts tests/agent-client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.agent-observation.config.ts
+    exit 0
+    ;;
   --agent-observation-runtime)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::agents
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::http::agents

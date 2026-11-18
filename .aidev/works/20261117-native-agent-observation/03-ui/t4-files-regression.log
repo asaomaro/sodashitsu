@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:814315) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/files-ui.spec.ts:46:1 › served App missing-project dialog blocks PTY input and restores the file opener
+[2/2] tests/files-ui.spec.ts:50:1 › IME composition never saves or exits the editor before committed input
+  2 passed (3.3s)

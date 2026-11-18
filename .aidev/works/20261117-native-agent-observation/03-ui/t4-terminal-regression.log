@@ -1,0 +1,11 @@
+
+Running 3 tests using 1 worker
+
+(node:814750) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/3] tests/browser.spec.ts:118:1 › keyboard alone reaches dialogs, pane selection, history and copy after process exit
+[3/3] tests/browser.spec.ts:430:1 › closing the selected pane retains the surviving terminal widget and its input ownership
+  3 passed (14.7s)

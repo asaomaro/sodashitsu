@@ -1,6 +1,12 @@
-# 担当の観測（Rust版・Vue結線は後続）
+# 担当の観測（Rust版）
 
-Rustサーバは、所有するPTYの現在の担当と画面から推定した状態を読み取るAPIを提供します。Vueの担当情報画面は後続工程で接続します。この機能の合格は、移行全体の完了を意味しません。
+Rustサーバは、所有するPTYの現在の担当と画面から推定した状態を読み取るAPIを提供します。現在の端末を選び、ヘッダーの「担当情報」から確認できます。この機能の合格は、移行全体の完了を意味しません。
+
+「担当情報」を開くか「更新」を押したときだけ観測します。停止中や実行状態が未確認の端末では、その理由を表示し観測しません。結果は確認時点の推定で、状態の根拠と確認時刻・サーバの期限を表示します。画面ではサーバの期限と要求開始から5秒の早い方で結果を失効させ、自動更新しません。通信中の「更新」は再送せず、遅い通信が実際に終わるまで同時要求を増やしません。
+
+開くと見出しへフォーカスし、Tab/Shift+Tabで操作を選び、Enter/Spaceでボタンを押せます。Escapeまたは「閉じる」で起点へ戻ります。IME入力中のEscapeでは閉じません。確認結果は読み取り専用のテキストで、通常のコピーが使えます。キー・貼付・ホイールは端末へ送りません。
+
+ペイン・実行・プロジェクト・稼働状態の変更、対象の消失、切断・ログアウト、ブラウザの背景化で表示を閉じ、結果を破棄します。戻っただけでは観測しません。遅い結果で再表示したり、別の入力欄へ移したフォーカスを戻したりしません。起点がなくなった場合は現在のヘッダー操作へ戻ります。他の管理ダイアログとは同時に開きません。
 
 `POST /api/v1/agents/observe` に、現在の session Cookie と `application/json` で `workspace_id`・`pane_id`・`run_id` を指定します。値は完全な canonical UUID です。WebSocketや入力grantは不要です。body上限2KiBで、重複項目・余分な項目・PID・path・種類や状態の指定・旧aliasを拒否します。現在のworkspaceに所属するterminal paneと、実行中または実際に終了したrunだけを対象にします。
 
@@ -25,6 +31,6 @@ Rustサーバは、所有するPTYの現在の担当と画面から推定した�
 
 観測中もPTYの入出力・リサイズ・停止を処理し、結果を採用する時点でcaller・workspace/pane・PJ世代・run・画面revision・foreground・期限・停止を照合します。応答の送信時点や、その後のOS状態を保証するものではありません。取消や期限切れの応答後も、実IOが終わるまで枠とStateFilesの所有を保持します。停止はHubを待たせず、実owner/PTY/観測IOの終了まで停止結果を所有します。観測が残る対象の削除/Closeは公開前にBusyになり、停止自体は進みます。実IO終了後に再操作できます。終了待ちの取消やworker/owner故障が、回収成功の証拠になることはありません。
 
-恒久検証は `./scripts/smoke --agent-observation-core` と `./scripts/smoke --agent-observation-runtime`。前者はcore/PTY/unsupported契約と実example、後者は実認証・HTTP・owner・終了の回帰と専用server/PTY/VTのprocess smokeです。private HOME/cwd/PATH/state/portを使います。fixtureのclaude/codexは専用cat/bashコピーで、本物のCLIやモデルを起動しません。実Vue/DOMの受入はこれらだけでは完了しません。
+恒久検証は `./scripts/smoke --agent-observation-core` と `./scripts/smoke --agent-observation-runtime`。前者はcore/PTY/unsupported契約と実example、後者は実認証・HTTP・owner・終了の回帰と専用server/PTY/VTのprocess smokeです。private HOME/cwd/PATH/state/portを使います。fixtureのclaude/codexは専用cat/bashコピーで、本物のCLIやモデルを起動しません。Vue/DOMは `./scripts/smoke --agent-observation-ui` で、実サーバが配信する画面・API・キーボード・フォーカス・実clipboardと端末入力の分離を確認します。
 
 Linuxの専用fixtureで検証します。他OS、正式PSS/CPU/性能比較、実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。
