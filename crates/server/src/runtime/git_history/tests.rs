@@ -28,7 +28,7 @@ impl Drop for TestDir {
     }
 }
 
-pub(super) fn fixture_git(dir: &Path, args: &[&str]) -> String {
+pub(in crate::runtime) fn fixture_git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new(GIT)
         .current_dir(dir)
         .env_clear()

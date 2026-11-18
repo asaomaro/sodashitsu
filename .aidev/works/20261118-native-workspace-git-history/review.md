@@ -58,3 +58,10 @@ CHECK: ok
 FINDINGS: 0
 
 実Caller、PJ世代の採用時再照合、専用枠の保持、絶対期限と実回収を点検した。
+
+### T4 R1
+
+CHECK: ok
+FINDINGS: 0
+
+認証済みHTTP、1KiB、現在PJ、ブリッジ資格の境界と既存のファイル入口を確認した。

@@ -172,6 +172,39 @@ async fn verified_bridge_session_cannot_submit_a_local_work_binding() {
     f.finish().await;
 }
 
+#[tokio::test]
+async fn verified_bridge_session_cannot_submit_a_local_git_history() {
+    use crate::runtime::{files, git_history};
+
+    let f = Fixture::new().await;
+    let peer = f.peer().await;
+    let link = id();
+    let realm = f
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let secret = f
+        .realms
+        .actor(link, realm.realm_id)
+        .unwrap()
+        .secret()
+        .unwrap();
+    let shared = f.shared();
+    let caller = shared.workspace_files.caller(secret).unwrap();
+    let body = serde_json::to_vec(&serde_json::json!({"workspace_id": f.f.workspace})).unwrap();
+    let request = sodashitsu_workspace_files::ScopeRequest::parse(&body).unwrap();
+    assert_eq!(
+        shared
+            .git_history
+            .execute(caller, request, git_history::deadline())
+            .await,
+        Err(git_history::Failure::Scope(files::Failure::Unauthorized))
+    );
+    f.realms.close(link, realm.realm_id).unwrap();
+    drop(peer);
+    f.finish().await;
+}
+
 struct Connection {
     handle: mux::Handle,
     owner: mux::Owner,
@@ -322,6 +355,7 @@ async fn unsupported_private_providers_and_role_crossing_are_closed_before_servi
         ("GET", "/api/v1/extensions"),
         ("POST", "/api/v1/login"),
         ("POST", "/api/v1/files/save"),
+        ("POST", "/api/v1/files/git-history"),
         ("POST", "/api/v1/work/bind"),
         ("GET", "/display-artifacts/abc"),
         ("GET", "/api/v1/machines"),

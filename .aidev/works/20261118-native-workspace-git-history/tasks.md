@@ -18,8 +18,8 @@
   AC: AC2, AC3, AC4
   点検: 認証境界、現在性、有限2枠、期限と切断、shutdown。
   検証: 通常の資格、他runtime/ブリッジ、ログアウトとscope喪失、古いPJの結果破棄、期限後も実reapまでの枠と他PTYの応答を確認する。
-- [ ] T4: 通常ログインのHTTP入口を追加する。
-  対象: `crates/server/src/runtime/http/{files,files/git_tests}.rs`、必要な同 `runtime/bridge/service_tests.rs`。
+- [x] T4: 通常ログインのHTTP入口を追加する。
+  対象: `crates/server/src/runtime/http/{files,files/git,files/git/tests}.rs`、`runtime/{git_history/{mod,tests},bridge/service_tests}.rs`。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5
   点検: スコープ、body上限、構造化した出力、通常資格、既存HTTPの動作。

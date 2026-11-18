@@ -3,7 +3,7 @@ mod broker;
 mod process;
 mod repository;
 
-pub(super) use broker::Broker;
+pub(super) use broker::{Broker, deadline};
 
 use sodashitsu_persist::{Kind, operation::Context};
 use sodashitsu_protocol::git_history::History;
@@ -67,4 +67,4 @@ fn query<T>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::runtime) mod tests;
