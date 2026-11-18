@@ -113,6 +113,8 @@ struct Shared {
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
+    #[cfg(target_os = "linux")]
+    git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
     #[cfg(target_os = "linux")]
     work_binding: Arc<work_binding::Broker>,
@@ -309,6 +311,8 @@ impl Server {
             displays,
             apps,
             artifacts,
+            #[cfg(target_os = "linux")]
+            git_history: git_history::Broker::new(clients.clone(), workspace_files.clone()),
             workspace_files,
             work,
             #[cfg(target_os = "linux")]

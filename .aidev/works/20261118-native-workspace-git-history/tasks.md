@@ -12,8 +12,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: 固定cwd、最寄り.git、相対pathspec、環境の通信禁止、reapと名の再照合。
   検証: 実Gitで枝付き履歴・世代、空と通常フォルダ、部分PJ、最寄りの通常.git、リンクやworktreeメタデータ、実体差し替え、出力水位、プロセスグループと回収を観測する。起動側の環境は外部で起動するT5で検証する。
-- [ ] T3: 認証・現在PJと専用の実I/O所有、通常停止を結線する。
-  対象: `crates/server/src/runtime/git_history/{mod,tests}.rs`、`runtime/{mod,transport,files/inspection}.rs`。
+- [x] T3: 認証・現在PJと専用の実I/O所有、通常停止を結線する。
+  対象: `crates/server/src/runtime/git_history/{broker,broker/tests,mod,tests}.rs`、`runtime/{mod,transport}.rs`。
   依存: T1、T2
   AC: AC2, AC3, AC4
   点検: 認証境界、現在性、有限2枠、期限と切断、shutdown。

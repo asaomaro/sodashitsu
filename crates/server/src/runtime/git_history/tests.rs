@@ -1,4 +1,4 @@
-use super::{Failure, Result, read, repository::Repository};
+use super::{Failure, Result, query, repository::Repository};
 use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_protocol::git_history::History;
 use std::{
@@ -9,13 +9,13 @@ use std::{
     time::Duration,
 };
 
-const GIT: &str = "/usr/bin/git";
+pub(super) const GIT: &str = "/usr/bin/git";
 const TEST_DEADLINE: Duration = Duration::from_secs(5);
 
-struct TestDir(PathBuf);
+pub(super) struct TestDir(pub(super) PathBuf);
 
 impl TestDir {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!("soda-git-history-{}", uuid::Uuid::new_v4()));
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         Self(path)
@@ -28,7 +28,7 @@ impl Drop for TestDir {
     }
 }
 
-fn fixture_git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn fixture_git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new(GIT)
         .current_dir(dir)
         .env_clear()
@@ -77,7 +77,7 @@ async fn worker<T: Send + 'static>(work: impl FnOnce(&Context) -> T + Send + 'st
 async fn history(project: &Path, tool: Option<&Path>) -> Result<History> {
     let project = project.to_owned();
     let tool = tool.map(Path::to_owned);
-    worker(move |ctx| read(ctx, &project, tool.as_deref())).await
+    worker(move |ctx| query(ctx, &project, tool.as_deref(), Ok)).await
 }
 
 fn json(history: History) -> serde_json::Value {
@@ -183,7 +183,7 @@ async fn git_history_recheck_discards_renamed_metadata_and_a_new_nearer_reposito
     .await;
 }
 
-fn program(dir: &Path, script: &str) -> PathBuf {
+pub(super) fn program(dir: &Path, script: &str) -> PathBuf {
     let file = dir.join("test-git");
     fs::write(&file, script).unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();

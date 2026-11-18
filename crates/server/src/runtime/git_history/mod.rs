@@ -1,6 +1,9 @@
 //! One scoped, read-only Git history query.
+mod broker;
 mod process;
 mod repository;
+
+pub(super) use broker::Broker;
 
 use sodashitsu_persist::{Kind, operation::Context};
 use sodashitsu_protocol::git_history::History;
@@ -15,6 +18,7 @@ pub(super) enum Failure {
     Failed,
     MissingGit,
     Cleanup,
+    Scope(super::files::Failure),
 }
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -32,24 +36,34 @@ fn io_failure(error: sodashitsu_persist::Error) -> Failure {
     }
 }
 
-pub(super) fn read(context: &Context, project: &Path, git: Option<&Path>) -> Result<History> {
-    let repository = repository::Repository::find(context, project)?;
-    let Some((metadata, relative_path)) = repository.target() else {
-        repository.recheck(context)?;
-        return Ok(History::NotRepository);
-    };
-    let bytes = process::log(
-        context,
-        metadata,
-        relative_path,
-        git.ok_or(Failure::MissingGit)?,
-    )?;
-    let history = History::parse(&bytes).map_err(|error| match error {
+fn protocol_failure(error: sodashitsu_protocol::git_history::Error) -> Failure {
+    match error {
         sodashitsu_protocol::git_history::Error::Invalid => Failure::Failed,
         sodashitsu_protocol::git_history::Error::Limit => Failure::Limit,
-    })?;
+    }
+}
+
+fn query<T>(
+    context: &Context,
+    project: &Path,
+    git: Option<&Path>,
+    prepare: impl FnOnce(History) -> Result<T>,
+) -> Result<T> {
+    let repository = repository::Repository::find(context, project)?;
+    let history = if let Some((metadata, relative_path)) = repository.target() {
+        let bytes = process::log(
+            context,
+            metadata,
+            relative_path,
+            git.ok_or(Failure::MissingGit)?,
+        )?;
+        History::parse(&bytes).map_err(protocol_failure)?
+    } else {
+        History::NotRepository
+    };
+    let output = prepare(history)?;
     repository.recheck(context)?;
-    Ok(history)
+    Ok(output)
 }
 
 #[cfg(test)]

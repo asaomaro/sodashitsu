@@ -1,0 +1,195 @@
+use super::{Failure, Result, io_failure, query};
+use crate::runtime::{
+    caller::CallerGrant,
+    files,
+    lifecycle::{Clients, Status},
+};
+use sodashitsu_persist::{
+    Kind,
+    operation::{OperationPool, Outcome},
+};
+use sodashitsu_workspace_files::ScopeRequest;
+use std::{
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+
+const CAPACITY: u32 = 2;
+const DEADLINE: Duration = Duration::from_secs(8);
+
+pub(in crate::runtime) struct Broker {
+    clients: Arc<Clients>,
+    files: Arc<files::Broker>,
+    git: Option<PathBuf>,
+    pool: OperationPool,
+    slots: Arc<Semaphore>,
+}
+
+fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    env::split_paths(path?)
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| {
+            let candidate = fs::canonicalize(dir.join("git")).ok()?;
+            let info = fs::metadata(&candidate).ok()?;
+            (info.is_file() && info.permissions().mode() & 0o111 != 0).then_some(candidate)
+        })
+}
+
+impl Broker {
+    pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
+        Self::with_git(clients, files, find_git(env::var_os("PATH").as_deref()))
+    }
+
+    fn with_git(
+        clients: Arc<Clients>,
+        files: Arc<files::Broker>,
+        git: Option<PathBuf>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            clients,
+            files,
+            git,
+            pool: OperationPool::new(),
+            slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+        })
+    }
+
+    pub(in crate::runtime) async fn drain(&self) -> crate::runtime::Result<()> {
+        let _all = self
+            .slots
+            .acquire_many(CAPACITY)
+            .await
+            .map_err(|_| crate::runtime::Error::ShutdownIncomplete)?;
+        self.slots.close();
+        Ok(())
+    }
+
+    fn scope(&self, caller: &CallerGrant, binding: &files::InspectionBinding) -> Result<()> {
+        self.files
+            .with_inspection(caller, binding, || Ok(()))
+            .map_err(Failure::Scope)
+    }
+
+    pub(in crate::runtime) async fn execute(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: ScopeRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
+            return Err(Failure::Scope(files::Failure::Unauthorized));
+        }
+        let binding = self
+            .files
+            .inspection_binding(&caller, *request.workspace_id())
+            .map_err(Failure::Scope)?;
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Scope(files::Failure::Busy))?;
+        let (send, receive) = oneshot::channel();
+        tokio::spawn(self.clone().run(caller, binding, deadline, send, slot));
+        receive.await.map_err(|_| Failure::Failed)?
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        caller: CallerGrant,
+        binding: files::InspectionBinding,
+        deadline: Instant,
+        mut reply: oneshot::Sender<Result<String>>,
+        _slot: OwnedSemaphorePermit,
+    ) {
+        let mut shutdown = self.clients.subscribe();
+        let mut revoked = self.clients.revocations();
+        if reply.is_closed() {
+            return;
+        }
+        if let Err(reason) = self.scope(&caller, &binding) {
+            let _ = reply.send(Err(reason));
+            return;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let owner = self.clone();
+        let target = binding.clone();
+        let operation = match self.pool.start(remaining, move |context| {
+            let result = query(
+                context,
+                Path::new(target.project()),
+                owner.git.as_deref(),
+                |history| {
+                    history
+                        .encode(target.workspace())
+                        .map_err(super::protocol_failure)
+                },
+            );
+            if matches!(result, Err(Failure::Cleanup)) {
+                owner.clients.fault();
+            }
+            Ok(result)
+        }) {
+            Ok(value) => value,
+            Err(error) => {
+                let reason = match error.kind {
+                    Kind::PoolFull => Failure::Scope(files::Failure::Busy),
+                    Kind::InvalidTimeout => Failure::Scope(files::Failure::Timeout),
+                    _ => io_failure(error),
+                };
+                let _ = reply.send(Err(reason));
+                return;
+            }
+        };
+        let cancellation = operation.cancellation();
+        let wait = operation.wait();
+        tokio::pin!(wait);
+        let output = tokio::select! { biased;
+            _ = reply.closed() => { cancellation.cancel(); wait.await },
+            _ = shutdown.changed() => { cancellation.cancel(); wait.await },
+            _ = wait_revoked(&mut revoked, &caller) => { cancellation.cancel(); wait.await },
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => { cancellation.cancel(); wait.await },
+            result = &mut wait => result,
+        };
+        let result = match output {
+            Outcome::TimedOut(_) => Err(Failure::Scope(files::Failure::Timeout)),
+            Outcome::Cancelled(_) => Err(Failure::Cancelled),
+            Outcome::CommitInProgress(pending) => {
+                let _ = pending.wait().await;
+                Err(Failure::Failed)
+            }
+            Outcome::Finished(result) => result.map_err(io_failure).and_then(|value| value),
+        };
+        let result = if self.clients.status() != Status::Running {
+            Err(Failure::Cancelled)
+        } else {
+            self.scope(&caller, &binding).and_then(|()| {
+                if Instant::now() >= deadline {
+                    Err(Failure::Scope(files::Failure::Timeout))
+                } else {
+                    result
+                }
+            })
+        };
+        let _ = reply.send(result);
+        cancellation.settled().await;
+    }
+}
+
+async fn wait_revoked(revoked: &mut tokio::sync::watch::Receiver<()>, caller: &CallerGrant) {
+    while caller.owner_current() {
+        if revoked.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+pub(in crate::runtime) fn deadline() -> Instant {
+    Instant::now() + DEADLINE
+}
+
+#[cfg(test)]
+mod tests;

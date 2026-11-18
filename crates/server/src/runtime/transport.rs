@@ -228,6 +228,8 @@ pub(super) async fn finish_services(
     };
     shared.clients.drained().await;
     #[cfg(target_os = "linux")]
+    let git_history = shared.git_history.drain().await;
+    #[cfg(target_os = "linux")]
     let work_bindings = shared.work_binding.drain().await;
     let work = shared
         .work
@@ -262,6 +264,8 @@ pub(super) async fn finish_services(
         bridge_finished?;
     }
     work?;
+    #[cfg(target_os = "linux")]
+    git_history?;
     #[cfg(target_os = "linux")]
     work_bindings?;
     workspace_files?;
