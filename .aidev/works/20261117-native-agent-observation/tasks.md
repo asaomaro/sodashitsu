@@ -19,7 +19,7 @@ rootが一次照合と実装を行う。01はowned OS+判定schema、02はactual
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual grant/別caller/runtime/current pane/run/stop、worker遅延/取消/fault/lease/finite IO、HTTP schema/media/固定error/秘密非公開。served Vueは後続へ残す。
-- [ ] T3: current Vue/DOM/恒久smokeを子reviewまで完成する
+- [x] T3: current Vue/DOM/恒久smokeを子reviewまで完成する
   点検: client async/current protocolとdialog入力境界は子taskcheck、見た目/docs/test-onlyはcross。子fresh final/親reviewを省かない。
   対象: research A5,A6、architecture Vue、03-ui、web/src/agent-observation.ts/agent-client.ts/components/AgentObservation.vue（新）、App/client、tests/scripts/docs
   依存: T2

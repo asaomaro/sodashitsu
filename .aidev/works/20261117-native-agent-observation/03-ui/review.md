@@ -24,3 +24,10 @@ FINDINGS: 1
 
 ## cross R2 / T4 artifact修正
 - expiry owner/dialogの連続focusとsource→JS/CSS→embed→actual served照合の差分を独立点検、`CHECK: ok / FINDINGS: 0`。JS/CSS両asset照合を通した13browserと型チェック成功（t4-assets-browser.log）。T4はtest/artifactのみで追加taskcheckへ数えない。
+
+## ラウンド2: 修正差分のfresh final再レビュー
+CHECK: ok
+FINDINGS: 0
+- 初回should1（結果欄focus中の期限切れ）とその後のT4 CSS/asset修正差分を再点検し追加指摘なし。textarea同一DOM/本文消去/Tab経路、actual回帰の修正前失敗、JS/CSSとcommitted独立target cleanを確認した。
+- rootも修正差分の要件/価値/規約を再確認。R1 shouldは修正済み、未解決must/shouldなし。review通算はmust0/should1/nit0（taskcheck/crossのzeroと混ぜない）。
+- T4正式test77pass、cross R2 zero、fresh final R2 zeroで完了。親の統合test/reviewと全移行残機能へ継続する。

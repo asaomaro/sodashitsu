@@ -1,10 +1,10 @@
 {
-  "product_head": "4d9b5f7e0b48d6a577f45154a2e03e02b242ecb7",
+  "product_head": "c5709efe27ffa60976a027fc96c5ea97aae2bf84",
   "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
   "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
   "config_original_sha256": "e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0",
   "private_home_cwd_path": true,
-  "scope": "permanent readonly UI: strict DTO/currentHTTP/actual-promise 64 unit + actual served native-dialog 12 browser; independent target/embedded asset equality; parent integration and other migration families pending",
+  "scope": "permanent readonly UI: strict DTO/currentHTTP/actual-promise 64 unit + actual served native-dialog 13 browser; independent target/embedded asset equality; parent integration and other migration families pending",
   "exit": 0,
   "status": "pass",
   "reported_test_executions": 77,
@@ -12,9 +12,9 @@
     64,
     13
   ],
-  "private_raw_sha256": "68f6c82d4345111062ae358eaa445c200155ab7d3c28b3c9d8dfecc495d37782",
-  "log_sha256": "68f6c82d4345111062ae358eaa445c200155ab7d3c28b3c9d8dfecc495d37782",
+  "private_raw_sha256": "601a1cb1da8bede2742a0c48370de5b765cbe621dc0406472923bd024c649e92",
+  "log_sha256": "601a1cb1da8bede2742a0c48370de5b765cbe621dc0406472923bd024c649e92",
   "config_exact_bytes_restored": true,
   "config_restored_sha256": "e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0",
-  "external_tracked_clean": false
+  "external_tracked_clean": true
 }

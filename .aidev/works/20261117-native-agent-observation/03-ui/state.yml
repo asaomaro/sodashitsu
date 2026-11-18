@@ -1,8 +1,8 @@
 schema: 11
 slug: 03-ui
 parent: 20261117-native-agent-observation
-current: coding
-approved: [tasks, coding]
+current: review
+approved: [tasks, coding, test, review]
 mode: autonomous
 profile: full
 humanGates: []

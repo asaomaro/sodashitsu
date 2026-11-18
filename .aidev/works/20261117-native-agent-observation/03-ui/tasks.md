@@ -29,7 +29,7 @@
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: current terminal paneから開く/非稼働理由/推定・根拠・確認時点・期限/更新・close、native Enter/Space/Tab/Escape/IME、copy/plaintext/keyboard-paste-wheel PTY遮断、消失openerのfallback、受信時focus不変、selection/stop/logout/disconnect/modal排他、TerminalPane非再生成。server実IO停止とUIの表示失効を区別する。
-- [ ] T4: actual served DOM/恒久smoke/回帰/外部正式testとreviewを終える
+- [x] T4: actual served DOM/恒久smoke/回帰/外部正式testとreviewを終える
   点検: docs/tests/smoke-onlyはcross。product修正は重要taskへ戻して再点検する。
   対象: research A6、private browser harness、web/tests/agent-observation*.spec.tsと専用Playwright設定（新）、scripts/smoke・必要なprivate server fixture、.aidev/config.yml、docs/agent-observation.md、03-ui test-result/review/committed外部target
   依存: T1, T2, T3

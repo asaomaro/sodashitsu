@@ -112,3 +112,63 @@ $ git -C /tmp/soda-native-live-external-omw5fkrr/worktree diff --numstat
 1	1	web/dist/assets/app.css
 ```
 - codingへ戻し、生成CSSをsource/JSと同じcommitへ含め、actual served asset一致をJSだけでなくCSSにも掛ける。外部helperもtracked clean falseをexit failureにする。最初のhelper scopeの12browser表記は古かったため、実計数[64,13]を正とし今後13へ直す。
+
+## 正式再test R3: pass / committed sourceと全asset一致
+- product c5709efe27ffa60976a027fc96c5ea97aae2bf84、committed独立worktree/独立targetで恒久UI smokeを再実行。64unit+13actual browser=77pass/0failed/0skip。JSとCSS両asset一致、private server終了、web/typecheck/releasebuild成功。external tracked clean=true、config exact復元=true。最新metadataはexternal-ui-env.json、原文external-ui-smoke.log。475全回帰と8関連E2Eはproductの他部分不変として継承し、理由なく全体を再実行しない。
+
+```text
+smoke: 20261117-native-agent-observation/03-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-agent-observation に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-ui
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/agent-observation.test.ts (12 tests) 12ms
+ ✓ tests/agent-client.test.ts (36 tests) 65ms
+ ✓ tests/agent-transport.test.ts (16 tests) 77ms
+
+ Test Files  3 passed (3)
+      Tests  64 passed (64)
+   Start at  10:42:27
+   Duration  358ms (transform 62%, tests 22%, import 15%, worker 1%)
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.54 kB │ gzip: 187.39 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 870ms
+
+Running 13 tests using 1 worker
+
+(node:888088) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/13] tests/agent-observation-integration.spec.ts:8:1 › actual native foreground and VT idle evidence reach the served readonly dialog
+[2/13] tests/agent-observation-integration.spec.ts:17:1 › unrelated publication preserves snapshot focus clipboard and terminal; Space explicitly refreshes
+[3/13] tests/agent-observation-integration.spec.ts:24:1 › actual selected target removal closes a delayed result and focuses an existing current action
+[4/13] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+[5/13] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+[6/13] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+[7/13] tests/agent-observation-ui.spec.ts:32:1 › five second expiry clears data without moving focus or polling
+[8/13] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+[9/13] tests/agent-observation-ui.spec.ts:47:1 › late actual reply after close never reopens or steals focus from another modal
+[10/13] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+[11/13] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
+[12/13] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
+[13/13] tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents
+  13 passed (19.1s)
+smoke: pass (exit 0)
+
+```

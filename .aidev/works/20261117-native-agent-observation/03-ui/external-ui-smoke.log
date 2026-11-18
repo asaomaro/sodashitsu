@@ -4,14 +4,14 @@ $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent
 
  RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
 
- ✓ tests/agent-observation.test.ts (12 tests) 13ms
- ✓ tests/agent-client.test.ts (36 tests) 28ms
- ✓ tests/agent-transport.test.ts (16 tests) 41ms
+ ✓ tests/agent-observation.test.ts (12 tests) 12ms
+ ✓ tests/agent-client.test.ts (36 tests) 65ms
+ ✓ tests/agent-transport.test.ts (16 tests) 77ms
 
  Test Files  3 passed (3)
       Tests  64 passed (64)
-   Start at  10:38:19
-   Duration  318ms (transform 74%, tests 14%, import 11%, worker 1%)
+   Start at  10:42:27
+   Duration  358ms (transform 62%, tests 22%, import 15%, worker 1%)
 
 $ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
 vite v8.3.0 building client environment for production...
@@ -28,11 +28,11 @@ dist/assets/app.js   669.54 kB │ gzip: 187.39 kB
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 843ms
+✓ built in 870ms
 
 Running 13 tests using 1 worker
 
-(node:879158) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:888088) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
 
 
@@ -49,5 +49,5 @@ Running 13 tests using 1 worker
 [11/13] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
 [12/13] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
 [13/13] tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents
-  13 passed (19.5s)
+  13 passed (19.1s)
 smoke: pass (exit 0)
