@@ -1,0 +1,31 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/domain)
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/persist)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/machines)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/extension-host)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/apps)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/extension-package)
+   Compiling sodactl v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.84s
+     Running unittests src/main.rs (/workspaces/sodashiitsu-rust/target/debug/build/sodactl/45edbef60e75bae6/out/sodactl-45edbef60e75bae6)
+
+running 1 test
+test pane_invocation::linux::tests::exact_single_reply_is_required_from_the_expected_kernel_uid ... FAILED
+
+failures:
+
+---- pane_invocation::linux::tests::exact_single_reply_is_required_from_the_expected_kernel_uid stdout ----
+
+thread 'pane_invocation::linux::tests::exact_single_reply_is_required_from_the_expected_kernel_uid' (819117) panicked at crates/sodactl/src/pane_invocation.rs:153:17:
+assertion `left == right` failed
+  left: Some(Running(Target { pane_id: 5df97233-3308-45d1-baad-41467a2c2800, run_id: 4b7c9d20-3469-432f-97fb-0266f810c958 }))
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pane_invocation::linux::tests::exact_single_reply_is_required_from_the_expected_kernel_uid
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`

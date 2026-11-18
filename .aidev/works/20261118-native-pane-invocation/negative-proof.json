@@ -1,0 +1,34 @@
+{
+  "head": "9dee37948f2c37bcf665228af8c7387e9468fdab",
+  "cases": [
+    {
+      "id": "capability",
+      "test": "current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss",
+      "exit": 101,
+      "observed": "right: Some(Rejected(Unauthorized))",
+      "restored_sha256": "a56c34b3c3e23479f56cbab0c130aaf0350b783baace997984611424676854bd"
+    },
+    {
+      "id": "hub-deadline",
+      "test": "current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss",
+      "exit": 101,
+      "observed": "right: Rejected(Unavailable)",
+      "restored_sha256": "a56c34b3c3e23479f56cbab0c130aaf0350b783baace997984611424676854bd"
+    },
+    {
+      "id": "owner-closing",
+      "test": "current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss",
+      "exit": 101,
+      "observed": "right: Some(Rejected(StalePane))",
+      "restored_sha256": "c8667e7059e9db60d3453e6724e0fc717b4c5c6fc158e01d79aeffff434d57b0"
+    },
+    {
+      "id": "client-target",
+      "test": "exact_single_reply_is_required_from_the_expected_kernel_uid",
+      "exit": 101,
+      "observed": "right: None",
+      "restored_sha256": "024e6111e433f01221ed6b30df036006a296be9c44e3d283799de36fc5525401"
+    }
+  ],
+  "tracked_clean": true
+}

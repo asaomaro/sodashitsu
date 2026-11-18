@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running unittests src/lib.rs (/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss stdout ----
+
+thread 'runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss' (799795) panicked at crates/server/src/runtime/panes/topology.rs:517:9:
+assertion `left == right` failed
+  left: Running(Target { pane_id: 78f94553-4bbe-4831-9ca7-8b0644a579ec, run_id: 048fc47f-777a-4ab8-b27d-b6819b84cb5e })
+ right: Rejected(Unavailable)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 610 filtered out; finished in 2.39s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

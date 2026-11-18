@@ -1,0 +1,41 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/domain)
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/persist)
+   Compiling vte v0.15.0 (/tmp/soda-pane-negative-es70550i/worktree/third_party/vte)
+   Compiling sodashitsu-pty v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/pty)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/machines)
+   Compiling alacritty_terminal v0.26.0 (/tmp/soda-pane-negative-es70550i/worktree/third_party/alacritty_terminal)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/workspace-files)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/tasks)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/display)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/extension-host)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/work-inspection)
+   Compiling sodashitsu-terminal v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/terminal)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/agent-observation)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-pane-negative-es70550i/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 11s
+     Running unittests src/lib.rs (/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss stdout ----
+
+thread 'runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss' (793168) panicked at crates/server/src/runtime/panes/topology.rs:437:9:
+assertion `left == right` failed
+  left: Some(Running(Target { pane_id: 14708467-295f-481a-8262-a7fbe9d552b8, run_id: 1be86f4c-4a00-491b-af8f-50bf03448a2a }))
+ right: Some(Rejected(Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 610 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -55,3 +55,12 @@ smoke: fail (exit 101)
 ```
 
 T5で中止要求と中止完了を区別し、後者を確認してから通常停止を開始するよう試験を修正した。変更後の同じ試験をdebugで単独実行して成功。終了未完了の結果、Auth 停止、実 state lease の回収を同じ試験で引き続き確認する。
+
+## 起動確認
+
+コミット `5302fed` を別の作業ツリーへチェックアウトし、独立したビルド先・専用HOMEで `aidev smoke 20261118-native-pane-invocation` を実行した。Rust 706件（共通プロトコル17、CLI55、サーバー634）と実起動2本が失敗0で成功した。debugで重複して実行した件数は合算しない。恒久スモーク35本の設定をバイト単位で復元し、外部ツリーの追跡対象に差分がないことを確認した。[生出力](external-pane-invocation.log) [検証情報](external-pane-invocation.json)
+
+```text
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+smoke: pass (exit 0)
+```
