@@ -32,3 +32,73 @@
 
 ## 未検証の穴
 - 03の受入はVue sliceとその実配信。core/runtimeと全12ACの最終結線は親の統合test/reviewで閉じる。他OS/正式PSS・CPU比較/実モデル・実アカウント、operator/task.prompt/desktop routing・残T8〜T13と全移行完了は未受入。
+
+## 正式test / committed独立target smoke
+- product `08b972ec761e82e4b5450f3e92620981b278915f` をtracked cleanの外部worktree `/tmp/soda-native-live-external-omw5fkrr/worktree` にcheckoutし、独立`target`で恒久`--agent-observation-ui`をaidev smoke経由で実行。64 unit+12実browser=76成功、failed0/skipped0、web build/型/embedded asset一致/private server shutdown成功。全475と76の64を重複加算しない。
+- `external-ui-env.json` / `external-ui-smoke.log`。config30commandsをこの実行だけ外部UI一本に置き換え、finallyでexact bytes/SHA256（e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0）復元。private HOME/cwd/PATH/browser profile、tool cacheのみ明示。外部tracked cleanを確認。
+
+## 起動確認（生出力）
+```text
+smoke: 20261117-native-agent-observation/03-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-agent-observation に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-ui
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/agent-observation.test.ts (12 tests) 12ms
+ ✓ tests/agent-client.test.ts (36 tests) 30ms
+ ✓ tests/agent-transport.test.ts (16 tests) 63ms
+
+ Test Files  3 passed (3)
+      Tests  64 passed (64)
+   Start at  10:30:12
+   Duration  414ms (transform 73%, tests 14%, import 12%, worker 1%)
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.48 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 820ms
+
+Running 12 tests using 1 worker
+
+(node:834653) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/12] tests/agent-observation-integration.spec.ts:8:1 › actual native foreground and VT idle evidence reach the served readonly dialog
+[2/12] tests/agent-observation-integration.spec.ts:17:1 › unrelated publication preserves snapshot focus clipboard and terminal; Space explicitly refreshes
+[3/12] tests/agent-observation-integration.spec.ts:24:1 › actual selected target removal closes a delayed result and focuses an existing current action
+[4/12] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+[5/12] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+[6/12] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+[7/12] tests/agent-observation-ui.spec.ts:32:1 › five second expiry clears data without moving focus or polling
+[8/12] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+[9/12] tests/agent-observation-ui.spec.ts:47:1 › late actual reply after close never reopens or steals focus from another modal
+[10/12] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+[11/12] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
+[12/12] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
+  12 passed (19.3s)
+smoke: pass (exit 0)
+
+```
+
+## 失敗の証跡
+正式testのこのラウンドで失敗は発生していない。coding中のfixture/環境失敗原文と意図したguard陰性は上記の各logへ保存した。
+
+## Review R1 should1の修正 / coding再検証
+- 結果欄focus中の期限切れでtextareaが破棄されるshouldを受け、review→codingへ差し戻した。textareaのDOMは維持し、古いsnapshot/本文は保持せず空にする。loading/非稼働時はlabelを隠し、stale時は空欄を表示する。
+- 結果欄focus→5秒失効→同一DOM/空内容/focus維持→Tab/closeの新規実browser testを追加。既存のrefresh-focus expiryも維持。browserは12から13へ、feature64+13=77、全uniqueは475+13+related8=496。
+- 差分のtemplate修正だけを旧v-if配置へ戻し、web build/release embedを完了して新しい指定testを実行。expect FAILED/exit1を確認し、finallyでsource bytes/SHA256と全dist bytesをexact復元。原文`final-r1-negative/expiry-focused-result.log`。累計guardは38論理/45variant。
+- 最初の正式76成功は`external-ui-r1-env.json` / `external-ui-r1-smoke.log`に別保存。修正後の正式testはcommitted独立targetでやり直す。

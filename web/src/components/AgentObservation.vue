@@ -55,8 +55,8 @@ onBeforeUnmount(()=>{disposed=true;generation++;dialog.value?.close();});
  <button type="button" :aria-disabled="!view.canRefresh" @click="refresh">更新</button>
  <template v-if="view.snapshot"><p role="status">{{statuses[view.snapshot.status]}}</p>
   <p>確認時点: <time :datetime="iso(view.snapshot.observed_at)">{{date(view.snapshot.observed_at)}}</time> · サーバの期限: <time :datetime="iso(view.snapshot.expires_at)">{{date(view.snapshot.expires_at)}}</time>（画面では要求開始から最大5秒で失効）</p>
-  <label>確認結果<textarea :value="text" readonly rows="12" spellcheck="false" /></label>
  </template>
+ <label v-show="view.snapshot!==null||view.stale">確認結果<textarea :value="text" readonly rows="12" spellcheck="false" /></label>
 </dialog></template>
 <style scoped>
 .agent-observation{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overflow-wrap:anywhere}

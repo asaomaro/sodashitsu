@@ -18,3 +18,7 @@
 - Appのphase/state/status hookと同期selected/page watchからAgentClientへ毎通知を渡し、VueがPJ/status ABAをまとめる前にcloseする。openはowner.visible一箇所で保持し、他modalの開始でもclose、managementOpenに含め既存PTY/input/resize境界を使う。
 - browserではwork-inspection-harnessの既存private HOME/PATH/cwd/state/asset一致fixtureだけを再利用し、configuredWorkやwork APIは呼ばない。copyした/bin/catをprivate codexとして識別し、実モデルCLIは動かさない。単純な新modalのためframework追加は不要。
 - serverのbuild.rs/main.rsという推測読取は不存在で、Cargo.tomlのbin soda.rsとruntime/assets.rsのinclude_bytesを実確認した。codingのunplanned_lookupは累計2（D2の1に今回1を追加）。
+
+## D5: fresh final R1の期限切れfocus修正
+- should1でcodingへ差し戻した。期限切れ時にsnapshotとtextareaを同時破棄していたため、result本文だけを空にし、textarea自体は常に同一DOMとして保持する。snapshot有りまたはstale時だけlabelを表示し、初期loading/非稼働時は隠す。native Tabのusable判定に従う。
+- local latchや古いsnapshotは保持しない。期限後は空のreadonly欄とstale理由を示し、そこを読んでいた利用者のfocus/Tab導線を保つ。既存refresh-focus試験に加え、本文focus/同一DOM/空内容/Tab/closeを実browserで検証する。修正前へこの差分だけ戻した実buildで同testが落ちることを確認する。

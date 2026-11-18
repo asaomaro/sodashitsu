@@ -27,11 +27,11 @@ test('actual stop closes the view and reopening a stopped terminal performs no o
  const doc=await state(page,soda),p=doc.snapshot.workspaces[0]!.tabs[0]!.panes[0]!,run=(await status(page,soda,p.id)).run_id,connection=String(wire.received.find(f=>f.event==='welcome')!.connection_id);
  const stopped=await page.request.post(soda.url+`/api/v1/panes/${p.id}/stop`,{headers:{'Soda-Connection-Id':connection,'Soda-Run-Id':run!}});expect(stopped.status()).toBe(200);
  await expect(dialog(page)).not.toBeVisible();await expect(page.locator('.terminal-heading')).toContainText('終了');await expect(opener(page)).toBeFocused();const count=calls;
- await opener(page).click();await expect(dialog(page)).toContainText('端末は停止しています。観測は行いません。');await expect(dialog(page).getByLabel('確認結果',{exact:true})).toHaveCount(0);expect(calls).toBe(count);
+ await opener(page).click();await expect(dialog(page)).toContainText('端末は停止しています。観測は行いません。');await expect(dialog(page).getByLabel('確認結果',{exact:true})).toBeHidden();expect(calls).toBe(count);
 });
 test('five second expiry clears data without moving focus or polling',async({page,soda})=>{
  await page.clock.install();let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();const d=dialog(page);await expect(d.getByLabel('確認結果',{exact:true})).toBeVisible();const refresh=d.getByRole('button',{name:'更新',exact:true});await refresh.focus();const count=calls;
- await page.clock.fastForward(5001);await expect(d).toContainText('確認結果が古くなりました。');await expect(d.getByLabel('確認結果',{exact:true})).toHaveCount(0);await expect(refresh).toBeFocused();expect(calls).toBe(count);await page.clock.fastForward(20000);expect(calls).toBe(count);
+ await page.clock.fastForward(5001);await expect(d).toContainText('確認結果が古くなりました。');await expect(d.getByLabel('確認結果',{exact:true})).toHaveValue('');await expect(refresh).toBeFocused();expect(calls).toBe(count);await page.clock.fastForward(20000);expect(calls).toBe(count);
 });
 test('a missing opener restores a visible current header action',async({page,soda})=>{
  await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();await expect(dialog(page).getByRole('heading')).toBeFocused();await opener(page).evaluate(e=>{(e as HTMLElement).style.display='none';});await dialog(page).getByRole('button',{name:'閉じる',exact:true}).click();await expect(dialog(page)).not.toBeVisible();await expect(page.locator('.app-header button:visible:enabled').first()).toBeFocused();
@@ -57,4 +57,9 @@ test('actual websocket disconnect closes the modal and reconnect does not observ
 });
 test('actual logout discards the delayed view and a new login does not revive it',async({page,soda})=>{
  await login(page,soda);await create(page,soda,'/bin/cat');const held=await heldReply(page);try{await opener(page).click();await held.started;expect((await page.request.post(soda.url+'/api/v1/logout')).status()).toBe(200);await expect(page.getByLabel('ログイントークン',{exact:true})).toBeVisible();held.release();await held.close();await expect(dialog(page)).not.toBeVisible();await page.getByLabel('ログイントークン',{exact:true}).fill(soda.token);await page.getByRole('button',{name:'ログイン',exact:true}).click();await expect(page.locator('.connection')).toHaveText('接続済み');await expect(dialog(page)).not.toBeVisible();}finally{await held.close();}
+});
+
+test('expiry preserves the focused result element while clearing its stale contents',async({page,soda})=>{
+ await page.clock.install();let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();const d=dialog(page),body=d.getByLabel('確認結果',{exact:true});await expect(body).toBeVisible();await body.focus();await body.evaluate(e=>{(globalThis as any).__focusedAgentResult=e;});const count=calls;
+ await page.clock.fastForward(5001);await expect(d).toContainText('確認結果が古くなりました。');await expect(body).toBeFocused();await expect(body).toHaveValue('');expect(await body.evaluate(e=>(globalThis as any).__focusedAgentResult===e)).toBe(true);expect(calls).toBe(count);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(opener(page)).toBeFocused();
 });

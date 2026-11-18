@@ -1,0 +1,59 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.48 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 862ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 26.51s
+
+Running 1 test using 1 worker
+
+(node:872156) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents
+  1) tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator: getByRole('dialog', { name: '担当情報', exact: true }).getByLabel('確認結果', { exact: true })
+    Expected: focused
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '担当情報', exact: true }).getByLabel('確認結果', { exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '担当情報', exact: true }).getByLabel('確認結果', { exact: true })
+
+
+      62 | test('expiry preserves the focused result element while clearing its stale contents',async({page,soda})=>{
+      63 |  await page.clock.install();let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();const d=dialog(page),body=d.getByLabel('確認結果',{exact:true});await expect(body).toBeVisible();await body.focus();await body.evaluate(e=>{(globalThis as any).__focusedAgentResult=e;});const count=calls;
+    > 64 |  await page.clock.fastForward(5001);await expect(d).toContainText('確認結果が古くなりました。');await expect(body).toBeFocused();await expect(body).toHaveValue('');expect(await body.evaluate(e=>(globalThis as any).__focusedAgentResult===e)).toBe(true);expect(calls).toBe(count);await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(opener(page)).toBeFocused();
+         |                                                                                                       ^
+      65 | });
+      66 |
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:64:103
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-expir-40c6b-clearing-its-stale-contents/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-expir-40c6b-clearing-its-stale-contents/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents 
+
+exact-source-sha256: 74f841dc43ff567bbc591c37272c9400e0668b68c0e62d59fa8250233fb141cd
