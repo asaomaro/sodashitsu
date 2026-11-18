@@ -1,0 +1,25 @@
+{
+  "product_head": "c97f929a256c3b217babfc5a1ec3cb6559e2c56c",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "6f126352e15ce3024fcbaf7d3c35abe52f2d9c7e91a4142121f1f8137512b1c7",
+  "private_home_cwd_path": true,
+  "scope": "machine pure core only: release contract40 + actual private codec positive1/reject5; SSH/auth/runtime/UI pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_contract_tests": 40,
+  "reported_test_groups": [
+    0,
+    8,
+    9,
+    14,
+    9,
+    0
+  ],
+  "positive_processes": 1,
+  "rejection_processes": 5,
+  "log_sha256": "587a42ccdcecafd70b8ddc47ba32d745f5b0774b83338e29a1168f9313353610",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "6f126352e15ce3024fcbaf7d3c35abe52f2d9c7e91a4142121f1f8137512b1c7",
+  "external_tracked_clean": true
+}

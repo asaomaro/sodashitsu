@@ -25,7 +25,7 @@
   AC: AC1, AC4, AC6, AC8, AC9
   点検: taskcheck必須（所有/状態/credit/close）。
   検証: actual consume分のみcredit/累計/二重返却/overflow、未open/unknown ID、fair有限queue/close purge/actual settlement前entry保持、片側EOF後response、同owner/runtime/id dedup/conflict/期限/oldboot/record予算/known save effectと取消の境界。authの現在性やactual完了はhostから実照合し、この子のbooleanでgrantを発行しない。
-- [ ] T4: Core恒久smoke/外部target検証と公開境界の文書を整える
+- [x] T4: Core恒久smoke/外部target検証と公開境界の文書を整える
   対象: research A7、scripts/smoke/.aidev/config.yml、crates/machines/tests（新）、子test-result/review、parent契約索引
   依存: T1, T2, T3
   AC: AC1, AC2, AC4, AC6, AC8, AC9

@@ -12,7 +12,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
 子はunit/契約/所有の担当sliceを検証し、二server/SSH/served Vue/CLIの共同受入は親に集約する。重要guardは実変異→build→指定FAILED→SHA/bytes完全復元、変異中は他編集/実行/点検を重ねない。private HOME/PATH/cwd/state/key/known_hosts/config/port/PTY/browserのみ。既存稼働環境/原repo/固定参照は不変更。actual第二UID processの未実施とkernel由来mismatch経路試験を分け、sameUID positiveを別UID検証済みと言わない。committed外部worktree/独立target恒久smoke、served JS/CSS両一致、tracked cleanを確認する。関連全体testは根拠無しに二重実行しない。
 
 ## タスク
-- [ ] T1: strict registry/operation DTO/finite wire/flowを01-coreで子reviewまで完成する
+- [x] T1: strict registry/operation DTO/finite wire/flowを01-coreで子reviewまで完成する
   対象: research A1、architecture pure core、01-core、Cargo.toml/lock、crates/machines/src/{profile,registry,operations,limits,wire,control,flow}.rs（新）
   依存: なし
   AC: AC1, AC2, AC4, AC6, AC8, AC9
