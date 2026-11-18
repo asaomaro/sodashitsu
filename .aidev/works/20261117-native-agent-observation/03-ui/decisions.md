@@ -22,3 +22,7 @@
 ## D5: fresh final R1の期限切れfocus修正
 - should1でcodingへ差し戻した。期限切れ時にsnapshotとtextareaを同時破棄していたため、result本文だけを空にし、textarea自体は常に同一DOMとして保持する。snapshot有りまたはstale時だけlabelを表示し、初期loading/非稼働時は隠す。native Tabのusable判定に従う。
 - local latchや古いsnapshotは保持しない。期限後は空のreadonly欄とstale理由を示し、そこを読んでいた利用者のfocus/Tab導線を保つ。既存refresh-focus試験に加え、本文focus/同一DOM/空内容/Tab/closeを実browserで検証する。修正前へこの差分だけ戻した実buildで同testが落ちることを確認する。
+
+## D6: CSS artifactを含むcommitted buildの厳密検証
+- SFC templateのscope hashはCSSにも及ぶ。4d9b5f7で生成CSSをstageし忘れ、外部77test自体はpassでもtracked clean falseを検出したためtestからcodingへ差し戻した。生成CSSを含め直し、JS/CSS両方の実served bytesをfixtureで照合する。
+- 外部helperはclean falseもexit1にし、scope表記を実計数13browserへ直す。前回の実測metadata/logを別保存し、失敗を成功で上書きしない。外部worktreeの自分の生成CSSだけをgit showのcommitted bytesへ戻し、新commitを試験する。product logicの追加変更ではなくT4 artifact/test-only修正としてcross R2とfinal再reviewへ渡す。

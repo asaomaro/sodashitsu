@@ -1,0 +1,21 @@
+
+Running 13 tests using 1 worker
+
+(node:883997) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/13] tests/agent-observation-integration.spec.ts:8:1 › actual native foreground and VT idle evidence reach the served readonly dialog
+[2/13] tests/agent-observation-integration.spec.ts:17:1 › unrelated publication preserves snapshot focus clipboard and terminal; Space explicitly refreshes
+[3/13] tests/agent-observation-integration.spec.ts:24:1 › actual selected target removal closes a delayed result and focuses an existing current action
+[4/13] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+[5/13] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+[6/13] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+[7/13] tests/agent-observation-ui.spec.ts:32:1 › five second expiry clears data without moving focus or polling
+[8/13] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+[9/13] tests/agent-observation-ui.spec.ts:47:1 › late actual reply after close never reopens or steals focus from another modal
+[10/13] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+[11/13] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
+[12/13] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
+[13/13] tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents
+  13 passed (18.9s)

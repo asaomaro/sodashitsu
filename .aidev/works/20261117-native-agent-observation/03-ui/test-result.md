@@ -102,3 +102,13 @@ smoke: pass (exit 0)
 - 結果欄focus→5秒失効→同一DOM/空内容/focus維持→Tab/closeの新規実browser testを追加。既存のrefresh-focus expiryも維持。browserは12から13へ、feature64+13=77、全uniqueは475+13+related8=496。
 - 差分のtemplate修正だけを旧v-if配置へ戻し、web build/release embedを完了して新しい指定testを実行。expect FAILED/exit1を確認し、finallyでsource bytes/SHA256と全dist bytesをexact復元。原文`final-r1-negative/expiry-focused-result.log`。累計guardは38論理/45variant。
 - 最初の正式76成功は`external-ui-r1-env.json` / `external-ui-r1-smoke.log`に別保存。修正後の正式testはcommitted独立targetでやり直す。
+
+## 正式再test R2: artifactの検査で差し戻し
+- product4d9b5f7のunit64+browser13=77は成功したが、外部tracked cleanがfalseだった。SFC template変更でscope hashが変わる生成CSSをlocal fix commitへ含め忘れていた。正式test合格にはしない。原文metadata/logは`external-ui-r2-unclean-env.json` / `external-ui-r2-unclean-smoke.log`へ別保存。
+```text
+$ git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --short --untracked-files=no
+ M web/dist/assets/app.css
+$ git -C /tmp/soda-native-live-external-omw5fkrr/worktree diff --numstat
+1	1	web/dist/assets/app.css
+```
+- codingへ戻し、生成CSSをsource/JSと同じcommitへ含め、actual served asset一致をJSだけでなくCSSにも掛ける。外部helperもtracked clean falseをexit failureにする。最初のhelper scopeの12browser表記は古かったため、実計数[64,13]を正とし今後13へ直す。

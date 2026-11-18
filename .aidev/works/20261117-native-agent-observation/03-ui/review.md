@@ -21,3 +21,6 @@ FINDINGS: 1
 
 ## 修正差分のtaskcheck
 - T3 R2: 期限切れ時のtextarea同一DOM/空本文/hidden・stale表示と実browser回帰を独立点検、`CHECK: ok / FINDINGS: 0`。source/assets完全復元後の通常web/release buildと13browser成功。
+
+## cross R2 / T4 artifact修正
+- expiry owner/dialogの連続focusとsource→JS/CSS→embed→actual served照合の差分を独立点検、`CHECK: ok / FINDINGS: 0`。JS/CSS両asset照合を通した13browserと型チェック成功（t4-assets-browser.log）。T4はtest/artifactのみで追加taskcheckへ数えない。
