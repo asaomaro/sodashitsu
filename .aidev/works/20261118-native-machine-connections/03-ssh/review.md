@@ -107,3 +107,8 @@ CHECK: findings
 FINDINGS: 1
 - [must] worker 初回実行前に再接続/置換が入ると、引継ぎ済み SSH を古い意図のまま保持し、Reconnect が終わらず、置換は旧 SSH が生きたまま Paused を公開できる。 — 根拠: crates/server/src/runtime/machines/manager.rs:788、crates/server/src/runtime/machines/manager.rs:970 [conv:-]
 接続中と Pausing 中の実回収追跡、111件と2件の成立した負対照、外部起動確認を照合済み。引継ぎから最初の worker poll までの競合は別途差し戻す。
+
+## 最終レビュー R4
+CHECK: ok
+FINDINGS: 0
+独立再レビューは、公開前の回線の登録、初回poll前の手動再接続と一時停止、実回収後の次の接続/Paused を確認した。最終修正の関連113件、負対照2件、外部の実OpenSSH起動結果を照合。最終レビュー通算 must=5、全件修正済み。公開API/CLI/Vueと親結合は後続の受入範囲。

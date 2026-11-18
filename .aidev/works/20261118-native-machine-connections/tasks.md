@@ -24,7 +24,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: endpoint保存/identity/OS/Auth/realm/役割/実IOを子taskcheck、子cross/fresh final。
   検証: private actual Unix＋kernel peer UID＋checked root/current instance、normal credential保存不変/Bridge domain非Cookie、logout/reset/realm expiry/resume、実service/shared budget/取消/実join、固定CLI binary relay。二server共同受入はT6。
-- [ ] T3: A catalog操作/SSH child/current link/有限muxを03-sshで子reviewまで完成する
+- [x] T3: A catalog操作/SSH child/current link/有限muxを03-sshで子reviewまで完成する
   対象: research A1–A5、architecture A ownership/catalog、03-ssh、runtime/machines/{catalog,operations,link,mux,scope}.rs（新）、Shared/storage/cleanup
   依存: T2
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9

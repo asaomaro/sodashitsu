@@ -2927,3 +2927,4 @@ Rust 643件（保存3、機械契約46、サーバ571、統合23）が成功、�
 ## 最終レビュー R3 の差し戻し修正
 - 独立デバッグの D1 を受け、実証済み SSH の取得時の意図と回収通知を cell の公開前に結び付けた。旧回線の回収を実プロセスで止める2件により、worker初回poll前の Reconnect/Suspend が旧回線の回収前に終わらず、次のSSHを始めないこと、回収後の新しい接続と Paused のみを確認した。
 - 関連113件、production check（警告0）、整形と差分検査が成功。古い意図を無視した2つの負対照がコンパイル成功後に指定FAILED、全bytes/SHA復元。証拠は `negative/final-r3/`。
+- 外部 worktree / target の修正コミット `b9de7f1f7eb2f2608afdedb6eef7e072cac8192a` で `--machine-ssh` を再実行し、`smoke: pass (exit 0)`。生ログと環境は `external-final-r3-smoke.log` と `external-final-r3-env.json`。

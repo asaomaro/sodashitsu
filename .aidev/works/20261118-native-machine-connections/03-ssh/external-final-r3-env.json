@@ -1,0 +1,37 @@
+{
+  "product_head": "b9de7f1f7eb2f2608afdedb6eef7e072cac8192a",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "9864f985dc088a7c78a928fc42b8b37ac187c8676ecc7b43dfcb7e6f3b090038",
+  "config_command_count": 33,
+  "private_home_cwd_path": true,
+  "scope": "targeted production rerun after pending proof handoff fix; public proxy/CLI/Vue, second UID and performance pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_rust_tests": 0,
+  "failed": 0,
+  "ignored": 0,
+  "reported_test_groups": [],
+  "process_outcomes": 0,
+  "process_results": [],
+  "log_sha256": "79d686ab45a8bd0eab4bc7941881a8604dcd88e1d6fb090ac6c34e9420b41442",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9864f985dc088a7c78a928fc42b8b37ac187c8676ecc7b43dfcb7e6f3b090038",
+  "external_tracked_clean": true,
+  "ssh_process_results": [
+    {
+      "scope": "actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; public A proxy/CLI/Vue pending",
+      "a_server_processes": 3,
+      "b_server_processes": 1,
+      "native_bridge_processes": 2,
+      "authenticated_links": 2,
+      "hostkey_rejection_cases": 1,
+      "actual_hello_and_ping_pong": true,
+      "a_stop_joins_ssh_children": true,
+      "native_restart_preserves_profile_ids": true,
+      "b_pty_run_preserved": true,
+      "private_home_config_keys_known_hosts": true,
+      "actual_second_uid_process_tested": false
+    }
+  ]
+}
