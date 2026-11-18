@@ -1,0 +1,19 @@
+smoke: 20261118-native-machine-connections/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-web
+Downloading the pnpm 12.21.0 binary for linux-x64...
+Error: ERR_PNPM_BAD_PM_VERSION
+
+  × This project is configured to use 12.10.1 of pnpm. Your current pnpm is
+  │ v12.21.0
+  │ Corepack invoked pnpm with this version, and pnpm does not switch versions
+  │ when running under corepack.
+  help: Align the "packageManager" field in package.json with
+        "devEngines.packageManager", or invoke pnpm directly (without
+        corepack) so it can switch versions automatically.
+        If you want to bypass this version check, you can set the "pmOnFail"
+        configuration to "warn" or "ignore" (e.g. via --pm-on-fail=ignore). If
+        using "devEngines.packageManager", you can set its "onFail" to "warn"
+        or "ignore"
+
+smoke: fail (exit 1)

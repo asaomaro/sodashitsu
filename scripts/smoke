@@ -14,11 +14,17 @@ case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
   --machine-web)
-    pnpm --dir web exec vitest run tests/machine.test.ts tests/machine-leave.test.ts tests/machine-operations.test.ts tests/machine-scope.test.ts tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts
-    pnpm --dir web build
+    (
+      cd web
+      pnpm exec vitest run tests/machine.test.ts tests/machine-leave.test.ts tests/machine-operations.test.ts tests/machine-scope.test.ts tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts
+      pnpm build
+    )
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
-    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.machine.config.ts
-    SODA_SERVER_BIN="$soda_target/release/soda" pnpm --dir web exec playwright test --config playwright.config.ts browser.spec.ts --grep 'login, cancel|network reconnect|malformed current frames'
+    (
+      cd web
+      SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.machine.config.ts
+      SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.config.ts browser.spec.ts --grep 'login, cancel|network reconnect|malformed current frames'
+    )
     exit 0
     ;;
   --machine-ssh)

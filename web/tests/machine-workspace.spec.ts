@@ -253,15 +253,15 @@ test('the served Vue workspace sends terminal input through the selected machine
     await page.locator('.workspace-group button').filter({ hasText: ready.pane.slice(0, 8) }).click();
     await expect(page.locator(`.pane-surface[data-pane-id="${ready.pane}"]`)).toBeVisible();
 
-    const oldPeer = await page.locator('.terminal-host').elementHandle();
+    const oldPeer = await page.locator('.workspace-main').elementHandle();
     expect(oldPeer).not.toBeNull();
     const beforePeerLoss = sockets.filter(socket => socket.path === scoped[0]!.path).length;
     child.stdin.write('restart-peer\n');
     const returnA = page.getByRole('button', { name: 'このPCへ戻る', exact: true });
     await expect(returnA).toBeVisible({ timeout: 18000 });
     await expect(pickerOpener).toHaveText(/private native B/);
-    await expect(input(page)).toHaveAttribute('tabindex', '-1');
-    await expect.poll(() => page.evaluate(element => document.querySelector('.terminal-host') === element, oldPeer)).toBe(true);
+    await expect(input(page).and(page.locator('[tabindex="0"]'))).toHaveCount(0);
+    await expect.poll(() => page.evaluate(element => document.querySelector('.workspace-main') === element, oldPeer)).toBe(true);
     await pickerOpener.click();
     await expect(machines.locator(`option[value="${ready.machine}"]`)).toBeEnabled({ timeout: 24000 });
     await expect(apply).toBeEnabled();
@@ -270,7 +270,7 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(page.locator('.connection')).toHaveText('接続済み');
     await expect.poll(() => sockets.some(socket => socket.path !== scoped[0]!.path && socket.path.startsWith('/api/v1/machine-channels/'))).toBe(true);
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toHaveCount(0);
-    expect(await page.evaluate(element => document.querySelector('.terminal-host') === element, oldPeer)).toBe(false);
+    expect(await page.evaluate(element => document.querySelector('.workspace-main') === element, oldPeer)).toBe(false);
     await expect(page.getByRole('button', { name: 'タブを閉じる', exact: true })).toBeEnabled();
     await page.locator('.workspace-group button').filter({ hasText: ready.otherPane.slice(0, 8) }).click();
     await expect(page.getByText('アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。')).toBeVisible();

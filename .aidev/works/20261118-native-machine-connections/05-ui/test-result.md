@@ -28,3 +28,31 @@
 - 型検査、配信ビルド、Rustリリース、Vitest 506件が通過した。相手先の時計を前後にずらした観測と規約一覧、読み取り専用の編集・保存・保存状況照会の拒否を検証した。4つの判定の変異で型検査通過・指定テスト失敗・元SHA復元を確認した。記録は `negative/t5/`。
 - served Chromiumの実A/B試験で、Bの明示したプロジェクトから同名ファイルのB側の本文、本文検索・行位置、Bのスキル本文、Bの対象実行の担当情報を確認した。ブラウザーが送った全ツール操作に現在のB scopeと物理IDがあり、編集・保存要求は発生しなかった。PJ未設定と保護タブの操作不可の理由も画面で確認した。
 - Bのワークスペース作成と画面への追加、PTYの入力とresize応答、物理接続だけの復旧、Bプロセス再起動で新規peerになった際の入力停止と明示選び直しを確認した。元のscopeとローカルの同UUIDへ引き替えず、新scopeを表示した。試行時はフィクスチャの新peer照合とモーダル終了待ちに不備があり、実bridgeに基づく照合とブラウザー側の終了観測に改めた。現在の同一配信成果物で31.4秒で通過した。
+
+## 正式test 初回の差し戻し
+
+独立worktreeでの起動確認は、実行場所に `packageManager` の宣言が無いためCorepackが先に別バージョンを選び、Vue試験が始まる前に停止した。画面コードの修正後のローカルブラウザーは31.3秒で通過済み。
+
+```text
+smoke: 20261118-native-machine-connections/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-web
+Downloading the pnpm 12.21.0 binary for linux-x64...
+Error: ERR_PNPM_BAD_PM_VERSION
+
+  × This project is configured to use 12.10.1 of pnpm. Your current pnpm is
+  │ v12.21.0
+  │ Corepack invoked pnpm with this version, and pnpm does not switch versions
+  │ when running under corepack.
+  help: Align the "packageManager" field in package.json with
+        "devEngines.packageManager", or invoke pnpm directly (without
+        corepack) so it can switch versions automatically.
+        If you want to bypass this version check, you can set the "pmOnFail"
+        configuration to "warn" or "ignore" (e.g. via --pm-on-fail=ignore). If
+        using "devEngines.packageManager", you can set its "onFail" to "warn"
+        or "ignore"
+
+smoke: fail (exit 1)
+```
+
+恒久スクリプトはVueパッケージのディレクトリでpnpmを起動するよう修正する。
