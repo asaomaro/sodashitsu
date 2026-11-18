@@ -1,0 +1,29 @@
+
+Running 1 test using 1 worker
+
+(node:3899200) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-workspace.spec.ts:15:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1) tests/machine-workspace.spec.ts:15:1 › the served Vue workspace sends terminal input through the selected machine scope 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      88 |       { timeout: 18_000 }).toBeGreaterThan(1);
+      89 |     await expect(page.locator('.connection')).toHaveText('接続済み');
+    > 90 |     expect(await page.evaluate(element => document.querySelector('.terminal-host') === element, host)).toBe(true);
+         |                                                                                                        ^
+      91 |     await input(page).click();
+      92 |     await input(page).pressSequentially("printf 'RESUMED_%s\\n' 'TERMINAL'", { delay: 5 });
+      93 |     await input(page).press('Enter');
+        at /workspaces/sodashiitsu-rust/web/tests/machine-workspace.spec.ts:90:104
+
+    Error Context: test-results/machine-workspace-the-serv-ffbee--the-selected-machine-scope/error-context.md
+
+
+  1 failed
+    tests/machine-workspace.spec.ts:15:1 › the served Vue workspace sends terminal input through the selected machine scope 

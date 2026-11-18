@@ -1,0 +1,30 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (6 tests | 1 failed | 5 skipped) 57ms
+   × stops authorization when the first root subscription is rejected and retries on a new socket 55ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > stops authorization when the first root subscription is rejected and retries on a new socket
+AssertionError: expected 'ready' to be 'reconnecting' // Object.is equality
+
+Expected: "reconnecting"
+Received: "ready"
+
+ ❯ tests/machine-scope.test.ts:182:26
+    180|     emit(sockets[0]!, { event: 'welcome', connection_id: id(62) });
+    181|     await settle();
+    182|     expect(client.phase).toBe('reconnecting');
+       |                          ^
+    183|     expect(reset).toHaveBeenCalledTimes(1);
+    184|     expect(receive).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:09:29
+   Duration  623ms (transform 75%, import 13%, tests 12%, worker 1%)
+

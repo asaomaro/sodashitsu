@@ -55,6 +55,7 @@ def smoke(binary):
             try:
                 assert self.headers['Cookie'] == 'soda_rust_session=' + session
                 if scenario == 'incomplete_pane' and self.path == f'/api/v1/machine-channels/{scope}/api/v1/panes/{machine}/status':
+                    assert self.headers['Soda-Machine-Connection-Id'] == connection
                     self.reply(200, {'pane_id': machine})
                     return
                 assert self.path == '/api/v1/machines'

@@ -1,0 +1,30 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (7 tests | 1 failed | 6 skipped) 34ms
+   × stops authorization for a invalid acknowledgement first root subscription and retries on a new socket 33ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > stops authorization for a invalid acknowledgement first root subscription and retries on a new socket
+AssertionError: expected 'protocol_error' to be 'reconnecting' // Object.is equality
+
+Expected: "reconnecting"
+Received: "protocol_error"
+
+ ❯ tests/machine-scope.test.ts:185:26
+    183|     emit(sockets[0]!, { event: 'welcome', connection_id: id(62) });
+    184|     await settle();
+    185|     expect(client.phase).toBe('reconnecting');
+       |                          ^
+    186|     expect(reset).toHaveBeenCalledTimes(1);
+    187|     expect(receive).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  01:12:23
+   Duration  550ms (transform 81%, import 11%, tests 7%, worker 1%)
+

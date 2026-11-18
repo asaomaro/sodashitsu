@@ -65,7 +65,7 @@ add/replace/enableは実SSH/bridge helloを確認してから保存・公開す�
 - HTTPはrequest/response各4MiB+8KiB、headers16KiB/64以下、URL512bytes/query無し、元route body上限も維持。JSON control/callback/frame上限を相互に代用しない。WS incoming user16KiB、remote端末のframe1MiB/transaction16MiB、既存の状態と応答のJSON textは4MiB+8KiBまで保持し、binaryは1MiBまで、既存ACK/visible/run fenceを維持する。
 
 ## proxy / scope / error
-- local browserはAへ通常Cookieで接続する。`/api/v1/machine-channels/{scope_id}/ws`と同prefixのcurrent API proxyだけを使い、Aはactual owner/registry generation/peer instance/realm/currentを入場・送信・採用時に検査する。local Cookie/Authorization/Origin/Hostをremoteへ転送しない。scope UUID自体は認証ではない。
+- local browserはAへ通常Cookieで接続する。`/api/v1/machine-channels/{scope_id}/ws`と同prefixのcurrent API proxyだけを使い、Aはactual owner/registry generation/peer instance/realm/currentを入場・送信・採用時に検査する。local Cookie/Authorization/Origin/Hostをremoteへ転送しない。scope UUID自体は認証ではない。 HTTPではscope発行時の物理接続IDを `Soda-Machine-Connection-Id` で指定し、Aが異なる物理接続に要求を入れない。
 - BへはMuxStream上のcurrent HTTP/WSを通す。Bのprivate actor viewとremote actual input grantを使い、HTTP body/inputを勝手に再構成しない。A proxyはresponse Set-Cookie/redirect/CORSを転送せず、fixed status/content-type/no-store/有限bodyだけを返す。root route escape、percent-encoded path/斜線/../query、未知method/namespace、再machine proxyを拒否する。
 - allowlist: state/session確認、workspace create/delete/operations、pane info/status/start-stop-resize、native WS state/pane subscribe-unsubscribe-ACK/input/ping、files scope/list/read/search、work inspect/read、agents observe。summary roleはstate/pingだけ。session確認はAのactual authを用い、credential操作をBへ送らない。remote capabilitiesはこの実allowlistだけを告知する。
 - Aの一般local WSにはmachines_subscribe/unsubscribeとbounded machines_changedを追加する。既存welcomeは変えず、明示subscriberにだけ一覧を送る。B private WSではmachine再購読を拒否する。

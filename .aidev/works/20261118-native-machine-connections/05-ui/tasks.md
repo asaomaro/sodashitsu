@@ -8,7 +8,7 @@
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck（有限・重複拒否、actual元caller/世代、結果照合、再送なし）。
   検証: 厳密JSONとbyte上限、変更後応答不明と既知receiptの区別、異なる起動/peer/revision/reply、capabilitiesと公開errorの検査、無効なscope拒否。
-- [ ] T2: rootアカウントとワークスペースの所有を分け、接続先へHTTP/WSを固定
+- [x] T2: rootアカウントとワークスペースの所有を分け、接続先へHTTP/WSを固定
   対象: research A6、web/src/{App.vue,client.ts,machine-scope.ts,components/WorkspaceSession.vue}、各既存ownerの生成とdispose
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I4, AC-I5

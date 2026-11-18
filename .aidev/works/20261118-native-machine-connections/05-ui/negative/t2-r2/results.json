@@ -1,0 +1,8 @@
+{
+  "invalid-monitor-ack-reconnect": {
+    "test": "stops authorization for a invalid acknowledgement first root subscription and retries on a new socket",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "3d71cf8ec28a6eebb6903d57f695ed51c89bb9a27b17ae45e0456fa38920888c"
+  }
+}

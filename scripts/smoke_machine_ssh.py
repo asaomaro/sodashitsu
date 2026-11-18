@@ -11,8 +11,8 @@ if os.environ.get('SODA_TEST_PYTHONPATH'):
     sys.path.insert(0, os.environ['SODA_TEST_PYTHONPATH'])
 import paramiko
 from native_ws import WebSocket
-binary = str(Path(sys.argv[1]).resolve(strict=True))
-cli_binary = str(Path(sys.argv[2]).resolve(strict=True)) if len(sys.argv) == 3 else None
+binary = ''
+cli_binary = None
 
 def line(stream):
     result = bytearray()
@@ -168,12 +168,22 @@ def check_management(url, token, boot, instance):
     code, _, _ = http(url, 'POST', '/api/v1/machines/open', dict(req, expected_generation=str(uuid.uuid4())), first_cookie)
     assert code == 409
 
-    return first_cookie, second_cookie, opened['scope_id'], separate['scope_id']
+    return first_cookie, second_cookie, opened['scope_id'], separate['scope_id'], opened['connection_id']
 
 
-def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote_cookie, root, original_pane):
+def check_http_proxy(url, first_cookie, second_cookie, scope, connection, remote_url, remote_cookie, root, original_pane):
     prefix = f'/api/v1/machine-channels/{scope}'
-    code, headers, state = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie)
+    pin = {'Soda-Machine-Connection-Id': connection}
+    stale = {'Soda-Machine-Connection-Id': str(uuid.uuid4())}
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie)
+    assert code == 400, 'scope requires its expected physical connection'
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie, extra_headers=stale)
+    assert code == 409, 'stale physical binding was accepted'
+    code, _, _ = http(url, 'POST', prefix + '/api/v1/workspaces',
+                       {'cwd': str(root), 'shell': '/bin/cat'}, first_cookie, stale)
+    assert code == 409, 'stale request attempted a workspace change'
+
+    code, headers, state = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie, extra_headers=pin)
     assert code == 200 and original_pane in json.dumps(state)
     assert headers['cache-control'] == 'no-store'
     assert not any(name.lower() in {'set-cookie', 'location', 'access-control-allow-origin'} for name in headers)
@@ -182,10 +192,10 @@ def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote
     assert code == 200 and original_pane in json.dumps(local)
     assert 'local duplicate UUID fixture' in json.dumps(local)
     assert 'local duplicate UUID fixture' not in json.dumps(state)
-    code, _, result = http(url, 'GET', prefix + '/api/v1/session', cookie=first_cookie)
+    code, _, result = http(url, 'GET', prefix + '/api/v1/session', cookie=first_cookie, extra_headers=pin)
     assert code == 200 and result == {'authenticated': True}
     code, _, created = http(url, 'POST', prefix + '/api/v1/workspaces',
-        {'cwd': str(root), 'shell': '/bin/cat'}, first_cookie)
+        {'cwd': str(root), 'shell': '/bin/cat'}, first_cookie, pin)
     assert code == 201 and created['pane_id']
     created_pane = created['pane_id']
     code, _, remote = http(remote_url, 'GET', f'/api/v1/panes/{created_pane}/status', cookie=remote_cookie)
@@ -194,17 +204,17 @@ def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote
     assert code == 200 and created_pane not in json.dumps(local_after)
     missing = '/api/v1/panes/' + str(uuid.uuid4()) + '/status'
     code, _, direct_error = http(remote_url, 'GET', missing, cookie=remote_cookie)
-    forwarded_code, _, forwarded_error = http(url, 'GET', prefix + missing, cookie=first_cookie)
+    forwarded_code, _, forwarded_error = http(url, 'GET', prefix + missing, cookie=first_cookie, extra_headers=pin)
     assert code == forwarded_code == 404 and forwarded_error == direct_error
-    code, _, _ = http(url, 'GET', prefix + '/api/v1/state', cookie=second_cookie)
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/state', cookie=second_cookie, extra_headers=pin)
     assert code == 401
     for tail in ('/api/v1/machines', '/api/v1/extensions', '/api/v1/displays'):
-        code, _, _ = http(url, 'GET', prefix + tail, cookie=first_cookie)
+        code, _, _ = http(url, 'GET', prefix + tail, cookie=first_cookie, extra_headers=pin)
         assert code == 404
-    code, _, _ = http(url, 'GET', prefix + '/api/v1/%73tate', cookie=first_cookie)
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/%73tate', cookie=first_cookie, extra_headers=pin)
     assert code == 400
 
-def check_websocket(url, cookie, scope, remote_run, pane):
+def check_websocket(url, cookie, scope, connection, remote_run, pane):
     token = cookie.split('=', 1)[1]
     prefix = f'/api/v1/machine-channels/{scope}'
     ws = WebSocket(url, token, path=prefix + '/ws')
@@ -226,7 +236,8 @@ def check_websocket(url, cookie, scope, remote_run, pane):
         assert len(state.encode()) > 1024 * 1024 and pane in state
         assert 'local duplicate UUID fixture' not in state
         result, _, _ = http(url, 'POST', prefix + '/api/v1/workspace-operations',
-                            {'op': 'rename_pane', 'pane_id': pane, 'label': 'native large state change'}, cookie)
+                            {'op': 'rename_pane', 'pane_id': pane, 'label': 'native large state change'}, cookie,
+                            {'Soda-Machine-Connection-Id': connection})
         assert result == 200
         for _ in range(30):
             event = ws.event()
@@ -251,7 +262,7 @@ def check_websocket(url, cookie, scope, remote_run, pane):
 
         resize = prefix + f'/api/v1/panes/{pane}/resize'
         size = {'cols': 77, 'rows': 19, 'pixel_width': 0, 'pixel_height': 0}
-        known = {'Soda-Connection-Id': ws.connection, 'Soda-Run-Id': remote_run}
+        known = {'Soda-Connection-Id': ws.connection, 'Soda-Run-Id': remote_run, 'Soda-Machine-Connection-Id': connection}
         code, _, _ = http(url, 'POST', resize, size, cookie, known)
         assert code == 200
         code, _, _ = http(url, 'POST', resize, size, cookie, dict(known, **{'Soda-Connection-Id': local.connection}))
@@ -279,7 +290,7 @@ def check_websocket_admission(url, first_cookie, second_cookie, scope):
     assert status == 400
 
 
-def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second_scope, pane, run):
+def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second_scope, connection, pane, run):
     def socket_for(cookie, scope):
         return WebSocket(url, cookie.split('=', 1)[1], path=f'/api/v1/machine-channels/{scope}/ws')
     old = socket_for(first_cookie, first_scope)
@@ -290,7 +301,7 @@ def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second
         denied, _, _ = http(url, 'POST',
             f'/api/v1/machine-channels/{first_scope}/api/v1/panes/{pane}/resize',
             {'cols': 77, 'rows': 19, 'pixel_width': 0, 'pixel_height': 0}, first_cookie,
-            {'Soda-Connection-Id': survivor.connection, 'Soda-Run-Id': run})
+            {'Soda-Connection-Id': survivor.connection, 'Soda-Run-Id': run, 'Soda-Machine-Connection-Id': connection})
         assert denied == 401
         status, _, reply = http(url, 'POST', '/api/v1/logout', cookie=first_cookie)
         assert status == 200 and reply['authenticated'] is False
@@ -651,99 +662,107 @@ def catalog(state, remote):
     os.chmod(path, 0o600)
     return path.read_bytes()
 
-with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary:
-    root = Path(temporary)
-    os.chmod(root, 0o700)
-    env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
-    bstate = root / ('B 状態 ' + 'あ' * 40 + ' $(inert)')
-    bstate.mkdir(mode=0o700)
-    bsession = bstate / 'session.json'
-    bsession.write_text(json.dumps({'schema_version': 1, 'snapshot': {
-        'saved_ms': 1, 'workspaces': [], 'focus': None,
-        'groups': [{'id': str(uuid.uuid4()), 'label': 'g' * 16384, 'collapsed': False} for _ in range(72)],
-    }}))
-    os.chmod(bsession, 0o600)
-    with server(bstate, env, root) as (b, burl, token):
-        status, headers, _ = http(burl, 'POST', '/api/v1/login', {'token': token})
-        assert status == 200
-        cookie = headers['set-cookie'].split(';')[0]
-        status, _, workspace = http(burl, 'POST', '/api/v1/workspaces', {'cwd': str(root), 'shell': '/bin/cat'}, cookie)
-        assert status == 201
-        pane = workspace['pane_id']
-        status, _, previous = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
-        assert status == 200 and previous['run_id']
-        instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
-        peer = Peer(root, bstate, instance)
-        try:
-            bindir = root / 'bin'
-            bindir.mkdir(mode=0o700)
-            wrapper = bindir / 'ssh'
-            # OpenSSH does not use HOME to choose its default config. The private
-            # wrapper adds -F and then execs the actual system OpenSSH unchanged.
-            wrapper.write_text('#!/bin/sh\nexec /usr/bin/ssh -F "$SODA_TEST_SSH_CONFIG" "$@"\n')
-            os.chmod(wrapper, 0o700)
-            aenv = dict(env, PATH=str(bindir) + ':/usr/bin:/bin', SODA_TEST_SSH_CONFIG=str(peer.config))
-            astate = root / 'A'
-            saved = catalog(astate, bstate)
-            duplicate = json.loads((bstate / 'session.json').read_text())
-            duplicate['snapshot']['workspaces'][0]['label'] = 'local duplicate UUID fixture'
-            local_session = astate / 'session.json'
-            local_session.write_text(json.dumps(duplicate))
-            os.chmod(local_session, 0o600)
-            with server(astate, aenv, root) as (a, aurl, atoken):
-                aboot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
-                until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
-                assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
-                assert peer.executions == 1
-                first_cookie, second_cookie, scope, second_scope = check_management(aurl, atoken, aboot, instance)
-                check_http_proxy(aurl, first_cookie, second_cookie, scope, burl, cookie, root, pane)
-                check_websocket_admission(aurl, first_cookie, second_cookie, scope)
-                check_websocket(aurl, first_cookie, scope, previous['run_id'], pane)
-                check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
-                check_metadata(aurl, second_cookie, second_scope, burl, cookie, root, pane, peer.traces[0])
+def ssh_environment(root, env, peer):
+    bindir = root / 'bin'
+    bindir.mkdir(mode=0o700)
+    wrapper = bindir / 'ssh'
+    # OpenSSH does not use HOME to choose its default config. The private
+    # wrapper adds -F and then execs the actual system OpenSSH unchanged.
+    wrapper.write_text('#!/bin/sh\nexec /usr/bin/ssh -F "$SODA_TEST_SSH_CONFIG" "$@"\n')
+    os.chmod(wrapper, 0o700)
+    aenv = dict(env, PATH=str(bindir) + ':/usr/bin:/bin', SODA_TEST_SSH_CONFIG=str(peer.config))
+    return aenv
+
+
+if __name__ == '__main__':
+    binary = str(Path(sys.argv[1]).resolve(strict=True))
+    cli_binary = str(Path(sys.argv[2]).resolve(strict=True)) if len(sys.argv) == 3 else None
+    with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary:
+        root = Path(temporary)
+        os.chmod(root, 0o700)
+        env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+        bstate = root / ('B 状態 ' + 'あ' * 40 + ' $(inert)')
+        bstate.mkdir(mode=0o700)
+        bsession = bstate / 'session.json'
+        bsession.write_text(json.dumps({'schema_version': 1, 'snapshot': {
+            'saved_ms': 1, 'workspaces': [], 'focus': None,
+            'groups': [{'id': str(uuid.uuid4()), 'label': 'g' * 16384, 'collapsed': False} for _ in range(72)],
+        }}))
+        os.chmod(bsession, 0o600)
+        with server(bstate, env, root) as (b, burl, token):
+            status, headers, _ = http(burl, 'POST', '/api/v1/login', {'token': token})
+            assert status == 200
+            cookie = headers['set-cookie'].split(';')[0]
+            status, _, workspace = http(burl, 'POST', '/api/v1/workspaces', {'cwd': str(root), 'shell': '/bin/cat'}, cookie)
+            assert status == 201
+            pane = workspace['pane_id']
+            status, _, previous = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
+            assert status == 200 and previous['run_id']
+            instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
+            peer = Peer(root, bstate, instance)
+            try:
+                aenv = ssh_environment(root, env, peer)
+                astate = root / 'A'
+                saved = catalog(astate, bstate)
+                duplicate = json.loads((bstate / 'session.json').read_text())
+                duplicate['snapshot']['workspaces'][0]['label'] = 'local duplicate UUID fixture'
+                local_session = astate / 'session.json'
+                local_session.write_text(json.dumps(duplicate))
+                os.chmod(local_session, 0o600)
+                with server(astate, aenv, root) as (a, aurl, atoken):
+                    aboot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
+                    until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
+                    assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
+                    assert peer.executions == 1
+                    first_cookie, second_cookie, scope, second_scope, connection = check_management(aurl, atoken, aboot, instance)
+                    check_http_proxy(aurl, first_cookie, second_cookie, scope, connection, burl, cookie, root, pane)
+                    check_websocket_admission(aurl, first_cookie, second_cookie, scope)
+                    check_websocket(aurl, first_cookie, scope, connection, previous['run_id'], pane)
+                    check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, connection, pane, previous['run_id'])
+                    check_metadata(aurl, second_cookie, second_scope, burl, cookie, root, pane, peer.traces[0])
+                    if cli_binary:
+                        expected_machine = json.loads(saved)['machines'][0]['id']
+                        check_cli_reads(aurl, second_cookie, expected_machine, pane, previous['run_id'])
+                    stop_a(a, connected=True)
+                until(lambda: peer.done == 1 or peer.errors)
+                assert not peer.errors, peer.errors
+                assert not (astate / 'bridge.json').exists() and (astate / 'machines.json').read_bytes() == saved
+                with server(astate, aenv, root) as (a, _, _):
+                    assert json.loads((astate / 'bridge.json').read_text())['server_instance_id'] != aboot
+                    until(lambda: len(peer.traces) == 2 and peer.traces[1].hello or peer.errors)
+                    assert not peer.errors and peer.traces[1].hello
+                    stop_a(a, connected=True)
+                until(lambda: peer.done == 2 or peer.errors)
+                assert not peer.errors and peer.executions == 2
+                assert (astate / 'machines.json').read_bytes() == saved
                 if cli_binary:
-                    expected_machine = json.loads(saved)['machines'][0]['id']
-                    check_cli_reads(aurl, second_cookie, expected_machine, pane, previous['run_id'])
-                stop_a(a, connected=True)
-            until(lambda: peer.done == 1 or peer.errors)
-            assert not peer.errors, peer.errors
-            assert not (astate / 'bridge.json').exists() and (astate / 'machines.json').read_bytes() == saved
-            with server(astate, aenv, root) as (a, _, _):
-                assert json.loads((astate / 'bridge.json').read_text())['server_instance_id'] != aboot
-                until(lambda: len(peer.traces) == 2 and peer.traces[1].hello or peer.errors)
-                assert not peer.errors and peer.traces[1].hello
-                stop_a(a, connected=True)
-            until(lambda: peer.done == 2 or peer.errors)
-            assert not peer.errors and peer.executions == 2
-            assert (astate / 'machines.json').read_bytes() == saved
-            if cli_binary:
-                with server(root / 'A-cli', aenv, root) as (a, aurl, atoken):
-                    check_cli_management(aurl, atoken, peer)
+                    with server(root / 'A-cli', aenv, root) as (a, aurl, atoken):
+                        check_cli_management(aurl, atoken, peer)
+                        stop_a(a)
+                    until(lambda: peer.done == peer.executions or peer.errors, 18)
+                    assert not peer.errors
+                # A host-key rejection must never execute even the fixed bridge command.
+                accepted_links = peer.executions
+                assert len(peer.processes) == accepted_links
+                peer.known.write_text('')
+                reject_state = root / 'A-reject'
+                catalog(reject_state, bstate)
+                with server(reject_state, aenv, root) as (a, _, _):
+                    until(lambda: peer.rejected >= 1 or peer.errors)
+                    assert not peer.errors and peer.executions == accepted_links and len(peer.processes) == accepted_links
                     stop_a(a)
-                until(lambda: peer.done == peer.executions or peer.errors, 18)
-                assert not peer.errors
-            # A host-key rejection must never execute even the fixed bridge command.
-            accepted_links = peer.executions
-            assert len(peer.processes) == accepted_links
-            peer.known.write_text('')
-            reject_state = root / 'A-reject'
-            catalog(reject_state, bstate)
-            with server(reject_state, aenv, root) as (a, _, _):
-                until(lambda: peer.rejected >= 1 or peer.errors)
-                assert not peer.errors and peer.executions == accepted_links and len(peer.processes) == accepted_links
-                stop_a(a)
-            status, _, after = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
-            assert status == 200 and after['run_id'] == previous['run_id'], 'A disconnect must preserve actual B PTY'
-            assert not (root / 'MUST_NOT_RUN').exists()
-        finally:
-            peer.close()
-        b.send_signal(signal.SIGTERM)
-        assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
-    assert not (bstate / 'bridge.json').exists()
-    print(json.dumps({'scope': 'actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS',
-        'a_server_processes': 3 + bool(cli_binary), 'b_server_processes': 1,
-        'native_bridge_processes': accepted_links, 'authenticated_links': accepted_links,
-        'actual_cli_management_and_scoped_reads': bool(cli_binary),
-        'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
-        'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'actual_large_native_ws_state': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))
+                status, _, after = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
+                assert status == 200 and after['run_id'] == previous['run_id'], 'A disconnect must preserve actual B PTY'
+                assert not (root / 'MUST_NOT_RUN').exists()
+            finally:
+                peer.close()
+            b.send_signal(signal.SIGTERM)
+            assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
+        assert not (bstate / 'bridge.json').exists()
+        print(json.dumps({'scope': 'actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS',
+            'a_server_processes': 3 + bool(cli_binary), 'b_server_processes': 1,
+            'native_bridge_processes': accepted_links, 'authenticated_links': accepted_links,
+            'actual_cli_management_and_scoped_reads': bool(cli_binary),
+            'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
+            'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
+            'actual_management_scope_open': True, 'actual_scoped_http': True, 'actual_stale_http_connection_rejected': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'actual_large_native_ws_state': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))

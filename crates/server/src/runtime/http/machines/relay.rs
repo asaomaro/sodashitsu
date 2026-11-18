@@ -73,6 +73,11 @@ fn admit<'a>(
     service.store.check_known()?;
     service.manager.check_running()?;
     let scope = service.scopes.pin(&caller, id)?;
+    let expected =
+        canonical_uuid(single(headers, "soda-machine-connection-id").ok_or(Error::InvalidInput)?)?;
+    if scope.connection() != expected {
+        return Err(Error::Conflict);
+    }
     Ok((service, caller, scope, upstream))
 }
 
@@ -271,6 +276,10 @@ mod tests {
             ("cookie", "test session"),
             ("soda-run-id", "34df4043-8d4d-4bcb-8f35-d0d64d1161ee"),
             ("soda-connection-id", "5a617391-d22f-41be-856d-9eca41d1aac0"),
+            (
+                "soda-machine-connection-id",
+                "d1989877-47d2-4542-b180-2d8adc439e20",
+            ),
             ("x-extra", "ignored"),
             ("content-type", "application/json; charset=utf-8"),
         ] {

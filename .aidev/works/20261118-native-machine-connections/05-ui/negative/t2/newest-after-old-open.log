@@ -1,0 +1,35 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (6 tests | 1 failed | 5 skipped) 7ms
+   × rechecks the newest physical connection when an older recovery completes late 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > rechecks the newest physical connection when an older recovery completes late
+AssertionError: expected [ Array(1) ] to deeply equal [ …(2) ]
+
+- Expected
++ Received
+
+  [
+    "70000000-7000-4000-8000-000000000071",
+-   "70000000-7000-4000-8000-000000000073",
+  ]
+
+ ❯ tests/machine-scope.test.ts:217:21
+    215|   release();
+    216|   await first;
+    217|   expect(attempted).toEqual([id(71), id(73)]);
+       |                     ^
+    218|   expect(adopted).toBe(id(73));
+    219| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:09:15
+   Duration  402ms (transform 85%, import 12%, tests 3%, worker 1%)
+

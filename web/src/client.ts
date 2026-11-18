@@ -4,6 +4,7 @@ import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileLi
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
+import { machinePacket, type MachinePacket } from './machine-model';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
@@ -30,6 +31,7 @@ export interface Socket {
 export interface Environment {
   fetch: typeof fetch;
   socket: () => Socket;
+  binding?: () => object | null;
   sleep: (ms: number) => Promise<void>;
 }
 export interface Hooks {
@@ -40,6 +42,9 @@ export interface Hooks {
   notice: (code: string) => void;
   displays?: (packet: DisplayPacket) => boolean;
   displayReset?: () => void;
+  machines?: (packet: MachinePacket) => void;
+  machinesReset?: () => void;
+  machineMonitor?: boolean;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -89,6 +94,9 @@ export class Client {
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
   private displayReads = new Set<AbortController>();
+  private machineOverview = false;
+  private machineSubscribed = false;
+  private machinePending = false;
   private readonly env: Environment;
   constructor(private readonly hooks: Hooks, env?: Environment) { this.env = env ?? defaultEnvironment(); }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
@@ -121,6 +129,10 @@ export class Client {
     if (this.inputs.length) this.hooks.notice('input_discarded');
     this.inputs = []; this.inputBytes = 0;
     this.hooks.displayReset?.();
+    const hadMachineSubscription = this.machineSubscribed || this.hooks.machineMonitor && this.machinePending;
+    this.machineSubscribed = false;
+    this.machinePending = false;
+    if (hadMachineSubscription) this.hooks.machinesReset?.();
   }
   dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
   async start(): Promise<void> {
@@ -141,11 +153,21 @@ export class Client {
   private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
+    const binding = this.env.binding?.(), epoch = this.epoch;
+    const checkBinding = () => {
+      if (this.env.binding && (epoch !== this.epoch || binding !== this.env.binding())) {
+        throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      }
+    };
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok&&!observation.error) { await response.body?.cancel().catch(()=>{}); throw httpError(response.status, mutating); }
+      if (!response.ok&&!observation.error) {
+        await response.body?.cancel().catch(() => {});
+        checkBinding();
+        throw httpError(response.status, mutating);
+      }
       const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??65536);
       if (observation.expectedStatus!==undefined && (response.ok&&response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
         await response.body?.cancel().catch(()=>{});throw new ProtocolError();
@@ -164,6 +186,7 @@ export class Client {
         }
         raw += decoder.decode();
       } finally { await reader.cancel(); }
+      checkBinding();
       if(!response.ok&&observation.error)throw observation.error(response.status,raw);
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
@@ -201,6 +224,10 @@ export class Client {
     }
   }
   private protocol(error: unknown): void {
+    if (this.hooks.machineMonitor) {
+      this.lost(this.epoch);
+      return;
+    }
     this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('protocol_error');
     this.hooks.notice(error instanceof OperationError && error.code === 'observation_limit' ? 'observation_limit' : 'protocol_error');
   }
@@ -214,8 +241,42 @@ export class Client {
       if (next === this.epoch && !this.stopped) void this.open(next);
     });
   }
+  setMachineOverview(enabled: boolean): void {
+    if (!this.hooks.machines || this.machineOverview === enabled) return;
+    this.machineOverview = enabled;
+    this.syncMachineOverview();
+  }
+  private syncMachineOverview(): void {
+    if (this.phase !== 'ready' || this.machinePending || this.machineOverview === this.machineSubscribed) return;
+    const enabled = this.machineOverview, epoch = this.epoch;
+    this.machinePending = true;
+    const method = enabled ? 'machines_subscribe' : 'machines_unsubscribe';
+    const field = enabled ? 'subscribed' : 'unsubscribed';
+    void this.control(method, undefined, value => {
+      if (object(value, [field])[field] !== true) throw new ProtocolError();
+      this.machineSubscribed = enabled;
+    }).then(() => {
+      if (epoch !== this.epoch) return;
+      this.machinePending = false;
+      this.syncMachineOverview();
+    }).catch(error => {
+      if (epoch !== this.epoch) return;
+      if (this.hooks.machineMonitor && enabled) {
+        this.lost(epoch);
+        return;
+      }
+      this.machinePending = false;
+      this.report(error);
+    });
+  }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    const machines = machinePacket(parsed, raw);
+    if (machines) {
+      if (!this.connection || !this.hooks.machines) throw new ProtocolError();
+      if (this.machineOverview && this.machineSubscribed) this.hooks.machines(machines);
+      return;
+    }
     const value = displayPacket(parsed, wireBytes) ?? packetValue(parsed, wireBytes);
     if ('event' in value && (value.event === 'displays_changed' || value.event === 'display_message')) {
       if (!this.connection || !this.hooks.displays) throw new ProtocolError();
@@ -239,17 +300,30 @@ export class Client {
       if (this.connection) throw new ProtocolError();
       this.connection = value.connection_id;
       if (this.welcomeTimer) clearTimeout(this.welcomeTimer); this.welcomeTimer = null;
-      // Do not await a reply from within the ordered message consumer.
-      void this.control('state_read').then(result => {
-        if (epoch !== this.epoch) return;
-        this.publish(document(result)); this.phaseTo('ready');
-        this.heartbeat = setInterval(() => { void this.control('ping').then(() => { if(epoch === this.epoch)this.attempt=0; }).catch(() => this.lost(epoch)); }, 20000);
-        void this.view([...this.visible], this.active).catch(error => this.report(error));
-      }).catch(error => { if (epoch === this.epoch) error instanceof ProtocolError ? this.protocol(error) : this.lost(epoch); });
+      const ready = () => {
+        this.phaseTo('ready');
+        this.heartbeat = setInterval(() => {
+          void this.control('ping').then(() => { if (epoch === this.epoch) this.attempt = 0; }).catch(() => this.lost(epoch));
+        }, 20000);
+        this.syncMachineOverview();
+      };
+      if (this.hooks.machineMonitor) {
+        ready();
+      } else {
+        // Do not await a reply from within the ordered message consumer.
+        void this.control('state_read').then(result => {
+          if (epoch !== this.epoch) return;
+          this.publish(document(result)); ready();
+          void this.view([...this.visible], this.active).catch(error => this.report(error));
+        }).catch(error => { if (epoch === this.epoch) error instanceof ProtocolError ? this.protocol(error) : this.lost(epoch); });
+      }
       return;
     }
     if (!this.connection) throw new ProtocolError();
-    if (value.event === 'state_changed') { this.publish(value.state); return; }
+    if (value.event === 'state_changed') {
+      if (!this.hooks.machineMonitor) this.publish(value.state);
+      return;
+    }
     const entry = this.entries.get(value.pane_id);
     if (!entry) throw new ProtocolError();
     if (value.event === 'terminal_begin') this.displayPane = value.pane_id;
@@ -715,17 +789,28 @@ export class Client {
   }
   async create(cwd: string, shell: string): Promise<{ workspace_id: UUID; tab_id: UUID; pane_id: UUID }> {
     this.requireReady();
+    const epoch = this.epoch;
     const result = object(await this.http('/api/v1/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, shell }) }), ['workspace_id','tab_id','pane_id']);
+    this.checkCurrentWorkspace(epoch);
     return { workspace_id: uuid(result.workspace_id), tab_id: uuid(result.tab_id), pane_id: uuid(result.pane_id) };
+  }
+  private checkCurrentWorkspace(epoch: number): void {
+    if (this.env.binding && (epoch !== this.epoch || this.phase !== 'ready')) {
+      throw new OperationError('outcome_unknown');
+    }
   }
   async remove(workspace: UUID): Promise<void> {
     this.requireReady(); uuid(workspace);
+    const epoch = this.epoch;
     const result = object(await this.http(`/api/v1/workspaces/${workspace}`, { method: 'DELETE' }), ['removed']);
+    this.checkCurrentWorkspace(epoch);
     if (result.removed !== true) throw new ProtocolError();
   }
   async startPane(pane: UUID): Promise<void> {
     this.requireReady(); uuid(pane);
+    const epoch = this.epoch;
     const result = object(await this.http(`/api/v1/panes/${pane}/start`, { method: 'POST' }), ['started']);
+    this.checkCurrentWorkspace(epoch);
     if (result.started !== true) throw new ProtocolError();
     await this.refreshPane(pane);
   }
@@ -737,6 +822,7 @@ export class Client {
   async stopPane(pane: UUID): Promise<void> {
     const fence = this.fence(pane);
     const result = object(await this.http(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }), ['stopped','exit']);
+    this.checkCurrentWorkspace(fence.epoch);
     if (result.stopped !== true) throw new ProtocolError();
     if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }
@@ -744,6 +830,7 @@ export class Client {
     const fence = this.fence(pane, run);
     for (const value of [cols,rows,pixel_width,pixel_height]) integer(value, 0, 65535);
     const result = object(await this.http(`${fence.path}/resize`, { method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ cols,rows,pixel_width,pixel_height }) }), ['resized']);
+    this.checkCurrentWorkspace(fence.epoch);
     if (result.resized !== true) throw new ProtocolError();
   }
 }

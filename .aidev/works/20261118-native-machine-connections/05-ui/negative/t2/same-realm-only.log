@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (6 tests | 1 failed | 5 skipped) 27ms
+   ❯ remote workspace transport (2)
+     × rotates a physical connection only in the same realm and aborts the old reads and socket 26ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > remote workspace transport > rotates a physical connection only in the same realm and aborts the old reads and socket
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/machine-scope.test.ts:44:69
+     42|     const read = transport.environment.fetch('/api/v1/state');
+     43|     const signal = fetcher.mock.calls[0]?.[1]?.signal;
+     44|     expect(transport.rebind({ ...scope, peer_instance_id: id(7) })).to…
+       |                                                                     ^
+     45|     expect(transport.rebind({ ...scope, scope_id: id(8) })).toBe(false…
+     46|     expect(signal?.aborted).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:09:08
+   Duration  479ms (transform 82%, import 9%, tests 8%, worker 1%)
+

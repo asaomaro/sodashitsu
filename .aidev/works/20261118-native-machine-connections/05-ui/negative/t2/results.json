@@ -1,0 +1,26 @@
+{
+  "same-realm-only": {
+    "test": "rotates a physical connection only in the same realm and aborts the old reads and socket",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "e9fca0af9e1cceed7064d074d29b140527b0eced7f9b5f77a96f90323f2b5ac8"
+  },
+  "newest-after-old-open": {
+    "test": "rechecks the newest physical connection when an older recovery completes late",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "e9fca0af9e1cceed7064d074d29b140527b0eced7f9b5f77a96f90323f2b5ac8"
+  },
+  "body-requires-current-binding": {
+    "test": "invalidates a reader that finished after the same realm acquired a new physical binding",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "c81735a8f0f1f80d9ad9a94c177da80365c2286fec848ea933b67d5f9f3f23db"
+  },
+  "subscription-rejection-revokes-scope": {
+    "test": "stops authorization when the first root subscription is rejected and retries on a new socket",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "c81735a8f0f1f80d9ad9a94c177da80365c2286fec848ea933b67d5f9f3f23db"
+  }
+}

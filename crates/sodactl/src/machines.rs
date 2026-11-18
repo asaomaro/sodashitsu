@@ -384,6 +384,7 @@ impl Server {
         let route = format!("api/v1/machine-channels/{scope_id}/{}", read.route());
         let response = self
             .request(Method::GET, &route)?
+            .header("soda-machine-connection-id", scope.connection_id)
             .send()
             .await
             .map_err(|_| client::network())?;

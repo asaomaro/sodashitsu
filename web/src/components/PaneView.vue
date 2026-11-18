@@ -12,7 +12,7 @@ import DisplaySurface from './DisplaySurface.vue';
 import type { DisplayClient, DisplayView } from '../display-client';
 import type { DisplayOperationView } from '../display-operations';
 import { computed } from 'vue';
-const props=defineProps<{pane:Pane;appCatalog?:AppCatalog|null;workspaceId?:UUID;tabId?:UUID;appViews?:readonly ViewBinding[];status:PaneStatus|null;active:boolean;blocked:boolean;displays?:readonly DisplayView[];displayManager?:DisplayClient;displayOperations?:readonly DisplayOperationView[]}>();
+const props=defineProps<{pane:Pane;appCatalog?:AppCatalog|null;workspaceId?:UUID;tabId?:UUID;appViews?:readonly ViewBinding[];status:PaneStatus|null;retainedRun?:UUID;active:boolean;blocked:boolean;displays?:readonly DisplayView[];displayManager?:DisplayClient;displayOperations?:readonly DisplayOperationView[]}>();
 const emit=defineEmits<{activate:[UUID,boolean];input:[UUID,Uint8Array];resize:[UUID,UUID,number,number,number,number];notice:[string];escapeUI:[];closeApp:[UUID];closeView:[UUID]}>();
 const ordinary=computed(()=>props.workspaceId&&props.tabId?ordinaryFaces(props.appCatalog??null,props.workspaceId,props.tabId,props.pane,props.appViews??[],props.displays??[]):props.displays??[]);
 const bands=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='band'));
@@ -21,6 +21,8 @@ const paneViews=computed(()=>props.appViews?.filter(view=>view.target==='pane'&&
 const narrow=ref<boolean|null>(null),surface=ref<HTMLElement>(),primary=ref<InstanceType<typeof AppPrimary>>();let widthObserver:ResizeObserver|null=null;
 onMounted(()=>{widthObserver=new ResizeObserver(entries=>{narrow.value=(entries[0]?.contentRect.width??1000)<520;});if(surface.value)widthObserver.observe(surface.value);});
 const terminal=ref<InstanceType<typeof TerminalPane>>(),title=ref('');let disposed=false;
+const displayedRun = computed(() => props.status ? props.status.run_id : props.retainedRun);
+
 async function apply(snapshot:Snapshot):Promise<boolean>{
  await nextTick();const view=terminal.value;
  if(props.pane.content.kind!=='terminal'||disposed||!view||snapshot.header.pane_id!==props.pane.id||snapshot.header.run_id!==props.status?.run_id)return false;
@@ -40,8 +42,8 @@ onBeforeUnmount(()=>{disposed=true;widthObserver?.disconnect();});
   <div v-if="displayManager&&bands.length" class="display-bands"><DisplaySurface v-for="entry in bands" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></div>
   <div class="pane-content" :class="{'has-display-panels':panels.length>0}">
   <div class="pane-terminal">
-  <TerminalPane v-if="pane.content.kind==='terminal'&&status?.run_id" ref="terminal" :key="status.run_id" :enabled="active&&status.status==='running'" :resizable="status.status==='running'" :blocked="blocked" @input="bytes=>emit('input',pane.id,bytes)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
-  <AppPrimary v-else-if="pane.content.kind==='app'&&displayManager&&workspaceId&&tabId" ref="primary" :face="narrow===null?{title:'アプリ',entry:null,reason:'表示領域を確認しています。'}:primaryFace(appCatalog??null,workspaceId,tabId,pane,displays??[],narrow,exactJSONSupported())" :manager="displayManager" :operations="displayOperations" :blocked="blocked" @close="emit('closeApp',pane.id)" /><div v-else-if="pane.content.kind==='app'" class="pane-empty">現在のアプリ情報を確認しています。</div>
+  <TerminalPane v-if="pane.content.kind==='terminal'&&displayedRun" ref="terminal" :key="displayedRun" :enabled="active&&status?.status==='running'" :resizable="status?.status==='running'" :blocked="blocked" @input="bytes=>emit('input',pane.id,bytes)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
+  <AppPrimary v-else-if="pane.content.kind==='app'&&displayManager&&workspaceId&&tabId" ref="primary" :face="narrow===null?{title:'アプリ',entry:null,reason:'表示領域を確認しています。'}:primaryFace(appCatalog??null,workspaceId,tabId,pane,displays??[],narrow,exactJSONSupported())" :manager="displayManager" :operations="displayOperations" :blocked="blocked" @close="emit('closeApp',pane.id)" /><div v-else-if="pane.content.kind==='app'" class="pane-empty">接続先ではアプリを表示できません。</div>
   <div v-else class="pane-empty">{{status?'端末は停止しています。入力先に選び、起動してください。':'端末の状態を取得しています。'}}</div>
   </div>
   <aside v-if="displayManager&&panels.length" class="display-panels" aria-label="拡張のパネル" :style="{width:`${Math.max(...panels.map(entry=>entry.metadata.size))}px`}"><DisplaySurface v-for="entry in panels" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></aside>

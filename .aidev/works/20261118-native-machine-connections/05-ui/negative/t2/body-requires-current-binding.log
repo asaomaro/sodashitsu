@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (6 tests | 1 failed | 5 skipped) 40ms
+   × invalidates a reader that finished after the same realm acquired a new physical binding 39ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > invalidates a reader that finished after the same realm acquired a new physical binding
+AssertionError: promise resolved "{ …(3) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "pane_id": "70000000-7000-4000-8000-000000000010",
++   "tab_id": "70000000-7000-4000-8000-000000000009",
++   "workspace_id": "70000000-7000-4000-8000-000000000008",
+  }
+
+ ❯ tests/machine-scope.test.ts:137:24
+    135|     stream.enqueue(new TextEncoder().encode(JSON.stringify({ workspace…
+    136|     stream.close();
+    137|     await expect(write).rejects.toMatchObject({ code: 'outcome_unknown…
+       |                        ^
+    138|     expect(fetcher).toHaveBeenCalledTimes(2);
+    139|   } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  01:09:22
+   Duration  376ms (transform 73%, tests 14%, import 11%, worker 2%)
+
