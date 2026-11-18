@@ -168,15 +168,18 @@ async fn private_real_openssh_auth_fixed_command_fragmented_hello_and_both_seque
         serde_json::from_slice(&std::fs::read(f.path.join("observed.json")).unwrap()).unwrap();
     assert_eq!(observed["state_dir"], DIRECTORY);
     assert!(!f.path.join("MUST_NOT_RUN").exists());
+    // Close the pipes and let the authenticated peer send its exit status.
+    // Receiving Pong only proves delivery of that frame, not peer shutdown.
     drop(connected.io);
-    connected.process.stop();
-    let complete = connected.process.wait().await.complete;
+    let exit = tokio::time::timeout(Duration::from_secs(5), connected.process.wait())
+        .await
+        .expect("SSH peer did not finish after stdin closed");
     drop(connected.process);
     let after_close = pool.used();
     f.finish().await;
     assert_eq!(after_hello, (1, 0));
     assert_eq!(after_close, (0, 0));
-    assert!(complete);
+    assert!(exit.complete && exit.error.is_none());
 }
 #[tokio::test]
 async fn unproven_hello_nonce_capability_eof_unknown_host_and_stderr_overflow_never_become_connected()

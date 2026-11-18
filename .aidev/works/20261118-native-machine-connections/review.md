@@ -30,3 +30,11 @@ strict role/Resume/close enumの補足を含め再点検し追加指摘なし。
 CHECK: ok
 FINDINGS: 0
 単層5子/producer順/全15ACと親統合の担当、actual入力の出所、重要taskcheckと独立点検・local commit方針を独立contextで点検した。coverage gaps0。
+
+## 親の横断点検 R1
+CHECK: findings
+FINDINGS: 4
+- [must] B に HTTP DATA を書く前のチャネル確認応答喪失を、利用者の変更が実行された可能性として返す。 — 根拠: crates/server/src/runtime/machines/link.rs:238, crates/server/src/runtime/machines/proxy.rs:190, crates/server/src/runtime/http/machines/relay.rs:233 [conv:-]
+- [must] Vue の構造変更が、A の物理送信前の 503 と送信後の結果不明 502 を同じ結果不明として扱う。 — 根拠: crates/server/src/runtime/http/machines/relay.rs:172, web/src/client.ts:67, web/src/client.ts:169 [conv:-]
+- [should] リモートのファイル・規約・担当情報の読み取りが、A の確定した世代変更・混雑・接続不能を B のプロトコルエラーとして表示する。 — 根拠: web/src/client.ts:648, web/src/client.ts:656, web/src/client.ts:677 [conv:-]
+- [should] セッション確認と WebSocket upgrade の間に物理接続が変わると、旧 Vue binding の upgrade が新しい物理接続の WS lease を取得できる。 — 根拠: web/src/machine-scope.ts:132, web/src/machine-scope.ts:142, crates/server/src/runtime/http/machines/relay.rs:84, crates/server/src/runtime/machines/scope.rs:587 [conv:-]
