@@ -1,0 +1,29 @@
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.13s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::memory_http::actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_disconnect ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::memory_http::actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_disconnect stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::memory_http::actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_disconnect' (1560982) panicked at crates/server/src/runtime/panes/tests/../../http/work/memory_tests.rs:172:5:
+assertion `left == right` failed
+  left: 200
+ right: 429
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::memory_http::actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_disconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 659 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

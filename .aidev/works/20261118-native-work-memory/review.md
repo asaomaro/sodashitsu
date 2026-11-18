@@ -77,3 +77,18 @@ CHECK: ok
 FINDINGS: 0
 
 実HTTPの通常資格、本文受信前の受付、現行の固定と応答の境界、ブリッジの拒否を確認した。
+
+### T5 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] 作業先固定の照会が返すrevisionとメモ要求のbinding_revisionの対応を明示する。 — 根拠: docs/work-memory.md [conv:-]
+
+照会と要求に使う各欄を明記した。
+
+### T5 R2
+
+CHECK: ok
+FINDINGS: 0
+
+固定照会のrevisionをメモ要求のbinding_revisionに渡すことを確認した。

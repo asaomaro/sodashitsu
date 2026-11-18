@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'])
+assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'])
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
@@ -98,7 +98,7 @@ def raw_scope(info):
     return result
 
 
-def run(root, verify_reports, verify_children, verify_binding):
+def run(root, verify_reports, verify_children, verify_binding, verify_memory):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -256,6 +256,16 @@ def run(root, verify_reports, verify_children, verify_binding):
         assert value == reply
         return revision
 
+    def memory(workspace, pane, run_id, revision, action, expected=200, **fields):
+        body = dict(workspace_id=workspace, pane_id=pane, run_id=run_id,
+                    binding_revision=revision, action=action, **fields)
+        value, headers = http('/api/v1/work/memory', 'POST', body, expected=expected)
+        assert headers['Cache-Control'] == 'no-store'
+        if expected == 200:
+            assert value['version'] == 1 and value['binding_revision'] == revision
+            assert value['action'] == action and 'directory' not in value
+        return value
+
     with ExitStack() as stack:
         server, url = start(stack)
         token = record(server.stderr)
@@ -305,6 +315,31 @@ def run(root, verify_reports, verify_children, verify_binding):
             binding(workspace_a, a, arun, 'bound', revision=binding_revision, target=workspace_b)
             assert binding(workspace_a, a, arun, None, action='set', target=workspace_b,
                            expected=409) == {'error': {'code': 'work_changed'}}
+            if verify_memory:
+                note = 'MEMORY.md'
+                memo = 'first decision\n検証\n'
+                note_path = project / '.soda' / 'agent-memory' / a / note
+                assert memory(workspace_a, a, arun, binding_revision, 'list')['entries'] == []
+                assert not note_path.parent.exists()
+                written = memory(workspace_a, a, arun, binding_revision, 'write',
+                                 name=note, text=memo, expected_version=None)
+                initial_version = written['content_version']
+                assert len(initial_version) == 64 and note_path.read_text() == memo
+                assert memory(workspace_a, a, arun, binding_revision, 'write', expected=409,
+                              name=note, text='replacement', expected_version=None) == {
+                                  'error': {'code': 'work_changed'}}
+                memo = 'updated decision\r\n'
+                written = memory(workspace_a, a, arun, binding_revision, 'write',
+                                 name=note, text=memo, expected_version=initial_version)
+                memo_version = written['content_version']
+                assert memo_version != initial_version and note_path.read_bytes() == memo.encode()
+                hook(ws, b, brun, dirs[1], 'claude', 'b_memory', source='startup')
+                separate = binding(workspace_b, b, brun, 'bound', action='set', target=workspace_b)
+                assert memory(workspace_b, b, brun, separate, 'list')['entries'] == []
+                memory(workspace_b, b, brun, separate, 'write',
+                       name=note, text='other pane', expected_version=None)
+                assert memory(workspace_a, a, arun, binding_revision, 'read', name=note)['text'] == memo
+                binding(workspace_b, b, brun, 'unbound', action='clear', expected_revision=separate)
         if verify_children:
             parent = 'a_legitimate'
             child = 'child_a'
@@ -431,6 +466,8 @@ def run(root, verify_reports, verify_children, verify_binding):
                  {'workspace_id': workspace_a, 'pane_id': a, 'run_id': fresh}, expected=409)
         if verify_binding:
             assert binding(workspace_a, a, fresh, None, expected=409) == {'error': {'code': 'work_changed'}}
+            if verify_memory:
+                memory(workspace_a, a, fresh, binding_revision, 'read', expected=409, name=note)
         (dirs[0] / 'ready').unlink()
         http(f'/api/v1/panes/{a}/start', 'POST')
         wait_for_result(dirs[0] / 'ready')
@@ -447,12 +484,28 @@ def run(root, verify_reports, verify_children, verify_binding):
         if verify_binding:
             recovered = after['run_id']
             binding(workspace_a, a, recovered, 'awaiting_report', revision=binding_revision)
+            if verify_memory:
+                memory(workspace_a, a, recovered, binding_revision, 'read', expected=409, name=note)
             hook(ws, a, recovered, dirs[0], 'claude', 'a_legitimate', source='resume')
             binding(workspace_a, a, recovered, 'bound', revision=binding_revision, target=workspace_b)
+            if verify_memory:
+                read = memory(workspace_a, a, recovered, binding_revision, 'read', name=note)
+                assert read['text'] == memo and read['content_version'] == memo_version
+                hook(ws, a, recovered, dirs[0], 'claude', 'next_memory_parent', source='clear')
+                memory(workspace_a, a, recovered, binding_revision, 'read', expected=409, name=note)
+                binding_revision = binding(workspace_a, a, recovered, 'bound', action='set',
+                                           target=workspace_b, expected_revision=binding_revision)
+                read = memory(workspace_a, a, recovered, binding_revision, 'read', name=note)
+                assert read['text'] == memo and read['content_version'] == memo_version
             original_project = project.with_name('old-project')
             project.rename(original_project)
             project.mkdir()
             binding(workspace_a, a, recovered, 'stale', revision=binding_revision)
+            if verify_memory:
+                memory(workspace_a, a, recovered, binding_revision, 'write', expected=409,
+                       name=note, text='wrong project', expected_version=memo_version)
+                assert not note_path.exists()
+                assert (original_project / note_path.relative_to(project)).read_bytes() == memo.encode()
             # Clear may retire a record from an earlier conversation.
             hook(ws, a, recovered, dirs[0], 'claude', 'new_parent', source='clear')
             binding(workspace_a, a, recovered, 'unbound', action='clear', expected_revision=binding_revision)
@@ -471,9 +524,10 @@ def run(root, verify_reports, verify_children, verify_binding):
 
 verify_reports = len(sys.argv) == 4
 verify_children = sys.argv[3:] == ['--subagent-reports']
-verify_binding = sys.argv[3:] == ['--work-binding']
+verify_memory = sys.argv[3:] == ['--work-memory']
+verify_binding = verify_memory or sys.argv[3:] == ['--work-binding']
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary), verify_reports, verify_children, verify_binding)
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
@@ -481,3 +535,5 @@ if verify_children:
     print('native subagent report smoke passed: official child hook input in real PTYs, local counts and parent scope, cross-pane and stale-run denial, restart')
 if verify_binding:
     print('native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts')
+if verify_memory:
+    print('native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial')

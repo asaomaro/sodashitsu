@@ -1,0 +1,7 @@
+{
+  "test": "actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_disconnect",
+  "exit": 101,
+  "log_sha256": "7d90eb6ea4491d2e6aa81e0a7806c45c4e9a1d7ccc67b28651d95bb9c64a663f",
+  "source_sha256": "8dde1065ceabd1ef11d8512a24e63c9a2e6dfc4fe1b7850285763bdff274e429",
+  "scratch_restored": true
+}

@@ -39,6 +39,7 @@ smokeCommands:
   - ./scripts/smoke --subagent-reports
   - ./scripts/smoke --work-binding
   - ./scripts/smoke --git-history
+  - ./scripts/smoke --work-memory
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

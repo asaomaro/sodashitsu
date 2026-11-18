@@ -24,7 +24,7 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: ブリッジと認証、受信前の4枠、2MiB、型と処理、no-storeと定形エラー、従来の固定HTTP。
   検証: 実HTTPと通常Cookie、匿名と実ブリッジ、認証の取り消し、本文不正、下限と上限、遅い本文と切断、旧固定、保存の内容・版とエラー。既存の他経路を通して確認する。
-- [ ] T5: 用途と制限を説明し、隔離した配布用の起動確認を恒久化する。
+- [x] T5: 用途と制限を説明し、隔離した配布用の起動確認を恒久化する。
   対象: `docs/work-memory.md`、`scripts/{smoke,smoke_pane_invocation.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1、T2、T3、T4
   AC: AC1, AC2, AC3, AC4, AC5
