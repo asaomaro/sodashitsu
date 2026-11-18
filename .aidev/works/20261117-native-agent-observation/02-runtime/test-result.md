@@ -39,3 +39,9 @@
 - 全変異の復元後、サーバlib全396件成功（97.77秒、0 ignored/0 failed）、fmt check成功。Nodeが必要な既存fixtureは明示したNode26絶対path、HOME/TMPDIR/PATH/stateすべてprivate。`t3-server-regression.log` / `t3-fmt.log`。
 - release bin build成功、実別process smoke 1 scenario成功。実CLI ready/token→login→新規workspace→owned native fixture→PTY/VT glyph/cursor→Codex idle inference→strict HTTP→stop/current NotRunning→新run/new担当→normal server restart/保存workspace/旧run拒否→joined shutdown。`t3-release-build.log` / `t3-process-smoke.log`。実モデル/実アカウントは使っていない。
 - 恒久 `./scripts/smoke --agent-observation-runtime` を追加し config は29コマンドへ。正式committed外部worktree/独立target smokeはT4/testへ残す。T3 taskcheck R1 `CHECK: ok / FINDINGS: 0`、実Vue/DOMは03-uiへ残す。
+
+## cross R1 修正後
+- local closing をactual completion分岐からSource採用まで渡し、actual external watch/Clientsがliveのままでも観測を取消す回帰を追加。実sample/実HTTPを使い、kernel早期closeだけへ依存しないようcfg-testの停止signalを遅らせて判定した（D7）。
+- closing wireをfalseへ変異すると指定test FAILED / exit101、全バイト/SHA256復元。`negative/cross-internal-stop.log`。runtime累計42論理/46variant。
+- 復元後の通常サーバlib全397件成功（97.77秒、0 failed/ignored）、fmt成功。`t3-server-regression.log` は最終397へ更新した。前396の実行はT3コミットの履歴に保存されており、合計件数へ加算しない。
+- cross R2 `CHECK: ok / FINDINGS: 0`。この修正を含む正式committed外部release/process smokeはtest工程で実行する。

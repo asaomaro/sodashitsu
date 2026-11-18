@@ -30,3 +30,8 @@
 - listenerを閉じる時点でagent admissionをstopし、既存のowned transport drain内でpanesとagent resourcesを両方待ってからauth/namespace解放へ進む。ownerが失われた場合もphysical workerが残ることをactual blocked closure/HTTPで確認し、Resources.shutdownを省いた変異でFAILEDを確認した。shutdown callerが消えてもowned manager/drainを失わない。
 - 再利用するHTTP fixtureとabort-owner hookはLinuxのcfg(test)だけに置く。実Cookie/HTTP/native private process/actual observerを使い、実行や権限の架空成功を作らない。正式smokeはCLIの新規利用から開始し、normal restartだけを検証する。
 - HTTP fixtureでReplyの相関getterを直接3つと推測したが実物はrequest()だった。model.rsで再照合しtest呼出を訂正。アンカー補完1回を足しcoding unplanned_lookupsは合計7。media陰性初回は誤った変異を不成立として破棄し、guardを外す変異でやり直した。
+
+## D7: cross R1 の owner 自発停止を最終採用へ渡す
+- 最初の tick の後に query timeout / terminal resource error 等で owner-local closing になると、外部 stop watch が false の同じ周回で worker結果を採用し得た。最終採用へ実 owner の closing を渡し、Source採用guardも含めて取消として扱う。root/foreground消失の早期検出や次周回のtickだけへ依存しない。
+- Linux cfg(test)のfault hookは、actual ownerのpre-select境界でlocal closingを立てる。kernel closeが欠けたguardを覆い隠さないよう、試験時だけOS停止signalを実sampleの採用判定後に遅らせる。sample/実run/Cookie/Source/IOはactual経路のままで、架空のready/完了を返さない。実query timeoutの発生条件自体をこのテストで検証したとは主張しない。
+- shared actual completion分岐でclosingをfalseへ変異すると、実HTTPがobservedを返して指定testがFAILEDとなることを確認し、全バイト/SHA256復元した。新しい1論理/1変異を足しruntime計42論理/46variant。unplanned lookupは増やしていない。

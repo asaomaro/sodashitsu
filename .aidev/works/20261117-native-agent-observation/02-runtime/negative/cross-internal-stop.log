@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.06s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+
+thread 'runtime::agents::tests::http_tests::local_owner_stop_after_actual_sample_cannot_publish_observed_while_external_watch_is_live' (564244) panicked at crates/server/src/runtime/agents/tests/http_tests.rs:193:5:
+assertion `left == right` failed
+  left: 200
+ right: 503
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::agents::tests::http_tests::local_owner_stop_after_actual_sample_cannot_publish_observed_while_external_watch_is_live ... FAILED
+
+failures:
+
+failures:
+    runtime::agents::tests::http_tests::local_owner_stop_after_actual_sample_cannot_publish_observed_while_external_watch_is_live
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 396 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+exact-source-sha256: d7e0e88c7c28cbf2a78777237b06e0a91e607674b7e86aa5d36cd888b5ee21e0

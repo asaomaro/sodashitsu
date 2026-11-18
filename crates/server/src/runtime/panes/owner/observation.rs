@@ -246,7 +246,12 @@ impl Observation {
             None => std::future::pending().await,
         }
     }
-    pub(super) fn finish(&mut self, read: agents::Result<Read>, stop: &watch::Receiver<bool>) {
+    pub(super) fn finish(
+        &mut self,
+        read: agents::Result<Read>,
+        stop: &watch::Receiver<bool>,
+        closing: bool,
+    ) {
         let Some(mut pending) = self.pending.take() else {
             return;
         };
@@ -256,7 +261,7 @@ impl Observation {
         };
         let checked = (|| {
             pending.target.check()?;
-            if *stop.borrow() || reply.is_closed() {
+            if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
             }
             if Instant::now() >= pending.deadline {
@@ -303,7 +308,7 @@ impl Observation {
                 .map_err(|_| Failure::Internal)
         });
         let result = pending.target.with_current(|| {
-            if *stop.borrow() || reply.is_closed() {
+            if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
             }
             if Instant::now() >= pending.deadline {

@@ -27,6 +27,8 @@ pub(super) struct FinalPane {
     pub render_sequence: u64,
 }
 enum Control {
+    #[cfg(all(test, target_os = "linux"))]
+    InternalStop(oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
@@ -44,6 +46,12 @@ pub(super) struct Handle {
     observer: ExitObserver,
 }
 impl Handle {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime::panes) fn internal_stop_for_test(&self, reply: oneshot::Sender<()>) {
+        self.send
+            .try_send(Control::InternalStop(reply))
+            .unwrap_or_else(|_| panic!("private owner closed"));
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime::panes) fn abort_for_test(&self) {
         self.task.as_ref().unwrap().abort();
@@ -367,6 +375,8 @@ async fn run(
     let mut pending_since = None;
     let mut closing = false;
     let mut error = None;
+    #[cfg(all(test, target_os = "linux"))]
+    let mut internal_stop: Option<oneshot::Sender<()>> = None;
     loop {
         if *stop.borrow_and_update() && !closing {
             closing = true;
@@ -375,6 +385,14 @@ async fn run(
         }
         let now = Instant::now();
         observation.tick(now, closing);
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(reply) = internal_stop.take() {
+            // Inject the pre-select internal-stop boundary. Delay the OS signal until
+            // adoption so a fast kernel close cannot conceal a missing closing check.
+            closing = true;
+            controls.close();
+            let _ = reply.send(());
+        }
         if pending_since.is_some_and(|since| now.duration_since(since) >= Duration::from_secs(2))
             && !closing
         {
@@ -463,7 +481,7 @@ async fn run(
             .unwrap_or(now + Duration::from_secs(300))
         };
         tokio::select! {
-            read=observation.completed()=>{observation.finish(read,&stop);},
+            read=observation.completed()=>{observation.finish(read,&stop,closing);if closing {pty.stop();}},
             _=publisher.unobserved()=>{publisher.reap();},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
@@ -481,6 +499,8 @@ async fn run(
             },
             request=controls.recv(),if !closing=>{
                 match request {
+                    #[cfg(all(test, target_os = "linux"))]
+                    Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
                     None=>{closing=true;pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
@@ -511,6 +531,10 @@ async fn run(
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
+            #[cfg(all(test, target_os = "linux"))]
+            Control::InternalStop(reply) => {
+                drop(reply);
+            }
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));

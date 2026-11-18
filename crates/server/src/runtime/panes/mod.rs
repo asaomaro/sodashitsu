@@ -49,6 +49,8 @@ struct AuthenticatedJob {
 }
 enum Job {
     #[cfg(all(test, target_os = "linux"))]
+    InternalStop(uuid::Uuid, oneshot::Sender<()>),
+    #[cfg(all(test, target_os = "linux"))]
     AbortOwner(uuid::Uuid, oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
     ExitObserver(
@@ -149,6 +151,15 @@ pub(super) fn preflight(document: &SessionDocument) -> Result<()> {
     Ok(())
 }
 impl Hub {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn internal_stop_for_test(&self, pane: uuid::Uuid) {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::InternalStop(pane, reply))
+            .await
+            .unwrap_or_else(|_| panic!("private hub closed"));
+        receive.await.unwrap();
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn abort_owner_for_test(&self, pane: uuid::Uuid) {
         let (reply, receive) = oneshot::channel();

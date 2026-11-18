@@ -172,3 +172,27 @@ async fn physical_worker_panic_has_a_fixed_http_failure_and_faults_the_owned_run
     assert!(outcome.is_err());
     assert!(!String::from_utf8_lossy(&bytes).contains("private observation worker panic"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_owner_stop_after_actual_sample_cannot_publish_observed_while_external_watch_is_live()
+{
+    let f = Http::new().await;
+    let gate = AdoptionGate::new();
+    *f.server.shared.agents.resources.adoption.lock().unwrap() = Some(gate.clone());
+    let request = observing(&f);
+    gate.entered().await;
+    assert_eq!(f.server.shared.agents.resources.in_flight(), 0);
+    // This marks actual owner-local closing after tick, with no external stop/client fault.
+    // The test-only OS signal delay ensures that kernel disappearance cannot mask this guard.
+    f.server.shared.panes.internal_stop_for_test(f.pane).await;
+    let running = f.server.shared.clients.status();
+    gate.release();
+    let (status, bytes) = request.await.unwrap();
+    f.finish().await;
+    assert_eq!(running, Status::Running);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        serde_json::json!({"error":{"code":"agent_cancelled"}})
+    );
+}

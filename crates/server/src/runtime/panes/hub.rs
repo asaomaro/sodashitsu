@@ -488,6 +488,14 @@ impl State {
     async fn job(&mut self, job: Job) {
         match job {
             #[cfg(all(test, target_os = "linux"))]
+            Job::InternalStop(pane, reply) => {
+                self.slots
+                    .get(&pane)
+                    .and_then(|slot| slot.handle.as_ref())
+                    .unwrap()
+                    .internal_stop_for_test(reply);
+            }
+            #[cfg(all(test, target_os = "linux"))]
             Job::AbortOwner(pane, reply) => {
                 self.slots
                     .get(&pane)
