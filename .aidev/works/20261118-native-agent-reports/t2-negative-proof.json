@@ -1,0 +1,12 @@
+[
+  {
+    "test": "verified_bridge_session_cannot_submit_a_local_agent_report_read",
+    "exit": 101,
+    "restored_sha256": "56cff99ac90ede6bcd9eab4a4529e863fa9bf3576d560eadfcfe6422acf6a83d"
+  },
+  {
+    "test": "real_logout_after_admission_prevents_disclosure_before_the_deadline",
+    "exit": 101,
+    "restored_sha256": "d0fd077508323b0afec5575e75a233f75c436d6f3a9f6180d289ef6df0dd0bd6"
+  }
+]

@@ -113,3 +113,5 @@ T7表示service進行: T7表示serviceは20261116-native-extension-displayで仕
 別マシン接続を `20261118-native-machine-connections` の5子と親の全15基準で受け入れた。システム OpenSSH、OS資格を使うRustブリッジ、接続世代付き中継、CLIとVueの通常端末・読み取りを実接続で照合。最終試験は隔離環境で Rust681、Vue136、Chromium5、起動確認3本の825件、失敗0。全Vue509件は別集計。親最終R2の残指摘は0件。T8は引き続きペイン内CLIの接続と認証、作業先固定・会話・Git・エージェント各機能・質問・予約・遠隔操作を進める。T7残、CLI/TUI、デスクトップ、他OS、正式性能、統合配布と最終pushも継続する。[検証記録](../20261118-native-machine-connections/test-result.md)
 
 ペイン内CLIの接続と現行runの認証を `20261118-native-pane-invocation` の全6基準で受け入れた。実PTYとsodactl、実Unix資格、期限・枠・停止後の回収、既存HTTP・ブリッジを独立環境で確認した。Rust706件と実起動2本が成功、独立最終レビュー0件。T8はエージェント報告・会話・作業先固定・Git・質問・予約・遠隔操作へ進む。T7残とT9〜T13、正式PSS/CPU比較・他OS・最終pushは引き続き上位計画で扱う。[検証記録](../20261118-native-pane-invocation/test-result.md)
+
+Claude Code・Codexの会話報告を `20261118-native-agent-reports` の全6基準で受け入れた。実PTYのRust CLIから公式JSON入力を受け、現行runの報告を通常HTTPで参照できる。Rust718件と実起動2本、負対照6件、独立最終レビュー0件。T8では引き続きサブエージェント、作業先固定、メモ・会話、Git・質問・予約・遠隔操作を扱う。実アカウント、他OS、T7残・T9〜T13と正式資源比較は引き続き上位の対象。[検証記録](../20261118-native-agent-reports/test-result.md)

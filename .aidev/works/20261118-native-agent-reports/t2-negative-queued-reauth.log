@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-agent-report-t3-pmcakgn3/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.64s
+     Running unittests src/lib.rs (/tmp/soda-agent-report-t3-pmcakgn3/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::real_logout_after_admission_prevents_disclosure_before_the_deadline ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::real_logout_after_admission_prevents_disclosure_before_the_deadline stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::real_logout_after_admission_prevents_disclosure_before_the_deadline' (943661) panicked at crates/server/src/runtime/panes/tests/agent_reports.rs:322:5:
+assertion `left == right` failed
+  left: 200
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::real_logout_after_admission_prevents_disclosure_before_the_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 614 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
