@@ -13,7 +13,7 @@ flowchart LR
 ```
 
 - [`web/src/App.vue`](../../../../web/src/App.vue) の監視は、選択中の接続先を維持する。物理接続が変わった場合は、同じ実行主体のscopeを再確認してから端末を復旧する。別のserver instanceでは画面を保ち、選び直しを待つ。
-- [`web/src/machine-scope.ts`](../../../../web/src/machine-scope.ts) は、発行時の物理接続IDをHTTPに載せ、scopeごとの経路を使う。相手が返すcapabilityで参照できるツールを限定する。
+- [`web/src/machine-scope.ts`](../../../../web/src/machine-scope.ts) は、発行時の物理接続IDをHTTPのヘッダーとWebSocketのパスに載せ、scopeごとの経路を使う。相手が返すcapabilityで参照できるツールを限定する。
 - [`web/src/components/WorkspaceSession.vue`](../../../../web/src/components/WorkspaceSession.vue) は各ownerの終了を待ち、同じ接続先内の切替が失敗した場合に元のペインとファイル編集を復元する。
 - [`web/src/machine-operations.ts`](../../../../web/src/machine-operations.ts) は操作の応答が途切れた場合も、現ログイン・元の起動・既知IDの組で管理する。復帰に使う完了は、対象IDの明示照会に限る。
 

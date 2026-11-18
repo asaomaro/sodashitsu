@@ -8,6 +8,52 @@ const scope = machineScope({
   scope_id: id(1), runtime_id: id(2), machine_id: id(3), profile_generation: id(4),
   connection_id: id(5), peer_instance_id: id(6), capabilities: ['workspace-v1', 'terminal-v1', 'files-read-v1'],
 });
+
+it('distinguishes a confirmed unsent effect and a lost result using the scope relay reply', async () => {
+  const { Client } = await import('../src/client');
+  const { domain } = await import('./fixtures');
+  const current = socket();
+  const emit = (value: unknown) => current.onmessage?.(new MessageEvent('message', { data: JSON.stringify(value) }));
+  current.send = raw => queueMicrotask(() => emit({ id: JSON.parse(raw).id, result: domain() }));
+  const observationScope = { ...scope, capabilities: [...scope.capabilities, 'work-read-v1', 'agent-observe-v1'] } as const;
+  const fetcher = vi.fn<typeof fetch>();
+  fetcher.mockResolvedValueOnce(Response.json({ authenticated: true }));
+  const remote = new MachineTransport(observationScope, fetcher, () => current);
+  const client = new Client({
+    phase: () => {}, state: () => {}, status: () => {}, render: async () => false, notice: () => {},
+  }, remote.environment);
+  const fail = (status: number, code: string) => fetcher.mockResolvedValueOnce(Response.json({ error: { code } }, { status }));
+  try {
+    await client.start();
+    emit({ event: 'welcome', connection_id: id(55) });
+    await vi.waitFor(() => expect(client.phase).toBe('ready'));
+    fail(503, 'machine_unavailable');
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'unavailable' });
+    fail(502, 'machine_outcome_unknown');
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fail(502, 'machine_unavailable');
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(new Response('{"error":{"code":"machine_unavailable","code":"machine_unavailable"}}', {
+      status: 503, headers: { 'Content-Type': 'application/json' },
+    }));
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+
+    fail(503, 'machine_unavailable');
+    await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'unavailable' });
+    fail(409, 'machine_changed');
+    await expect(client.workInspect(id(71), 'codex')).rejects.toMatchObject({ code: 'stale_connection' });
+    fail(429, 'machine_busy');
+    await expect(client.agentObserve({ workspace_id: id(71), pane_id: id(72), run_id: id(73) })).rejects.toMatchObject({ code: 'agent_busy' });
+    fail(429, 'rate_limit');
+    await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'file_busy' });
+    fail(404, 'work_not_found');
+    await expect(client.workInspect(id(71), 'codex')).rejects.toMatchObject({ code: 'work_not_found' });
+    expect(fetcher.mock.calls.filter(([target]) => String(target).endsWith('/api/v1/workspaces'))).toHaveLength(4);
+  } finally {
+    client.dispose();
+    remote.dispose();
+  }
+});
 const socket = (): Socket => ({ readyState: 1, onmessage: null, onclose: null, onerror: null, send: vi.fn(), close: vi.fn() });
 
 describe('remote workspace transport', () => {

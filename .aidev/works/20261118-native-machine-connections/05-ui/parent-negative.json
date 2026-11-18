@@ -1,0 +1,1 @@
+{"proofs": [{"case": "predispatch", "exit": 1, "expected": "code: 'unavailable'"}, {"case": "readonly", "exit": 1, "expected": "code: 'stale_connection'"}, {"case": "duplicate", "exit": 1, "expected": "code: 'outcome_unknown'"}], "restored_sha256": "7e166f505cc9c7a57c6a63562d892fb0011be116ab38e661529f5963d4786826"}

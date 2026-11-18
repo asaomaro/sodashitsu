@@ -334,6 +334,29 @@ test('the served Vue workspace sends terminal input through the selected machine
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'ワークスペースを作成' });
+    const creationPath = ready.url + prefix + '/api/v1/workspaces';
+    const relayFailures = [
+      { status: 503, code: 'machine_unavailable', note: '接続できませんでした。' },
+      { status: 502, code: 'machine_outcome_unknown', note: '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。' },
+    ];
+    let failureRequests = 0;
+    await page.route(creationPath, route => {
+      const failure = relayFailures[failureRequests++];
+      if (!failure) throw new Error('workspace mutation was retried automatically');
+      return route.fulfill({ status: failure.status, json: { error: { code: failure.code } } });
+    });
+    try {
+      for (const failure of relayFailures) {
+        await create.getByLabel('作業フォルダ（絶対パス）').fill(ready.remoteProject);
+        await create.getByRole('button', { name: '作成して起動' }).click();
+        await expect(create.getByRole('alert')).toHaveText(failure.note);
+      }
+      expect(failureRequests).toBe(2);
+    } finally {
+      await page.unroute(creationPath);
+    }
+    await create.getByRole('button', { name: '取り消し', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();
     await create.getByLabel('作業フォルダ（絶対パス）').fill(ready.remoteProject);
     const created = page.waitForResponse(response => new URL(response.url()).pathname === prefix + '/api/v1/workspaces');
     await create.getByRole('button', { name: '作成して起動' }).click();

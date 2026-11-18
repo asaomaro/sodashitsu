@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 133ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 132ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: expected Error: outcome_unknown { code: 'outc…' } to match object { code: 'unavailable' }
+
+- Expected
++ Received
+
+- {
+-   "code": "unavailable",
++ OperationError {
++   "code": "outcome_unknown",
+  }
+
+ ❯ tests/machine-scope.test.ts:31:55
+     29|     await vi.waitFor(() => expect(client.phase).toBe('ready'));
+     30|     fail(503, 'machine_unavailable');
+     31|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+       |                                                       ^
+     32|     fail(502, 'machine_outcome_unknown');
+     33|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:21:50
+   Duration  427ms (transform 53%, tests 39%, import 8%, worker 1%)
+

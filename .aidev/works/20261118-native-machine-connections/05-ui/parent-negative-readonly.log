@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 135ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 134ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: expected Error: conflict { code: 'conflict' } to match object { code: 'stale_connection' }
+
+- Expected
++ Received
+
+- {
+-   "code": "stale_connection",
++ OperationError {
++   "code": "conflict",
+  }
+
+ ❯ tests/machine-scope.test.ts:44:54
+     42|     await expect(client.fileScope(id(71))).rejects.toMatchObject({ cod…
+     43|     fail(409, 'machine_changed');
+     44|     await expect(client.workInspect(id(71), 'codex')).rejects.toMatchO…
+       |                                                      ^
+     45|     fail(429, 'machine_busy');
+     46|     await expect(client.agentObserve({ workspace_id: id(71), pane_id: …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:21:51
+   Duration  388ms (transform 47%, tests 44%, import 8%, worker 1%)
+

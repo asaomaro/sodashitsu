@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 134ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 133ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: expected Error: unavailable { code: 'unavaila…' } to match object { code: 'outcome_unknown' }
+
+- Expected
++ Received
+
+- {
+-   "code": "outcome_unknown",
++ OperationError {
++   "code": "unavailable",
+  }
+
+ ❯ tests/machine-scope.test.ts:39:55
+     37|       status: 503, headers: { 'Content-Type': 'application/json' },
+     38|     }));
+     39|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+       |                                                       ^
+     40|
+     41|     fail(503, 'machine_unavailable');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:21:52
+   Duration  490ms (transform 53%, tests 39%, import 7%, worker 1%)
+

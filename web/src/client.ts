@@ -4,7 +4,7 @@ import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileLi
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
-import { machinePacket, type MachinePacket } from './machine-model';
+import { machineJSON, machinePacket, type MachinePacket } from './machine-model';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
@@ -66,6 +66,34 @@ const defaultEnvironment = (): Environment => ({
 });
 function httpError(status: number, mutation: boolean): OperationError {
   return new OperationError(({400:'invalid_input',401:'unauthorized',403:'forbidden',404:'not_found',409:'conflict',413:'observation_limit',429:'busy'} as Record<number,string>)[status] ?? (mutation ? 'outcome_unknown' : 'unavailable'));
+}
+const RELAY_ERROR_BYTES = 512;
+type ObservationBusy = 'agent_busy' | 'file_busy' | 'work_busy';
+const relayErrors: Record<number, readonly [wire: string, code: string]> = {
+  400: ['machine_invalid', 'invalid_input'],
+  404: ['machine_not_found', 'not_found'],
+  409: ['machine_changed', 'conflict'],
+  429: ['machine_busy', 'busy'],
+  502: ['machine_outcome_unknown', 'outcome_unknown'],
+  503: ['machine_unavailable', 'unavailable'],
+};
+
+function relayError(status: number, raw: string, busyCode: ObservationBusy | undefined): OperationError | null {
+  const fixed = relayErrors[status];
+  if (!fixed) return null;
+  let code: unknown;
+  try {
+    code = object(object(machineJSON(raw, RELAY_ERROR_BYTES), ['error']).error, ['code']).code;
+  } catch {
+    return null;
+  }
+  if (code !== fixed[0] && !(status === 429 && code === 'rate_limit')) return null;
+  if (busyCode) {
+    if (status === 429) return new OperationError(busyCode);
+    if (status === 404 || status === 409) return new OperationError('stale_connection');
+    if (status === 502) return new OperationError('unavailable');
+  }
+  return new OperationError(fixed[1]);
 }
 /** One connection, a bounded visible set and a separate local input owner. Never replays mutations. */
 export class Client {
@@ -154,7 +182,7 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number } = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
     const binding = this.env.binding?.(), epoch = this.epoch;
@@ -167,12 +195,15 @@ export class Client {
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok&&!observation.error) {
+      const relayFailure = !response.ok && this.env.binding !== undefined
+        && Object.hasOwn(relayErrors, response.status)
+        && response.headers.get('content-type')?.split(';')[0] === 'application/json';
+      if (!response.ok && !observation.error && !relayFailure) {
         await response.body?.cancel().catch(() => {});
         checkBinding();
         throw httpError(response.status, mutating);
       }
-      const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??65536);
+      const maximum=response.ok?(observation.maximum??65536):(observation.errorMaximum??(relayFailure?RELAY_ERROR_BYTES:65536));
       if (observation.expectedStatus!==undefined && (response.ok&&response.status!==observation.expectedStatus || response.headers.get('content-type')?.split(';')[0]!=='application/json')) {
         await response.body?.cancel().catch(()=>{});throw new ProtocolError();
       }
@@ -191,9 +222,14 @@ export class Client {
         raw += decoder.decode();
       } finally { await reader.cancel(); }
       checkBinding();
-      if(!response.ok&&observation.error)throw observation.error(response.status,raw);
+      if (!response.ok) {
+        const error = relayFailure ? relayError(response.status, raw, observation.busyCode) : null;
+        throw error ?? observation.error?.(response.status, raw) ?? httpError(response.status, mutating);
+      }
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
+      checkBinding();
+      if (mutating && this.env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError(mutating ? 'outcome_unknown' : 'unavailable');
     } finally { finished = true; clearTimeout(timer); }
@@ -646,7 +682,7 @@ export class Client {
     this.requireReady(); const epoch = this.epoch, target = agentTarget(input);
     let aborted = false; void cancelled?.then(() => { aborted = true; });
     const value = await this.http('/api/v1/agents/observe', {method:'POST',headers:{'Content-Type':'application/json'},body:agentBody(target)}, cancelled,
-      {maximum:AGENT_REPLY_BYTES,readOnly:true,parse:agentJSON,expectedStatus:200,errorMaximum:AGENT_ERROR_BYTES,error:(status,raw)=>new OperationError(agentErrorCode(status,raw))});
+      {maximum:AGENT_REPLY_BYTES,readOnly:true,parse:agentJSON,expectedStatus:200,errorMaximum:AGENT_ERROR_BYTES,busyCode:'agent_busy',error:(status,raw)=>new OperationError(agentErrorCode(status,raw))});
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
     if (aborted) throw new OperationError('agent_cancelled');
     return correlatedAgent(value, target);
@@ -654,7 +690,7 @@ export class Client {
   async workInspect(workspace: UUID, kind: WorkKind, cancelled?: Promise<void>): Promise<WorkCatalogue> {
     this.requireReady(); const epoch = this.epoch, id = uuid(workspace), agent = workKind(kind);
     const value = await this.http('/api/v1/work/inspect', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'inspect', workspace_id:id, agent})}, cancelled,
-      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
+      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, busyCode:'work_busy', error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
     const result = workCatalogue(value);
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
     if (result.workspace_id !== id || result.kind !== agent) throw new ProtocolError(); return result;
@@ -662,7 +698,7 @@ export class Client {
   async workRead(catalogue: UUID, item: UUID, path: string | null, cancelled?: Promise<void>): Promise<WorkRead> {
     this.requireReady(); const epoch = this.epoch, catalogue_id = uuid(catalogue), item_id = uuid(item), resource = workResource(path);
     const value = await this.http('/api/v1/work/read', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'read',catalogue_id,item_id,path:resource})}, cancelled,
-      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
+      {maximum:WORK_LARGE_BYTES, readOnly:true, parse:workJSON, expectedStatus:200, errorMaximum:WORK_SMALL_BYTES, busyCode:'work_busy', error:(status,raw)=>new OperationError(workErrorCode(status,raw))});
     const result = await verifiedWorkRead(value);
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
     if (result.catalogue_id !== catalogue_id || result.item_id !== item_id || result.path !== resource) throw new ProtocolError(); return result;
@@ -674,7 +710,7 @@ export class Client {
   private async fileObservation<T>(request:Exclude<FileRequest,{kind:'save'}>,decode:(value:unknown)=>T|Promise<T>,cancelled?:Promise<void>):Promise<T> {
     this.requireReady();const epoch=this.epoch,body=fileBody(request);
     const maximum=request.kind==='scope'||request.kind==='status'?FILE_SMALL_BYTES:FILE_LARGE_BYTES;
-    const raw=await this.http(`/api/v1/files/${request.kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum,readOnly:true,parse:fileJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,error:(status,raw)=>this.fileError(status,raw,false)});
+    const raw=await this.http(`/api/v1/files/${request.kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum,readOnly:true,parse:fileJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,busyCode:'file_busy',error:(status,raw)=>this.fileError(status,raw,false)});
     const result=await decode(raw);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
