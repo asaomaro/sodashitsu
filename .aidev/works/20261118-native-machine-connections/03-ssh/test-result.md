@@ -1,4 +1,4 @@
-# テスト結果: A側SSH接続（進行中）
+# テスト結果: A側SSH接続
 
 ## T1 関連検証
 登録情報の実保存/認証/取消/既知rename公開/identity/単一writer/8owner/実drainを検証中。formal受入ではなくT1担当slice。T2以降/committed外部smoke/公開proxy/Vue/親共同受入は未検証。
@@ -2902,3 +2902,14 @@ T7復元後最終: t7-machines-positive.log97/bridge-regression54/runtime-regres
 
 ## Cross R2 修正の検証
 unsafe disk・保存効果 None・実 SSH 回収成功でも receipt は Unknown / SaveUnknown、cleanup_incomplete は false。有効な回帰1件と、旧判定に戻した compile成功→指定FAILED→SHA/bytes復元を確認した。生出力は `cross-r2-unsafe-catalog.log` と `negative/cross-r1/unsafe-catalog-clean-reap.log`。
+
+## 外部の起動確認と受入範囲
+ローカルコミット `52a8b0c8f2b82763b72e7f19586a7134e4db4099` を別 worktree / target でビルドした。Linux の隔離環境で `--machine-bridge` と `--machine-ssh` を実行。
+
+```text
+smoke: pass (exit 0, 2 本)
+```
+
+Rust 643件（保存3、機械契約46、サーバ571、統合23）が成功、失敗・無視は0。Bのサーバ／bridge／拒否の既存プロセス検証は12件。Aの追加検証は、認証済みSSHリンク2本、未知ホスト鍵の拒否1件、実Hello/Ping/Pong、実子の回収、Aの再起動後のcatalog維持、BのPTY維持。生ログは `external-ssh-smoke.log`、SHAと環境は `external-ssh-env.json`。設定の33コマンドをbyte単位で復元し、外部worktreeのtracked cleanを確認した。
+
+公開API/CLI/Vueの結合、別UIDの実プロセス、他OS、正式な資源比較は後続の検証範囲に残る。

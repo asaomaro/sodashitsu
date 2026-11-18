@@ -1,0 +1,113 @@
+{
+  "product_head": "52a8b0c8f2b82763b72e7f19586a7134e4db4099",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "9864f985dc088a7c78a928fc42b8b37ac187c8676ecc7b43dfcb7e6f3b090038",
+  "config_command_count": 33,
+  "private_home_cwd_path": true,
+  "scope": "isolation runner for native B bridge and actual A OpenSSH; public proxy/CLI/Vue, second UID and performance pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_rust_tests": 643,
+  "failed": 0,
+  "ignored": 0,
+  "reported_test_groups": [
+    {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 20,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 571,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "process_outcomes": 12,
+  "process_results": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true
+    }
+  ],
+  "log_sha256": "af42e3f004305631014dbd10aadb070c26398ce0a94c1696b8e362d740d807bf",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "9864f985dc088a7c78a928fc42b8b37ac187c8676ecc7b43dfcb7e6f3b090038",
+  "external_tracked_clean": true,
+  "ssh_process_results": [
+    {
+      "scope": "actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; public A proxy/CLI/Vue pending",
+      "a_server_processes": 3,
+      "b_server_processes": 1,
+      "native_bridge_processes": 2,
+      "authenticated_links": 2,
+      "hostkey_rejection_cases": 1,
+      "actual_hello_and_ping_pong": true,
+      "a_stop_joins_ssh_children": true,
+      "native_restart_preserves_profile_ids": true,
+      "b_pty_run_preserved": true,
+      "private_home_config_keys_known_hosts": true,
+      "actual_second_uid_process_tested": false
+    }
+  ]
+}
