@@ -1,13 +1,14 @@
 //! The native on-disk work binding document. Its contents grant no authority.
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Map, Value, json};
 use sodashitsu_domain::MAX_PANES;
-use sodashitsu_persist::file::Identity;
+use sodashitsu_persist::file::{DIRECTORY_HANDLE_BYTES, DirectoryHandle, Identity};
 use sodashitsu_protocol::{
     agent_report::{Engine, SessionId},
     json::{self as native, Limits},
     pane_invocation::parse_id,
 };
-use sodashitsu_workspace_files::ProjectDirectory;
+use sodashitsu_workspace_files::{ProjectDirectory, ProjectInstance};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -27,7 +28,7 @@ pub(super) struct Binding {
     pub session: SessionId,
     pub target: Uuid,
     pub project: ProjectDirectory,
-    pub identity: Identity,
+    pub instance: ProjectInstance,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -35,6 +36,15 @@ pub(super) struct Document(pub BTreeMap<Uuid, Binding>);
 
 fn field<'a>(fields: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     fields.get(key)?.as_str()
+}
+
+fn handle(fields: &Map<String, Value>) -> Option<DirectoryHandle> {
+    let encoded = field(fields, "handle")?;
+    if encoded.len() > DIRECTORY_HANDLE_BYTES.div_ceil(3) * 4 {
+        return None;
+    }
+    let kind = i32::try_from(fields.get("handle_type")?.as_i64()?).ok()?;
+    DirectoryHandle::new(kind, URL_SAFE_NO_PAD.decode(encoded).ok()?)
 }
 
 impl Document {
@@ -52,7 +62,7 @@ impl Document {
         let mut revisions = BTreeSet::new();
         for value in records {
             let fields = value.as_object()?;
-            if fields.len() != 9 {
+            if fields.len() != 11 {
                 return None;
             }
             let pane = parse_id(field(fields, "pane_id")?)?;
@@ -63,9 +73,12 @@ impl Document {
                 session: SessionId::parse(field(fields, "session_id")?)?,
                 target: parse_id(field(fields, "target_workspace_id")?)?,
                 project: ProjectDirectory::parse(field(fields, "project_dir")?).ok()?,
-                identity: Identity {
-                    device: fields.get("device")?.as_u64()?,
-                    inode: fields.get("inode")?.as_u64()?,
+                instance: ProjectInstance {
+                    stat: Identity {
+                        device: fields.get("device")?.as_u64()?,
+                        inode: fields.get("inode")?.as_u64()?,
+                    },
+                    handle: handle(fields)?,
                 },
             };
             if !revisions.insert(binding.revision) || entries.insert(pane, binding).is_some() {
@@ -84,7 +97,9 @@ impl Document {
                 "pane_id": pane, "workspace_id": binding.workspace, "revision": binding.revision,
                 "engine": binding.engine.as_str(), "session_id": binding.session.as_str(),
                 "target_workspace_id": binding.target, "project_dir": binding.project.as_str(),
-                "device": binding.identity.device, "inode": binding.identity.inode,
+                "device": binding.instance.stat.device, "inode": binding.instance.stat.inode,
+                "handle_type": binding.instance.handle.kind(),
+                "handle": URL_SAFE_NO_PAD.encode(binding.instance.handle.bytes()),
             })
         }).collect::<Vec<_>>();
         native::encode(&json!({"version": 1, "bindings": records}), LIMITS).ok()
@@ -109,9 +124,12 @@ mod tests {
                     session: SessionId::parse(&"a".repeat(128)).unwrap(),
                     target: Uuid::from_u128(501),
                     project: project.clone(),
-                    identity: Identity {
-                        device: u64::MAX,
-                        inode: u64::MAX,
+                    instance: ProjectInstance {
+                        stat: Identity {
+                            device: u64::MAX,
+                            inode: u64::MAX,
+                        },
+                        handle: DirectoryHandle::new(1, vec![255; DIRECTORY_HANDLE_BYTES]).unwrap(),
                     },
                 },
             );

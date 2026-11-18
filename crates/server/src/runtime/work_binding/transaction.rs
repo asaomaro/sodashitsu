@@ -4,12 +4,12 @@ use super::{
     scope_error, storage,
 };
 use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus};
-use sodashitsu_persist::{self as persist, Kind, Stage, file::Identity, operation::Context};
+use sodashitsu_persist::{self as persist, Kind, Stage, operation::Context};
 use sodashitsu_protocol::{
     agent_report::State,
     work_binding::{Action, Status},
 };
-use sodashitsu_workspace_files::{self as files, ProjectDirectory};
+use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstance};
 use std::{path::Path, sync::atomic::Ordering, time::Instant};
 use uuid::Uuid;
 
@@ -17,25 +17,26 @@ struct Project {
     workspace: Uuid,
     epoch: u64,
     directory: ProjectDirectory,
-    identity: Identity,
+    instance: ProjectInstance,
 }
 
 impl Project {
-    fn identity(context: &Context, directory: &ProjectDirectory) -> Result<Identity> {
-        files::project(context, Path::new(directory.as_str()))
-            .map(|project| project.identity())
-            .map_err(|error| match error {
-                files::Error::NotFound | files::Error::Changed | files::Error::Stale => {
-                    Error::NotFound
-                }
-                files::Error::Invalid | files::Error::Unsupported => Error::Conflict,
-                files::Error::Cancelled | files::Error::TimedOut => Error::Unavailable,
-                _ => Error::Persistence,
-            })
+    fn capture_instance(
+        context: &Context,
+        directory: &ProjectDirectory,
+    ) -> Result<ProjectInstance> {
+        files::project_instance(context, Path::new(directory.as_str())).map_err(|error| match error
+        {
+            files::Error::NotFound | files::Error::Changed | files::Error::Stale => Error::NotFound,
+            files::Error::Invalid => Error::Conflict,
+            files::Error::Unsupported => Error::Unsupported,
+            files::Error::Cancelled | files::Error::TimedOut => Error::Unavailable,
+            _ => Error::Persistence,
+        })
     }
 
     fn verify(&self, context: &Context) -> Result<()> {
-        if Self::identity(context, &self.directory)? != self.identity {
+        if Self::capture_instance(context, &self.directory)? != self.instance {
             return Err(Error::Conflict);
         }
         Ok(())
@@ -126,12 +127,12 @@ impl Job {
             .and_then(|value| value.project_dir.as_deref())
             .ok_or(Error::NotFound)?;
         let directory = ProjectDirectory::parse(configured).map_err(|_| Error::Conflict)?;
-        let identity = Project::identity(context, &directory)?;
+        let instance = Project::capture_instance(context, &directory)?;
         Ok(Project {
             workspace,
             epoch,
             directory,
-            identity,
+            instance,
         })
     }
 
@@ -153,7 +154,7 @@ impl Job {
                     match self.project(context, record.target) {
                         Ok(project)
                             if project.directory == record.project
-                                && project.identity == record.identity =>
+                                && project.instance == record.instance =>
                         {
                             return Ok(Plan::Inspect(Completion::new(
                                 Status::Bound {
@@ -163,7 +164,7 @@ impl Job {
                                 Some(project),
                             )));
                         }
-                        Ok(_) | Err(Error::NotFound | Error::Conflict) => {}
+                        Ok(_) | Err(Error::NotFound | Error::Conflict | Error::Unsupported) => {}
                         Err(error) => return Err(error),
                     }
                 }
@@ -214,7 +215,7 @@ impl Job {
                     session: session.clone(),
                     target: target_workspace_id,
                     project: project.directory.clone(),
-                    identity: project.identity,
+                    instance: project.instance.clone(),
                 };
                 (
                     Completion::new(

@@ -1,5 +1,6 @@
-use super::binding_storage::{report, target_project};
+use super::binding_storage::{assign_project, report, target_project};
 use super::*;
+use std::path::Path;
 
 const PATH: &str = "/api/v1/work/binding";
 
@@ -64,6 +65,12 @@ async fn actual_http_work_binding_accepts_current_cookie_scope_and_expected_revi
     set["expected_revision"] = Value::Null;
     query(&f, &set, StatusCode::CONFLICT).await;
     report(&f, start(Engine::Claude, A_SESSION)).await;
+    assign_project(&f, target, Some(Path::new("/proc")));
+    assert_eq!(
+        query(&f, &set, StatusCode::CONFLICT).await,
+        json!({"error":{"code":"work_unsupported"}})
+    );
+    assign_project(&f, target, Some(&project));
     let bound = query(&f, &set, StatusCode::OK).await;
     let mut expected = base.clone();
     expected["status"] = json!("bound");
@@ -82,10 +89,13 @@ async fn actual_http_work_binding_accepts_current_cookie_scope_and_expected_revi
         A_SESSION
     );
     query(&f, &set, StatusCode::CONFLICT).await;
-    report(&f, start(Engine::Codex, B_SESSION)).await;
     let mut stale = base.clone();
     stale["status"] = json!("stale");
     stale["revision"] = bound["revision"].clone();
+    assign_project(&f, target, Some(Path::new("/proc")));
+    assert_eq!(query(&f, &read, StatusCode::OK).await, stale);
+    assign_project(&f, target, Some(&project));
+    report(&f, start(Engine::Codex, B_SESSION)).await;
     assert_eq!(query(&f, &read, StatusCode::OK).await, stale);
     let mut clear = request(&f, "clear");
     clear["expected_revision"] = stale["revision"].clone();

@@ -1,6 +1,6 @@
 //! Trusted filesystem results, not wire capabilities.
 use crate::{FilePath, Version};
-use sodashitsu_persist::file::{Identity, Metadata};
+use sodashitsu_persist::file::{DirectoryHandle, Identity, Metadata};
 use std::{fmt, path::PathBuf};
 /// Produced by project verification, never accepted from a wire document.
 /// ```compile_fail
@@ -23,6 +23,12 @@ impl fmt::Debug for ProjectSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ProjectSpec([redacted])")
     }
+}
+/// Identity that also distinguishes reincarnations of one filesystem inode.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProjectInstance {
+    pub stat: Identity,
+    pub handle: DirectoryHandle,
 }
 /// Only an actual stable read creates this value. Authentication stays in callers.
 /// ```compile_fail

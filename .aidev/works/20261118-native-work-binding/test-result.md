@@ -23,3 +23,31 @@
 ## T5 設定と起動
 
 デバッグ用の実Rustバイナリ、実PTY、実sodactlと通常HTTPの確認が成功した。既存のアプリ設定から別workspaceのPJを設定し、会話に固定、古いrevisionの書込拒否、正常再起動後に同じPJと会話を再確認、物理置換による失効、解除後の再起動でunboundを観測した。実terminal-clientブリッジは作業先のHTTPを404にした。シェルとPythonの構文検査を通した。
+
+## 受け入れ照合
+
+| 基準 | 検証内容 |
+| --- | --- |
+| AC1 | 実Rust CLIから親会話を報告し、実PTYのworkspaceとrunを通常ログインから指定。別workspaceのPJを固定、照会、解除。 |
+| AC2 | 匿名と実ブリッジ、ログアウト、別runtime・別run・workspace/paneの不一致、外から会話IDやファイルパスを指定できないことを確認。応答に含める情報を状態ごとに照合。 |
+| AC3 | 未報告と終了、別会話・旧run、物理PJの差替えと構成切替、同じ状態で再起動した後に同一会話を再報告する手順、解除後の再起動を照合。 |
+| AC4 | 準備後の再確認、権限と実体の競合、CAS、切断・期限、確定結果と不明、上限、破損・リンク拒否、既定の他の操作を実行できる状態を検証。 |
+| AC5 | 既存の親報告・作業参照・PTY、実ブリッジ、設定案内、負対照と外部配布用起動、最終独立レビューを照合する。 |
+
+Linuxのローカル通常ログインを検証対象とした。実アカウントでのフック設定、Linux以外、リモート作業先、メモ・会話移送の機能は検証対象外。
+
+## 失敗の証跡 — ディレクトリの再作成
+
+隔離ディレクトリで64回作成と削除を繰り返し、63回で直前のinodeが再利用された。同一プロセスで即時に繰り返した場合は、inodeと作成時刻も62回一致した。カーネルの不透明なファイルハンドルを用いた別の試行では同じinodeの再作成にも異なる値が返った。Rustの回帰試験では、実プロジェクトを削除して作り直し、inodeが自然に再利用されなければ新実体のstat値を隔離した私用記録に設定して、比較として同じ条件を作った。以前の実装はboundを返した。[生出力](t6-negative-inode-reuse.log)
+
+```text
+matched device and inode using the replacement's actual values
+test runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 631 filtered out; finished in 0.05s
+```
+
+対策前のコミット `ea202da` は外部隔離ビルドでRust743件と実起動2本が通過した。再作成の回帰試験で失敗するため、旧ビルドは最終受け入れに使わない。[旧ログ](external-work-binding.log) [検証情報](external-work-binding.json)
+
+## T6 物理PJの再作成
+
+ファイルハンドルを同じFDから照合する修正後、実PTYを用いる親報告・作業固定関連19件が通過した。開発時の対象試験を個別に実行した際は、実際に同じdevice/inodeが再利用され、staleになった。隔離worktreeの旧実装では、自然に再利用が起きなかったため置換先の実device/inodeを私用状態に入れて再現し、期待どおり失敗した。ファイル保存とプロジェクトファイルの既存試験99件も通過した。通常のファイル追加では同じプロジェクトとして固定を保つ。/procを指定した通常HTTPのset拒否・readのstale、対応領域の実ハンドル判定を確認した。[旧実装の隔離再現](t6-negative-real-inode.log) [復元情報](t6-negative-real-inode.json)

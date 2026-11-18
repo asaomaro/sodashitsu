@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.29s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+matched device and inode using the replacement's actual values
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode' (1227227) panicked at crates/server/src/runtime/panes/tests/../../work_binding/tests.rs:445:5:
+assertion `left == right` failed
+  left: Ok(Bound { revision: ba426352-c00b-4239-a041-21f402a95a26, target_workspace_id: 1f3a9002-042a-4632-a359-41efd4fe5549 })
+ right: Ok(Stale { revision: ba426352-c00b-4239-a041-21f402a95a26 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode ... FAILED
+
+failures:
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 632 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,7 @@
+{
+  "test": "recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode",
+  "exit": 101,
+  "natural_reuse": false,
+  "source_with_regression_sha256": "6123f6ce213d9c2e5c2cc7e4996b3cf86fb2c0492319bce3e7fb09a781c5544c",
+  "restored_test_sha256": "26fecf57f3d885ad70a645bc12dda11efa3def435945c1fe2542a9b384ac4a73"
+}

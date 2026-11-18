@@ -2,7 +2,9 @@
 use crate::{Error, Kind, Result, Stage, operation::Context};
 mod cleanup;
 mod directory;
+mod handle;
 pub use directory::{DirectoryNames, DirectoryPolicy};
+pub use handle::{DIRECTORY_HANDLE_BYTES, DirectoryHandle};
 use std::{
     fs::File,
     io::Read,

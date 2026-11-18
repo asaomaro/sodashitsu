@@ -44,6 +44,23 @@ fn managed_root(path: &Path) -> bool {
 }
 /// Verify the configured project and capture its current identity.
 pub fn project(context: &Context, root: &Path) -> Result<ProjectSpec> {
+    let parent = project_root(context, root)?;
+    Ok(ProjectSpec {
+        root: root.to_owned(),
+        identity: parent.identity(),
+    })
+}
+
+/// Verify a project for a durable binding that must survive process restart.
+pub fn project_instance(context: &Context, root: &Path) -> Result<ProjectInstance> {
+    let parent = project_root(context, root)?;
+    Ok(ProjectInstance {
+        stat: parent.identity(),
+        handle: parent.stable_handle(context).map_err(persistence)?,
+    })
+}
+
+fn project_root<'a>(context: &'a Context, root: &Path) -> Result<ParentDir<'a>> {
     ProjectDirectory::parse(root.to_str().ok_or(Error::Invalid)?)?;
     if managed_root(root) {
         return Err(Error::Invalid);
@@ -54,10 +71,7 @@ pub fn project(context: &Context, root: &Path) -> Result<ProjectSpec> {
         return Err(Error::Invalid);
     }
     parent.verify_current(context).map_err(persistence)?;
-    Ok(ProjectSpec {
-        root: root.to_owned(),
-        identity: parent.identity(),
-    })
+    Ok(parent)
 }
 pub(super) fn parents<'op>(
     context: &'op Context,

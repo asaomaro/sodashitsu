@@ -81,3 +81,26 @@ CHECK: ok
 FINDINGS: 0
 
 既存モードと専用起動、新しい固定先の通常設定経路、再起動後の照合と解除の観測、利用手順を確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+入力、通常資格と現在run・親会話、物理PJと実書込、公開する結果、実起動とブリッジの間で、照合条件が維持されることを確認した。
+
+### T6 R1
+
+CHECK: findings
+FINDINGS: 2
+- [should] 非対応の新規固定と保存済みのreadを区別し、HTTPを検証する。 — 根拠: docs/work-binding.md [conv:-]
+- [should] 検証領域にファイルハンドルが必要であり、TMPDIRを指定できることを説明し、試験開始時に判定する。 — 根拠: runtime/work_binding/tests.rs [conv:-]
+
+通常の実HTTP試験で、非対応領域へのsetはwork_unsupported、既存の固定を照会するreadはstaleになることを確認する。各作業先試験の準備時に実ファイルのハンドルを取り、取得できないときのTMPDIR指定を表示する。利用手順に検証領域と状態ごとの扱いを記録した。
+
+### T6 R2
+
+CHECK: ok
+FINDINGS: 0
+
+ディレクトリFDのファイルハンドルと、同じinodeでの再作成、例外時の公開情報、対応する一時領域と実HTTPの両状態を確認した。

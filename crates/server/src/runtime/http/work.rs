@@ -176,6 +176,7 @@ fn binding_error(reason: Error) -> Response {
         Error::Conflict => Failure::Changed,
         Error::Busy => Failure::Busy,
         Error::Closed => Failure::Cancelled,
+        Error::Unsupported => Failure::Unsupported,
         Error::Unavailable => Failure::Timeout,
         Error::InvalidState | Error::Persistence | Error::StateInUse => Failure::Io,
         Error::OutcomeUnknown => {

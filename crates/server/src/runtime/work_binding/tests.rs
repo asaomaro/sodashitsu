@@ -2,6 +2,7 @@ use super::*;
 use crate::runtime::{Error, caller::CallerGrant, work_binding::Broker};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_protocol::work_binding::{Action, Request as WorkRequest, Scope, Status};
+use std::os::unix::fs::MetadataExt;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -35,7 +36,7 @@ fn set(f: &AgentHttpFixture, target: Uuid, expected_revision: Option<Uuid>) -> W
     )
 }
 
-fn assign_project(f: &AgentHttpFixture, workspace: Uuid, project: Option<&Path>) {
+pub(super) fn assign_project(f: &AgentHttpFixture, workspace: Uuid, project: Option<&Path>) {
     let shared = &f.server.shared;
     let source = shared.panes.source();
     let expected = source.current().unwrap();
@@ -55,6 +56,25 @@ fn assign_project(f: &AgentHttpFixture, workspace: Uuid, project: Option<&Path>)
 pub(super) async fn target_project(f: &AgentHttpFixture) -> (Uuid, PathBuf) {
     let path = f.root.join("target-project");
     fs::create_dir(&path).unwrap();
+    let probe = path.clone();
+    let check = f
+        .server
+        .shared
+        .files
+        .pool
+        .start(Duration::from_secs(2), move |context| {
+            Ok(sodashitsu_workspace_files::project_instance(
+                context, &probe,
+            ))
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            check.wait().await,
+            sodashitsu_persist::operation::Outcome::Finished(Ok(Ok(_)))
+        ),
+        "set TMPDIR to a filesystem that provides Linux directory file handles"
+    );
     let workspace = f
         .server
         .shared
@@ -62,7 +82,7 @@ pub(super) async fn target_project(f: &AgentHttpFixture) -> (Uuid, PathBuf) {
         .call(
             f.secret(),
             Operation::Create {
-                cwd: path.to_str().unwrap().into(),
+                cwd: f.root.to_str().unwrap().into(),
                 shell: "/bin/cat".into(),
             },
         )
@@ -146,6 +166,7 @@ async fn work_binding_store_pins_project_and_allows_explicit_revision_checked_re
             .unwrap(),
         target,
     );
+    fs::write(project.join("notes.txt"), "more project content").unwrap();
     assert_eq!(
         fs::metadata(&file).unwrap().permissions().mode() & 0o777,
         0o600
@@ -407,5 +428,57 @@ async fn completed_work_binding_does_not_report_bound_after_physical_project_cha
         broker.execute(grant, input(&f, Action::Read)).await,
         Ok(Status::Stale { .. })
     ));
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode() {
+    let f = AgentHttpFixture::new().await;
+    let broker = &f.server.shared.work_binding;
+    let (target, project) = target_project(&f).await;
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    let grant = caller(&f);
+    let revision = revision(
+        broker
+            .execute(grant.clone(), set(&f, target, None))
+            .await
+            .unwrap(),
+        target,
+    );
+    let before = fs::metadata(&project).unwrap();
+    fs::remove_dir(&project).unwrap();
+    fs::create_dir(&project).unwrap();
+    let after = fs::metadata(&project).unwrap();
+    if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
+        // Keep the original generation while making the stored stat identity
+        // match the replacement, even on filesystems that defer inode reuse.
+        let file = f.config.state_dir.join("work-bindings.json");
+        let mut document: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        document["bindings"][0]["device"] = json!(after.dev());
+        document["bindings"][0]["inode"] = json!(after.ino());
+        fs::write(file, serde_json::to_vec(&document).unwrap()).unwrap();
+        eprintln!("matched device and inode using the replacement's actual values");
+    } else {
+        eprintln!("recreated project reused both device and inode");
+    }
+    assert_eq!(
+        broker.execute(grant, input(&f, Action::Read)).await,
+        Ok(Status::Stale { revision })
+    );
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn work_binding_rejects_a_filesystem_without_durable_directory_handles() {
+    let f = AgentHttpFixture::new().await;
+    let broker = &f.server.shared.work_binding;
+    let (target, _) = target_project(&f).await;
+    assign_project(&f, target, Some(Path::new("/proc")));
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    assert_eq!(
+        broker.execute(caller(&f), set(&f, target, None)).await,
+        Err(Error::Unsupported)
+    );
+    assert!(!f.config.state_dir.join("work-bindings.json").exists());
     f.finish().await;
 }

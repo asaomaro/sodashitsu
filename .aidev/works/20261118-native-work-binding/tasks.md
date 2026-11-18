@@ -32,3 +32,9 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 配布用バイナリ・正式smokeの入力と観測、全体横断点検と独立最終レビュー。
   検証: 状態ディレクトリを保持した正常再起動で旧run拒否、再報告前、同じプロジェクトの回答、解除後の再起動、実CLI・認証HTTP・PTYを検証する。正式な負対照、隔離した配布バイナリ、独立最終レビュー、ローカル着地まで行う。
+- [x] T6: 通常のstat情報が再利用されても別のプロジェクトへ固定が流用されないようにする。
+  対象: `crates/persist/src/{file,file/handle}.rs`、`crates/workspace-files/src/{fs,lib,ticket}.rs`、`crates/server/src/runtime/{http/work,http/work/binding_tests,work_binding/document,work_binding/transaction,work_binding/tests}.rs`、`docs/work-binding.md`。
+  依存: T1〜T5
+  AC: AC2, AC3, AC4, AC5
+  点検: FDに結び付くカーネルの識別データ、その上限・保存・非公開、既存機能への影響と非対応ファイルシステム。
+  検証: 同一inodeを再利用した再作成と同じプロジェクトの変更・通常再起動を区別する。非対応条件を拒否する。固定先の公開と保存前後の実体確認で同じ値を照合し、負対照と外部配布用バイナリを検証する。

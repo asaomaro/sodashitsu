@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.89s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+matched device and inode using the replacement's actual values
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode' (1200690) panicked at crates/server/src/runtime/panes/tests/../../work_binding/tests.rs:444:5:
+assertion `left == right` failed
+  left: Ok(Bound { revision: 4efc9f01-d441-4988-a4b1-ffe8c3219ff8, target_workspace_id: cee8252e-531b-4b92-9527-4cfe50761a2f })
+ right: Ok(Stale { revision: 4efc9f01-d441-4988-a4b1-ffe8c3219ff8 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode ... FAILED
+
+failures:
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::recreated_project_loses_binding_even_when_the_filesystem_reuses_the_inode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 631 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
