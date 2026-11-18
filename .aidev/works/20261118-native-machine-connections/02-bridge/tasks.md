@@ -42,7 +42,7 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（起動/終了/CLI/資源所有）。
   検証: boot UUID/private endpoint公開→actual listener/Attach/Hello、固定引数なしsoda bridgeがbounded Connect stdinでのみdirectoryを受け、private root/peer UID/instanceを検証しbinary relay、stdout protocolのみ/固定有限stderr/current-thread runtime、未起動/未知endpoint/EOF/cancel拒否。T1中間producerのallow(dead_code)を削除し実startupへ接続、actual runtime/client閉鎖→virtual/physical/IO実join→自身endpoint identity cleanup→StateFiles release、B通常restartのnewinstanceとUUID state維持、remote側PTYはbridge切断でstopしない。
-- [ ] T6: bridge恒久smoke/関連回帰/外部target/公開契約文書を整える
+- [x] T6: bridge恒久smoke/関連回帰/外部target/公開契約文書を整える
   対象: research A7、scripts/smoke/.aidev/config.yml、scripts/smoke_machine_bridge.py（新）、private fixture/server tests、runtime/bridge README、子test-result/review
   依存: T1, T2, T3, T4, T5
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
@@ -54,3 +54,9 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC6, AC7, AC9
   点検: taskcheck必須（状態/実終了/誤ったClosed拒否）。
   検証: status.changedを先にPendingとしてからrealm ownerがactual Clients.stopを観測してOkを返す同一pollを制御し、正常StopReport/IOjoin/identity cleanupを確認。旧branchでnamed FAILEDを確認してexact復元。serverを使わない既存apps試験は現差分が無いこととscoped結果を記録し、全体の再失敗がなければ無関係なproduct変更を増やさない。
+- [x] T8: summaryの実channel closeと検出した保存namespace破損をowner全体の失効へ接続する
+  対象: runtime/bridge/{summary,stream,endpoint,service}.rs、storage.rsのnamespace失効の狭い通知口、actual service/endpoint回帰
+  依存: T5, T7
+  AC: AC3, AC4, AC6, AC7, AC9
+  点検: taskcheck必須（current authority/失効/実job終結）。
+  検証: idle summaryのCloseでactual stream/job/slotが終わり、half-closeは継続し、同physicalの別channelが生存する。private実root identity/mode/server.lock破損の検出はbad UID/peer frameと分け、actual Clients/既存realm/WSを失効する。受付済みFS検証がcaller取消で失効通知を失わない。個別guard compile/namedFAILED/exact復元、関連/committed外部再検証と修正fresh final。

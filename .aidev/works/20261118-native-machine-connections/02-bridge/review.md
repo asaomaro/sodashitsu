@@ -71,3 +71,15 @@ Openingのactual ackと取消/拒否を横断再点検し追加指摘なし。Co
 CHECK: ok
 FINDINGS: 0
 同一poll内の正常realm owner終了/monotonic status確認、actual StopReport/identity cleanupとcfg(test)順序制御を独立点検し指摘なし。旧branchのcompile/named FAILED/exactSHA復元、復元後bridge49、対象display回帰1 passed。子累計65logical/66variants。正式全体は修正commitから再実行し、R1失敗を消さない。
+
+## ラウンド 1（独立fresh final）
+CHECK: findings
+FINDINGS: 2
+- [must] summaryの送信後待機がSource/realm/serverだけでpeer channel Closeを観測せず、Source idle時にjob/slotが残ってclosing deadlineで正常linkを落とす。 — 根拠: runtime/bridge/summary.rs::run、mux/driver.rs::deadlines [conv:-]
+- [must] 検出したactual保存root identity/mode/server.lock破損をnew linkだけの失敗として捨て、既存realm/WS/current authorityとbridge受付が残る。 — 根拠: runtime/bridge/service.rs::accepted/run、tasks.md 実装方針 [conv:-]
+指摘を修正前に記録。summaryは実channel closingも待ち、namespace検出はbad peerと分けてactual authorityを失効する。修正は独立点検・旧guard陰性・関連/外部正式再検証後に再reviewへ渡す。
+
+### T8 R1
+CHECK: ok
+FINDINGS: 0
+summary実Close/HalfClose分離、namespace実失効、取消後とFS完了後の通知所有/有限8monitorを独立点検し追加指摘なし。復元後bridge54 passed、5guardはcompile/named FAILED/exactSHA復元。累計70logical/71variants。正式外部R3と前回2mustのfresh再reviewは後続で行う。

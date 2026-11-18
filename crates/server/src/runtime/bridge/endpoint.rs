@@ -153,6 +153,20 @@ pub(super) struct Published {
     identity: Identity,
     root: RootSnapshot,
     files: Arc<StateFiles>,
+    #[cfg(test)]
+    check_pause: Arc<
+        std::sync::Mutex<
+            Option<(
+                tokio::sync::oneshot::Sender<()>,
+                std::sync::mpsc::Receiver<()>,
+            )>,
+        >,
+    >,
+}
+// Drop the held StateFiles lease before returning its monitor permit.
+struct NamespaceCheck {
+    files: Arc<StateFiles>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
 }
 impl Published {
     pub(super) fn record(&self) -> &Record {
@@ -160,16 +174,46 @@ impl Published {
     }
     pub(super) async fn current_root(&self) -> Result<RootSnapshot> {
         let files = self.files.clone();
+        let permit = files.reserve_namespace_check()?;
+        let owner = NamespaceCheck {
+            files,
+            _permit: permit,
+        };
         let expected = self.root.clone();
-        work(&self.files.pool, move |ctx| {
-            let parent = files.checked_parent(ctx)?;
-            let root = root_snapshot(ctx, &parent)?;
-            if root.identity != expected.identity || root.uid != expected.uid {
-                return Err(Error::InvalidState);
+        #[cfg(test)]
+        let pause = self.check_pause.clone();
+        // The accepted validation and its namespace invalidation belong to the
+        // host, even if a bootstrap deadline/caller drops this waiting future.
+        tokio::spawn(async move {
+            let owner = owner; // Capture the whole lease/permit guard, not only its files field.
+            let owned = owner.files.clone();
+            let result = work(&owner.files.pool, move |ctx| {
+                #[cfg(test)]
+                {
+                    let pause = pause.lock().unwrap().take();
+                    if let Some((entered, release)) = pause {
+                        let _ = entered.send(());
+                        release.recv_timeout(Duration::from_secs(4)).unwrap();
+                    }
+                }
+                let parent = owned.checked_parent(ctx)?;
+                let root = root_snapshot(ctx, &parent)?;
+                if root.identity != expected.identity || root.uid != expected.uid {
+                    return Err(Error::InvalidState);
+                }
+                Ok(root)
+            })
+            .await;
+            if matches!(
+                result,
+                Err(Error::InvalidState | Error::Persistence | Error::ShutdownIncomplete)
+            ) {
+                owner.files.invalidate_namespace();
             }
-            Ok(root)
+            result
         })
         .await
+        .map_err(|_| Error::ShutdownIncomplete)?
     }
     /// Host calls only after listener/physical/virtual streams have actually joined.
     pub(super) async fn cleanup(&self) -> Result<()> {
@@ -231,6 +275,8 @@ pub(super) async fn bind(
             identity,
             root,
             files,
+            #[cfg(test)]
+            check_pause: Arc::new(std::sync::Mutex::new(None)),
         },
     ))
 }

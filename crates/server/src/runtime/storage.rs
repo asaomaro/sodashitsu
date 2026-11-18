@@ -154,6 +154,7 @@ pub(super) struct StateFiles {
     pub pool: OperationPool,
     writer: Arc<tokio::sync::Mutex<()>>,
     domain_monitors: Arc<tokio::sync::Semaphore>,
+    namespace_checks: Arc<tokio::sync::Semaphore>,
     clients: Arc<Clients>,
     #[cfg(test)]
     pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
@@ -172,6 +173,19 @@ type PublishPause = (
     tokio::sync::oneshot::Receiver<()>,
 );
 impl StateFiles {
+    /// Used only after an actual current-root validation failed. Call outside
+    /// Auth/Clients/Source guards, never for a malformed or unauthorized peer.
+    pub(in crate::runtime) fn invalidate_namespace(&self) {
+        self.clients.fault();
+    }
+    pub(in crate::runtime) fn reserve_namespace_check(
+        &self,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        self.namespace_checks
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)
+    }
     /// Preferencesは既存lease/同Contextを検査し、public effectを保つ専用IOを所有する。
     pub(in crate::runtime) fn checked_parent<'a>(&self, ctx: &'a Context) -> Result<ParentDir<'a>> {
         self.lease.parent(ctx)
@@ -186,7 +200,9 @@ impl StateFiles {
         }
     }
     pub(super) fn in_flight(&self) -> usize {
-        self.pool.in_flight() + (2 - self.domain_monitors.available_permits())
+        self.pool.in_flight()
+            + (2 - self.domain_monitors.available_permits())
+            + (8 - self.namespace_checks.available_permits())
     }
     pub(super) fn directory(&self) -> &Path {
         &self.lease.directory
@@ -205,6 +221,7 @@ impl StateFiles {
             pool,
             writer: Arc::new(tokio::sync::Mutex::new(())),
             domain_monitors: Arc::new(tokio::sync::Semaphore::new(2)),
+            namespace_checks: Arc::new(tokio::sync::Semaphore::new(8)),
             clients,
             #[cfg(test)]
             pause: Arc::new(std::sync::Mutex::new(None)),

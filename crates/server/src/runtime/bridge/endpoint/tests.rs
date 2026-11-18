@@ -251,3 +251,88 @@ async fn cancelled_io_waiter_retains_actual_statefiles_until_worker_settles() {
     let (files, _) = StateFiles::open(f.0.clone(), Clients::new()).await.unwrap();
     drop(files);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_root_validation_waiter_keeps_failure_notification_and_actual_monitor_owned() {
+    use crate::runtime::lifecycle::Status;
+    let f = Fixture::new();
+    let clients = Clients::new();
+    let (files, _) = StateFiles::open(f.0.clone(), clients.clone())
+        .await
+        .unwrap();
+    let (_listener, published) = bind(files.clone(), instance(990)).await.unwrap();
+    let published = Arc::new(published);
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    *published.check_pause.lock().unwrap() = Some((entered, wait));
+    let owned = published.clone();
+    let caller = tokio::spawn(async move { owned.current_root().await });
+    ready.await.unwrap();
+    std::fs::set_permissions(&f.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+    caller.abort();
+    assert!(matches!(caller.await, Err(error) if error.is_cancelled()));
+    let retained = files.in_flight() > 0;
+    let mut status = clients.subscribe();
+    release.send(()).unwrap();
+    let failed = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if *status.borrow_and_update() == Status::Fault {
+                break;
+            }
+            status.changed().await.unwrap();
+        }
+    })
+    .await
+    .is_ok();
+    std::fs::set_permissions(&f.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while files.in_flight() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    published.cleanup().await.unwrap();
+    assert!(
+        retained && failed,
+        "caller cancellation lost accepted namespace invalidation"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn namespace_monitor_stays_owned_after_fs_settlement_until_actual_fault_notification_finishes()
+ {
+    let f = Fixture::new();
+    let clients = Clients::new();
+    let (files, _) = StateFiles::open(f.0.clone(), clients.clone())
+        .await
+        .unwrap();
+    let (_listener, published) = bind(files.clone(), instance(991)).await.unwrap();
+    let published = Arc::new(published);
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    *published.check_pause.lock().unwrap() = Some((entered, wait));
+    let held = clients.hold_revocations_for_test();
+    let owned = published.clone();
+    let caller = tokio::spawn(async move { owned.current_root().await });
+    ready.await.unwrap();
+    std::fs::set_permissions(&f.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+    release.send(()).unwrap();
+    let fs_done = tokio::time::timeout(Duration::from_secs(2), async {
+        while files.pool.in_flight() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    let notification_owned = files.in_flight() != 0 && !caller.is_finished();
+    drop(held);
+    let result = caller.await.unwrap();
+    std::fs::set_permissions(&f.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    published.cleanup().await.unwrap();
+    assert!(
+        fs_done && notification_owned,
+        "FS completion must not release pending namespace invalidation"
+    );
+    assert!(matches!(result, Err(Error::InvalidState)));
+}

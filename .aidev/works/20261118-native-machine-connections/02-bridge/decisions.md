@@ -107,3 +107,9 @@
 - 決定: realm ownerがOkのときはactual monotonic shutdown/statusを再確認し、正常停止ならOkを保つ。unexpected生存中のowner終了や実Errは成功へ変えない。cfg(test) hookはowner prune内でactual Clients.stopを起こし同一poll順序を制御するだけで、完了を注入しない。
 - 理由 / 代替案: drain/ACK/actual IO判定を緩めず、所有ownerの正常終結をエラーへ誤変換しない。旧branchで指定named FAILED、compile成功/exactSHA復元をnegative/t7-results.jsonに記録した。
 - 影響: T7をAC6/7/9へ追加し独立taskcheck/fresh finalへ渡す。crossは既にR2で通過し上限に達しているため新規R3を増やさず、新差分はT7点検と最終全体reviewで確認する。もう1件のapps clock fixtureはserver/bridgeを起動せず、apps/Controller sourceは3038db7→8df73c4で差分無し。committed external releaseの指定scopedを2回実行し各1 passed（app-deadline-scoped-r1/r2.log）。R1の失敗証跡は保持し、再正式検証で全体を再確認する。
+
+## D19: final R1のidle summaryと検出済みnamespace失効を結線する
+- 背景: summaryのSource-only待機はpeer Closeを見ずにactual jobを残した。またactual root/lock破損を検出してもnew linkだけの失敗となり、既存current authorityが残った。
+- 決定: write-only MuxStreamに所有したchannel closing futureを作り、summaryの書込/Source待機双方で選ぶ。directional HalfCloseは閉鎖にしない。Published.current_rootは受理した検証/失効通知を別owned taskへ保ち、actual InvalidState/Persistence/cleanup失敗だけでStateFilesのactual ClientsをFaultへする。bad peer、Busy/読取期限の未確定はnamespace破損と同一にしない。
+- 理由 / 代替案: 背景poll/架空EOF/単なるnew link拒否では既存jobやgrantを閉じられない。失効callbackはFS/Auth/Clients/Source guard外。最大8件のmonitor permitとStateFiles leaseを通知完了まで保持し、in_flightはFS完了後の通知待ちも数える。
+- 影響: actual idle summary close/new subscription/同link HTTP、HalfClose後Source更新、actual root mode/identity/lock破損と既存WS grant拒否、actual FS gateでcallerを取消しても失効通知継続、actual Clients mutexで通知を止めた際のmonitor所有を検証する。T8は独立点検と修正fresh final、正式committed external再検証へ渡す。

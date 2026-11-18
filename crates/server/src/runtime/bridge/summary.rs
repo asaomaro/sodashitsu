@@ -60,6 +60,8 @@ pub(super) async fn run(mut stream: MuxStream, shared: Arc<Shared>, actor: Actor
     let mut source = shared.panes.source().changed();
     let mut status = shared.clients.subscribe();
     let mut cancelled = actor.cancelled();
+    let closed = stream.when_closed();
+    tokio::pin!(closed);
     loop {
         if !actor.current() || shared.clients.status() != super::super::lifecycle::Status::Running {
             return Err(Error::Closed);
@@ -75,6 +77,7 @@ pub(super) async fn run(mut stream: MuxStream, shared: Arc<Shared>, actor: Actor
         tokio::select! { biased;
             _ = status.changed() => return Err(Error::Closed),
             _ = cancelled.changed() => return Err(Error::Closed),
+            _ = &mut closed => return Err(Error::Closed),
             result = tokio::time::timeout(Duration::from_secs(5), write) => {
                 result.map_err(|_| Error::Unavailable)?.map_err(|_| Error::Unavailable)?;
             }
@@ -82,6 +85,7 @@ pub(super) async fn run(mut stream: MuxStream, shared: Arc<Shared>, actor: Actor
         tokio::select! { biased;
             _ = status.changed() => return Err(Error::Closed),
             _ = cancelled.changed() => return Err(Error::Closed),
+            _ = &mut closed => return Err(Error::Closed),
             result = source.changed() => if result.is_err() { return Err(Error::Closed); },
         }
     }

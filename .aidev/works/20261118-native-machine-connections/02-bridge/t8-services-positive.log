@@ -1,0 +1,16 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.84s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 8 tests
+test runtime::bridge::service_tests::idle_summary_close_joins_its_job_and_allows_a_new_summary_on_the_same_live_link ... ok
+test runtime::bridge::service_tests::virtual_http_shares_actual_normal_transport_budget_and_busy_reject_keeps_other_channels_alive ... ok
+test runtime::bridge::service_tests::summary_is_metadata_only_and_changes_only_on_actual_source_publication ... ok
+test runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie ... ok
+test runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close ... ok
+test runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service ... ok
+test runtime::bridge::service_tests::actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close ... ok
+test runtime::bridge::service_tests::detected_root_mode_identity_and_lock_damage_revoke_existing_ws_grants_not_only_new_link ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 458 filtered out; finished in 0.76s
+

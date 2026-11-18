@@ -1,0 +1,37 @@
+[
+  {
+    "guard": "summary-idle-close",
+    "test": "runtime::bridge::service_tests::idle_summary_close_joins_its_job_and_allows_a_new_summary_on_the_same_live_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "5f86a46d5f7c5af071bd766dbd7ff3ad7c27d51d6ddd64e3c479fc1a6c2deec8"
+  },
+  {
+    "guard": "directional-eof",
+    "test": "runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "4511b246d8f3964b71eee39817c36f0ea6f78ac0a935a81f801335ce8f23f245"
+  },
+  {
+    "guard": "namespace-current-authority",
+    "test": "runtime::bridge::service_tests::detected_root_mode_identity_and_lock_damage_revoke_existing_ws_grants_not_only_new_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e3421a2246477ef5e3de5a7fa07da2b16c2569ca98ac0ec2e6c528058e1542a4"
+  },
+  {
+    "guard": "namespace-cancel-owner",
+    "test": "runtime::bridge::endpoint::tests::cancelled_root_validation_waiter_keeps_failure_notification_and_actual_monitor_owned",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "e3421a2246477ef5e3de5a7fa07da2b16c2569ca98ac0ec2e6c528058e1542a4"
+  },
+  {
+    "guard": "namespace-notification-monitor",
+    "test": "runtime::bridge::endpoint::tests::namespace_monitor_stays_owned_after_fs_settlement_until_actual_fault_notification_finishes",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "1f7df9b823b94b7e8ba4efee363a9bdcedfaef308a640451fe5b4429b13a91ab"
+  }
+]

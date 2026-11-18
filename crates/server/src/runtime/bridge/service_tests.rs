@@ -142,6 +142,13 @@ impl Connection {
         }
     }
     async fn open(&mut self, realm: Uuid, kind: ChannelKind) -> super::stream::MuxStream {
+        self.try_open(realm, kind).await.unwrap().1
+    }
+    async fn try_open(
+        &mut self,
+        realm: Uuid,
+        kind: ChannelKind,
+    ) -> std::result::Result<(Uuid, super::stream::MuxStream), ErrorCode> {
         let channel = id();
         let request = id();
         let stream = self.handle.reserve(channel).unwrap();
@@ -157,10 +164,20 @@ impl Connection {
             .unwrap();
         let event = self.event().await;
         assert_eq!(event.channel_id, channel);
-        assert!(matches!(event.control, Control::Opened { request_id } if request_id == request));
-        self.handle.opened(channel).unwrap();
-        event.completion.finish(Ok(()));
-        stream
+        match event.control {
+            Control::Opened { request_id } if request_id == request => {
+                self.handle.opened(channel).unwrap();
+                event.completion.finish(Ok(()));
+                Ok((channel, stream))
+            }
+            Control::Error { request_id, code } if request_id == request => {
+                self.handle.rejected(channel).unwrap();
+                event.completion.finish(Ok(()));
+                drop(stream);
+                Err(code)
+            }
+            _ => panic!("uncorrelated Open reply"),
+        }
     }
     async fn http(&mut self, realm: Uuid, request: &str) -> Vec<u8> {
         let mut stream = self.open(realm, ChannelKind::Http).await;
@@ -460,4 +477,182 @@ async fn summary_is_metadata_only_and_changes_only_on_actual_source_publication(
     drop(stream);
     connection.finish().await;
     f.finish().await;
+}
+
+#[tokio::test]
+async fn idle_summary_close_joins_its_job_and_allows_a_new_summary_on_the_same_live_link() {
+    let f = Fixture::new().await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::Summary).await;
+    let (channel, mut stream) = connection
+        .try_open(realm.realm_id, ChannelKind::Summary)
+        .await
+        .unwrap();
+    let len = stream.read_u32().await.unwrap() as usize;
+    let mut initial = vec![0; len];
+    stream.read_exact(&mut initial).await.unwrap();
+    connection
+        .handle
+        .abort_channel(channel, sodashitsu_machines::control::Reason::Cancelled)
+        .unwrap();
+    drop(stream);
+    // A Busy response is a known refusal while the old real task is joining;
+    // each attempt is a fresh read-only subscription, not a replayed operation.
+    let mut next = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            match connection
+                .try_open(realm.realm_id, ChannelKind::Summary)
+                .await
+            {
+                Ok((_, stream)) => break stream,
+                Err(ErrorCode::Busy) => tokio::task::yield_now().await,
+                Err(_) => panic!("summary close must not fault its physical link"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let len = next.read_u32().await.unwrap() as usize;
+    let mut bytes = vec![0; len];
+    next.read_exact(&mut bytes).await.unwrap();
+    assert_eq!(bytes, initial);
+    assert!(!connection.handle.is_closed());
+    let terminal = connection.realm(Role::TerminalClient).await;
+    assert!(
+        connection
+            .http(
+                terminal.realm_id,
+                "GET /api/v1/state HTTP/1.1\r\nHost: machine.invalid\r\n\r\n"
+            )
+            .await
+            .starts_with(b"HTTP/1.1 200")
+    );
+    drop(next);
+    connection.finish().await;
+    f.finish().await;
+}
+#[tokio::test]
+async fn summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close() {
+    let f = Fixture::new().await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::Summary).await;
+    let mut stream = connection.open(realm.realm_id, ChannelKind::Summary).await;
+    let len = stream.read_u32().await.unwrap() as usize;
+    let mut bytes = vec![0; len];
+    stream.read_exact(&mut bytes).await.unwrap();
+    stream.shutdown().await.unwrap();
+    let response=f.f.client.post(format!("{}/api/v1/workspace-operations",f.f.server.url())).header("cookie",&f.f.cookie).json(&serde_json::json!({"op":"add_tab","workspace_id":f.f.workspace,"cwd":f.f.root.to_str().unwrap(),"shell":"/bin/cat"})).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let len = stream.read_u32().await.unwrap() as usize;
+    let mut bytes = vec![0; len];
+    stream.read_exact(&mut bytes).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["workspaces"][0]["tab_count"], 2);
+    drop(stream);
+    connection.finish().await;
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn detected_root_mode_identity_and_lock_damage_revoke_existing_ws_grants_not_only_new_link() {
+    use crate::runtime::lifecycle::Status;
+    use futures_util::StreamExt;
+    use std::{
+        os::unix::fs::{DirBuilderExt, PermissionsExt},
+        time::Duration,
+    };
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    for damage in 0..3 {
+        let f = Fixture::new().await;
+        let mut connection = f.connection().await;
+        let realm = connection.realm(Role::TerminalClient).await;
+        let secret = f.realms.secret_for_test(realm.realm_id);
+        let stream = connection.open(realm.realm_id, ChannelKind::Ws).await;
+        let mut request = "ws://machine.invalid/api/v1/ws"
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::client_async(request, stream)
+            .await
+            .unwrap();
+        let welcome: serde_json::Value =
+            serde_json::from_str(&socket.next().await.unwrap().unwrap().into_text().unwrap())
+                .unwrap();
+        let ws = Uuid::parse_str(welcome["connection_id"].as_str().unwrap()).unwrap();
+        let shared = f.shared();
+        assert!(
+            shared
+                .clients
+                .connection(&shared.auth, secret.clone(), ws)
+                .is_ok()
+        );
+        let located = endpoint::Located::read(f.f.config.state_dir.clone())
+            .await
+            .unwrap();
+        let address = located.record.socket_address().unwrap();
+        let state = f.f.config.state_dir.clone();
+        let moved = f.f.root.join("moved-state");
+        let mut status = shared.clients.subscribe();
+        match damage {
+            0 => std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap(),
+            1 => std::fs::set_permissions(
+                state.join("server.lock"),
+                std::fs::Permissions::from_mode(0o644),
+            )
+            .unwrap(),
+            _ => {
+                std::fs::rename(&state, &moved).unwrap();
+                std::fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(&state)
+                    .unwrap();
+            }
+        }
+        // Use the already-known actual abstract address. A normal CLI correctly
+        // refuses an unsafe root before connecting, so it cannot drive B's check.
+        let probe = tokio::net::UnixStream::connect_addr(&address).await;
+        let seen = tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if *status.borrow_and_update() == Status::Fault {
+                    break;
+                }
+                status.changed().await.unwrap();
+            }
+        })
+        .await
+        .is_ok();
+        match damage {
+            0 => std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap(),
+            1 => std::fs::set_permissions(
+                state.join("server.lock"),
+                std::fs::Permissions::from_mode(0o600),
+            )
+            .unwrap(),
+            _ => {
+                std::fs::remove_dir(&state).unwrap();
+                std::fs::rename(&moved, &state).unwrap();
+            }
+        }
+        let revoked = shared.clients.connection(&shared.auth, secret, ws).is_err();
+        drop(probe);
+        drop(socket);
+        connection.handle.stop();
+        assert!(connection.owner.wait().await.physical_joined);
+        drop(connection);
+        drop(located);
+        drop(f.realms);
+        drop(shared);
+        let result = f.f.server.shutdown().await;
+        std::fs::remove_dir_all(f.f.root).unwrap();
+        assert!(
+            seen && revoked,
+            "namespace damage {damage} did not seal actual current authority"
+        );
+        assert!(
+            result.is_err(),
+            "corrupted namespace must not report successful normal shutdown"
+        );
+    }
 }

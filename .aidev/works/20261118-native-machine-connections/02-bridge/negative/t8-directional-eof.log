@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close stdout ----
+
+thread 'runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close' (2140810) panicked at crates/server/src/runtime/bridge/service_tests.rs:546:39:
+called `Result::unwrap()` on an `Err` value: Custom { kind: ConnectionReset, error: "machine stream closed" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::summary_peer_half_close_keeps_metadata_direction_live_until_actual_channel_close
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 467 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

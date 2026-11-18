@@ -1,0 +1,97 @@
+{
+  "product_head": "5610a54932eaa7528775d29dd1d3952a51a2f100",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "d115df30a19feec4452bada05bf039175567cc515493a6f1f11da3126aa675ff",
+  "config_command_count": 32,
+  "private_home_cwd_path": true,
+  "scope": "B actual private OS/auth/realm/mux/HTTP-WS/stdio/server; A SSH/proxy/Vue and second UID/performance pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_rust_tests": 535,
+  "failed": 0,
+  "ignored": 0,
+  "reported_test_groups": [
+    {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 20,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 463,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "process_outcomes": 12,
+  "process_results": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true
+    }
+  ],
+  "log_sha256": "e45d8e042a0495a7895f7478bc0268b84dbf0cac4fa2017d1bb4e1d202b93575",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "d115df30a19feec4452bada05bf039175567cc515493a6f1f11da3126aa675ff",
+  "external_tracked_clean": true
+}
