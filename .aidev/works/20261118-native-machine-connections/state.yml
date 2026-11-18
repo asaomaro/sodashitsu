@@ -1,0 +1,10 @@
+schema: 11
+slug: native-machine-connections
+current: research
+approved: [requirements, research]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261117-native-agent-observation]
+harnessRev: 197e65302d9d

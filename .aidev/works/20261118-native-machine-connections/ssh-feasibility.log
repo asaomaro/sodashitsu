@@ -1,0 +1,5 @@
+OpenSSH_9.6p1 Ubuntu-3ubuntu13.20 + Paramiko_4.0.0 private authenticated SSH exec: pass
+private known_hosts/publickey/identity + fixed remote command: pass
+binary stdin/stdout exact sha256: 148f5e8872f3ce63e9aad912f59c26afe18f585912156a76e559d7c04c8d05be
+no actual HOME/SSH settings/agent/credentials used; socket/thread joined
+research transport feasibility only; no Rust bridge product accepted

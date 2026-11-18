@@ -1,0 +1,7 @@
+[package]
+name="soda-unix-research"
+version="0.0.0"
+edition="2024"
+[workspace]
+[dependencies]
+tokio={version="=1.54.1",features=["net","io-util","rt-multi-thread","macros","time"]}
