@@ -13,7 +13,7 @@
   AC: AC1, AC4, AC6, AC8, AC9
   点検: taskcheck必須（公開schema/UUID/target/予算）。
   検証: native JSON duplicate/unknown/version/限界、UUID canonical/nil/distinct/collision、target注入/IPv6/port、UTF8 remote absolute path/label、厳密change/runtime/ref、bytes/node/depth、private fields/constructor保持。
-- [ ] T2: 36byte frameとstrict control/秘密token codecを実装する
+- [x] T2: 36byte frameとstrict control/秘密token codecを実装する
   対象: research A1、parent architecture strict wire表、crates/machines/src/{wire,control,token}.rs（新）、limits/codec/lib
   依存: T1
   AC: AC2, AC4, AC6, AC8, AC9

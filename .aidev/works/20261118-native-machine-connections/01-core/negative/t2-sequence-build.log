@@ -1,0 +1,3 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+  Executable tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)

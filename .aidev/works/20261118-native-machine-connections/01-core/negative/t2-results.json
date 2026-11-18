@@ -1,0 +1,65 @@
+[
+  {
+    "guard": "reserved",
+    "test": "premature_eof_and_malformed_header_poison_the_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "91880eb025ea18307497eb6e8ba2b94ab971a05ef60118e18ba29ba188268d2f"
+  },
+  {
+    "guard": "sequence",
+    "test": "premature_eof_and_malformed_header_poison_the_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "91880eb025ea18307497eb6e8ba2b94ab971a05ef60118e18ba29ba188268d2f"
+  },
+  {
+    "guard": "nil-channel",
+    "test": "premature_eof_and_malformed_header_poison_the_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "bf338bde4b0aacf55d14487844a66b3c455730e81ac2234d1ce0dec7ae791480"
+  },
+  {
+    "guard": "frame-control",
+    "test": "controls_reject_aliases_unknown_duplicate_shape_version_and_limits",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "91880eb025ea18307497eb6e8ba2b94ab971a05ef60118e18ba29ba188268d2f"
+  },
+  {
+    "guard": "eof",
+    "test": "premature_eof_and_malformed_header_poison_the_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "91880eb025ea18307497eb6e8ba2b94ab971a05ef60118e18ba29ba188268d2f"
+  },
+  {
+    "guard": "role",
+    "test": "controls_reject_aliases_unknown_duplicate_shape_version_and_limits",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "bf338bde4b0aacf55d14487844a66b3c455730e81ac2234d1ce0dec7ae791480"
+  },
+  {
+    "guard": "ttl",
+    "test": "realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "bf338bde4b0aacf55d14487844a66b3c455730e81ac2234d1ce0dec7ae791480"
+  },
+  {
+    "guard": "cap-order",
+    "test": "hello_capabilities_are_real_ordered_unique_and_versioned",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "bf338bde4b0aacf55d14487844a66b3c455730e81ac2234d1ce0dec7ae791480"
+  },
+  {
+    "guard": "token-match",
+    "test": "frame_header_exact_endian_and_no_browser_credentials",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b1b80224f7013f09965b4a403c141ac3ac59745171438e4ce56181b82d5b54db"
+  }
+]

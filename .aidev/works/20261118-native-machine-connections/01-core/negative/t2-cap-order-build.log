@@ -1,0 +1,22 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+warning: variable `next` is assigned to, but never used
+   --> crates/machines/src/control.rs:278:21
+    |
+278 |                 let mut next = 0;
+    |                     ^^^^^^^^
+    |
+    = note: consider using `_next` instead
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `next` is never read
+   --> crates/machines/src/control.rs:289:21
+    |
+289 |                     next = position + 1;
+    |                     ^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+  Executable tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)

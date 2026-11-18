@@ -1,0 +1,27 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)
+
+running 1 test
+test realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields ... FAILED
+
+failures:
+
+---- realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields stdout ----
+
+thread 'realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields' (1212037) panicked at crates/machines/tests/wire.rs:337:9:
+assertion failed: Control::RealmReady {
+            request_id: id(1),
+            role: Role::TerminalClient,
+            realm_id: id(2),
+            resume_token: ResumeToken::from_bytes([7; 32]),
+            remaining_ms: ttl,
+        }.encode().is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test wire`

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)
+
+running 1 test
+test premature_eof_and_malformed_header_poison_the_link ... FAILED
+
+failures:
+
+---- premature_eof_and_malformed_header_poison_the_link stdout ----
+
+thread 'premature_eof_and_malformed_header_poison_the_link' (1211086) panicked at crates/machines/tests/wire.rs:195:9:
+assertion failed: d.push(&c).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    premature_eof_and_malformed_header_poison_the_link
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test wire`

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)
+
+running 1 test
+test controls_reject_aliases_unknown_duplicate_shape_version_and_limits ... FAILED
+
+failures:
+
+---- controls_reject_aliases_unknown_duplicate_shape_version_and_limits stdout ----
+
+thread 'controls_reject_aliases_unknown_duplicate_shape_version_and_limits' (1211790) panicked at crates/machines/tests/wire.rs:275:9:
+RealmOpen {"request_id":"a0000000-0000-4000-8000-000000000002","role":"terminal"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    controls_reject_aliases_unknown_duplicate_shape_version_and_limits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test wire`

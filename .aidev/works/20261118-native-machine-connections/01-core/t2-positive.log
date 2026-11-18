@@ -1,0 +1,44 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-machines/0d66128d9d8cd1a3/out/sodashitsu_machines-0d66128d9d8cd1a3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/catalog.rs (target/debug/build/sodashitsu-machines/c8bcbf1e53569fb4/out/catalog-c8bcbf1e53569fb4)
+
+running 9 tests
+test catalog_native_roundtrip_preserves_identity_and_unicode ... ok
+test directories_are_absolute_bounded_data_not_shell_commands ... ok
+test catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids ... ok
+test names_and_catalog_entities_cannot_collide ... ok
+test management_rejects_aliases_missing_unknown_and_duplicate_fields ... ok
+test management_all_changes_roundtrip_and_bind_known_reference ... ok
+test ssh_target_valid_hosts_and_uris ... ok
+test ssh_target_rejects_options_remote_shell_and_ambiguous_addresses ... ok
+test catalog_profile_count_and_encoded_bytes_are_finite ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wire.rs (target/debug/build/sodashitsu-machines/c9ae3fdaf8f102a3/out/wire-c9ae3fdaf8f102a3)
+
+running 9 tests
+test controls_reject_aliases_unknown_duplicate_shape_version_and_limits ... ok
+test bootstrap_substitution_preserves_global_sequences ... ok
+test frame_header_exact_endian_and_no_browser_credentials ... ok
+test all_control_kinds_and_binary_data_roundtrip ... ok
+test hello_capabilities_are_real_ordered_unique_and_versioned ... ok
+test premature_eof_and_malformed_header_poison_the_link ... ok
+test payload_limits_and_rejected_encode_do_not_advance_sequence ... ok
+test realm_ttl_and_resume_tokens_cannot_use_unbounded_or_general_fields ... ok
+test fragmented_and_coalesced_streams_consume_exactly_one_frame ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+   Doc-tests sodashitsu_machines
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
