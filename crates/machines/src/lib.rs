@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod codec;
 pub mod control;
+pub mod flow;
 mod token;
 pub mod wire;
 pub use token::ResumeToken;
@@ -9,7 +10,9 @@ pub mod limits;
 mod operations;
 mod profile;
 mod registry;
-pub use operations::{Change, ChangeRequest, OperationRef};
+pub use operations::{
+    Admission, Book, Change, ChangeRequest, Failure, OperationRef, Record, SaveEffect, Status,
+};
 pub use profile::{Profile, RemoteDirectory, Target};
 pub use registry::Catalog;
 use uuid::Uuid;

@@ -19,8 +19,8 @@
   AC: AC2, AC4, AC6, AC8, AC9
   点検: taskcheck必須（protocol/seq/秘密/有限allocation）。
   検証: 全kind/control exact shapes/role/enum/capability、partial header/payload/EOF/不正len/seq/reserved/nil、bootstrap Connect/Attach置換、bytes/JSON depth-node/duplicate、token canonical/raw明示出力/非Debug。
-- [ ] T3: bounded channel/credit/half-close/closeとknown operation状態を実装する
-  対象: research A1、parent architecture flow/catalog不可逆境界、crates/machines/src/{flow,operations}.rs、limits/lib
+- [x] T3: bounded channel/credit/half-close/closeとknown operation状態を実装する
+  対象: research A1、parent architecture flow/catalog不可逆境界、crates/machines/src/{flow,operations}.rsとoperations/book.rs、limits/lib
   依存: T1, T2
   AC: AC1, AC4, AC6, AC8, AC9
   点検: taskcheck必須（所有/状態/credit/close）。

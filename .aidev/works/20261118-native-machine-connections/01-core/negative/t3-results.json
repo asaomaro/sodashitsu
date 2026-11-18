@@ -1,0 +1,93 @@
+[
+  {
+    "guard": "early-closed",
+    "test": "early_closed_ack_waits_real_close_write_and_stream_settlement",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "out-credit",
+    "test": "outgoing_credit_counts_queued_inflight_and_written_until_consumed",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "in-credit",
+    "test": "incoming_credit_is_returned_only_by_actual_reads_and_is_cumulative",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "settled-slot",
+    "test": "close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "settle-inflight",
+    "test": "close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "uuid-history",
+    "test": "finite_slots_require_open_ack_and_never_reuse_ids",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "fairness",
+    "test": "fair_writer_does_not_let_one_busy_channel_starve_another",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "control-inflight",
+    "test": "control_queue_counts_inflight_and_assigns_global_sequence_at_send_time",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "cc935686dbdd2d1fb0c9c4ca202bc5a422a072fb266874e09379ac15b5a7169e"
+  },
+  {
+    "guard": "oldboot",
+    "test": "known_operation_is_deduplicated_by_actual_owner_runtime_and_exact_intent",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  },
+  {
+    "guard": "owner",
+    "test": "known_operation_is_deduplicated_by_actual_owner_runtime_and_exact_intent",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  },
+  {
+    "guard": "intent",
+    "test": "known_operation_is_deduplicated_by_actual_owner_runtime_and_exact_intent",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  },
+  {
+    "guard": "reap-settle",
+    "test": "expiry_does_not_extend_on_observe_or_cancel_and_active_resources_pin_capacity",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  },
+  {
+    "guard": "saved-effect",
+    "test": "cancellation_is_an_intent_and_cannot_erase_a_saved_effect",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  }
+]

@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/book.rs (target/debug/build/sodashitsu-machines/27aae2d4de53e585/out/book-27aae2d4de53e585)
+
+running 1 test
+test expiry_does_not_extend_on_observe_or_cancel_and_active_resources_pin_capacity ... FAILED
+
+failures:
+
+---- expiry_does_not_extend_on_observe_or_cancel_and_active_resources_pin_capacity stdout ----
+
+thread 'expiry_does_not_extend_on_observe_or_cancel_and_active_resources_pin_capacity' (1251759) panicked at crates/machines/tests/book.rs:161:5:
+assertion `left == right` failed
+  left: 7
+ right: 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    expiry_does_not_extend_on_observe_or_cancel_and_active_resources_pin_capacity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test book`

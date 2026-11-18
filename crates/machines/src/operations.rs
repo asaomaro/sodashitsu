@@ -1,4 +1,6 @@
+mod book;
 use crate::{Error, RemoteDirectory, Result, Target, codec, id, limits, nonnil, profile};
+pub use book::{Admission, Book, Failure, Record, SaveEffect, Status};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test early_closed_ack_waits_real_close_write_and_stream_settlement ... FAILED
+
+failures:
+
+---- early_closed_ack_waits_real_close_write_and_stream_settlement stdout ----
+
+thread 'early_closed_ack_waits_real_close_write_and_stream_settlement' (1249347) panicked at crates/machines/tests/flow.rs:284:26:
+called `Result::unwrap()` on an `Err` value: Changed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    early_closed_ack_waits_real_close_write_and_stream_settlement
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

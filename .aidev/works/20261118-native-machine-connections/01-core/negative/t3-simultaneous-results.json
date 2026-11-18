@@ -1,0 +1,7 @@
+{
+  "guard": "simultaneous-close",
+  "build": 0,
+  "test": "simultaneous_close_cannot_release_its_unfinished_local_write_or_ack",
+  "test_exit": 101,
+  "restored_sha256": "60a7277c33b0966e2c3776468511129fd6c92354518ed6fbf8252a7f84742370"
+}

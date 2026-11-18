@@ -1,0 +1,12 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+warning: unused variable: `outstanding`
+   --> crates/machines/src/flow.rs:151:13
+    |
+151 |         let outstanding = c
+    |             ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_outstanding`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-machines` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+  Executable tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)

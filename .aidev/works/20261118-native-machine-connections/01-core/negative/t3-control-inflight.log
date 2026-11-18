@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test control_queue_counts_inflight_and_assigns_global_sequence_at_send_time ... FAILED
+
+failures:
+
+---- control_queue_counts_inflight_and_assigns_global_sequence_at_send_time stdout ----
+
+thread 'control_queue_counts_inflight_and_assigns_global_sequence_at_send_time' (1250909) panicked at crates/machines/tests/flow.rs:248:5:
+assertion failed: q.push(id(1), &ping).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    control_queue_counts_inflight_and_assigns_global_sequence_at_send_time
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

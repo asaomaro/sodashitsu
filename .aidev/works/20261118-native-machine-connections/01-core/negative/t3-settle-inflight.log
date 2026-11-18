@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement ... FAILED
+
+failures:
+
+---- close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement stdout ----
+
+thread 'close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement' (1250236) panicked at crates/machines/tests/flow.rs:182:5:
+assertion failed: f.settled(id(1)).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    close_purges_unsent_but_waits_actual_write_ack_and_stream_settlement
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

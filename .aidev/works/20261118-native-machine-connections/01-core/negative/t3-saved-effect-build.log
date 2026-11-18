@@ -1,0 +1,3 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+  Executable tests/book.rs (target/debug/build/sodashitsu-machines/27aae2d4de53e585/out/book-27aae2d4de53e585)

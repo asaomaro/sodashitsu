@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test fair_writer_does_not_let_one_busy_channel_starve_another ... FAILED
+
+failures:
+
+---- fair_writer_does_not_let_one_busy_channel_starve_another stdout ----
+
+thread 'fair_writer_does_not_let_one_busy_channel_starve_another' (1250674) panicked at crates/machines/tests/flow.rs:147:9:
+assertion `left == right` failed
+  left: a0000000-0000-4000-8000-000000000001
+ right: a0000000-0000-4000-8000-000000000002
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fair_writer_does_not_let_one_busy_channel_starve_another
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

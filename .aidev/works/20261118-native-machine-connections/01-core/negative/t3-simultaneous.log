@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test simultaneous_close_cannot_release_its_unfinished_local_write_or_ack ... FAILED
+
+failures:
+
+---- simultaneous_close_cannot_release_its_unfinished_local_write_or_ack stdout ----
+
+thread 'simultaneous_close_cannot_release_its_unfinished_local_write_or_ack' (1255048) panicked at crates/machines/tests/flow.rs:299:5:
+assertion failed: f.release(id(1)).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    simultaneous_close_cannot_release_its_unfinished_local_write_or_ack
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

@@ -1,0 +1,30 @@
+warning: unused variable: `outstanding`
+   --> crates/machines/src/flow.rs:151:13
+    |
+151 |         let outstanding = c
+    |             ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_outstanding`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-machines` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test outgoing_credit_counts_queued_inflight_and_written_until_consumed ... FAILED
+
+failures:
+
+---- outgoing_credit_counts_queued_inflight_and_written_until_consumed stdout ----
+
+thread 'outgoing_credit_counts_queued_inflight_and_written_until_consumed' (1249556) panicked at crates/machines/tests/flow.rs:60:5:
+assertion failed: f.enqueue(id(1), b"x").is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    outgoing_credit_counts_queued_inflight_and_written_until_consumed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`
