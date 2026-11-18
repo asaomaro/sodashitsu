@@ -24,3 +24,4 @@ events:
   - { ts: 2026-11-18T03:37:08Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
   - { ts: 2026-11-18T06:55:38Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 101, commands: 1, failed_index: 1 } }
   - { ts: 2026-11-18T07:10:18Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
+  - { ts: 2026-11-18T07:47:14Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 101, commands: 1, failed_index: 1 } }

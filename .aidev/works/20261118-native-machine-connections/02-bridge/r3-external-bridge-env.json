@@ -1,0 +1,62 @@
+{
+  "product_head": "45a3207d0a47f1e0df8f8c2d359e07ff60bd4ba5",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "d115df30a19feec4452bada05bf039175567cc515493a6f1f11da3126aa675ff",
+  "config_command_count": 32,
+  "private_home_cwd_path": true,
+  "scope": "B actual private OS/auth/realm/mux/HTTP-WS/stdio/server; A SSH/proxy/Vue and second UID/performance pending",
+  "exit": 1,
+  "status": "fail",
+  "reported_rust_tests": 516,
+  "failed": 1,
+  "ignored": 0,
+  "reported_test_groups": [
+    {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 20,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 467,
+      "failed": 1,
+      "ignored": 0
+    }
+  ],
+  "process_outcomes": 0,
+  "process_results": [],
+  "log_sha256": "89b68477f1d8c5e091ff91845e2acfa508b260e03c9666c75973a4019d826672",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "d115df30a19feec4452bada05bf039175567cc515493a6f1f11da3126aa675ff",
+  "external_tracked_clean": true
+}

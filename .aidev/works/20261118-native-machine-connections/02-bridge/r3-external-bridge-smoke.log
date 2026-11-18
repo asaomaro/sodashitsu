@@ -1,0 +1,62 @@
+smoke: 20261118-native-machine-connections/02-bridge
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-bridge
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 20 tests
+....................
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 468 tests
+.................................................................................. 82/468
+runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention --- FAILED
+....................................................................................... 170/468
+....................................................................................... 257/468
+....................................................................................... 344/468
+....................................................................................... 431/468
+.....................................
+failures:
+
+---- runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention stdout ----
+
+thread 'runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention' (2162587) panicked at crates/server/src/runtime/apps/tests.rs:215:9:
+assertion failed: report.complete
+
+
+failures:
+    runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention
+
+test result: FAILED. 467 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 96.79s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)

@@ -394,3 +394,95 @@ test runtime::bridge::service_tests::detected_root_mode_identity_and_lock_damage
 test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 414 filtered out; finished in 0.86s
 
 ```
+
+## 正式外部R3: NO-GO
+
+commit45a3207、外部tracked clean/独立target/privateHOME。persist3/Core46/server467 passed、server1 failed、0 ignored。binary/integration/processは未到達。apps journal fixture finishのactual extension StopReport.complete失敗がR1から再発した。R2成功を根拠に偶発として放置せず、仮想clockを動かすjournal試験と実OS childの寿命を分離して再検証する。product apps/controllerの変更は現差分に無い。config32本のexact bytes復元済み。
+
+```text
+smoke: 20261118-native-machine-connections/02-bridge
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-bridge
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 20 tests
+....................
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 468 tests
+.................................................................................. 82/468
+runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention --- FAILED
+....................................................................................... 170/468
+....................................................................................... 257/468
+....................................................................................... 344/468
+....................................................................................... 431/468
+.....................................
+failures:
+
+---- runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention stdout ----
+
+thread 'runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention' (2162587) panicked at crates/server/src/runtime/apps/tests.rs:215:9:
+assertion failed: report.complete
+
+
+failures:
+    runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention
+
+test result: FAILED. 467 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 96.79s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)
+```
+
+## T9 journal試験の寿命分離
+
+仮想clock前のactual拡張stop/joinを3試験に限定。journalの記録/deadline/retention/caller assertは維持、product差分なし。関連8件が成功、正式判定は次のcommitted外部R4で行う。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.62s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 8 tests
+test runtime::apps::journal::tests::idle_worker_has_no_timer_and_does_not_keep_its_owner_alive ... ok
+test runtime::apps::journal::tests::run_pending_limit_is_checked_before_acceptance_and_terminal_releases_only_its_run_slot ... ok
+test runtime::apps::journal::tests::shutdown_joins_deadline_owner_rejects_queued_and_preserves_unsettled_io_as_incomplete ... ok
+test runtime::apps::journal::tests::config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention ... ok
+test runtime::apps::journal::tests::known_intent_is_read_only_conflicting_intent_and_foreign_domain_or_session_are_rejected ... ok
+test runtime::apps::journal::tests::all_record_capacity_includes_config_calls_and_unsettled_config_without_early_eviction ... ok
+test runtime::apps::journal::tests::owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery ... ok
+test runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 460 filtered out; finished in 2.07s
+
+```

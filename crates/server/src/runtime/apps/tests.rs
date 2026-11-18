@@ -196,6 +196,11 @@ impl Fixture {
         self.publish(change.document).await;
         pane
     }
+    /// Journal-only clock tests must not advance the real child's reap timers.
+    /// Keep authentication/source alive, but join OS work before pausing Tokio time.
+    pub(super) async fn finish_extensions_before_virtual_time(&self) {
+        assert!(self.controller.stop().await.complete);
+    }
     pub(super) async fn finish(self) {
         let report = self.controller.stop().await;
         self.apps.shutdown().await.unwrap();

@@ -113,3 +113,9 @@
 - 決定: write-only MuxStreamに所有したchannel closing futureを作り、summaryの書込/Source待機双方で選ぶ。directional HalfCloseは閉鎖にしない。Published.current_rootは受理した検証/失効通知を別owned taskへ保ち、actual InvalidState/Persistence/cleanup失敗だけでStateFilesのactual ClientsをFaultへする。bad peer、Busy/読取期限の未確定はnamespace破損と同一にしない。
 - 理由 / 代替案: 背景poll/架空EOF/単なるnew link拒否では既存jobやgrantを閉じられない。失効callbackはFS/Auth/Clients/Source guard外。最大8件のmonitor permitとStateFiles leaseを通知完了まで保持し、in_flightはFS完了後の通知待ちも数える。
 - 影響: actual idle summary close/new subscription/同link HTTP、HalfClose後Source更新、actual root mode/identity/lock破損と既存WS grant拒否、actual FS gateでcallerを取消しても失効通知継続、actual Clients mutexで通知を止めた際のmonitor所有を検証する。T8は独立点検と修正fresh final、正式committed external再検証へ渡す。
+
+## D20: journalの仮想時刻試験では実childを先に終了する
+- 背景: 外部R3でR1と同じapps fixture StopReport.complete失敗が再発。apps/controllerはbridge差分に無い。Rootがprocess/linux.rs::runを直読し、実OS終了のGRACE/STOP_WAITも同じTokio clockを使うことを確認した。journal試験は実childを必要とせず、時刻を632秒進めるためprocess終了の猶予も飛ばし得る。
+- 決定: time::pauseの3journal試験だけ、実controller.stopとactual completeを確認してから仮想clock制御へ入る。journal caller/IO記録/期限/保持のassertはそのまま保つ。
+- 理由 / 代替案: productの終了期限を延ばす、失敗assertを外す、同じ全体試験を偶然通るまで再実行する方法は採らない。fixtureの実processと仮想時刻の寿命を分ける。
+- 影響: T9はtestのみ。個別taskcheckは不要、修正fresh finalの差分へ含める。R3をNO-GOとして記録し、修正commitから正式外部R4で判定する。

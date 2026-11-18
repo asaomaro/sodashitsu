@@ -60,3 +60,10 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC3, AC4, AC6, AC7, AC9
   点検: taskcheck必須（current authority/失効/実job終結）。
   検証: idle summaryのCloseでactual stream/job/slotが終わり、half-closeは継続し、同physicalの別channelが生存する。private実root identity/mode/server.lock破損の検出はbad UID/peer frameと分け、actual Clients/既存realm/WSを失効する。受付済みFS検証がcaller取消で失効通知を失わない。個別guard compile/namedFAILED/exact復元、関連/committed外部再検証と修正fresh final。
+
+- [x] T9: journal仮想clock試験から実拡張processの終了deadlineを分離する
+  対象: runtime/apps/tests.rs::Fixture、runtime/apps/journal/tests.rsのtime::pauseを使う3試験、extension-host/src/process/linux.rs::run（一次読解のみ）
+  依存: T8
+  AC: AC6, AC7, AC9
+  点検: test fixtureのみの変更は個別taskcheckを増やさず、既存fresh final修正差分再reviewへ含める。
+  検証: 仮想clockを進める前にfixture実childをactual stop/joinし、journalのcaller/記録/deadline/retention検証は維持。関連journal全件とcommitted外部正式smokeを通す。失敗R3生logを保持し、実processのtimerを仮想clockで飛ばして終了結果を壊さない。

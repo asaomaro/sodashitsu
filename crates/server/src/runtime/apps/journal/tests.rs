@@ -125,6 +125,7 @@ async fn run_pending_limit_is_checked_before_acceptance_and_terminal_releases_on
 #[tokio::test]
 async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known_calls() {
     let f = Fixture::new(false).await;
+    f.finish_extensions_before_virtual_time().await;
     let journal = Journal::start();
     let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
@@ -164,6 +165,7 @@ async fn session_rate_is_shared_across_runs_and_recovers_without_replaying_known
 #[tokio::test]
 async fn owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_actual_delivery() {
     let f = Fixture::new(false).await;
+    f.finish_extensions_before_virtual_time().await;
     let journal = Journal::start();
     let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
@@ -221,6 +223,7 @@ async fn owned_deadline_worker_settles_unobserved_queued_and_sent_calls_with_act
 #[tokio::test]
 async fn config_deadline_keeps_owned_io_pending_until_actual_late_settlement_and_retention() {
     let f = Fixture::new(false).await;
+    f.finish_extensions_before_virtual_time().await;
     let journal = Journal::start();
     let j = &journal;
     let caller = f.apps.caller(f.secret.clone()).unwrap();
