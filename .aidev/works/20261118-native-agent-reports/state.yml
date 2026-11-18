@@ -1,0 +1,10 @@
+schema: 11
+slug: native-agent-reports
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261118-native-pane-invocation]
+harnessRev: 197e65302d9d
