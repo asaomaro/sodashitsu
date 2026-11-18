@@ -112,3 +112,9 @@ FINDINGS: 1
 CHECK: ok
 FINDINGS: 0
 独立再レビューは、公開前の回線の登録、初回poll前の手動再接続と一時停止、実回収後の次の接続/Paused を確認した。最終修正の関連113件、負対照2件、外部の実OpenSSH起動結果を照合。最終レビュー通算 must=5、全件修正済み。公開API/CLI/Vueと親結合は後続の受入範囲。
+
+## 最終レビュー R5
+CHECK: findings
+FINDINGS: 2
+- [should] 回収結果から OpenSSH 自身の終了コード 0 は分からない。試験用相手の終了ステータスと区別する。 — 根拠: crates/server/src/runtime/machines/ssh/tests.rs:174、crates/server/src/runtime/machines/ssh/process.rs:238 [conv:-]
+- [should] タイムアウト時にも子・試験用相手の回収と隔離フォルダの削除を待ってから失敗を報告する。 — 根拠: crates/server/src/runtime/machines/ssh/tests.rs:122、crates/server/src/runtime/machines/ssh/tests.rs:174 [conv:-]
