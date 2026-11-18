@@ -9,6 +9,8 @@ mod caller;
 mod displays;
 mod extensions;
 mod files;
+#[cfg(target_os = "linux")]
+mod git_history;
 mod http;
 mod lifecycle;
 #[cfg(target_os = "linux")]

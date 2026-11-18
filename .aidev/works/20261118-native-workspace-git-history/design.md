@@ -5,7 +5,7 @@ Rustサーバーが、認証されたワークスペースのプロジェクト�
 ## HTTPと実行対象
 
 - `POST /api/v1/files/git-history` は通常ログインと厳密な `application/json` を使う。入力は `workspace_id` の完全な小文字UUIDのみ。既存workspace-filesの `ScopeRequest` とCallerGrant/PJ世代を使い、通常ログインを持たない要求とブリッジを入口とサービスの両方で拒否する。クライアントの任意パス・コマンド・引数・リポジトリパスを受け付けない。ボディ最大1KiB。返答には `Cache-Control: no-store` 。採用時に同一サーバーのCallerGrantと現在PJを再検査する。（AC1、AC2）
-- PJの設定パスと実ディレクトリを照合する。FDで固定したプロジェクトから、最大64個の親候補にある最も近い通常の `.git` ディレクトリを選ぶ。選択時と採用前にPJ、各候補の名前・実体、最寄り印、選んだ.gitの名前・FD、PJ設定の世代を再検査する。途中で見つけた.gitファイルやリンクをフォローせず、その状態は `unsupported` とする。確かめられない上限・I/Oは固定エラー。bare、linked worktree、submodule、遠隔側は後続。（AC2、AC3）
+- PJの設定パスと実ディレクトリを照合する。FDで固定したプロジェクトから、最大64個の親候補にある最も近い通常の `.git` ディレクトリを選ぶ。選択時と採用前にPJ、各候補の名前・実体、最寄り印、選んだ.gitの名前・FD、PJ設定の世代を再検査する。途中で見つけた.gitファイル、リンク、共通メタデータ先が別に設定された.gitディレクトリは追跡せず、その状態は `unsupported` とする。確かめられない上限・I/Oは固定エラー。bare、linked worktree、submodule、遠隔側は後続。（AC2、AC3）
 - 実行するのは固定の `git log`。Linuxで、検証した.gitのFDを開いたまま、Rustの `Command::current_dir` にプロセス自身のFDパスを指定する。 `--git-dir=. --bare` で対象を固定し、プロジェクトが部分フォルダの場合は選んだ.gitの親ディレクトリ（作業ツリーのルート）からの相対pathspecをRustが算出し、 `--literal-pathspecs` と `--` の後へ渡す。祖先をそのままCLIで再探索しない。（AC1、AC2）
 - Gitの実行ファイルはサーバー起動時の絶対PATHから解決し、利用者がHTTPで差し替える入口を設けない。shellを経由しない。親環境を渡さず固定環境で実行する。pager・任意ロック・置き換えref・署名検証・notes・diff・textconvを無効にし、グローバル/システム設定を除く。 `GIT_ALLOW_PROTOCOL` の空allowlistと `GIT_NO_LAZY_FETCH=1` で、古いGitでも不足オブジェクトを通信から取得しない。本文やstderrをログに書かない。（AC3、AC4）
 

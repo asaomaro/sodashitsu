@@ -36,6 +36,23 @@ pub struct DirectoryNames {
     pub limited: bool,
 }
 impl<'op> ParentDir<'op> {
+    /// Start a caller-configured process in this exact directory. The caller
+    /// owns the returned child, including if its deadline elapsed in spawn.
+    #[cfg(target_os = "linux")]
+    pub fn spawn_in(
+        &self,
+        context: &Context,
+        command: &mut std::process::Command,
+    ) -> Result<std::process::Child> {
+        use std::os::fd::AsRawFd;
+
+        self.verify_current(context)?;
+        command
+            .current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()))
+            .spawn()
+            .map_err(|error| io(error, Stage::Open))
+    }
+
     pub fn open_with_policy(
         context: &'op Context,
         path: &Path,

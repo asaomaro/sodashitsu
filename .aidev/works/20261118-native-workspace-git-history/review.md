@@ -44,3 +44,10 @@ CHECK: ok
 FINDINGS: 0
 
 4欄、完全なGit ID、応答と表示を検証した。
+
+### T2 R1
+
+CHECK: ok
+FINDINGS: 0
+
+実プロジェクトと最寄りの.git、FDに固定したcwd、Gitの固定引数と環境、出力を読み切る前の停止とプロセスの回収を照合した。

@@ -6,12 +6,12 @@
   AC: AC1, AC2, AC3, AC4
   点検: Git入力とは独立した応答上限、完全ID、親、件数と打切り、制御文字。
   検証: 40/64文字、異なる形式・重複・欠損欄、マージ、外部親、150/151、UTF-8と制御文字、JSONの長さ。
-- [ ] T2: PJと最寄り.gitのFDを確認し、実Gitを有界な子プロセスとして所有する。
-  対象: `crates/persist/src/{file,file/directory}.rs`、`crates/server/src/runtime/git_history/{repository,process,mod,tests}.rs`。
+- [x] T2: PJと最寄り.gitのFDを確認し、実Gitを有界な子プロセスとして所有する。
+  対象: `crates/persist/src/file/directory.rs`、`crates/workspace-files/src/{fs,lib}.rs`、`crates/server/{Cargo.toml,src/runtime/mod.rs,src/runtime/git_history/{repository,process,mod,tests}.rs}`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 固定cwd、最寄り.git、相対pathspec、環境の通信禁止、reapと名の再照合。
-  検証: 実Gitで枝付き履歴・世代、空と通常フォルダ、部分PJ、最寄りの通常.git、リンクやworktreeメタデータ、実体差し替え、出力水位、プロセスグループと回収、汚染した起動側環境を観測する。
+  検証: 実Gitで枝付き履歴・世代、空と通常フォルダ、部分PJ、最寄りの通常.git、リンクやworktreeメタデータ、実体差し替え、出力水位、プロセスグループと回収を観測する。起動側の環境は外部で起動するT5で検証する。
 - [ ] T3: 認証・現在PJと専用の実I/O所有、通常停止を結線する。
   対象: `crates/server/src/runtime/git_history/{mod,tests}.rs`、`runtime/{mod,transport,files/inspection}.rs`。
   依存: T1、T2

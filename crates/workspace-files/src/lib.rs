@@ -7,7 +7,9 @@ mod requests;
 mod status;
 mod ticket;
 mod values;
-pub use fs::{ReadData, list, project, project_instance, read, read_bounded, save, search};
+pub use fs::{
+    ReadData, list, open_project, project, project_instance, read, read_bounded, save, search,
+};
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{
     ListRequest, ReadRequest, SaveRequest, ScopeRequest, SearchMode, SearchRequest, StatusRequest,
