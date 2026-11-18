@@ -1,0 +1,11 @@
+schema: 11
+slug: 05-ui
+parent: 20261118-native-machine-connections
+current: tasks
+approved: []
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [04-proxy]
+harnessRev: 197e65302d9d

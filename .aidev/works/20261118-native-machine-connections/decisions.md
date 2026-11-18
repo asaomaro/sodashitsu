@@ -10,3 +10,31 @@
 - OpenSSH公式manual/Paramiko公式とinstalled4.0.0/Tokio1.54.1 source、Rust current Auth/CallerGrant/Clients/transport/storage/HTTP/WS/Client/assetをRootが直接照合した。public外部source検証を別agentへ委譲しない。research.mdに索引と事実を残す。
 - private SSH公開鍵/known_hosts/固定remote command/binary往復、private Cargo projectのsafe Unix abstract socket/双方kernel peer UID/IO joinを実行し成功。製品接続完了や別UID拒否の受入と混同しない。実ユーザーのSSH、追加daemon、token/keyの複写を使わない。
 - 未確定の設計事項はcurrent callerのephemeral realmと再接続/receipt owner、長いstate_dirとendpoint、HTTP/WS/API allowlist、artifact/opaque iframeの扱い、予算/分割。一般session IssueSessionは永続枠へ書くという事実を踏まえ、単なるCookie/URL差替えを実認証の代用にしない。
+
+## D3: 設計方針（autonomous / human gate無し）
+- native registryはserver単一writer/known operation ID、SSHはfixed soda bridge＋bounded stdin設定、remote bridgeはprivate endpoint参照＋safe abstract Unix socket/双方UIDを採る。pathname socketは長いstate_dirとstale socket cleanupを増やすため採らない。proxyはcurrent HTTP/WSをvirtual byte channelへ結線し、old Node wire/HTTP token複写を使わない。
+- bridge callerは実Unix peerの根拠から発行するephemeralでdomain-separatedな内部Secretとrealmにする。一般IssueSessionの永続枠は流用せず、一般Cookieとしてparseした同じ文字列では認証されない。local Cookieはremoteへ送らず、入力ConnectionGrantはremote実WS leaseが発行する。
+- 短い切断では専用resume capabilityと同じremote instance/realmを照合し、receipt ownerを有限に保持する。入力/副作用を自動再送しない。remote/A server restartの旧能力を保存・handoffしない。
+- このworkのremote consumerは通常workspace/terminal/構造操作とreadonly files/work/agent観測へ限定する。artifact/opaque iframeとplugin rendererのmachine scopeは後続T13/連携workへ明示して残し、unsupported表示/非告知とする。local既存機能は維持する。全migration scopeは削減しない。
+- URIだけを可変にする案は旧job/同UUID/入力先の取り違えを招くため採らない。scope immutableのworkspace viewを明示switchで入れ替え、background更新ではkeyを変えない。dirty/未確定操作の退出確認と既知IDを維持する。
+
+## D4: Design R1の既知ID寿命を明確化
+- should1を受け、catalog保存revisionとruntime内receipt/dedupを分離した。全change/status/cancelはbootごとのruntime_idを含む。旧bootのoperation IDを再実行/未実行にしない。保存済みの現設定はcatalogから確認し、新たな操作は明示の新参照とする。receiptを保存へ追加する案は一回分のSSH/probe意図を通常restartで復活させるため採らない。
+- remote readonly filesはowner/view双方で編集/saveを閉じ、未設定PJをlocalや非対応App設定で代用しないこともconsumer節へ明記した。公開scope/全15ACは不変更。
+
+## D5: 構造の分離と厳密wireの具体化
+- 純粋codec/registry、B bridge/auth/realm、A SSH/registry owner、A authenticated proxy、Web/CLIを分ける。bridgeはactual Shared/Clients/Authをcloneして使い、独立した偽server/serviceを作らない。一般Secretのnormal wire/hashは維持し、Bridgeだけ内部domainを持つ。
+- 同B instance/realmの検証済resumeでは論理scope leaseを保持し、physical link pinをatomicに差し替える。old jobsはold physical pinのまま失効させ、副作用を再送しない。new peer instance/targetは別scopeで、dirty/unknownを確認せず自動view破棄しない。
+- Connect→private Attach→Helloのbootstrapとframe exact shapesをarchitectureで具体化する。これはdesignのnative/current/36byte header/予算を変更せず、codingでfieldやauthorityを推測しないための補足。
+
+## D6: strict roleと残control値の統一
+- 背景: Architecture R1でterminal/terminal-clientのenum不一致が検出された。
+- 決定: designのterminal-clientへ統一し、Resume成功もRealmReady、Close/Goaway reasonの有限enumを明記する。
+- 理由・代替案: aliasはunknown拒否を曖昧にし不要な互換処理を増やすため作らない。
+- 影響: scope/予算/全15ACは不変。Coreと両端が同一wire契約を使用する。
+
+## D7: 親統合と単層5子の計画
+- 背景: registry/OS Auth/SSH/proxy/Vueは共同接続でのみ全15ACを満たし、数十fileを超える。
+- 決定: Core→B bridge→A SSH→proxy/CLI→UIの5子。親T6はcodingではなく統合test/review/deliverで消化する。
+- 理由・代替案: 一括差分は所有/認証の独立点検を難しくし、独立work化は接続前のsliceを製品完成に見せる。実装はroot直列で、点検だけ別context。
+- 影響: 子reviewまでtask local commit。親全結線が通るまではmachine対応済みとしない。全移行は止まらず継続する。
