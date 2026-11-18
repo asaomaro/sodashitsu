@@ -1,4 +1,4 @@
-use super::{Slot, State, now};
+use super::{PaneRun, Slot, State, now};
 use crate::runtime::{Error, Result};
 use sodashitsu_domain::{Change, Edit, EditError, SessionDocument};
 use std::sync::Arc;
@@ -61,11 +61,11 @@ impl State {
             .collect();
         let runs = terminals
             .iter()
-            .map(|_| sodashitsu_domain::new_id().map_err(|_| Error::Internal))
+            .map(|_| self.prepare_run())
             .collect::<Result<Vec<_>>>()?;
         let mut launched = Vec::new();
         for (pane, run) in terminals.into_iter().zip(runs) {
-            match self.launch(pane).await {
+            match self.launch(pane, &run).await {
                 Ok(handle) => launched.push((pane.clone(), run, handle)),
                 Err(error) => {
                     rollback(&mut launched).await?;
@@ -126,8 +126,7 @@ impl State {
         }
         for (pane, run, handle) in launched {
             let mut slot = Slot::new(pane);
-            slot.run_id = Some(run);
-            slot.handle = Some(handle);
+            slot.install(run, handle);
             self.slots.insert(slot.pane.id, slot);
         }
         for workspace in &change.document.snapshot().workspaces {
@@ -209,7 +208,9 @@ pub(super) fn workspace_has_apps(w: &sodashitsu_domain::Workspace) -> bool {
                 .any(|p| matches!(p.content, sodashitsu_domain::PaneContent::App { .. }))
     })
 }
-async fn rollback(launched: &mut [(sodashitsu_domain::Pane, Uuid, super::Handle)]) -> Result<()> {
+async fn rollback(
+    launched: &mut [(sodashitsu_domain::Pane, PaneRun, super::Handle)],
+) -> Result<()> {
     for (_, _, handle) in launched.iter() {
         handle.stop();
     }
@@ -232,12 +233,22 @@ async fn rollback(launched: &mut [(sodashitsu_domain::Pane, Uuid, super::Handle)
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::runtime::panes::Operation;
     use crate::{
         auth::{Command, Reply, Secret},
         runtime::{Config, Server, ServerHandle, auth_command},
     };
     use serde_json::json;
+    use sodashitsu_protocol::pane_invocation::{
+        CAPABILITY_ENV, Capability, Failure, PANE_ENV, RUN_ENV, SOCKET_ENV, StatusReply,
+        StatusRequest, Target,
+    };
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
     use std::{path::PathBuf, sync::Arc, time::Duration};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::UnixStream,
+    };
     struct Temp(PathBuf);
     impl Temp {
         fn new() -> Self {
@@ -321,6 +332,272 @@ mod tests {
     }
     fn dead(pid: u32) -> bool {
         !std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    async fn child_scope(
+        server: &ServerHandle,
+        secret: &Secret,
+        pane: Uuid,
+    ) -> (tokio::net::unix::SocketAddr, StatusRequest) {
+        let info = server
+            .shared
+            .panes
+            .call(secret.clone(), Operation::Status(pane))
+            .await
+            .unwrap();
+        let pid = info["pid"].as_u64().unwrap();
+        let run_id = serde_json::from_value(info["run_id"].clone()).unwrap();
+        let env = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let env = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
+                if env
+                    .split(|b| *b == 0)
+                    .any(|entry| entry.starts_with(CAPABILITY_ENV.as_bytes()))
+                {
+                    break env;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let get = |key| {
+            let prefix = format!("{key}=");
+            env.split(|b| *b == 0)
+                .find_map(|part| part.strip_prefix(prefix.as_bytes()))
+                .and_then(|value| std::str::from_utf8(value).ok())
+                .unwrap()
+        };
+        assert_eq!(pane.to_string(), get(PANE_ENV));
+        assert_eq!(Uuid::to_string(&run_id), get(RUN_ENV));
+        let address = SocketAddr::from_abstract_name(get(SOCKET_ENV))
+            .unwrap()
+            .into();
+        let target = Target {
+            pane_id: pane,
+            run_id,
+        };
+        (
+            address,
+            StatusRequest {
+                target,
+                capability: Capability::parse(get(CAPABILITY_ENV)).unwrap(),
+            },
+        )
+    }
+    async fn send_invocation(address: &tokio::net::unix::SocketAddr, line: &[u8]) -> UnixStream {
+        let mut socket = UnixStream::connect_addr(address).await.unwrap();
+        socket.write_all(line).await.unwrap();
+        socket
+    }
+    async fn reply(socket: &mut UnixStream) -> Vec<u8> {
+        let mut reply = Vec::new();
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            socket.take(2048).read_to_end(&mut reply),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        reply
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn current_invocation_is_bound_to_live_pane_run_and_discards_queued_loss() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let temp = Temp::new();
+        let (server, secret, workspace) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let pane = shared.panes.current().unwrap().snapshot().workspaces[0].tabs[0].panes[0].id;
+        let b = shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::Edit(Edit::AddTab {
+                    workspace_id: workspace,
+                    cwd: temp.0.to_str().unwrap().into(),
+                    shell: "/bin/cat".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        let (address, mut request) = child_scope(&server, &secret, pane).await;
+        let (_b_socket, b_scope) = child_scope(
+            &server,
+            &secret,
+            serde_json::from_value(b["pane_id"].clone()).unwrap(),
+        )
+        .await;
+        let original = request.target;
+        let request_a = request.encode();
+        assert_eq!(
+            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(StatusReply::Running(original))
+        );
+        request.target = b_scope.target;
+        assert_eq!(
+            StatusReply::parse(
+                &reply(&mut send_invocation(&address, &request.encode()).await).await
+            ),
+            Some(StatusReply::Rejected(Failure::Unauthorized))
+        );
+        assert_eq!(
+            StatusReply::parse(&reply(&mut send_invocation(&address, &[b'x'; 1024]).await).await),
+            Some(StatusReply::Rejected(Failure::InvalidRequest))
+        );
+
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let edit = {
+            let hub = shared.panes.clone();
+            let secret = secret.clone();
+            let cwd = temp.0.to_str().unwrap().to_owned();
+            tokio::spawn(async move {
+                hub.call(
+                    secret,
+                    Operation::Edit(Edit::AddTab {
+                        workspace_id: workspace,
+                        cwd,
+                        shell: "/bin/cat".into(),
+                    }),
+                )
+                .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let lookups = shared.panes.invocation_lookups.load(Relaxed);
+        let empty = shared.panes.send.capacity();
+        let mut disconnected = send_invocation(&address, &request_a).await;
+        let mut expired = send_invocation(&address, &request_a).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while shared.panes.send.capacity() + 2 != empty {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        disconnected.shutdown().await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), reply(&mut disconnected))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(reply(&mut expired).await.is_empty());
+
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
+        let awaited = {
+            let panes = shared.panes.clone();
+            let auth = crate::runtime::pane_invocation::Authenticated::for_test(
+                StatusRequest::parse(&request_a).unwrap(),
+                deadline,
+            );
+            tokio::spawn(async move { panes.current_invocation(auth).await })
+        };
+        wait_queue(&shared, empty - 3).await;
+        tokio::time::sleep_until(deadline).await;
+        assert!(!awaited.is_finished(), "receiver must survive the deadline");
+
+        // Repeatedly disconnect after Hub admission to recycle connection slots.
+        for queued in 4..=16 {
+            let mut peer = send_invocation(&address, &request_a).await;
+            wait_queue(&shared, empty - queued).await;
+            peer.shutdown().await.unwrap();
+            assert!(reply(&mut peer).await.is_empty());
+        }
+        let mut rejected = send_invocation(&address, &request_a).await;
+        assert_eq!(
+            StatusReply::parse(&reply(&mut rejected).await),
+            Some(StatusReply::Rejected(Failure::Busy))
+        );
+        assert_eq!(shared.panes.send.capacity(), empty - 16);
+        drop(release);
+        edit.await.unwrap().unwrap();
+        assert_eq!(
+            awaited.await.unwrap(),
+            StatusReply::Rejected(Failure::Unavailable)
+        );
+        shared
+            .panes
+            .call(secret.clone(), Operation::Status(pane))
+            .await
+            .unwrap();
+        assert_eq!(shared.panes.invocation_lookups.load(Relaxed), lookups);
+        assert_eq!(shared.panes.invocation_jobs.available_permits(), 16);
+
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::Stop(pane, original.run_id, lease.grant(&shared.auth).unwrap()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(StatusReply::Rejected(Failure::StalePane))
+        );
+        shared
+            .panes
+            .call(secret.clone(), Operation::Start(pane))
+            .await
+            .unwrap();
+        let (_, fresh) = child_scope(&server, &secret, pane).await;
+        assert_ne!(fresh.target.run_id, original.run_id);
+        assert_eq!(
+            StatusReply::parse(&reply(&mut send_invocation(&address, &fresh.encode()).await).await),
+            Some(StatusReply::Running(fresh.target))
+        );
+        assert_eq!(
+            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(StatusReply::Rejected(Failure::StalePane))
+        );
+        let b_pid = shared
+            .panes
+            .call(secret.clone(), Operation::Status(b_scope.target.pane_id))
+            .await
+            .unwrap()["pid"]
+            .as_u64()
+            .unwrap() as i32;
+        shared
+            .panes
+            .internal_stop_for_test(b_scope.target.pane_id)
+            .await;
+        assert_eq!(
+            StatusReply::parse(
+                &reply(&mut send_invocation(&address, &b_scope.encode()).await).await
+            ),
+            Some(StatusReply::Rejected(Failure::StalePane))
+        );
+        use nix::{
+            sys::signal::{Signal, kill},
+            unistd::Pid,
+        };
+        kill(Pid::from_raw(b_pid), Signal::SIGTERM).unwrap();
+        drop(lease);
+        let mut pending = send_invocation(&address, b"{").await;
+        assert!(server.shutdown().await.unwrap().complete);
+        let error = pending.read_u8().await.unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+        ));
+        assert!(UnixStream::connect_addr(&address).await.is_err());
+    }
+
+    async fn wait_queue(shared: &crate::runtime::Shared, remaining: usize) {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while shared.panes.send.capacity() != remaining {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn accepted_add_and_close_survive_callers_cancelled_while_saving() {

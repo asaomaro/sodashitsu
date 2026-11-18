@@ -13,6 +13,8 @@ mod http;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod machines;
+#[cfg(target_os = "linux")]
+mod pane_invocation;
 mod panes;
 mod storage;
 mod tasks;
@@ -199,23 +201,25 @@ impl Server {
             config,
             sources,
             #[cfg(test)]
-            false,
+            None,
         )
         .await
     }
     #[cfg(all(test, target_os = "linux"))]
-    async fn start_failing_after_bridge(config: Config) -> Result<ServerHandle> {
-        Self::start_owned(
+    async fn start_failing_after_bridge(config: Config) -> (Result<ServerHandle>, String) {
+        let (send, mut receive) = tokio::sync::oneshot::channel();
+        let result = Self::start_owned(
             config,
             sodashitsu_work_inspection::TrustedSources::new(None, None, None, None),
-            true,
+            Some(send),
         )
-        .await
+        .await;
+        (result, receive.try_recv().unwrap())
     }
     async fn start_owned(
         config: Config,
         sources: sodashitsu_work_inspection::TrustedSources,
-        #[cfg(test)] fail_after_bridge: bool,
+        #[cfg(test)] fail_after_bridge: Option<tokio::sync::oneshot::Sender<String>>,
     ) -> Result<ServerHandle> {
         config.validate()?;
         let tls = tls::prepare(config.tls).await?;
@@ -232,6 +236,8 @@ impl Server {
             .await
             .map_err(|_| Error::Bind)?;
         let address = listener.local_addr().map_err(|_| Error::Bind)?;
+        #[cfg(target_os = "linux")]
+        let invocation_endpoint = pane_invocation::Endpoint::bind()?;
         let document = files.initialize_domain(existing).await?;
         let auth = AuthService::start(files.clone(), Options::default(), clients.clone())
             .map_err(|_| Error::Internal)?;
@@ -243,7 +249,14 @@ impl Server {
         if clients.status() != Status::Running || auth.health() != Health::Ready {
             return Err(Error::Persistence);
         }
-        let panes = panes::Hub::start(document, files.clone(), auth.clone(), clients.clone())?;
+        let panes = panes::Hub::start(
+            document,
+            files.clone(),
+            auth.clone(),
+            clients.clone(),
+            #[cfg(target_os = "linux")]
+            Some(invocation_endpoint.name().to_owned()),
+        )?;
         let access = tls::Access::new(address, tls.as_ref());
         let extensions = extensions::Host::start(
             files.clone(),
@@ -306,7 +319,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let machine_start = {
             #[cfg(test)]
-            if fail_after_bridge {
+            if let Some(name) = fail_after_bridge {
+                let _ = name.send(invocation_endpoint.name().to_owned());
                 Err(Error::Internal)
             } else {
                 machines::start(bridge.instance(), machine_store, clients.clone()).await
@@ -339,12 +353,14 @@ impl Server {
             let _guard = guard;
             #[cfg(target_os = "linux")]
             {
+                let invocations = invocation_endpoint.start(owned.clone());
                 transport::run(
                     listener,
                     owned,
                     tls.map(|tls| tls.acceptor),
                     bridge,
                     machine_owner,
+                    invocations,
                 )
                 .await
             }

@@ -148,6 +148,7 @@ pub(super) async fn run(
     tls: Option<tokio_rustls::TlsAcceptor>,
     #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
     #[cfg(target_os = "linux")] machines: super::machines::Owner,
+    #[cfg(target_os = "linux")] invocations: tokio::task::JoinHandle<Result<()>>,
 ) -> Result<StopReport> {
     let slots = shared.transport_slots.clone();
     let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
@@ -190,8 +191,10 @@ pub(super) async fn run(
         }
         #[cfg(target_os = "linux")]
         {
+            let invocations = invocations.await.unwrap_or(Err(Error::ShutdownIncomplete));
             let result = finish_services(shared, Some(&mut bridge), Some(machines)).await;
             wait_transport_resources(&slots, &handshakes).await?;
+            invocations?;
             result
         }
         #[cfg(not(target_os = "linux"))]

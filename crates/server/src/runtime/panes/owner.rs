@@ -86,6 +86,10 @@ impl Handle {
     pub fn finished(&self) -> bool {
         self.completed.borrow().is_some() || self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn accepts_invocation(&self) -> bool {
+        !*self.stop.borrow() && !self.send.is_closed() && !self.finished()
+    }
     pub fn stop(&self) {
         self.activity.stop();
         self.stop.send_replace(true);

@@ -10,12 +10,12 @@
   AC: AC1, AC2, AC4, AC5
   点検: wire の厳密性、上限、秘密を返さない形を独立点検する。
   検証: 正例・複数行・上限・UTF-8・重複キー・非正規IDと資格・未知版/操作/フィールド・エラー。実OSや端末は T2/T4 で扱う。
-- [ ] T2: サーバーのOS認証を現行PTYと起動・停止の所有へ結線する。
-  対象: `crates/server/src/runtime/pane_invocation.rs`、`runtime/{mod,transport}.rs`、`runtime/panes/{mod,hub,topology}.rs`。
+- [x] T2: サーバーのOS認証を現行PTYと起動・停止の所有へ結線する。
+  対象: `crates/server/src/runtime/pane_invocation.rs`、`runtime/{mod,transport}.rs`、`runtime/panes/{mod,hub,topology,owner,task_jobs}.rs` と既存起動fixture。
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5
   点検: カーネルUID、型付きの照合済み要求、現在runと資格、公開取消、行列の期限、終了を独立点検する。
-  検証: 私有ソケットと実現行ペイン、実PTY Aから有効な認証でA自身へ成功した後、同じ出所・認証材で稼働中のBのpane/runを指定して拒否する。実ソケットのUIDとサーバーの期待UIDが不一致の場合、旧run/停止、入力上限、起動途中の失敗を確認する。受理したHub仕事を試験用ゲートで待たせ、期限切れ・切断でslotを照会せず終了し、実リソースがjoinされることを観測する。
+  検証: 私有ソケットと実現行ペインの資格を使い、A自身に成功した後、同じ認証材で稼働中のBのpane/runを指定して拒否する。実PTY内から発信する操作はCLIが揃うT4で観測する。実ソケットのUIDとサーバーの期待UIDが不一致の場合、旧run/停止、入力上限、起動途中の失敗を確認する。受理したHub仕事を試験用ゲートで待たせ、期限切れ・切断でslotを照会せず終了し、実リソースがjoinされることを観測する。
 - [ ] T3: sodactl の明示した現在ペインの状態取得を実装する。
   対象: `crates/sodactl/src/{main,pane_invocation}.rs`、Linux向け依存。
   依存: T2

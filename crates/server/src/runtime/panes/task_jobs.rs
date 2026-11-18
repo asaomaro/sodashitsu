@@ -51,8 +51,7 @@ impl State {
             .filter(|p| p.content.terminal().is_some())
             .cloned()
             .ok_or(Failure::Code(ErrorCode::TaskInternal))?;
-        let run =
-            sodashitsu_domain::new_id().map_err(|_| Failure::Code(ErrorCode::TaskInternal))?;
+        let run = self.prepare_run().map_err(|error| rejected(job, error))?;
         job.creating(pane.id)
             .map_err(|error| rejected(job, error))?;
         // This path publishes no child. The slot remains a normal unstarted shell.
@@ -104,7 +103,7 @@ impl State {
         // Actual current Authority/instance/cancel/deadline commit is after all waits.
         #[cfg(all(test, target_os = "linux"))]
         job.before_commit().await;
-        job.commit(run).map_err(|error| rejected(job, error))?;
+        job.commit(run.id).map_err(|error| rejected(job, error))?;
         #[cfg(all(test, target_os = "linux"))]
         job.after_commit().await;
         let (cwd, shell) = pane
@@ -117,7 +116,11 @@ impl State {
                     program: shell.into(),
                     args: vec![],
                     cwd: cwd.into(),
-                    env: job.environment().map_err(|error| rejected(job, error))?,
+                    env: self.run_environment(
+                        job.environment().map_err(|error| rejected(job, error))?,
+                        pane.id,
+                        &run,
+                    ),
                     geometry: Geometry::default(),
                 },
                 self.files.clone(),
@@ -140,8 +143,7 @@ impl State {
             }
             return Err(Failure::Unknown);
         };
-        slot.run_id = Some(run);
-        slot.handle = Some(handle);
+        slot.install(run, handle);
         Ok(())
     }
 }

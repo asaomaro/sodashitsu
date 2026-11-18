@@ -67,3 +67,20 @@ CHECK: ok
 FINDINGS: 0
 
 厳密な一行プロトコル、値の上限、要求と応答の区別、秘密を含まない応答、JSON機能の公開範囲を確認した。
+
+### T2 R1
+CHECK: findings
+FINDINGS: 5
+- [must] ソケットの枠を再利用して共通 Hub 行列を占有できる。 — 根拠: crates/server/src/runtime/panes/mod.rs [conv:-]
+- [must] PTY が内部で受付を閉じても終了待ちの間に running を返す。 — 根拠: crates/server/src/runtime/panes/owner.rs [conv:-]
+- [should] 応答前に書込み側を閉じたソケットの扱いを仕様化する。 — 根拠: crates/server/src/runtime/pane_invocation.rs [conv:-]
+- [should] 実 PTY A から対象だけを替えた呼出しを検証する。 — 根拠: crates/server/src/runtime/panes/topology.rs [conv:-]
+- [should] 応答先の消失とは独立に Hub の期限切れを検証する。 — 根拠: crates/server/src/runtime/panes/topology.rs [conv:-]
+
+投入済みの照会に独立16枠を持たせ、PTYの制御受付が閉じた場合も照会を棄却する。クライアントは応答の末尾まで送信側を維持する。応答先を維持したまま期限を過ぎた照会、繰返し切断後のHub枠、所有者の内部終了をサーバー試験に追加した。実PTY内から対象だけを替える試験はCLIと共に実バイナリで走らせる。
+
+### T2 R2
+CHECK: ok
+FINDINGS: 0
+
+専用の照会枠、制御受付終了時の失効、独立した絶対期限、送信側維持の仕様、実CLIと併せて行う別ペイン試験の手順を確認した。

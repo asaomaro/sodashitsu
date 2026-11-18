@@ -1,0 +1,161 @@
+//! Kernel-authenticated local connections to a particular running pane.
+use super::{Error, Result, Shared, lifecycle::Status};
+use sodashitsu_protocol::pane_invocation::{
+    Failure, LINE_BYTES, StatusReply, StatusRequest, socket_name,
+};
+use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{UnixListener, UnixStream},
+    task::{JoinHandle, JoinSet},
+    time::Instant,
+};
+
+const CONNECTIONS: usize = 16;
+const DEADLINE: Duration = Duration::from_secs(2);
+
+/// The constructor is confined to the socket handler after checking its peer.
+pub(super) struct Authenticated {
+    request: StatusRequest,
+    deadline: Instant,
+}
+
+impl Authenticated {
+    pub(super) fn request(&self) -> &StatusRequest {
+        &self.request
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(request: StatusRequest, deadline: Instant) -> Self {
+        Self { request, deadline }
+    }
+}
+
+pub(super) struct Endpoint {
+    listener: UnixListener,
+    name: String,
+}
+
+impl Endpoint {
+    pub(super) fn bind() -> Result<Self> {
+        let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let name = socket_name(instance);
+        let address = SocketAddr::from_abstract_name(name.as_bytes()).map_err(|_| Error::Bind)?;
+        let listener = UnixListener::bind_addr(&address.into()).map_err(|_| Error::Bind)?;
+        Ok(Self { listener, name })
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn start(self, shared: Arc<Shared>) -> JoinHandle<Result<()>> {
+        tokio::spawn(run(self.listener, shared))
+    }
+}
+
+fn peer_is_owner(socket: &UnixStream, expected_uid: u32) -> bool {
+    socket
+        .peer_cred()
+        .is_ok_and(|peer| peer.uid() == expected_uid)
+}
+
+async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
+    let mut status = shared.clients.subscribe();
+    let uid = nix::unistd::geteuid().as_raw();
+    let mut connections = JoinSet::new();
+    let mut complete = true;
+    while shared.clients.status() == Status::Running {
+        tokio::select! {
+            biased;
+            _ = status.changed() => {}
+            result = connections.join_next(), if !connections.is_empty() => {
+                if matches!(result, Some(Err(_))) {
+                    complete = false;
+                    shared.clients.fault();
+                }
+            }
+            accepted = listener.accept(), if connections.len() < CONNECTIONS => {
+                match accepted {
+                    Ok((socket, _)) => {
+                        let deadline = Instant::now() + DEADLINE;
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline));
+                    }
+                    Err(_) => {
+                        complete = false;
+                        shared.clients.fault();
+                    }
+                }
+            }
+        }
+    }
+    drop(listener);
+    while let Some(result) = connections.join_next().await {
+        complete &= result.is_ok();
+    }
+    if complete {
+        Ok(())
+    } else {
+        Err(Error::ShutdownIncomplete)
+    }
+}
+
+async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadline: Instant) {
+    let mut status = shared.clients.subscribe();
+    if shared.clients.status() != Status::Running {
+        return;
+    }
+    let exchange = async {
+        if !peer_is_owner(&socket, uid) {
+            let _ = socket
+                .write_all(&StatusReply::Rejected(Failure::Unauthorized).encode())
+                .await;
+            return;
+        }
+
+        let (inbound, mut outbound) = socket.split();
+        let mut reader = BufReader::with_capacity(LINE_BYTES, inbound);
+        let mut line = Vec::new();
+        let read = (&mut reader)
+            .take(LINE_BYTES as u64)
+            .read_until(b'\n', &mut line)
+            .await;
+        let result = match read {
+            Ok(0) | Err(_) => return,
+            Ok(_) => match StatusRequest::parse(&line) {
+                Some(request) => {
+                    let authenticated = Authenticated { request, deadline };
+                    tokio::select! {
+                        biased;
+                        _ = reader.read_u8() => return,
+                        result = shared.panes.current_invocation(authenticated) => result,
+                    }
+                }
+                None => StatusReply::Rejected(Failure::InvalidRequest),
+            },
+        };
+        let _ = outbound.write_all(&result.encode()).await;
+    };
+    tokio::select! {
+        biased;
+        _ = status.changed() => {}
+        _ = tokio::time::timeout_at(deadline, exchange) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn kernel_unix_uid_must_equal_the_expected_owner() {
+        let (peer, _other) = UnixStream::pair().unwrap();
+        let uid = nix::unistd::geteuid().as_raw();
+        assert!(peer_is_owner(&peer, uid));
+        assert!(!peer_is_owner(&peer, uid.wrapping_add(1)));
+    }
+}

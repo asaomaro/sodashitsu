@@ -61,6 +61,7 @@ impl Live {
                 f.files.clone(),
                 f.auth.clone(),
                 f.clients.clone(),
+                None,
             )
             .unwrap(),
         );

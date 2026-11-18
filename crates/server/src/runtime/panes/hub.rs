@@ -16,21 +16,34 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::pane_invocation::{CAPABILITY_BYTES, Capability, Failure, StatusReply};
+use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
+
+struct PaneRun {
+    id: Uuid,
+    #[cfg(target_os = "linux")]
+    capability: Option<Capability>,
+}
+
 struct Slot {
     stop_pending: bool,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
     handle: Option<Handle>,
+    #[cfg(target_os = "linux")]
+    capability: Option<Capability>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -43,12 +56,26 @@ impl Slot {
             run_id: None,
             render_sequence: 0,
             handle: None,
+            #[cfg(target_os = "linux")]
+            capability: None,
             terminal: None,
             exit: None,
             error: None,
         }
     }
+
+    fn install(&mut self, run: PaneRun, handle: Handle) {
+        self.run_id = Some(run.id);
+        self.handle = Some(handle);
+        #[cfg(target_os = "linux")]
+        {
+            self.capability = run.capability;
+        }
+    }
+
     async fn retire(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        self.capability.take();
         let Some(handle) = self.handle.as_mut() else {
             return Ok(());
         };
@@ -131,6 +158,10 @@ pub(super) struct State {
     clients: Arc<Clients>,
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
+    #[cfg(target_os = "linux")]
+    pane_socket: Option<String>,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     spawns: Arc<Semaphore>,
     render_budget: RenderBudget,
     guard: Guard,
@@ -182,6 +213,10 @@ impl State {
             clients: clients.clone(),
             agents,
             slots,
+            #[cfg(target_os = "linux")]
+            pane_socket: None,
+            #[cfg(all(test, target_os = "linux"))]
+            invocation_lookups: Arc::default(),
             spawns: Arc::new(Semaphore::new(2)),
             render_budget: RenderBudget::default(),
             guard: Guard {
@@ -189,6 +224,62 @@ impl State {
                 complete: false,
             },
         })
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn with_pane_socket(mut self, name: Option<String>) -> Self {
+        self.pane_socket = name;
+        self
+    }
+
+    fn prepare_run(&self) -> Result<PaneRun> {
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        #[cfg(target_os = "linux")]
+        let capability = if self.pane_socket.is_some() {
+            let mut bytes = [0; CAPABILITY_BYTES];
+            getrandom::fill(&mut bytes).map_err(|_| Error::Internal)?;
+            Some(Capability::new(bytes))
+        } else {
+            None
+        };
+        Ok(PaneRun {
+            id,
+            #[cfg(target_os = "linux")]
+            capability,
+        })
+    }
+
+    fn run_environment(
+        &self,
+        base: impl IntoIterator<Item = (OsString, OsString)>,
+        _pane: Uuid,
+        _run: &PaneRun,
+    ) -> BTreeMap<OsString, OsString> {
+        let mut environment = base
+            .into_iter()
+            .filter(|(key, _)| {
+                !matches!(
+                    key.to_str(),
+                    Some(
+                        "SODA_TOKEN"
+                            | "SODA_SESSION"
+                            | SOCKET_ENV
+                            | PANE_ENV
+                            | RUN_ENV
+                            | CAPABILITY_ENV
+                    )
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        #[cfg(target_os = "linux")]
+        if let (Some(socket), Some(capability)) = (&self.pane_socket, &_run.capability) {
+            environment.extend([
+                (SOCKET_ENV.into(), socket.into()),
+                (PANE_ENV.into(), _pane.to_string().into()),
+                (RUN_ENV.into(), _run.id.to_string().into()),
+                (CAPABILITY_ENV.into(), capability.encode().into()),
+            ]);
+        }
+        environment
     }
     fn current(&self) -> Result<Arc<SessionDocument>> {
         self.source.current()
@@ -243,17 +334,18 @@ impl State {
             .map(|t| t.panes.len())
             .sum())
     }
-    async fn launch(&self, pane: &Pane) -> Result<Handle> {
+    async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
         let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
         owner::start(
             SpawnSpec {
                 program: shell.into(),
                 args: vec![],
                 cwd: cwd.into(),
-                env: std::env::vars_os()
-                    .filter(|(key, _)| !matches!(key.to_str(), Some("SODA_TOKEN" | "SODA_SESSION")))
-                    .chain([("TERM".into(), "xterm-256color".into())])
-                    .collect(),
+                env: self.run_environment(
+                    std::env::vars_os().chain([("TERM".into(), "xterm-256color".into())]),
+                    pane.id,
+                    run,
+                ),
                 geometry: Geometry::default(),
             },
             self.files.clone(),
@@ -301,8 +393,8 @@ impl State {
                 });
                 candidate.workspaces.push(workspace);
                 let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
-                let run_id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-                let mut handle = self.launch(&pane).await?;
+                let run = self.prepare_run()?;
+                let mut handle = self.launch(&pane, &run).await?;
                 let publication = match self.publish(expected, candidate).await {
                     Ok(report) if report.published => report,
                     report => {
@@ -316,8 +408,7 @@ impl State {
                 };
                 let pane_id = pane.id;
                 let mut slot = Slot::new(pane);
-                slot.run_id = Some(run_id);
-                slot.handle = Some(handle);
+                slot.install(run, handle);
                 self.slots.insert(pane_id, slot);
                 publication.saved.result?;
                 Ok(json!({"workspace_id":workspace_id,"tab_id":tab_id,"pane_id":pane_id}))
@@ -410,11 +501,10 @@ impl State {
                     }
                 }
                 let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
-                let run_id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-                let handle = self.launch(&pane).await?;
+                let run = self.prepare_run()?;
+                let handle = self.launch(&pane, &run).await?;
                 let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
-                slot.run_id = Some(run_id);
-                slot.handle = Some(handle);
+                slot.install(run, handle);
                 slot.terminal = None;
                 slot.exit = None;
                 slot.error = None;
@@ -516,7 +606,44 @@ impl State {
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
             Job::Agent(job) => self.agent_job(job).await,
+            #[cfg(target_os = "linux")]
+            Job::CurrentInvocation(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.invocation_status(authenticated.request()));
+                }
+            }
         }
+    }
+    #[cfg(target_os = "linux")]
+    fn invocation_status(
+        &self,
+        request: &sodashitsu_protocol::pane_invocation::StatusRequest,
+    ) -> StatusReply {
+        use subtle::ConstantTimeEq;
+
+        #[cfg(test)]
+        self.invocation_lookups
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let target = request.target;
+        let Some(capability) = self
+            .slots
+            .get(&target.pane_id)
+            .filter(|slot| {
+                slot.run_id == Some(target.run_id)
+                    && !slot.stop_pending
+                    && slot.handle.as_ref().is_some_and(Handle::accepts_invocation)
+            })
+            .and_then(|slot| slot.capability.as_ref())
+        else {
+            return StatusReply::Rejected(Failure::StalePane);
+        };
+        if !bool::from(capability.bytes().ct_eq(request.capability.bytes())) {
+            return StatusReply::Rejected(Failure::Unauthorized);
+        }
+        StatusReply::Running(target)
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
         if matches!(&job.operation, Operation::Stop(..)) {

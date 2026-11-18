@@ -253,10 +253,15 @@ async fn failure_after_actual_bridge_start_joins_services_and_endpoint_before_re
         listen: "127.0.0.1:0".parse().unwrap(),
         tls: None,
     };
-    assert!(matches!(
-        Server::start_failing_after_bridge(config.clone()).await,
-        Err(Error::Internal)
-    ));
+    let (result, pane_socket) = Server::start_failing_after_bridge(config.clone()).await;
+    assert!(matches!(result, Err(Error::Internal)));
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+    let address = SocketAddr::from_abstract_name(pane_socket).unwrap();
+    assert!(
+        tokio::net::UnixStream::connect_addr(&address.into())
+            .await
+            .is_err()
+    );
     assert!(root.join("auth.json").is_file());
     assert!(root.join("session.json").is_file());
     assert!(!root.join("bridge.json").exists());

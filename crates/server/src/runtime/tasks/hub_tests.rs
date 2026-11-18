@@ -177,7 +177,7 @@ print('TASK_RUN')
         else {
             panic!("login")
         };
-        let hub = Hub::start(document, files.clone(), auth.clone(), clients.clone()).unwrap();
+        let hub = Hub::start(document, files.clone(), auth.clone(), clients.clone(), None).unwrap();
         let clock = Arc::new(TestClock(AtomicU64::new(0)));
         let env = [
             ("HOME".into(), path.join("home").into_os_string()),

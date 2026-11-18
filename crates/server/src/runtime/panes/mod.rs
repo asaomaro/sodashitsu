@@ -60,6 +60,12 @@ enum Job {
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
     Agent(crate::runtime::agents::Job),
+    #[cfg(target_os = "linux")]
+    CurrentInvocation(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<sodashitsu_protocol::pane_invocation::StatusReply>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct TaskHandle {
@@ -125,6 +131,10 @@ pub(super) struct Hub {
     auth: AuthService,
     clients: Arc<Clients>,
     agents: Arc<super::agents::Context>,
+    #[cfg(target_os = "linux")]
+    invocation_jobs: Arc<tokio::sync::Semaphore>,
+    #[cfg(all(test, target_os = "linux"))]
+    invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
 }
 fn valid_path(value: &str) -> bool {
@@ -186,11 +196,16 @@ impl Hub {
         files: Arc<StateFiles>,
         auth: AuthService,
         clients: Arc<Clients>,
+        #[cfg(target_os = "linux")] pane_socket: Option<String>,
     ) -> Result<Self> {
         preflight(&document)?;
         let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
+        #[cfg(target_os = "linux")]
+        let state = state.with_pane_socket(pane_socket);
+        #[cfg(all(test, target_os = "linux"))]
+        let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
         let future = hub::run(state, receive);
         Ok(Self {
@@ -199,6 +214,10 @@ impl Hub {
             auth,
             clients,
             agents,
+            #[cfg(target_os = "linux")]
+            invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
+            #[cfg(all(test, target_os = "linux"))]
+            invocation_lookups,
             join: Mutex::new(Some(tokio::spawn(future))),
         })
     }
@@ -217,6 +236,35 @@ impl Hub {
     }
     pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
         self.agents.clone()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn current_invocation(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> sodashitsu_protocol::pane_invocation::StatusReply {
+        use sodashitsu_protocol::pane_invocation::{Failure, StatusReply};
+
+        if self.clients.status() != Status::Running || authenticated.expired() {
+            return StatusReply::Rejected(Failure::Unavailable);
+        }
+        // A disconnected socket can release its connection slot before the Hub sees
+        // its job. Keep a separate permit until that job actually leaves the queue.
+        let Ok(permit) = self.invocation_jobs.clone().try_acquire_owned() else {
+            return StatusReply::Rejected(Failure::Busy);
+        };
+        let (reply, receive) = oneshot::channel();
+        match self
+            .send
+            .try_send(Job::CurrentInvocation(authenticated, reply, permit))
+        {
+            Ok(()) => receive
+                .await
+                .unwrap_or(StatusReply::Rejected(Failure::Unavailable)),
+            Err(mpsc::error::TrySendError::Full(_)) => StatusReply::Rejected(Failure::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                StatusReply::Rejected(Failure::Unavailable)
+            }
+        }
     }
     pub(in crate::runtime) async fn observe_agent(
         &self,
