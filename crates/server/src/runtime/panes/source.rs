@@ -102,6 +102,26 @@ impl Source {
             .epoch;
         Ok((current.document.clone(), epoch))
     }
+    /// Project-scoped adoption for two workspace IDs under one Source guard.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn with_workspace_epochs<T>(
+        &self,
+        scopes: &[(uuid::Uuid, u64)],
+        operation: impl FnOnce(&SessionDocument) -> T,
+    ) -> Result<T> {
+        let current = self.0.current.read().map_err(|_| Error::Internal)?;
+        if self.0.publishing.load(Ordering::Acquire)
+            || scopes.iter().any(|(id, epoch)| {
+                current
+                    .workspaces
+                    .get(id)
+                    .is_none_or(|version| version.epoch != *epoch)
+            })
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(operation(&current.document))
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn block_publication_for_test(&self) -> impl Drop + '_ {
         Publishing::begin(&self.0.publishing)

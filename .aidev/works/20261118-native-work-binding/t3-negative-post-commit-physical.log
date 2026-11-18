@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.42s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::binding_storage::completed_work_binding_does_not_report_bound_after_physical_project_changes ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::binding_storage::completed_work_binding_does_not_report_bound_after_physical_project_changes stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::completed_work_binding_does_not_report_bound_after_physical_project_changes' (1171391) panicked at crates/server/src/runtime/panes/tests/../../work_binding/tests.rs:405:5:
+assertion `left == right` failed
+  left: Ok(Bound { revision: 244c2759-b80b-4c2b-935f-4b179539e707, target_workspace_id: c555f891-4d6b-4a5d-b920-3403c208c349 })
+ right: Err(OutcomeUnknown)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::completed_work_binding_does_not_report_bound_after_physical_project_changes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 627 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

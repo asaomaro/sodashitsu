@@ -21,6 +21,8 @@ mod tasks;
 mod tls;
 mod transport;
 mod work;
+#[cfg(target_os = "linux")]
+mod work_binding;
 pub use tls::TlsConfig;
 mod ws;
 
@@ -110,6 +112,8 @@ struct Shared {
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
     work: Arc<work::Broker>,
+    #[cfg(target_os = "linux")]
+    work_binding: Arc<work_binding::Broker>,
     agents: Arc<agents::Context>,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
@@ -290,18 +294,23 @@ impl Server {
             sources,
         )
         .map_err(|_| Error::Internal)?;
+        let panes = Arc::new(panes);
+        #[cfg(target_os = "linux")]
+        let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             agents: panes.agent_context(),
             auth,
             clients: clients.clone(),
             files,
-            panes: Arc::new(panes),
+            panes,
             extensions: Arc::new(extensions),
             displays,
             apps,
             artifacts,
             workspace_files,
             work,
+            #[cfg(target_os = "linux")]
+            work_binding,
             access,
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             #[cfg(target_os = "linux")]

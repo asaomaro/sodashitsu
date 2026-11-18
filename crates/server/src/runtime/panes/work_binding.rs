@@ -26,6 +26,7 @@ impl BindingScope {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::runtime) fn check_run(&self) -> Result<()> {
         self.target.with_current(|| self.check_live_run())
     }
@@ -51,5 +52,16 @@ impl BindingScope {
             return Err(Failure::Changed);
         }
         Ok(&self.report)
+    }
+
+    pub(in crate::runtime) fn workspace_epoch(&self) -> u64 {
+        self.target.workspace_epoch()
+    }
+
+    pub(in crate::runtime) fn check_snapshot(
+        &self,
+        document: &sodashitsu_domain::SessionDocument,
+    ) -> Result<()> {
+        self.target.check_snapshot(document)
     }
 }

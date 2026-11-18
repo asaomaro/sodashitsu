@@ -120,6 +120,17 @@ impl Target {
     pub(in crate::runtime) fn check(&self) -> Result<()> {
         self.with_current(|| Ok(()))
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn workspace_epoch(&self) -> u64 {
+        self.epoch
+    }
+    pub(in crate::runtime) fn check_snapshot(&self, document: &SessionDocument) -> Result<()> {
+        if pane(document, self.request)? == &self.content {
+            Ok(())
+        } else {
+            Err(Failure::Changed)
+        }
+    }
     /// Small final validation/publication only. No process IO, await, or large/raw-material Drop.
     pub(in crate::runtime) fn with_current<T>(
         &self,
@@ -131,9 +142,10 @@ impl Target {
             .source
             .workspace_version(self.request.workspace_id())
             .map_err(runtime)?;
-        if epoch != self.epoch || pane(&document, self.request)? != &self.content {
+        if epoch != self.epoch {
             return Err(Failure::Changed);
         }
+        self.check_snapshot(&document)?;
         self.context
             .source
             .with_current(&document, || {

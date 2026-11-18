@@ -227,6 +227,8 @@ pub(super) async fn finish_services(
         None => Ok(()),
     };
     shared.clients.drained().await;
+    #[cfg(target_os = "linux")]
+    let work_bindings = shared.work_binding.drain().await;
     let work = shared
         .work
         .shutdown()
@@ -260,6 +262,8 @@ pub(super) async fn finish_services(
         bridge_finished?;
     }
     work?;
+    #[cfg(target_os = "linux")]
+    work_bindings?;
     workspace_files?;
     panes?;
     agents?;

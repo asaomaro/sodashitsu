@@ -1,0 +1,5 @@
+{
+  "test": "current_report_proof_tracks_parent_transitions_independently_of_the_run",
+  "exit": 101,
+  "restored_sha256": "3c16d7ecb99c3f21a848c86aeeef437dc9804f5fa0de06825ccb719f0da265c2"
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "case": "post-commit-physical",
+    "test": "completed_work_binding_does_not_report_bound_after_physical_project_changes",
+    "exit": 101,
+    "restored_sha256": "896192cb3e33d7b565017a6d71eb380e4b2ba0e776b557fab5f288ed792a4f4e"
+  },
+  {
+    "case": "pre-commit-physical",
+    "test": "work_binding_rechecks_authority_and_physical_project_at_actual_commit",
+    "exit": 101,
+    "restored_sha256": "896192cb3e33d7b565017a6d71eb380e4b2ba0e776b557fab5f288ed792a4f4e"
+  }
+]

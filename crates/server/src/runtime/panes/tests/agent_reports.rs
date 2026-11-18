@@ -7,6 +7,8 @@ use sodashitsu_protocol::{
     pane_invocation::Operation as Invocation,
 };
 
+#[path = "../../work_binding/tests.rs"]
+mod binding_storage;
 #[path = "subagent_reports.rs"]
 mod subagents;
 #[path = "work_binding_scope.rs"]

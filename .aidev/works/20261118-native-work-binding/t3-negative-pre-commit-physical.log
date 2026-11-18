@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.23s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::binding_storage::work_binding_rechecks_authority_and_physical_project_at_actual_commit ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::binding_storage::work_binding_rechecks_authority_and_physical_project_at_actual_commit stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::work_binding_rechecks_authority_and_physical_project_at_actual_commit' (1172086) panicked at crates/server/src/runtime/panes/tests/../../work_binding/tests.rs:294:5:
+assertion `left == right` failed
+  left: Err(OutcomeUnknown)
+ right: Err(Conflict)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::work_binding_rechecks_authority_and_physical_project_at_actual_commit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 627 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
