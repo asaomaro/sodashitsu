@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.35s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::metadata::tests::summary_parser_accepts_only_bounded_current_metadata' (3606929) panicked at crates/server/src/runtime/machines/metadata.rs:688:9:
+assertion failed: checked_summary(br#"[1,[],false]"#).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::metadata::tests::summary_parser_accepts_only_bounded_current_metadata ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::metadata::tests::summary_parser_accepts_only_bounded_current_metadata
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 600 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

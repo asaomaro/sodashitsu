@@ -1,0 +1,26 @@
+{
+  "catalog-current": {
+    "named_failure": "selected_catalog_requires_actual_store_and_manager_epochs_even_if_publication_lags",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "d92ff097e9d1f65300b769b47923488962843c43b5f595d5305aa23c106388cd"
+  },
+  "actual-mux-liveness": {
+    "named_failure": "selected_online_catalog_rejects_actual_mux_loss_before_manager_notification",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "986ec17e122ed58180c8b0fbf63a9c6943cfbd18e715119adc6aea1f38bd70fc"
+  },
+  "summary-object-shape": {
+    "named_failure": "summary_parser_accepts_only_bounded_current_metadata",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "d92ff097e9d1f65300b769b47923488962843c43b5f595d5305aa23c106388cd"
+  },
+  "summary-realm-expiry": {
+    "named_failure": "summary_rotates_before_its_verified_realm_expiry_on_the_same_physical_link",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "d92ff097e9d1f65300b769b47923488962843c43b5f595d5305aa23c106388cd"
+  }
+}

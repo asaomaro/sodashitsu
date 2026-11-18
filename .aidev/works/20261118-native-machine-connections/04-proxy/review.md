@@ -37,3 +37,18 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 自動Pongの期限付きflush、別realmの実B接続ID拒否を確認。両点修正済み。実OpenSSH/native WS、関連122件、計3負対照が通過。
+
+### T4 R1
+CHECK: findings
+FINDINGS: 4
+- [must] 公開済みserialが同じでも、実catalog/managerが変わっていたら選択済み旧一覧を送ってはならない。 — 根拠: crates/server/src/runtime/machines/metadata.rs:132 [conv:-]
+- [must] summaryと各行が位置指定のJSON配列を構造体として通す。 — 根拠: crates/server/src/runtime/machines/metadata.rs:421 [conv:-]
+- [must] 通常のsummary TTL満了でも物理回線を閉じて端末利用者を巻き込む。寿命前にsummaryだけ更新する。 — 根拠: crates/server/src/runtime/machines/metadata.rs:517 [conv:-]
+- [should] RealmClose発行だけでなく、BのRealmClosedと実channel終了までsmokeで確認する。 — 根拠: scripts/smoke_machine_ssh.py:249 [conv:-]
+
+### T4 R2
+CHECK: findings
+FINDINGS: 2
+- [must] 実 mux が閉じた後も manager のフェーズ通知までは旧 online 一覧が有効。 — 根拠: crates/server/src/runtime/machines/metadata.rs:106、crates/server/src/runtime/machines/manager.rs:1153 [conv:-]
+- [should] realm 回収の相関に加え、同一物理接続への再購読で次の新しい実 summary チャネルが開くことを確かめる。 — 根拠: scripts/smoke_machine_ssh.py:252 [conv:-]
+上限2のため、実 mux を閉じた直後の送信時照合と再購読後の実チャネル確認は cross と最終独立レビューで確認する。

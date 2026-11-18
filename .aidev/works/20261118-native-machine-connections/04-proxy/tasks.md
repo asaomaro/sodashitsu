@@ -30,7 +30,7 @@ Vue は 05-ui、2 台の実サーバでの機能全体の受入は親の T6 で�
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9
   点検: taskcheck（実 lease、双方向有界 IO と終了、remote ACK/run/input 所有、旧 pin）。
   検証: 実 soda.v1 welcome/購読/入力/resize、別 realm/旧 run 拒否、遅い受信先、物理切断と実 join、root 側への誤入力防止。
-- [ ] T4: 有界 metadata と購読を通常 WS に接続
+- [x] T4: 有界 metadata と購読を通常 WS に接続
   対象: research A4、bridge/summary.rs、machines/catalog.rs::changed、manager.rs の current link、runtime/ws.rs
   依存: T1, T3
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9

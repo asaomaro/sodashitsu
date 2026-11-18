@@ -24,20 +24,13 @@ use tokio::{
 use uuid::Uuid;
 const WORKERS: usize = 32;
 const CHANGES: usize = 8;
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime) enum Phase {
     Disabled,
     Waiting,
     Connecting,
-    Online {
-        peer: Uuid,
-        connection: Uuid,
-    },
-    Backoff {
-        #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy retry status DTO"))]
-        until: Instant,
-        error: Error,
-    },
+    Online { peer: Uuid, connection: Uuid },
+    Backoff { until: Instant, error: Error },
     Pausing,
     Paused,
     Stopping,
@@ -59,13 +52,14 @@ struct Desired {
 struct Cell {
     epoch: Epoch,
     phase: watch::Sender<Phase>,
+    events: watch::Sender<()>,
     desired: watch::Sender<Desired>,
     current: Mutex<Option<link::Handle>>,
     flight: Mutex<Option<watch::Receiver<Option<bool>>>>,
     done: watch::Sender<Option<bool>>,
 }
 impl Cell {
-    fn new(profile: &Profile) -> Result<Arc<Self>> {
+    fn new(profile: &Profile, events: watch::Sender<()>) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
             epoch: Epoch::new(profile.id())?,
             phase: watch::channel(if profile.enabled() {
@@ -74,6 +68,7 @@ impl Cell {
                 Phase::Disabled
             })
             .0,
+            events,
             desired: watch::channel(Desired {
                 paused: false,
                 stopped: false,
@@ -118,13 +113,24 @@ impl Cell {
             link.stop();
         }
     }
+    fn publish_phase(&self, next: Phase) {
+        self.phase.send_if_modified(|phase| {
+            if *phase == next {
+                return false;
+            }
+            self.events.send_replace(());
+            *phase = next;
+            true
+        });
+    }
     fn set_intent_phase(&self, next: Phase) {
         self.phase.send_if_modified(|phase| {
             // A command racing the worker's final publication must not send it
             // back to a phase that waits for a transition that will never come.
-            if matches!(phase, Phase::Stopped) {
+            if matches!(phase, Phase::Stopped) || *phase == next {
                 return false;
             }
+            self.events.send_replace(());
             *phase = next;
             true
         });
@@ -177,6 +183,7 @@ struct Inner {
     changes: Arc<Semaphore>,
     changed: Notify,
     complete: AtomicBool,
+    events: watch::Sender<()>,
     #[cfg(test)]
     commands: Option<Mutex<BTreeMap<Uuid, std::collections::VecDeque<std::process::Command>>>>,
     #[cfg(test)]
@@ -195,6 +202,7 @@ impl Inner {
             let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
             table.sealed |= seal;
             self.stop.send_replace(true);
+            self.events.send_replace(());
             table.cells.values().cloned().collect::<Vec<_>>()
         };
         for cell in cells {
@@ -485,6 +493,7 @@ impl Handle {
             changes: Arc::new(Semaphore::new(CHANGES)),
             changed: Notify::new(),
             complete: AtomicBool::new(true),
+            events: watch::channel(()).0,
             #[cfg(test)]
             commands: commands.map(Mutex::new),
             #[cfg(test)]
@@ -497,7 +506,7 @@ impl Handle {
         let handle = Self(inner.clone());
         let mut starting = vec![];
         for profile in catalog.machines() {
-            let cell = Cell::new(profile)?;
+            let cell = Cell::new(profile, inner.events.clone())?;
             inner
                 .table
                 .lock()
@@ -543,6 +552,19 @@ impl Handle {
             .ok_or(Error::NotFound)?;
         snapshot(&table, profile)
     }
+    #[cfg(test)]
+    pub(super) fn set_test_link(&self, id: Uuid, link: link::Handle) {
+        let table = self.0.table.lock().unwrap();
+        let cell = &table.cells[&id];
+        cell.publish_phase(Phase::Online {
+            connection: link.info().connection,
+            peer: link.info().peer,
+        });
+        *cell.current.lock().unwrap() = Some(link);
+    }
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.0.events.subscribe()
+    }
     pub fn registry(&self) -> Result<(Uuid, Vec<Snapshot>)> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
@@ -575,7 +597,7 @@ impl Handle {
             .filter(|handle| {
                 handle.info().connection == connection
                     && handle.info().peer == peer
-                    && !handle.is_closed()
+                    && handle.last_response().is_some()
             })
             .cloned()
             .ok_or(Error::Unavailable)?;
@@ -618,9 +640,10 @@ impl Handle {
                 Some(link.info().connection)
             } else {
                 cell.phase.send_if_modified(|phase| {
-                    if matches!(phase, Phase::Stopping | Phase::Stopped) {
+                    if matches!(phase, Phase::Waiting | Phase::Stopping | Phase::Stopped) {
                         return false;
                     }
+                    cell.events.send_replace(());
                     *phase = Phase::Waiting;
                     true
                 });
@@ -864,7 +887,7 @@ fn spawn(
         if !complete {
             inner.failed();
         }
-        cell.phase.send_replace(Phase::Stopped);
+        cell.publish_phase(Phase::Stopped);
         cell.done.send_replace(Some(complete));
         monitor.completed = true;
     });
@@ -917,7 +940,7 @@ async fn apply(
     let mut starting = vec![];
     for profile in catalog.machines() {
         if !cells.contains_key(&profile.id()) {
-            let cell = Cell::new(profile)?;
+            let cell = Cell::new(profile, inner.events.clone())?;
             cells.insert(profile.id(), cell.clone());
             if profile.enabled() {
                 let permit = inner
@@ -947,6 +970,7 @@ async fn apply(
                 });
             }
         }
+        inner.events.send_replace(());
         table.catalog = catalog;
         table.cells = cells;
     }
@@ -957,7 +981,7 @@ async fn apply(
                 Some(pending) => pending.retire().await,
                 None => true,
             };
-            cell.phase.send_replace(Phase::Stopped);
+            cell.publish_phase(Phase::Stopped);
             cell.done.send_replace(Some(complete));
             retired &= complete;
         }
@@ -1059,7 +1083,7 @@ async fn run(
             continue;
         }
         if intent.paused {
-            cell.phase.send_replace(Phase::Paused);
+            cell.publish_phase(Phase::Paused);
             tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>() }
             continue;
         }
@@ -1068,7 +1092,7 @@ async fn run(
             flight = pending.flight;
             Ok((pending.proof.handle, pending.proof.owner))
         } else {
-            cell.phase.send_replace(Phase::Waiting);
+            cell.publish_phase(Phase::Waiting);
             let reservation = tokio::select! { biased;
                 _=stop.changed()=>continue, _=status.changed()=>continue, _=desired.changed()=>continue,
                 reservation=inner.pool.reserve_wait()=>match reservation { Ok(r)=>r, Err(_)=>return false },
@@ -1080,7 +1104,7 @@ async fn run(
                 continue;
             };
             flight = started;
-            cell.phase.send_replace(Phase::Connecting);
+            cell.publish_phase(Phase::Connecting);
             match attempt(inner, profile, reservation).await {
                 Err(error) => Err(error),
                 Ok(mut attempt) => {
@@ -1129,7 +1153,7 @@ async fn run(
                         && !handle.is_closed()
                         && *desired.borrow() == intent;
                     if current {
-                        cell.phase.send_replace(Phase::Online {
+                        cell.publish_phase(Phase::Online {
                             peer: handle.info().peer,
                             connection: handle.info().connection,
                         });
@@ -1144,7 +1168,7 @@ async fn run(
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .take();
-                cell.phase.send_replace(Phase::Stopping);
+                cell.publish_phase(Phase::Stopping);
                 handle.stop();
                 let exit = owner.wait().await;
                 drop(owner);
@@ -1173,7 +1197,7 @@ async fn run(
                 continue;
             }
             let until = Instant::now() + backoff.next();
-            cell.phase.send_replace(Phase::Backoff { until, error });
+            cell.publish_phase(Phase::Backoff { until, error });
             until
         };
         tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=tokio::time::sleep_until(until)=>() }

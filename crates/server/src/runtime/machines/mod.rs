@@ -2,6 +2,7 @@
 mod catalog;
 mod link;
 pub(super) mod manager;
+pub(super) mod metadata;
 mod operations;
 pub(super) mod proxy;
 pub(super) mod scope;
@@ -18,6 +19,7 @@ pub(super) struct Handle {
     pub scopes: scope::Registry,
     pub operations: operations::Handle,
     pub relay: Arc<proxy::Relay>,
+    pub metadata: Arc<metadata::Metadata>,
 }
 pub(super) struct Owner {
     store: Arc<catalog::Store>,
@@ -25,11 +27,13 @@ pub(super) struct Owner {
     scopes: scope::Owner,
     operations: operations::Owner,
     relay: Arc<proxy::Relay>,
+    metadata: Arc<metadata::Metadata>,
 }
 impl Owner {
     pub fn stop(&self) {
         self.operations.stop();
         self.relay.stop();
+        self.metadata.stop();
         self.manager.stop();
         self.scopes.stop();
     }
@@ -40,7 +44,8 @@ impl Owner {
         let scopes = self.scopes.wait().await;
         self.store.drain().await;
         let relay = self.relay.drained().await;
-        operations && manager && scopes && relay
+        let metadata = self.metadata.drained().await;
+        operations && manager && scopes && relay && metadata
     }
 }
 impl Drop for Owner {
@@ -78,6 +83,7 @@ pub(super) async fn start(
             }
         };
     let relay = proxy::Relay::new(clients, store.clone(), manager.clone());
+    let metadata = metadata::Metadata::start(runtime, store.clone(), manager.clone());
     Ok((
         Handle {
             runtime,
@@ -86,6 +92,7 @@ pub(super) async fn start(
             scopes,
             operations,
             relay: relay.clone(),
+            metadata: metadata.clone(),
         },
         Owner {
             store,
@@ -93,6 +100,7 @@ pub(super) async fn start(
             scopes: scope_owner,
             operations: operations_owner,
             relay,
+            metadata,
         },
     ))
 }

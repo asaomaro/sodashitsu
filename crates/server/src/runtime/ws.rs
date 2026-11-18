@@ -39,6 +39,10 @@ enum Method {
     Ping,
     PaneAck,
     PaneInput,
+    #[cfg(target_os = "linux")]
+    MachinesSubscribe,
+    #[cfg(target_os = "linux")]
+    MachinesUnsubscribe,
     DisplaySubscribe,
     DisplayFrame,
     DisplayAck,
@@ -115,6 +119,54 @@ fn encode(value: &impl Serialize, maximum: usize) -> Result<String, ()> {
     serde_json::to_writer(&mut writer, value).map_err(|_| ())?;
     String::from_utf8(writer.bytes).map_err(|_| ())
 }
+#[cfg(target_os = "linux")]
+type MachineSubscription = super::machines::metadata::Subscription;
+#[cfg(not(target_os = "linux"))]
+type MachineSubscription = ();
+#[cfg(target_os = "linux")]
+type MachinePacket = super::machines::metadata::Packet;
+#[cfg(not(target_os = "linux"))]
+type MachinePacket = ();
+
+async fn next_machine(_subscription: &mut Option<MachineSubscription>) -> Option<MachinePacket> {
+    #[cfg(target_os = "linux")]
+    if let Some(subscription) = _subscription.as_mut() {
+        return subscription.next().await;
+    }
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+async fn send_machine(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+    subscription: &MachineSubscription,
+    packet: MachinePacket,
+) -> Result<(), ()> {
+    let writable = tokio::select! { biased;
+        _=lease.cancelled()=>Err(()),
+        result=tokio::time::timeout(Duration::from_secs(3),poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx)))
+            =>result.map_err(|_|()).and_then(|result|result.map_err(|_|())),
+    };
+    writable?;
+    let service = shared.machines.get().ok_or(())?;
+    if !subscription.current(&packet, &service.store, &service.manager) {
+        return Ok(());
+    }
+    if !lease.authorized(&shared.auth) {
+        return Err(());
+    }
+    Pin::new(&mut *socket)
+        .start_send(Message::Text(packet.text.as_ref().to_owned().into()))
+        .map_err(|_| ())?;
+    tokio::select! { biased;
+        _=lease.cancelled()=>Err(()),
+        result=tokio::time::timeout(Duration::from_secs(3),socket.flush())
+            =>result.map_err(|_|()).and_then(|result|result.map_err(|_|())),
+    }
+}
+
 async fn send(
     socket: &mut WebSocket,
     shared: &Shared,
@@ -363,6 +415,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut display_acks = Window::new();
     let mut rate = Window::new();
     let mut input_rate = Window::new();
+    let mut machines: Option<MachineSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
     let mut domain = shared.panes.changed();
@@ -381,6 +434,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Pane(usize, bool),
         Domain(bool),
         Display(bool),
+        Machine(Option<MachinePacket>),
         Idle,
         AckTimeout,
     }
@@ -448,6 +502,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
+                value=next_machine(&mut machines)=>Event::Machine(value),
             }}=>event,
         };
         match event {
@@ -459,6 +514,23 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             Event::Domain(false) | Event::Display(false) => break,
             Event::Display(true) => {
                 display_updates.borrow_and_update();
+            }
+            Event::Machine(_packet) =>
+            {
+                #[cfg(target_os = "linux")]
+                match _packet {
+                    Some(packet) => {
+                        if let Some(subscription) = &machines
+                            && send_machine(&mut socket, &shared, &mut lease, subscription, packet)
+                                .await
+                                .is_err()
+                        {
+                            code = 1013;
+                            break;
+                        }
+                    }
+                    None => machines = None,
+                }
             }
             Event::Domain(true) => {
                 let document = domain.borrow_and_update().clone();
@@ -543,7 +615,11 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 if shared.actor.is_some()
                     && matches!(
                         request.method,
-                        Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
+                        Method::DisplaySubscribe
+                            | Method::DisplayFrame
+                            | Method::DisplayAck
+                            | Method::MachinesSubscribe
+                            | Method::MachinesUnsubscribe
                     )
                 {
                     code = 1008;
@@ -613,6 +689,27 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
                 );
                 let result: Result<serde_json::Value, Error> = match request.method {
+                    #[cfg(target_os = "linux")]
+                    Method::MachinesSubscribe if request.params.is_none() => {
+                        if machines.is_some() {
+                            Ok(json!({"subscribed":true}))
+                        } else {
+                            shared
+                                .machines
+                                .get()
+                                .ok_or(Error::Unavailable)
+                                .and_then(|service| service.metadata.subscribe())
+                                .map(|subscription| {
+                                    machines = Some(subscription);
+                                    json!({"subscribed":true})
+                                })
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::MachinesUnsubscribe if request.params.is_none() => {
+                        machines = None;
+                        Ok(json!({"unsubscribed":true}))
+                    }
                     Method::DisplaySubscribe => request
                         .params
                         .as_ref()

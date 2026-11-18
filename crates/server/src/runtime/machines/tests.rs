@@ -314,6 +314,7 @@ async fn facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join() {
         scopes: scope_owner,
         operations: operations_owner,
         relay: proxy::Relay::new(f.clients.clone(), store.clone(), manager.clone()),
+        metadata: metadata::Metadata::start(runtime, store.clone(), manager.clone()),
     };
     let ssh = SshFixture::new("hold").await;
     let request = ChangeRequest::new(

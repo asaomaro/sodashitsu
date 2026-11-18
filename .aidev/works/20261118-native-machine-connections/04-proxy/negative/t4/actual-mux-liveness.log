@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.84s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::metadata::tests::selected_online_catalog_rejects_actual_mux_loss_before_manager_notification' (3605483) panicked at crates/server/src/runtime/machines/metadata.rs:865:9:
+assertion failed: still_unpublished && refused
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::metadata::tests::selected_online_catalog_rejects_actual_mux_loss_before_manager_notification ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::metadata::tests::selected_online_catalog_rejects_actual_mux_loss_before_manager_notification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 600 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

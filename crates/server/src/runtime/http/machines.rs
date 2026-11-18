@@ -1,19 +1,11 @@
 //! Machine management and scope admission for authenticated local callers.
 use super::*;
-use crate::runtime::{
-    Error,
-    caller::CallerGrant,
-    machines::{self, manager::Phase},
-};
+use crate::runtime::{Error, caller::CallerGrant, machines};
 use sodashitsu_machines::{ChangeRequest, OperationRef, Record};
-use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::time::Instant;
 use uuid::Uuid;
 
 mod relay;
 pub(super) use relay::{body_limit, preflight};
-
-const LIST_LIMIT: usize = 128 * 1024;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
     relay::routes()
@@ -91,54 +83,11 @@ async fn list(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes
             return Err(Error::InvalidInput);
         }
         service.store.check_known()?;
-        let (revision, profiles) = service.manager.registry()?;
-        let now = Instant::now();
-        let wall = SystemTime::now();
-        let rows: Vec<_> = profiles.into_iter().map(|row| {
-            let (status, connection, peer, error) = match row.phase {
-                Phase::Disabled => ("disabled", None, None, None),
-                Phase::Waiting => ("waiting", None, None, None),
-                Phase::Connecting => ("connecting", None, None, None),
-                Phase::Online { connection, peer } => ("online", Some(connection), Some(peer), None),
-                Phase::Backoff { error, .. } => ("backoff", None, None, Some(connection_error(error))),
-                Phase::Pausing => ("pausing", None, None, None),
-                Phase::Paused => ("paused", None, None, None),
-                Phase::Stopping => ("stopping", None, None, None),
-                Phase::Stopped => ("stopped", None, None, None),
-            };
-            let last_response_ms = row.last_response.and_then(|last| {
-                wall.checked_sub(now.saturating_duration_since(last))?
-                    .duration_since(UNIX_EPOCH).ok().and_then(|duration| u64::try_from(duration.as_millis()).ok())
-            });
-            json!({
-                "id": row.profile.id(), "label": row.profile.label(),
-                "target": row.profile.target().as_str(), "remote_state_dir": row.profile.remote_state_dir().as_str(),
-                "enabled": row.profile.enabled(),
-                "profile_generation": row.epoch.generation(), "status": status,
-                "connection_id": connection, "peer_instance_id": peer, "error": error,
-                "last_response_ms": last_response_ms,
-            })
-        }).collect();
-        let bytes = serde_json::to_vec(
-            &json!({"runtime_id":service.runtime,"revision":revision,"machines":rows}),
-        )
-        .map_err(|_| Error::Internal)?;
-        if bytes.len() > LIST_LIMIT {
-            return Err(Error::ObservationLimit);
-        }
+        let bytes = machines::metadata::catalog_bytes(service.runtime, &service.manager)?;
         caller.check()?;
         service.store.check_known()?;
         Ok(encoded(StatusCode::OK, bytes))
     })())
-}
-
-fn connection_error(error: Error) -> &'static str {
-    match error {
-        Error::SpawnFailed => "ssh_spawn_failed",
-        Error::InvalidInput | Error::Unauthorized => "bridge_rejected",
-        Error::ShutdownIncomplete => "cleanup_incomplete",
-        _ => "connection_unavailable",
-    }
 }
 
 async fn change(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {

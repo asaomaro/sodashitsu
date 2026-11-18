@@ -16,3 +16,8 @@
 - 関連122件。握手の受信上限、未成立のブラウザupgradeの有界所有、実duplexで自動Pongの出力が止まった場合の期限を検証。3件のguardを個別に変え、コンパイル成功→指定FAILED→bytes/SHA復元。生ログは `negative/t3/`。
 - 実OpenSSH + Rust 2台で、soda.v1・welcome・state read・実pane subscribe/ACK・入力後の端末表示・resize・Ping/Pongと通常Closeを確認。Aの接続ID、別B realmの実接続ID、古いrun、別のlocal caller、不正subprotocolを拒否。ログアウト後も別のlocal callerのBソケットが動作し、Bの実PTYは維持された。
 - 生ログは `t3-ssh-native-ws.log`。production check/fmt/diff/スクリプト構文を確認。summary/CLI・Vueと正式外部targetの受入は後続。
+
+## T4 共有概要と通常 WebSocket の購読
+- machine 127、HTTP 4、WS 3、bridge 56 の計190件が成功。概要parse、購読のcoalesce、実保存/manager更新、通知前の実mux切断、summaryだけの期限前更新を検証。
+- 4件の制限をそれぞれ変更し、コンパイル成功→指定FAILED→bytes/SHA復元を確認。生ログと復元SHAは `negative/t4/`。
+- 実OpenSSH + Rust 2台で、無購読時の概要IOなし、同じBの概要を2購読者で共有、Bのworkspace追加の配信、最後の解除後の実B RealmClosedとチャネル終了、再購読時の異なるチャネル、B privateでの再帰拒否を確認。生ログは `t4-ssh-metadata.log`。実別UIDのprocess試験と正式外部worktreeは後続。

@@ -211,6 +211,68 @@ def check_websocket_logout(url, first_cookie, second_cookie, first_scope, second
         survivor.socket.close()
 
 
+def check_metadata(url, cookie, scope, remote_url, remote_cookie, root, pane, trace):
+    token = cookie.split('=', 1)[1]
+    assert trace.summary_opened == 0, 'no summary IO without a subscriber'
+    one = WebSocket(url, token)
+    two = WebSocket(url, token)
+    def packet(ws, kind, require=lambda value: True):
+        for _ in range(40):
+            value = ws.event()
+            if value.get('event') == 'machines_changed' and value.get('kind') == kind and require(value):
+                return value
+        raise AssertionError('machine metadata packet expected')
+    try:
+        assert one.request(30, 'machines_subscribe')['result']['subscribed']
+        initial = packet(one, 'catalog')
+        assert len(initial['catalog']['machines']) == 1
+        row = initial['catalog']['machines'][0]
+        summary = packet(one, 'summary')
+        assert summary['machine_id'] == row['id']
+        assert summary['connection_id'] == row['connection_id']
+        assert summary['summary']['version'] == 1
+        assert len(summary['summary']['workspaces']) >= 1
+        for workspace in summary['summary']['workspaces']:
+            assert set(workspace) == {'workspace_id', 'label', 'label_truncated', 'tab_count', 'pane_count'}
+        assert one.request(31, 'machines_subscribe')['result']['subscribed']
+        assert two.request(30, 'machines_subscribe')['result']['subscribed']
+        assert packet(two, 'summary')['summary'] == summary['summary']
+        assert trace.summary_opened == 1
+
+        created_code, _, created = http(remote_url, 'POST', '/api/v1/workspaces',
+            {'cwd': str(root), 'shell': '/bin/cat'}, remote_cookie)
+        assert created_code == 201
+        created_id = created['workspace_id']
+        contains = lambda value: any(w['workspace_id'] == created_id for w in value['summary']['workspaces'])
+        assert contains(packet(one, 'summary', contains))
+        assert contains(packet(two, 'summary', contains))
+        assert one.request(32, 'machines_unsubscribe')['result']['unsubscribed']
+        assert trace.summary_closed == 0
+        assert two.request(32, 'machines_unsubscribe')['result']['unsubscribed']
+        until(lambda: trace.summary_closed == 1 and trace.summary_channel_ends == 1)
+        assert trace.summary_opened == 1
+
+        scoped = WebSocket(url, token, path=f'/api/v1/machine-channels/{scope}/ws')
+        try:
+            scoped.send(1, json.dumps({'id': 33, 'method': 'machines_subscribe'}).encode())
+            scoped.closed()
+        finally:
+            scoped.socket.close()
+        assert trace.summary_opened == 1, 'no metadata recursion on a B realm'
+
+        assert one.request(34, 'machines_subscribe')['result']['subscribed']
+        reopened = packet(one, 'summary', contains)
+        assert reopened['connection_id'] == summary['connection_id']
+        assert trace.summary_opened == 2 and len(trace.summary_channel_ids) == 2
+        assert one.request(35, 'machines_unsubscribe')['result']['unsubscribed']
+        until(lambda: trace.summary_closed == 2 and trace.summary_channel_ends == 2)
+        one.close()
+        two.close()
+    finally:
+        one.socket.close()
+        two.socket.close()
+
+
 @contextlib.contextmanager
 def server(state, env, cwd):
     had_auth = (state / 'auth.json').exists()
@@ -272,6 +334,13 @@ class Trace:
         self.pending = set()
         self.hello = False
         self.roundtrip = False
+        self.summary_opened = 0
+        self.summary_closed = 0
+        self.summary_realms = set()
+        self.summary_closing = {}
+        self.summary_channels = set()
+        self.summary_channel_ids = set()
+        self.summary_channel_ends = 0
     def add(self, direction, data):
         buffer = self.buffers[direction]
         buffer.extend(data)
@@ -297,6 +366,32 @@ class Trace:
                 assert value['version'] == value['api_version'] == 1
                 assert value['capabilities'][:2] == ['workspace-v1', 'terminal-v1']
                 self.hello = True
+            elif direction == 'a' and kind == 4:
+                if json.loads(payload)['role'] == 'summary':
+                    self.summary_opened += 1
+            elif direction == 'b' and kind == 5:
+                ready = json.loads(payload)
+                if ready['role'] == 'summary':
+                    self.summary_realms.add(ready['realm_id'])
+            elif direction == 'a' and kind == 7:
+                request = json.loads(payload)
+                if request['realm_id'] in self.summary_realms:
+                    self.summary_closing[request['request_id']] = request['realm_id']
+            elif direction == 'b' and kind == 8:
+                response = json.loads(payload)
+                realm = self.summary_closing.pop(response['request_id'], None)
+                if realm:
+                    assert response['realm_id'] == realm
+                    self.summary_closed += 1
+                    self.summary_realms.remove(realm)
+            elif direction == 'a' and kind == 9:
+                request = json.loads(payload)
+                if request['realm_id'] in self.summary_realms:
+                    self.summary_channels.add(channel)
+                    self.summary_channel_ids.add(channel)
+            elif kind == 15 and channel in self.summary_channels:
+                self.summary_channel_ends += 1
+                self.summary_channels.remove(channel)
             elif direction == 'b' and kind == 16:
                 self.pending.add(json.loads(payload)['id'])
                 assert len(self.pending) <= 16
@@ -495,6 +590,7 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
                 check_websocket_admission(aurl, first_cookie, second_cookie, scope)
                 check_websocket(aurl, first_cookie, scope, previous['run_id'], pane)
                 check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
+                check_metadata(aurl, second_cookie, second_scope, burl, cookie, root, pane, peer.traces[0])
                 stop_a(a, connected=True)
             until(lambda: peer.done == 1 or peer.errors)
             assert not peer.errors, peer.errors
@@ -527,4 +623,4 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_second_uid_process_tested': False}))
+        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))

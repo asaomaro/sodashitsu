@@ -592,7 +592,7 @@ async fn shutdown_retains_external_probe_reservation_until_its_actual_owner_rele
 
 #[tokio::test]
 async fn published_worker_end_is_not_overwritten_before_its_reap_result_arrives() {
-    let cell = Cell::new(&profile(true)).unwrap();
+    let cell = Cell::new(&profile(true), watch::channel(()).0).unwrap();
     cell.phase.send_replace(Phase::Stopped);
     cell.pause();
     cell.stop();

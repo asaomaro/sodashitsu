@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 3 tests
+test runtime::ws::tests::json_writer_rejects_expansion_before_retaining_an_oversized_frame ... ok
+test runtime::ws::input_tests::native_input_is_bounded_canonical_base64url_and_opaque_bytes ... ok
+test runtime::ws::tests::one_unacknowledged_pane_blocks_display_only_and_ready_watches_rotate ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 598 filtered out; finished in 0.02s
+

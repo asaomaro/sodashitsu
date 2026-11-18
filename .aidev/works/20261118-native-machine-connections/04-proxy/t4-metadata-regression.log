@@ -1,0 +1,13 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.77s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 5 tests
+test runtime::machines::metadata::tests::selected_catalog_requires_actual_store_and_manager_epochs_even_if_publication_lags ... ok
+test runtime::machines::metadata::tests::selected_online_catalog_rejects_actual_mux_loss_before_manager_notification ... ok
+test runtime::machines::metadata::tests::summary_parser_accepts_only_bounded_current_metadata ... ok
+test runtime::machines::metadata::tests::summary_rotates_before_its_verified_realm_expiry_on_the_same_physical_link ... ok
+test runtime::machines::metadata::tests::subscriber_coalesces_replaced_packets_and_counts_only_existing_subscriptions ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 596 filtered out; finished in 0.26s
+
