@@ -1,0 +1,32 @@
+# 作業計画 — Git履歴を保持して返す
+
+- [ ] T1: NUL区切りのGit出力とJSON応答の型を定義する。
+  対象: `crates/protocol/src/{lib,git_history}.rs`。
+  依存: なし
+  AC: AC1, AC2, AC3, AC4
+  点検: Git入力とは独立した応答上限、完全ID、親、件数と打切り、制御文字。
+  検証: 40/64文字、異なる形式・重複・欠損欄、マージ、外部親、150/151、UTF-8と制御文字、JSONの長さ。
+- [ ] T2: PJと最寄り.gitのFDを確認し、実Gitを有界な子プロセスとして所有する。
+  対象: `crates/persist/src/{file,file/directory}.rs`、`crates/server/src/runtime/git_history/{repository,process,mod,tests}.rs`。
+  依存: T1
+  AC: AC1, AC2, AC3, AC4
+  点検: 固定cwd、最寄り.git、相対pathspec、環境の通信禁止、reapと名の再照合。
+  検証: 実Gitで枝付き履歴・世代、空と通常フォルダ、部分PJ、最寄りの通常.git、リンクやworktreeメタデータ、実体差し替え、出力水位、プロセスグループと回収、汚染した起動側環境を観測する。
+- [ ] T3: 認証・現在PJと専用の実I/O所有、通常停止を結線する。
+  対象: `crates/server/src/runtime/git_history/{mod,tests}.rs`、`runtime/{mod,transport,files/inspection}.rs`。
+  依存: T1、T2
+  AC: AC2, AC3, AC4
+  点検: 認証境界、現在性、有限2枠、期限と切断、shutdown。
+  検証: 通常の資格、他runtime/ブリッジ、ログアウトとscope喪失、古いPJの結果破棄、期限後も実reapまでの枠と他PTYの応答を確認する。
+- [ ] T4: 通常ログインのHTTP入口を追加する。
+  対象: `crates/server/src/runtime/http/{files,files/git_tests}.rs`、必要な同 `runtime/bridge/service_tests.rs`。
+  依存: T1、T2、T3
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: スコープ、body上限、構造化した出力、通常資格、既存HTTPの動作。
+  検証: 合成リポジトリを通常HTTPから取得、入力上限と制御文字、空・対象なし・失効、図のための親関係。実ブリッジを拒否し、他のファイル入口を回帰確認する。
+- [ ] T5: 利用手順と恒久起動確認を追加する。
+  対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py}`、`.aidev/config.yml`、検証記録。
+  依存: T1、T2、T3、T4
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 実バイナリと本物のGit、対象外条件、独立した最終レビュー。
+  検証: 変更のないworktree、作業先の変更、枝とマージ、APIの認証と再起動、負対照と外部配布ビルド、最終独立レビュー、ローカル着地。
