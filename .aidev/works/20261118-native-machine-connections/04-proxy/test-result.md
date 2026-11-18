@@ -33,3 +33,32 @@
 
 ## 横断点検の修正
 - 関連machine 130件、bridge 56件が成功。実Unix streamで先頭が0バイトのまま取消、先頭1バイトを観測後に取消、mux停止通知前の発行済みスコープとWS受付の拒否を確認。3件の負対照の生ログと復元SHAは `negative/cross/`。
+
+## 正式な起動確認
+- 対象は製品コミット `0b874dceb0728213ac697e5b70dd1a5d18e61359`。独立worktree・独立Cargo target・専用HOME/設定でrelease成果物を起動した。Rust 676件、実ブリッジprocess 12結果、CLI境界14件、実A/B・OpenSSH 6接続が成功。正式記録は `external-ssh-proxy.log` と `external-ssh-proxy-env.json`。実行後に設定33項目の元バイトと外部worktreeの追跡差分なしを確認した。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-ssh
+{"cli_receipt_boundaries": 9, "cli_remote_scope_and_input_boundaries": 4, "cli_redirect_denied": true, "cli_no_post_replay": true}
+{"scope": "actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS", "a_server_processes": 4, "b_server_processes": 1, "native_bridge_processes": 6, "authenticated_links": 6, "actual_cli_management_and_scoped_reads": true, "hostkey_rejection_cases": 1, "actual_hello_and_ping_pong": true, "a_stop_joins_ssh_children": true, "native_restart_preserves_profile_ids": true, "b_pty_run_preserved": true, "private_home_config_keys_known_hosts": true, "actual_management_scope_open": true, "actual_scoped_http": true, "same_uuid_isolated": true, "actual_scoped_ws": true, "logout_other_owner_preserved": true, "foreign_b_realm_input_denied": true, "actual_summary_demand_and_changes": true, "actual_second_uid_process_tested": false}
+smoke: pass (exit 0, 2 本)
+```
+
+## 受け入れ基準との対応
+- AC1・AC2: 認証後の通常管理、起動ID・revision、実状態の一覧/概要、OpenSSHと実接続先からの情報を確認。
+- AC3・AC4: 元のcallerとBの実scope/peer/run/WS leaseを保持し、同UUIDでも別の操作先として扱う。別caller/古い世代/不正経路を拒否。
+- AC5: Linuxの実Rustサーバー2台でHTTP・WS・端末入力/resize・CLIを確認。この子での判定は公開APIとCLIまで。
+- AC6・AC7: 不明応答を再送せず、未送信/実送信後を区別する。元のscopeの消失・終了・購読解除時の実I/O回収とBのPTY継続を確認。
+- AC8・AC9: 有界データ・固定形式・実回線とチャネルの上限、待機時に概要IOが発生しないことを確認。
+- AC10: 最小CLIヘルプと利用手順、恒久の起動コマンド、検証環境と残範囲を記録。
+
+## 失敗の証跡
+正式試験ランナーを外部worktreeから直接実行した初回は、追跡対象外の作業カーソルが無く、テスト開始前に停止した。管理側は作業ツリーの現在のaidevを使い、子プロセスの作業ディレクトリを外部worktreeに変更して通過した。
+
+```text
+aidev: 対象作業が不明です（.aidev/current 無し）。aidev new か slug 指定を。
+```
+
+## 未検証の穴
+- served Vue・ブラウザーでの画面操作と実A/Bを使った統合は05-uiと親のT6が担当する。実別UIDプロセスはこの環境では起動していない。カーネル由来のUnix peerの境界と既存の期待UID差し替え拒否を検証した。
+- Linux以外の稼働、全CLI/TUI、性能測定と配布は上位の担当工程に残る。
