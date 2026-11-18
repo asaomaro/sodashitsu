@@ -1,0 +1,299 @@
+//! The one-request protocol for a local client invoking its current pane.
+use crate::json::{self, Limits};
+use serde_json::{Value, json as value};
+use uuid::Uuid;
+
+pub const SOCKET_ENV: &str = "SODA_PANE_SOCKET";
+pub const PANE_ENV: &str = "SODA_PANE_ID";
+pub const RUN_ENV: &str = "SODA_PANE_RUN_ID";
+pub const CAPABILITY_ENV: &str = "SODA_PANE_CAPABILITY";
+pub const LINE_BYTES: usize = 1024;
+pub const CAPABILITY_BYTES: usize = 32;
+const SOCKET_PREFIX: &str = "sodashitsu-pane-";
+
+pub fn parse_id(input: &str) -> Option<Uuid> {
+    let id = Uuid::parse_str(input).ok()?;
+    (!id.is_nil() && id.to_string() == input).then_some(id)
+}
+
+pub fn socket_name(instance: Uuid) -> String {
+    format!("{SOCKET_PREFIX}{instance}")
+}
+
+pub fn valid_socket_name(name: &str) -> bool {
+    name.strip_prefix(SOCKET_PREFIX)
+        .and_then(parse_id)
+        .is_some()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+}
+
+pub struct Capability([u8; CAPABILITY_BYTES]);
+
+impl Capability {
+    pub fn new(bytes: [u8; CAPABILITY_BYTES]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn parse(input: &str) -> Option<Self> {
+        if input.len() != CAPABILITY_BYTES * 2 {
+            return None;
+        }
+        let digit = |b: u8| match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            _ => None,
+        };
+        let mut decoded = [0; CAPABILITY_BYTES];
+        for (dst, pair) in decoded.iter_mut().zip(input.as_bytes().chunks_exact(2)) {
+            *dst = digit(pair[0])? << 4 | digit(pair[1])?;
+        }
+        Some(Self(decoded))
+    }
+
+    pub fn bytes(&self) -> &[u8; CAPABILITY_BYTES] {
+        &self.0
+    }
+
+    pub fn encode(&self) -> String {
+        let mut out = String::with_capacity(CAPABILITY_BYTES * 2);
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in self.0 {
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+        out
+    }
+}
+
+pub struct StatusRequest {
+    pub target: Target,
+    pub capability: Capability,
+}
+
+impl StatusRequest {
+    pub fn parse(line: &[u8]) -> Option<Self> {
+        let message = parse_line(line)?;
+        let fields = message.as_object()?;
+        if fields.len() != 5 || fields.get("operation")?.as_str()? != "status" {
+            return None;
+        }
+        Some(Self {
+            target: target(&message)?,
+            capability: Capability::parse(fields.get("capability")?.as_str()?)?,
+        })
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        encode(value!({
+            "version": 1, "operation": "status", "pane_id": self.target.pane_id.to_string(),
+            "run_id": self.target.run_id.to_string(), "capability": self.capability.encode(),
+        }))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    InvalidRequest,
+    Unauthorized,
+    StalePane,
+    Busy,
+    Unavailable,
+}
+
+impl Failure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidRequest => "invalid_request",
+            Self::Unauthorized => "unauthorized",
+            Self::StalePane => "stale_pane",
+            Self::Busy => "busy",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    fn parse(code: &str) -> Option<Self> {
+        Some(match code {
+            "invalid_request" => Self::InvalidRequest,
+            "unauthorized" => Self::Unauthorized,
+            "stale_pane" => Self::StalePane,
+            "busy" => Self::Busy,
+            "unavailable" => Self::Unavailable,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusReply {
+    Running(Target),
+    Rejected(Failure),
+}
+
+impl StatusReply {
+    pub fn parse(line: &[u8]) -> Option<Self> {
+        let message = parse_line(line)?;
+        let fields = message.as_object()?;
+        if fields.len() != 2 {
+            return None;
+        }
+        if let Some(result) = fields.get("result") {
+            let fields = result.as_object()?;
+            if fields.len() != 3 || fields.get("status")?.as_str()? != "running" {
+                return None;
+            }
+            return Some(Self::Running(target(result)?));
+        }
+        let error = fields.get("error")?.as_object()?;
+        if error.len() != 1 {
+            return None;
+        }
+        Some(Self::Rejected(Failure::parse(
+            error.get("code")?.as_str()?,
+        )?))
+    }
+
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::Running(target) => encode(value!({
+                "version": 1, "result": {
+                    "pane_id": target.pane_id.to_string(), "run_id": target.run_id.to_string(), "status": "running",
+                }
+            })),
+            Self::Rejected(failure) => {
+                encode(value!({"version": 1, "error": {"code": failure.code()}}))
+            }
+        }
+    }
+}
+
+fn parse_line(line: &[u8]) -> Option<Value> {
+    if line.len() > LINE_BYTES {
+        return None;
+    }
+    let raw = line.strip_suffix(b"\n")?;
+    if raw.contains(&b'\n') {
+        return None;
+    }
+    let message = json::parse(
+        raw,
+        Limits {
+            input_bytes: LINE_BYTES,
+            output_bytes: LINE_BYTES,
+            max_depth: 4,
+            max_nodes: 16,
+        },
+    )
+    .ok()?;
+    (message.get("version")?.as_u64()? == 1).then_some(message)
+}
+
+fn target(value: &Value) -> Option<Target> {
+    Some(Target {
+        pane_id: parse_id(value.get("pane_id")?.as_str()?)?,
+        run_id: parse_id(value.get("run_id")?.as_str()?)?,
+    })
+}
+
+fn encode(message: Value) -> Vec<u8> {
+    let mut line = message.to_string().into_bytes();
+    line.push(b'\n');
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> StatusRequest {
+        StatusRequest {
+            target: Target {
+                pane_id: parse_id("3aca9f7e-b179-4c0f-b9b7-5c3bc09b6eba").unwrap(),
+                run_id: parse_id("507dc925-a55b-4771-95db-56b52d4a2196").unwrap(),
+            },
+            capability: Capability::new([0xad; CAPABILITY_BYTES]),
+        }
+    }
+
+    #[test]
+    fn request_and_reply_round_trip_without_returning_the_capability() {
+        let sent = fixture();
+        let decoded = StatusRequest::parse(&sent.encode()).unwrap();
+        assert_eq!(decoded.target, sent.target);
+        assert_eq!(decoded.capability.bytes(), sent.capability.bytes());
+        let reply = StatusReply::Running(sent.target);
+        let line = reply.encode();
+        assert_eq!(StatusReply::parse(&line), Some(reply));
+        assert!(!String::from_utf8(line).unwrap().contains("capability"));
+        for failure in [
+            Failure::InvalidRequest,
+            Failure::Unauthorized,
+            Failure::StalePane,
+            Failure::Busy,
+            Failure::Unavailable,
+        ] {
+            let reply = StatusReply::Rejected(failure);
+            assert_eq!(StatusReply::parse(&reply.encode()), Some(reply));
+        }
+    }
+
+    #[test]
+    fn request_rejects_unknown_duplicate_or_noncanonical_inputs() {
+        let valid = String::from_utf8(fixture().encode()).unwrap();
+        for (old, new) in [
+            ("\"version\":1", "\"version\":2"),
+            ("\"version\":1", "\"version\":1.0"),
+            ("\"version\":1", "\"version\":1,\"version\":1"),
+            ("\"version\":1", "\"version\":1,\"extra\":null"),
+            ("\"operation\":\"status\"", "\"operation\":\"input\""),
+            (
+                "3aca9f7e-b179-4c0f-b9b7-5c3bc09b6eba",
+                "3ACA9F7E-B179-4C0F-B9B7-5C3BC09B6EBA",
+            ),
+            (
+                "507dc925-a55b-4771-95db-56b52d4a2196",
+                "00000000-0000-0000-0000-000000000000",
+            ),
+        ] {
+            assert!(valid.contains(old));
+            assert!(StatusRequest::parse(valid.replace(old, new).as_bytes()).is_none());
+        }
+        let invalid = fixture();
+        let bad_capability = invalid.capability.encode().to_ascii_uppercase();
+        let noncanonical = valid.replace(&invalid.capability.encode(), &bad_capability);
+        assert!(StatusRequest::parse(noncanonical.as_bytes()).is_none());
+        let mut oversized = valid.trim_end().as_bytes().to_vec();
+        oversized.resize(LINE_BYTES, b' ');
+        oversized.push(b'\n');
+        assert!(StatusRequest::parse(&oversized).is_none());
+        oversized.remove(LINE_BYTES - 1);
+        assert!(StatusRequest::parse(&oversized).is_some());
+        assert!(StatusRequest::parse(valid.trim_end().as_bytes()).is_none());
+        assert!(StatusRequest::parse(format!("{valid}{valid}").as_bytes()).is_none());
+        assert!(StatusRequest::parse(&[0xff, b'\n']).is_none());
+    }
+
+    #[test]
+    fn reply_rejects_ambiguous_success_or_unknown_failure() {
+        for input in [
+            "{\"version\":1,\"result\":{},\"error\":{\"code\":\"busy\"}}\n",
+            "{\"version\":1,\"error\":{\"code\":\"new_error\"}}\n",
+            "{\"version\":1,\"error\":{\"code\":\"busy\",\"message\":\"details\"}}\n",
+            "{\"version\":1,\"error\":{\"code\":\"busy\",\"code\":\"unavailable\"}}\n",
+        ] {
+            assert!(StatusReply::parse(input.as_bytes()).is_none());
+        }
+        let bad_status = String::from_utf8(StatusReply::Running(fixture().target).encode())
+            .unwrap()
+            .replace("running", "stopped");
+        assert!(StatusReply::parse(bad_status.as_bytes()).is_none());
+        let name = socket_name(fixture().target.run_id);
+        assert!(valid_socket_name(&name));
+        assert!(!valid_socket_name(&format!("/{name}")));
+        assert!(!valid_socket_name(&name.to_ascii_uppercase()));
+    }
+}

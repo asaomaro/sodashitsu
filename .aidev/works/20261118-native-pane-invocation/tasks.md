@@ -4,7 +4,7 @@
 
 ## タスク
 
-- [ ] T1: 有限なローカル要求と結果を共通プロトコルに追加する。
+- [x] T1: 有限なローカル要求と結果を共通プロトコルに追加する。
   対象: `crates/protocol/src/lib.rs`、`crates/protocol/src/pane_invocation.rs` とテスト。
   依存: なし
   AC: AC1, AC2, AC4, AC5

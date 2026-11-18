@@ -168,3 +168,5 @@ pub fn encode_snapshot_frame(
 
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json")]
+pub mod pane_invocation;
