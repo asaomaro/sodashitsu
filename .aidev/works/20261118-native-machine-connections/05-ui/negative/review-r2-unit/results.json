@@ -1,0 +1,14 @@
+{
+  "app-expired-queued": {
+    "test": "can explicitly end tracking a queued app operation after the server loses its receipt",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "a0eddbc38b461284ceb2d0c989cb1864394d873dd520e5aeac0b016509883b2b"
+  },
+  "display-expired-queued": {
+    "test": "treats expired/not-found as unconfirmed execution and keeps the ID for explicit reads",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "f18fc56ec419ed4900de2419ca6de01d5e4c7d45e4d091f63069b30ff1c5edf2"
+  }
+}

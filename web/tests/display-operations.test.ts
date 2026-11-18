@@ -69,8 +69,10 @@ describe('known operation ownership independent of a dialog', () => {
     const f = fixture(), id = crypto.randomUUID(); f.setRead(async () => { throw new OperationError('not_found'); });
     f.store.submit(id, intent()); await tick(); await vi.advanceTimersByTimeAsync(2000);
     expect(f.store.get(id)?.error).toBe('not_found'); expect(f.store.get(id)?.record?.status).toBe('queued');
+    expect(f.store.get(id)?.forgetAllowed).toBe(true);
     await vi.advanceTimersByTimeAsync(100000); expect(f.reads).toHaveLength(1);
     f.setRead(async id => saved(id)); await f.store.read(id); expect(f.store.get(id)?.record?.status).toBe('succeeded'); expect(f.sends).toHaveLength(1);
+    expect(f.store.get(id)?.forgetAllowed).toBe(false);
   });
   it('preserves completed unknown effect/cleanup and stops automatic observation of actual completion', async () => {
     const f = fixture(), id = crypto.randomUUID();

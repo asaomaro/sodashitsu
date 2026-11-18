@@ -108,3 +108,8 @@ FINDINGS: 5
 - [should] このPCの一覧購読が一時拒否されても通常Clientは同じダイアログ中に回復しない。 — 根拠: web/src/client.ts:262、web/src/components/MachineManager.vue:198 [conv:-]
 - [should] 終結済みの結果不明操作で表示・アプリの記録枠が埋まると、利用者が追跡を終了できず次の操作を開始できない。 — 根拠: web/src/app-operations.ts:55、web/src/display-operations.ts:34、web/src/display-operations.ts:52 [conv:-]
 - [should] 別peerになり旧IDのワークスペースが消えた場合、現在の選択を戻す欄が隠れると同じ接続先を選び直せない。 — 根拠: web/src/App.vue:74、web/src/App.vue:366、web/src/components/MachinePicker.vue:112 [conv:-]
+
+## 独立最終 R2
+CHECK: findings
+FINDINGS: 1
+- [should] 最後に受付済み・処理中だった結果は、サーバー側の記録を失って `not_found` で照会を終了しても古い状態が残り、追跡を終了できない。 — 根拠: web/src/app-operations.ts:29、web/src/app-operations.ts:124、web/src/display-operations.ts:49、web/src/display-operations.ts:126 [conv:-]

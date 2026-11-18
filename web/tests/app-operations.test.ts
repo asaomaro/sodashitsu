@@ -65,6 +65,19 @@ describe('application-scoped app intents and read-only results',()=>{
   await f.store.read(id);expect(f.store.get(id)?.error).toBe('protocol_error');
   f.setRead(async()=>saved(id));await f.store.read(id);expect(f.store.get(id)?.record?.status).toBe('succeeded');expect(f.sends).toHaveLength(1);
  });
+ it('can explicitly end tracking a queued app operation after the server loses its receipt',async()=>{
+  const f=fixture(),id=crypto.randomUUID();
+  f.store.submit(id,intent());await tick();
+  expect(f.store.get(id)?.record?.status).toBe('queued');
+  expect(()=>f.store.forget(id)).toThrow('busy');
+  f.setRead(async()=>{throw new OperationError('not_found');});
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.store.get(id)).toMatchObject({record:{status:'queued'},error:'not_found',automatic:false,forgetAllowed:true});
+  f.store.forget(id);
+  expect(f.store.get(id)).toBeNull();
+  expect(f.sends).toHaveLength(1);
+  expect(f.reads).toHaveLength(1);
+ });
  it('refuses a thirty-third pending entry and evicts only an actually settled UI record',async()=>{
   const f=fixture(),ids=Array.from({length:32},()=>crypto.randomUUID());for(const id of ids)f.store.submit(id,intent());await tick();
   expect(()=>f.store.submit(crypto.randomUUID(),intent())).toThrow('busy');expect(f.sends).toHaveLength(32);expect(f.store.views).toHaveLength(32);

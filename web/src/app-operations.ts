@@ -27,9 +27,10 @@ export class AppOperations {
  #current(entry:Entry){return !this.#disposed&&this.#entries.get(entry.id)===entry;}
  #settled(entry:Entry){return entry.record!==null&&appOperationSettled(entry.record);}
  #forgettable(entry:Entry){
-  return !entry.sending&&!entry.read&&(entry.record
-   ? entry.record.status==='uncertain'&&this.#settled(entry)
-   : entry.attempted&&(!entry.automatic||entry.polls>=AUTO_READS));
+  if(entry.sending||entry.read||!entry.attempted)return false;
+  const settled=this.#settled(entry),uncertain=entry.record?.status==='uncertain';
+  if(settled)return uncertain;
+  return !entry.automatic||entry.polls>=AUTO_READS;
  }
  #view(entry:Entry):AppOperationView {
   return {id:entry.id,domain:domainOf(entry.intent),kind:entry.intent.kind,action:entry.intent.kind==='config'?entry.intent.change.kind:entry.intent.operation,

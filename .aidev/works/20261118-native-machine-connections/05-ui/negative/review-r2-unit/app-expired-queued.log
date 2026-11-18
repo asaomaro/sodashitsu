@@ -1,0 +1,42 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-operations.test.ts (14 tests | 1 failed | 13 skipped) 15ms
+   ❯ application-scoped app intents and read-only results (13)
+     × can explicitly end tracking a queued app operation after the server loses its receipt 14ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-operations.test.ts > application-scoped app intents and read-only results > can explicitly end tracking a queued app operation after the server loses its receipt
+AssertionError: expected { …(13) } to match object { record: { status: 'queued' }, …(3) }
+(9 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "automatic": false,
+    "error": "not_found",
+-   "forgetAllowed": true,
++   "forgetAllowed": false,
+    "record": {
+      "status": "queued",
+    },
+  }
+
+ ❯ tests/app-operations.test.ts:75:27
+     73|   f.setRead(async()=>{throw new OperationError('not_found');});
+     74|   await vi.advanceTimersByTimeAsync(2000);
+     75|   expect(f.store.get(id)).toMatchObject({record:{status:'queued'},erro…
+       |                           ^
+     76|   f.store.forget(id);
+     77|   expect(f.store.get(id)).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  02:50:05
+   Duration  338ms (transform 82%, import 11%, tests 6%, worker 1%)
+

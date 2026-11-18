@@ -47,9 +47,9 @@ export class DisplayOperations {
   #current(entry: Entry): boolean { return !this.#disposed && this.#entries.get(entry.id) === entry; }
   #settled(entry: Entry): boolean { return entry.record !== null && displayOperationSettled(entry.record); }
   #forgettable(entry: Entry): boolean {
-    return !entry.sending && !entry.read && (entry.record
-      ? entry.record.status === 'uncertain' && this.#settled(entry)
-      : entry.sendUncertain && (!entry.automatic || entry.polls >= AUTO_READ_LIMIT));
+    if (entry.sending || entry.read || (!entry.record && !entry.sendUncertain)) return false;
+    if (this.#settled(entry)) return entry.record?.status === 'uncertain';
+    return !entry.automatic || entry.polls >= AUTO_READ_LIMIT;
   }
   forget(input: UUID): void {
     const id = uuid(input), entry = this.#entries.get(id);
