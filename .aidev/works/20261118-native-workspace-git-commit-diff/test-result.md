@@ -27,3 +27,7 @@ Git関連のRust23件が通過した。通常のCookieと実Gitで全体と部�
 ## T6 記録された第一親とgitlink
 
 通常の浅いclone、grafts、ignoreSubmodulesを実Gitで作る回帰を3件追加した。修正前は新規追加を返す、異なる比較元を使う、全体パッチが空になるという3件の失敗を観測した。修正後はGit関連のRust26件が通過した。浅いcloneでは存在するパス、存在しないパス、全体のすべてで定形エラーになり、通常のリポジトリでは実第一親と記録されたgitlinkを返した。[修正前ログ](r1-negative-committed-ancestry.log) [検証情報](r1-negative-committed-ancestry.json)
+
+## 隔離した配布用バイナリ R2
+
+修正した `3571a77` の外部worktreeと専用HOME・ビルド先でRust799件と実起動2本が成功し、起動コマンドは終了コード0だった。T6の3件は配布用のRust試験に含めた。通常のGit履歴と差分の実HTTP、実ブリッジの拒否、ownerの停止とGitの回収を再確認した。追跡ファイルに変更はなく、恒久設定41本を復元した。[生出力](external-git-commit-diff-r2.log) [検証情報](external-git-commit-diff-r2.json)
