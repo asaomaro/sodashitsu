@@ -172,3 +172,5 @@ pub mod agent_report;
 pub mod json;
 #[cfg(feature = "json")]
 pub mod pane_invocation;
+#[cfg(feature = "json")]
+pub mod subagent_report;

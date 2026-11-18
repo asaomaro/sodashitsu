@@ -661,6 +661,9 @@ impl State {
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(target),
             pane_invocation::Operation::AgentReport(event) => {
+                if matches!(event, agent_report::Event::Subagent { .. }) {
+                    return Reply::Rejected(Failure::InvalidRequest);
+                }
                 slot.report.apply(event);
                 Reply::ReportAccepted(target)
             }

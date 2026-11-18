@@ -1,4 +1,5 @@
 //! Bounded engine reports for one current pane run.
+use crate::subagent_report;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,17 +62,19 @@ pub struct SessionId(String);
 
 impl SessionId {
     pub fn parse(id: &str) -> Option<Self> {
-        (1..=128)
-            .contains(&id.len())
-            .then_some(id)?
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            .then(|| Self(id.to_owned()))
+        valid_id(id).then(|| Self(id.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+pub(crate) fn valid_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 pub enum Event {
@@ -83,6 +86,10 @@ pub enum Event {
     End {
         engine: Engine,
         session: SessionId,
+    },
+    Subagent {
+        session: SessionId,
+        event: subagent_report::Event,
     },
 }
 
@@ -98,6 +105,12 @@ impl Event {
                 source: Source::parse(fields.get("source")?.as_str()?)?,
             }),
             "end" if fields.len() == 3 => Some(Self::End { engine, session }),
+            name @ ("subagent_start" | "subagent_stop") if engine == Engine::Claude => {
+                Some(Self::Subagent {
+                    session,
+                    event: subagent_report::Event::parse(name, fields)?,
+                })
+            }
             _ => None,
         }
     }
@@ -115,6 +128,7 @@ impl Event {
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
             }),
+            Self::Subagent { session, event } => event.encode(session),
         }
     }
 }
@@ -132,6 +146,14 @@ pub enum State {
 }
 
 impl State {
+    fn matches(&self, engine: Engine, session: &SessionId) -> bool {
+        matches!(
+            self,
+            Self::Reported { engine: current, session: id, .. }
+                if *current == engine && id == session
+        )
+    }
+
     pub fn apply(&mut self, event: Event) {
         match event {
             Event::Start {
@@ -146,21 +168,123 @@ impl State {
                 };
             }
             Event::End { engine, session } => {
-                if matches!(
-                    self,
-                    Self::Reported { engine: current, session: id, .. }
-                        if *current == engine && *id == session
-                ) {
+                if self.matches(engine, &session) {
                     *self = Self::Ended;
                 }
             }
+            Event::Subagent { .. } => {}
         }
+    }
+}
+
+#[derive(Default)]
+pub struct Reports {
+    parent: State,
+    children: subagent_report::Tracker,
+}
+
+impl Reports {
+    pub fn apply(&mut self, event: Event) -> bool {
+        match event {
+            Event::Start {
+                engine,
+                ref session,
+                ..
+            } if !self.parent.matches(engine, session) => {
+                self.children = subagent_report::Tracker::default();
+            }
+            Event::End {
+                engine,
+                ref session,
+            } if self.parent.matches(engine, session) => {
+                self.children = subagent_report::Tracker::default();
+            }
+            Event::Subagent { session, event } => {
+                if !self.parent.matches(Engine::Claude, &session) {
+                    return false;
+                }
+                self.children.apply(event);
+                return true;
+            }
+            _ => {}
+        }
+        self.parent.apply(event);
+        true
+    }
+
+    pub fn parent(&self) -> &State {
+        &self.parent
+    }
+
+    pub fn children(&self) -> subagent_report::Snapshot {
+        self.children.snapshot()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn children_belong_to_the_current_claude_parent_until_it_ends_or_changes() {
+        let mut reports = Reports::default();
+        let session = |id| SessionId::parse(id).unwrap();
+        let launch = |parent, engine, source| Event::Start {
+            engine,
+            session: session(parent),
+            source,
+        };
+        let start = |parent| Event::Subagent {
+            session: session(parent),
+            event: subagent_report::Event::Start {
+                id: subagent_report::Id::parse("child_a").unwrap(),
+                kind: subagent_report::Kind::parse("plugin:reviewer").unwrap(),
+            },
+        };
+        let stop = |parent| Event::Subagent {
+            session: session(parent),
+            event: subagent_report::Event::Stop {
+                id: subagent_report::Id::parse("child_a").unwrap(),
+            },
+        };
+
+        assert!(!reports.apply(start("p1")));
+        assert!(reports.apply(launch("p1", Engine::Claude, Source::Startup)));
+        assert_eq!(reports.children().count, None);
+        assert!(reports.apply(stop("p1")));
+        assert_eq!(reports.children().count, None);
+        assert!(reports.apply(start("p1")));
+        assert!(reports.apply(launch("p1", Engine::Claude, Source::Resume)));
+        assert_eq!(reports.children().count, Some(1));
+        assert!(!reports.apply(stop("p2")));
+        assert_eq!(reports.children().count, Some(1));
+        assert!(reports.apply(stop("p1")));
+        assert_eq!(reports.children().count, Some(0));
+        assert!(reports.apply(start("p1")));
+
+        assert!(reports.apply(Event::End {
+            engine: Engine::Claude,
+            session: session("p2"),
+        }));
+        assert_eq!(reports.children().count, Some(1));
+        assert!(reports.apply(Event::End {
+            engine: Engine::Claude,
+            session: session("p1"),
+        }));
+        assert!(matches!(reports.parent(), State::Ended));
+        assert!(!reports.apply(start("p1")));
+        assert!(reports.apply(launch("p1", Engine::Claude, Source::Resume)));
+        assert_eq!(reports.children().count, None);
+        assert!(reports.apply(start("p1")));
+        assert!(reports.apply(launch("p2", Engine::Claude, Source::Clear)));
+        assert_eq!(reports.children().count, None);
+        assert!(reports.apply(start("p2")));
+        assert!(!reports.apply(stop("p1")));
+        assert_eq!(reports.children().count, Some(1));
+        assert!(reports.apply(launch("p2", Engine::Codex, Source::Startup)));
+        assert!(!reports.apply(start("p2")));
+        assert_eq!(reports.children().count, None);
+    }
 
     #[test]
     fn only_the_current_matching_end_can_clear_a_report() {

@@ -2,7 +2,7 @@
 
 既存の会話報告の上で、型と状態、現実行と認証、CLI、配布確認を順に実装してコミットする。
 
-- [ ] T1: 子の報告形、最大256件を持つ状態、先頭64件のスナップショットを追加する。
+- [x] T1: 子の報告形、最大256件を持つ状態、先頭64件のスナップショットを追加する。
   対象: `crates/protocol/src/{lib,agent_report,pane_invocation,subagent_report}.rs`、新しい子報告を接続口へまだ通さない `crates/server/src/runtime/panes/hub.rs`。
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5

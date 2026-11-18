@@ -1,0 +1,177 @@
+//! Bounded reports of active children of one Claude conversation.
+use crate::agent_report::{SessionId, valid_id};
+use serde_json::{Map, Value, json};
+
+pub const CAPACITY: usize = 256;
+pub const LIST_LIMIT: usize = 64;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Id(String);
+
+impl Id {
+    pub fn parse(value: &str) -> Option<Self> {
+        valid_id(value).then(|| Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone)]
+pub struct Kind(String);
+
+impl Kind {
+    pub fn parse(value: &str) -> Option<Self> {
+        ((1..=64).contains(&value.len()) && !value.chars().any(char::is_control))
+            .then(|| Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+pub enum Event {
+    Start { id: Id, kind: Kind },
+    Stop { id: Id },
+}
+
+impl Event {
+    pub(crate) fn parse(name: &str, fields: &Map<String, Value>) -> Option<Self> {
+        let id = Id::parse(fields.get("agent_id")?.as_str()?)?;
+        match name {
+            "subagent_start" if fields.len() == 5 => Some(Self::Start {
+                id,
+                kind: Kind::parse(fields.get("agent_type")?.as_str()?)?,
+            }),
+            "subagent_stop" if fields.len() == 4 => Some(Self::Stop { id }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn encode(&self, session: &SessionId) -> Value {
+        match self {
+            Self::Start { id, kind } => json!({
+                "type": "subagent_start", "engine": "claude", "session_id": session.as_str(),
+                "agent_id": id.as_str(), "agent_type": kind.as_str(),
+            }),
+            Self::Stop { id } => json!({
+                "type": "subagent_stop", "engine": "claude", "session_id": session.as_str(),
+                "agent_id": id.as_str(),
+            }),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Entry {
+    pub id: Id,
+    pub kind: Kind,
+}
+
+pub struct Snapshot {
+    pub count: Option<usize>,
+    pub agents: Vec<Entry>,
+    pub list_truncated: bool,
+    pub count_incomplete: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Tracker {
+    active: Vec<Entry>,
+    observed: bool,
+    incomplete: bool,
+}
+
+impl Tracker {
+    pub(crate) fn apply(&mut self, event: Event) {
+        match event {
+            Event::Start { id, kind } => {
+                if let Some(entry) = self.active.iter_mut().find(|entry| entry.id == id) {
+                    entry.kind = kind;
+                } else if self.active.len() < CAPACITY {
+                    self.active.push(Entry { id, kind });
+                    self.observed = true;
+                } else {
+                    self.incomplete = true;
+                }
+            }
+            Event::Stop { id } => {
+                if let Some(index) = self.active.iter().position(|entry| entry.id == id) {
+                    self.active.remove(index);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            count: self.observed.then_some(self.active.len()),
+            agents: self.active.iter().take(LIST_LIMIT).cloned().collect(),
+            list_truncated: self.active.len() > LIST_LIMIT,
+            count_incomplete: self.incomplete,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(index: usize) -> Id {
+        Id::parse(&format!("agent-{index}")).unwrap()
+    }
+
+    fn start(index: usize, kind: &str) -> Event {
+        Event::Start {
+            id: id(index),
+            kind: Kind::parse(kind).unwrap(),
+        }
+    }
+
+    #[test]
+    fn saturation_reuses_retired_space_but_cannot_recover_an_exact_count() {
+        let mut tracker = Tracker::default();
+        tracker.apply(Event::Stop { id: id(0) });
+        assert_eq!(tracker.snapshot().count, None);
+        for index in 0..CAPACITY {
+            tracker.apply(start(index, "Explore"));
+        }
+        tracker.apply(start(0, "plugin:reviewer"));
+        let full = tracker.snapshot();
+        assert_eq!(full.count, Some(CAPACITY));
+        assert_eq!(full.agents.len(), LIST_LIMIT);
+        assert_eq!(full.agents[0].kind.as_str(), "plugin:reviewer");
+        assert_eq!(full.agents[LIST_LIMIT - 1].id.as_str(), "agent-63");
+        assert!(full.list_truncated);
+        assert!(!full.count_incomplete);
+        tracker.apply(start(CAPACITY, "ignored"));
+        tracker.apply(Event::Stop { id: id(CAPACITY) });
+        assert_eq!(tracker.snapshot().count, Some(CAPACITY));
+        assert!(tracker.snapshot().count_incomplete);
+        tracker.apply(Event::Stop { id: id(0) });
+        tracker.apply(start(CAPACITY + 1, "retained"));
+        assert_eq!(tracker.snapshot().count, Some(CAPACITY));
+        assert!(tracker.snapshot().count_incomplete);
+        for index in 1..=CAPACITY + 1 {
+            tracker.apply(Event::Stop { id: id(index) });
+        }
+        let empty = tracker.snapshot();
+        assert_eq!(empty.count, Some(0));
+        assert!(empty.agents.is_empty());
+        assert!(!empty.list_truncated);
+        assert!(empty.count_incomplete);
+    }
+
+    #[test]
+    fn child_id_and_kind_have_distinct_limits() {
+        assert!(Id::parse(&"x".repeat(128)).is_some());
+        assert!(Id::parse(&"x".repeat(129)).is_none());
+        assert!(Id::parse("../child").is_none());
+        assert!(Kind::parse("plugin:調査").is_some());
+        assert!(Kind::parse(&"x".repeat(64)).is_some());
+        assert!(Kind::parse(&"x".repeat(65)).is_none());
+        assert!(Kind::parse("unfinished\n").is_none());
+    }
+}

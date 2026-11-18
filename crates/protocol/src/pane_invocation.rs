@@ -250,6 +250,7 @@ fn encode(message: Value) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::agent_report::{Engine, SessionId, Source};
+    use crate::subagent_report as child;
 
     fn fixture() -> Request {
         Request::status(
@@ -399,5 +400,45 @@ mod tests {
         assert!(valid_socket_name(&name));
         assert!(!valid_socket_name(&format!("/{name}")));
         assert!(!valid_socket_name(&name.to_ascii_uppercase()));
+    }
+
+    #[test]
+    fn child_report_accepts_the_maximum_fields_and_only_the_claude_shape() {
+        let mut request = fixture();
+        let child_id = "x".repeat(128);
+        let kind = "\"".repeat(64);
+        let parent = || SessionId::parse(&"a".repeat(128)).unwrap();
+        let id = || child::Id::parse(&child_id).unwrap();
+        request.operation = Operation::AgentReport(Event::Subagent {
+            session: parent(),
+            event: child::Event::Start {
+                id: id(),
+                kind: child::Kind::parse(&kind).unwrap(),
+            },
+        });
+        let line = String::from_utf8(request.encode()).unwrap();
+        assert!(line.len() <= LINE_BYTES);
+        assert!(matches!(
+            Request::parse(line.as_bytes()).unwrap().operation,
+            Operation::AgentReport(Event::Subagent { session, event: child::Event::Start { id, kind: decoded } })
+                if id.as_str() == child_id && decoded.as_str() == kind && session == parent()
+        ));
+        for (field, replacement) in [
+            ("\"engine\":\"claude\"", "\"engine\":\"codex\""),
+            ("\"type\":\"subagent_start\"", "\"type\":\"subagent_stop\""),
+            ("\"agent_id\":", "\"extra\":"),
+            ("\"agent_id\":", "\"agent_id\":\"other\",\"agent_id\":"),
+        ] {
+            assert!(Request::parse(line.replace(field, replacement).as_bytes()).is_none());
+        }
+        request.operation = Operation::AgentReport(Event::Subagent {
+            session: parent(),
+            event: child::Event::Stop { id: id() },
+        });
+        assert!(matches!(
+            Request::parse(&request.encode()).unwrap().operation,
+            Operation::AgentReport(Event::Subagent { event: child::Event::Stop { id }, .. })
+                if id.as_str() == child_id
+        ));
     }
 }

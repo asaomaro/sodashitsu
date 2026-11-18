@@ -1,0 +1,14 @@
+[
+  {
+    "id": "parent-identity",
+    "test": "children_belong_to_the_current_claude_parent_until_it_ends_or_changes",
+    "exit": 101,
+    "restored_sha256": "d0b35dc45218b6362feee8db0a2506a45488bf03eed3be9050c90401e729ad47"
+  },
+  {
+    "id": "count-incomplete",
+    "test": "saturation_reuses_retired_space_but_cannot_recover_an_exact_count",
+    "exit": 101,
+    "restored_sha256": "0f17d0b94774d68b078998f9a144a3ecdc3dd3e6e9a6baa11e9b270137693d95"
+  }
+]
