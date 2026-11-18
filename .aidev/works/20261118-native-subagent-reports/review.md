@@ -89,3 +89,19 @@ CHECK: ok
 FINDINGS: 0
 
 期限切れ・受信側存続時の回収と、現在進行中の子を含む3投影の分離を再確認した。
+
+### T3 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] UTF-8を保った実際のサイズで、上限の1バイト超過を検証する。 — 根拠: crates/sodactl/tests/agent_hook.rs [conv:-]
+
+文字数に代えてバイト数で入力を構成した。
+
+### T3 R2
+
+CHECK: findings
+FINDINGS: 1
+- [must] バイト列を渡すテストコードをコンパイル可能にする。 — 根拠: crates/sodactl/tests/agent_hook.rs [conv:-]
+
+ベクタを借用する4か所をすべて修正した。コンパイルと試験の通過後、独立点検担当が修正行を確認して残件なしとした。

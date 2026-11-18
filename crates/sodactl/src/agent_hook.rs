@@ -38,6 +38,7 @@ mod linux {
         agent_report::{Event, SessionId, Source},
         json::{Limits, parse},
         pane_invocation::Operation,
+        subagent_report::{Event as ChildEvent, Id, Kind},
     };
     use std::{
         fs::{self, File, OpenOptions},
@@ -50,6 +51,7 @@ mod linux {
     };
 
     const INPUT_BYTES: usize = 32 * 1024;
+    const STOP_INPUT_BYTES: usize = 128 * 1024;
     const DEADLINE: Duration = Duration::from_millis(500);
 
     fn nonblocking_pipe(fd: BorrowedFd<'_>) -> Option<File> {
@@ -66,7 +68,7 @@ mod linux {
             .ok()
     }
 
-    fn read_input(fd: BorrowedFd<'_>, deadline: Instant) -> Option<Vec<u8>> {
+    fn read_input(fd: BorrowedFd<'_>, deadline: Instant, limit: usize) -> Option<Vec<u8>> {
         let mut data = Vec::new();
         let mut buffer = [0; 4096];
         loop {
@@ -85,26 +87,26 @@ mod linux {
             {
                 return None;
             }
-            let take = buffer.len().min(INPUT_BYTES + 1 - data.len());
+            let take = buffer.len().min(limit + 1 - data.len());
             let n = match read(fd, &mut buffer[..take]) {
                 Err(Errno::EINTR | Errno::EAGAIN) => continue,
                 Ok(0) => return Some(data),
                 Ok(n) => n,
                 Err(_) => return None,
             };
-            if data.len() + n > INPUT_BYTES {
+            if data.len() + n > limit {
                 return None;
             }
             data.extend_from_slice(&buffer[..n]);
         }
     }
 
-    fn parse_hook(input: &[u8], engine: Engine) -> Option<Event> {
+    fn parse_hook(input: &[u8], engine: Engine, limit: usize) -> Option<Event> {
         let value = parse(
             input,
             Limits {
-                input_bytes: INPUT_BYTES,
-                output_bytes: INPUT_BYTES,
+                input_bytes: limit,
+                output_bytes: limit,
                 max_depth: 16,
                 max_nodes: 2048,
             },
@@ -112,13 +114,31 @@ mod linux {
         .ok()?;
         let object = value.as_object()?;
         let session = SessionId::parse(object.get("session_id")?.as_str()?)?;
-        match object.get("hook_event_name")?.as_str()? {
+        let name = object.get("hook_event_name")?.as_str()?;
+        // Claude includes the child's final message in SubagentStop. Only
+        // that event can qualify for the larger input limit.
+        if input.len() > INPUT_BYTES && name != "SubagentStop" {
+            return None;
+        }
+        match name {
             "SessionStart" => Some(Event::Start {
                 engine,
                 session,
                 source: Source::parse(object.get("source")?.as_str()?)?,
             }),
             "SessionEnd" => Some(Event::End { engine, session }),
+            "SubagentStart" | "SubagentStop" if engine == Engine::Claude => {
+                let id = Id::parse(object.get("agent_id")?.as_str()?)?;
+                let event = if name == "SubagentStart" {
+                    ChildEvent::Start {
+                        id,
+                        kind: Kind::parse(object.get("agent_type")?.as_str()?)?,
+                    }
+                } else {
+                    ChildEvent::Stop { id }
+                };
+                Some(Event::Subagent { session, event })
+            }
             _ => None,
         }
     }
@@ -131,8 +151,12 @@ mod linux {
         let Some(input) = nonblocking_pipe(io::stdin().as_fd()) else {
             return;
         };
-        let Some(event) =
-            read_input(input.as_fd(), deadline).and_then(|input| parse_hook(&input, engine))
+        let limit = match engine {
+            Engine::Claude => STOP_INPUT_BYTES,
+            Engine::Codex => INPUT_BYTES,
+        };
+        let Some(event) = read_input(input.as_fd(), deadline, limit)
+            .and_then(|input| parse_hook(&input, engine, limit))
         else {
             return;
         };

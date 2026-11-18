@@ -5,6 +5,7 @@ use sodashitsu_protocol::{
     pane_invocation::{
         CAPABILITY_ENV, Operation, PANE_ENV, RUN_ENV, Reply, Request, SOCKET_ENV, socket_name,
     },
+    subagent_report::Event as ChildEvent,
 };
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
@@ -21,6 +22,8 @@ use uuid::Uuid;
 const CLI: &str = env!("CARGO_BIN_EXE_sodactl");
 const START: &[u8] =
     br#"{"hook_event_name":"SessionStart","session_id":"thr_A-1","source":"resume","cwd":"/never-send","transcript_path":"/other-material","model":{"extra":"field"}}"#;
+const CHILD_START: &str = r#"{"hook_event_name":"SubagentStart","session_id":"parent-1","agent_id":"child_1","agent_type":"plugin:調査","cwd":"/never-send"}"#;
+const CHILD_STOP: &str = r#"{"hook_event_name":"SubagentStop","session_id":"parent-1","agent_id":"child_1","agent_type":"plugin:調査","agent_transcript_path":"/never-send","last_assistant_message":""}"#;
 
 struct Fixture {
     listener: UnixListener,
@@ -102,7 +105,11 @@ impl OwnedChild {
     }
 
     fn input(&mut self, bytes: &[u8]) {
-        self.0.stdin.take().unwrap().write_all(bytes).unwrap();
+        self.try_input(bytes).unwrap();
+    }
+
+    fn try_input(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.0.stdin.take().unwrap().write_all(bytes)
     }
 
     fn assert_silent(&mut self, timeout: Duration) {
@@ -135,6 +142,77 @@ impl OwnedChild {
             output.is_empty(),
             "well-formed hook invocation must be silent"
         );
+    }
+}
+
+#[test]
+fn actual_claude_child_hooks_extract_identifiers_and_allow_the_exact_stop_limit() {
+    let f = Fixture::new();
+    let tail = "\"}";
+    let stop_limit = 128 * 1024;
+    let stop = format!(
+        "{}{message}{tail}",
+        CHILD_STOP.strip_suffix(tail).unwrap(),
+        message = "x".repeat(stop_limit - CHILD_STOP.len()),
+    );
+    assert_eq!(stop.len(), stop_limit);
+    for (payload, is_start) in [(CHILD_START, true), (stop.as_str(), false)] {
+        let mut child = OwnedChild::start(&mut f.command("claude"));
+        child.input(payload.as_bytes());
+        let (mut socket, request) = f.request();
+        let Operation::AgentReport(Event::Subagent { session, event }) = request.operation else {
+            panic!("expected typed child report");
+        };
+        assert_eq!(session.as_str(), "parent-1");
+        match event {
+            ChildEvent::Start { id, kind } => {
+                assert!(is_start);
+                assert_eq!(id.as_str(), "child_1");
+                assert_eq!(kind.as_str(), "plugin:調査");
+            }
+            ChildEvent::Stop { id } => {
+                assert!(!is_start);
+                assert_eq!(id.as_str(), "child_1");
+            }
+        }
+        socket
+            .write_all(&Reply::ReportAccepted(request.target).encode())
+            .unwrap();
+        drop(socket);
+        child.assert_silent(Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn child_hooks_reject_invalid_identifiers_engines_and_event_specific_input_sizes() {
+    let f = Fixture::new();
+    let padded = |input: &[u8], size| {
+        let mut bytes = input.to_vec();
+        bytes.resize(size, b' ');
+        assert_eq!(bytes.len(), size);
+        bytes
+    };
+    let oversized_start = padded(CHILD_START.as_bytes(), 32 * 1024 + 1);
+    let oversized_parent = padded(START, 32 * 1024 + 1);
+    let oversized_stop = padded(CHILD_STOP.as_bytes(), 128 * 1024 + 1);
+    let invalid = CHILD_START.replace("child_1", "../child");
+    for (engine, payload) in [
+        ("claude", oversized_start.as_slice()),
+        ("claude", oversized_parent.as_slice()),
+        ("claude", oversized_stop.as_slice()),
+        ("claude", invalid.as_bytes()),
+        ("codex", CHILD_START.as_bytes()),
+        ("codex", CHILD_STOP.as_bytes()),
+        ("codex", oversized_start.as_slice()),
+    ] {
+        let mut child = OwnedChild::start(&mut f.command(engine));
+        match child.try_input(payload) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+            Err(error) => panic!("hook stdin write failed: {error}"),
+        }
+        child.assert_silent(Duration::from_secs(1));
+        f.assert_no_connect();
     }
 }
 impl Drop for OwnedChild {
