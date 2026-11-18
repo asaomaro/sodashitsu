@@ -1,0 +1,14 @@
+[
+  {
+    "test": "work_memory_has_count_size_mode_and_link_boundaries",
+    "exit": 101,
+    "log_sha256": "f2b9d6bb1fecc828bd4b828df79ca1a53e15f193866ba6dbdd2c02fb226fa675",
+    "positive_source_sha256": "4d99cd2c9f9a845c203787b34d3c9af47843c86c92ef136a56aea697fb0efa11"
+  },
+  {
+    "test": "work_memory_rechecks_count_with_owned_preparation_present",
+    "exit": 101,
+    "log_sha256": "6e45b9593db37f6f79feea660e304c415d86f07a02840b00dd1a018212950968",
+    "positive_source_sha256": "4d99cd2c9f9a845c203787b34d3c9af47843c86c92ef136a56aea697fb0efa11"
+  }
+]

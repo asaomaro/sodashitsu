@@ -1,10 +1,10 @@
 use super::{
-    Job,
+    Command, Job, Output,
     document::{Binding, Document},
-    scope_error, storage,
+    memory, scope_error, storage,
 };
 use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus};
-use sodashitsu_persist::{self as persist, Kind, Stage, operation::Context};
+use sodashitsu_persist::{self as persist, Kind, Stage, file::ParentDir, operation::Context};
 use sodashitsu_protocol::{
     agent_report::State,
     work_binding::{Action, Status},
@@ -41,22 +41,40 @@ impl Project {
         }
         Ok(())
     }
+
+    pub(super) fn pin<'a>(&self, context: &'a Context) -> Result<ParentDir<'a>> {
+        let dir = files::open_project(context, Path::new(self.directory.as_str()))
+            .map_err(|_| Error::Conflict)?;
+        let handle = dir.stable_handle(context).map_err(memory::io_error)?;
+        if dir.identity() != self.instance.stat || handle != self.instance.handle {
+            return Err(Error::Conflict);
+        }
+        Ok(dir)
+    }
+
+    fn target(&self) -> (Uuid, u64) {
+        (self.workspace, self.epoch)
+    }
 }
 
 pub(super) struct Completion {
-    pub status: Status,
+    output: Output,
     project: Option<Project>,
 }
 
 impl Completion {
     fn new(status: Status, project: Option<Project>) -> Self {
-        Self { status, project }
+        Self {
+            output: Output::Binding(status),
+            project,
+        }
     }
 
-    fn target(&self) -> Option<(Uuid, u64)> {
-        self.project
-            .as_ref()
-            .map(|project| (project.workspace, project.epoch))
+    pub(super) fn memory(reply: sodashitsu_protocol::work_memory::Reply, project: Project) -> Self {
+        Self {
+            output: Output::Memory(reply),
+            project: Some(project),
+        }
     }
 }
 
@@ -84,37 +102,34 @@ impl Job {
 
     // Physical directory/file checks happen outside the Source guard.
     fn live(&self, target: Option<(Uuid, u64)>) -> Result<()> {
-        let source = (
-            self.request.scope.workspace_id,
-            self.proof.workspace_epoch(),
-        );
+        let source = (self.scope.workspace_id, self.proof.workspace_epoch());
         let epochs = [source, target.unwrap_or(source)];
         self.broker
             .source
             .with_workspace_epochs(&epochs, |document| {
                 self.caller.check()?;
                 self.proof.check_snapshot(document).map_err(scope_error)?;
-                match self.request.action {
-                    Action::Clear { .. } => self.proof.check_live_run(),
+                match self.command {
+                    Command::Binding(Action::Clear { .. }) => self.proof.check_live_run(),
                     _ => self.proof.check_live_report().map(|_| ()),
                 }
                 .map_err(scope_error)
             })?
     }
 
-    pub(super) fn check_reply(&self, completion: Completion) -> Result<Status> {
+    pub(super) fn check_reply(&self, completion: Completion) -> Result<Output> {
         self.check_trigger()?;
-        self.live(completion.target())?;
-        Ok(completion.status)
+        self.live(completion.project.as_ref().map(Project::target))?;
+        Ok(completion.output)
     }
 
-    fn check_project(&self, context: &Context, completion: &Completion) -> Result<()> {
+    pub(super) fn check_project(&self, context: &Context, project: Option<&Project>) -> Result<()> {
         self.check_trigger()?;
-        if let Some(project) = &completion.project {
+        if let Some(project) = project {
             project.verify(context)?;
         }
         self.check_trigger()?;
-        self.live(completion.target())
+        self.live(project.map(Project::target))
     }
 
     fn project(&self, context: &Context, workspace: Uuid) -> Result<Project> {
@@ -147,7 +162,7 @@ impl Job {
             State::Reported {
                 engine, session, ..
             } => {
-                if record.workspace == self.request.scope.workspace_id
+                if record.workspace == self.scope.workspace_id
                     && record.engine == *engine
                     && record.session == *session
                 {
@@ -183,18 +198,23 @@ impl Job {
         self.check_trigger()?;
         self.live(None)?;
         let record = disk
-            .and_then(|disk| disk.document.0.get(&self.request.scope.pane_id))
+            .and_then(|disk| disk.document.0.get(&self.scope.pane_id))
             .filter(|record| record.revision == revision)
             .ok_or(Error::Conflict)?;
         let completion = self.inspect(context, Some(record))?;
-        self.check_project(context, &completion)?;
+        self.check_project(context, completion.project.as_ref())?;
         completion.project.ok_or(Error::Conflict)
     }
 
-    fn plan(&self, context: &Context, disk: Option<&storage::Disk>) -> Result<Plan> {
-        let pane = self.request.scope.pane_id;
+    fn plan(
+        &self,
+        context: &Context,
+        disk: Option<&storage::Disk>,
+        action: Action,
+    ) -> Result<Plan> {
+        let pane = self.scope.pane_id;
         let record = disk.and_then(|disk| disk.document.0.get(&pane));
-        let (completion, binding) = match self.request.action {
+        let (completion, binding) = match action {
             Action::Read => return self.inspect(context, record).map(Plan::Inspect),
             Action::Clear { expected_revision } => {
                 if record.map(|record| record.revision) != Some(expected_revision) {
@@ -226,7 +246,7 @@ impl Job {
                     return Err(Error::Internal);
                 }
                 let binding = Binding {
-                    workspace: self.request.scope.workspace_id,
+                    workspace: self.scope.workspace_id,
                     revision,
                     engine: *engine,
                     session: session.clone(),
@@ -274,10 +294,23 @@ impl Job {
         }
         let parent = storage::parent(&self.broker.files, context)?;
         let before = storage::read(context, &parent)?;
-        let (completion, document) = match self.plan(context, before.as_ref()) {
+        let action = match &self.command {
+            Command::Binding(action) => *action,
+            Command::Memory { revision, action } => {
+                return Ok(memory::perform(
+                    self,
+                    context,
+                    &parent,
+                    before.as_ref(),
+                    *revision,
+                    action,
+                ));
+            }
+        };
+        let (completion, document) = match self.plan(context, before.as_ref(), action) {
             Ok(Plan::Inspect(completion)) => {
                 return Ok(self
-                    .check_project(context, &completion)
+                    .check_project(context, completion.project.as_ref())
                     .map(|()| completion));
             }
             Ok(Plan::Write {
@@ -290,7 +323,7 @@ impl Job {
         let result = storage::write(context, &parent, before.as_ref(), &document, || {
             #[cfg(test)]
             self.broker.pause(&self.broker.before_commit);
-            if let Err(error) = self.check_project(context, &completion) {
+            if let Err(error) = self.check_project(context, completion.project.as_ref()) {
                 rejected = Some(error);
                 return Err(persist::Error::new(Kind::ConditionChanged, Stage::Commit));
             }
@@ -303,7 +336,7 @@ impl Job {
         #[cfg(test)]
         self.broker.pause(&self.broker.after_commit);
         Ok(self
-            .check_project(context, &completion)
+            .check_project(context, completion.project.as_ref())
             .map(|()| completion))
     }
 }

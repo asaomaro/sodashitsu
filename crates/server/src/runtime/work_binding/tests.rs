@@ -619,8 +619,14 @@ async fn current_memory_project(
     f.server
         .shared
         .work_binding
-        .memory_project_for_test(grant, request, revision)
+        .execute_memory(
+            grant,
+            request.scope,
+            revision,
+            sodashitsu_protocol::work_memory::Action::List,
+        )
         .await
+        .map(|_| ())
 }
 
 #[tokio::test]
@@ -714,3 +720,6 @@ async fn local_work_memory_requires_current_parent_revision_and_physical_project
     );
     f.finish().await;
 }
+
+#[path = "memory/tests.rs"]
+mod memory;

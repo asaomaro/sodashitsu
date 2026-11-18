@@ -1,5 +1,6 @@
 //! An owned, bounded service for the local conversation's work binding.
 mod document;
+mod memory;
 mod storage;
 mod transaction;
 
@@ -11,7 +12,10 @@ use super::{
     storage::StateFiles,
 };
 use sodashitsu_persist::{Kind, TargetEffect, operation::Outcome};
-use sodashitsu_protocol::work_binding::{Action, Request, Status};
+use sodashitsu_protocol::{
+    work_binding::{Action, Request, Scope, Status},
+    work_memory,
+};
 use std::{
     sync::{
         Arc,
@@ -20,6 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot};
+use uuid::Uuid;
 
 const CAPACITY: u32 = 4;
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -48,9 +53,36 @@ struct Job {
     broker: Arc<Broker>,
     caller: CallerGrant,
     proof: BindingScope,
-    request: Request,
+    scope: Scope,
+    command: Command,
     deadline: Instant,
     disconnected: Arc<AtomicBool>,
+}
+
+enum Command {
+    Binding(Action),
+    Memory {
+        revision: Uuid,
+        action: work_memory::Action,
+    },
+}
+
+impl Command {
+    fn writes(&self) -> bool {
+        matches!(
+            self,
+            Self::Binding(Action::Set { .. } | Action::Clear { .. })
+                | Self::Memory {
+                    action: work_memory::Action::Write { .. },
+                    ..
+                }
+        )
+    }
+}
+
+enum Output {
+    Binding(Status),
+    Memory(work_memory::Reply),
 }
 
 struct CancelOnDrop(Arc<AtomicBool>);
@@ -139,7 +171,38 @@ impl Broker {
         caller: CallerGrant,
         request: Request,
     ) -> Result<Status> {
-        let (job, slot) = self.admit(caller, request).await?;
+        match self
+            .submit(caller, request.scope, Command::Binding(request.action))
+            .await?
+        {
+            Output::Binding(value) => Ok(value),
+            _ => Err(Error::Internal),
+        }
+    }
+
+    pub(super) async fn execute_memory(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        scope: Scope,
+        revision: Uuid,
+        action: work_memory::Action,
+    ) -> Result<work_memory::Reply> {
+        match self
+            .submit(caller, scope, Command::Memory { revision, action })
+            .await?
+        {
+            Output::Memory(value) => Ok(value),
+            _ => Err(Error::Internal),
+        }
+    }
+
+    async fn submit(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        scope: Scope,
+        command: Command,
+    ) -> Result<Output> {
+        let (job, slot) = self.admit(caller, scope, command).await?;
         let _cancel = CancelOnDrop(job.disconnected.clone());
         let (reply, receive) = oneshot::channel();
         tokio::spawn(run(job, slot, reply));
@@ -149,7 +212,8 @@ impl Broker {
     async fn admit(
         self: &Arc<Self>,
         caller: CallerGrant,
-        request: Request,
+        scope: Scope,
+        command: Command,
     ) -> Result<(Job, OwnedSemaphorePermit)> {
         let deadline = Instant::now() + DEADLINE;
         if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
@@ -161,7 +225,6 @@ impl Broker {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
-        let scope = request.scope;
         let source = sodashitsu_agent_observation::Request::new(
             scope.workspace_id,
             scope.pane_id,
@@ -181,45 +244,20 @@ impl Broker {
             broker: self.clone(),
             caller,
             proof,
-            request,
+            scope,
+            command,
             deadline,
             disconnected: Arc::new(AtomicBool::new(false)),
         };
         Ok((job, slot))
     }
-
-    #[cfg(test)]
-    pub(in crate::runtime) async fn memory_project_for_test(
-        self: &Arc<Self>,
-        caller: CallerGrant,
-        request: Request,
-        revision: uuid::Uuid,
-    ) -> Result<()> {
-        let (job, _slot) = self.admit(caller, request).await?;
-        let files = self.files.clone();
-        let operation = self
-            .files
-            .pool
-            .start(DEADLINE, move |context| {
-                let parent = storage::parent(&files, context)?;
-                let disk = storage::read(context, &parent)?;
-                Ok(job
-                    .memory_project(context, disk.as_ref(), revision)
-                    .map(|_| ()))
-            })
-            .map_err(|_| Error::Persistence)?;
-        match operation.wait().await {
-            Outcome::Finished(result) => result.map_err(|_| Error::Persistence)?,
-            _ => Err(Error::Unavailable),
-        }
-    }
 }
 
-async fn run(job: Job, _slot: OwnedSemaphorePermit, mut reply: oneshot::Sender<Result<Status>>) {
+async fn run(job: Job, _slot: OwnedSemaphorePermit, mut reply: oneshot::Sender<Result<Output>>) {
     let mut shutdown = job.broker.clients.subscribe();
     let external = tokio::time::Instant::from_std(job.deadline);
     let broker = job.broker.clone();
-    let _writer = if job.request.action == Action::Read {
+    let _writer = if matches!(job.command, Command::Binding(Action::Read)) {
         None
     } else {
         let locked = tokio::select! { biased;
@@ -240,7 +278,7 @@ async fn run(job: Job, _slot: OwnedSemaphorePermit, mut reply: oneshot::Sender<R
         return;
     }
     let remaining = job.deadline.saturating_duration_since(Instant::now());
-    let is_write = job.request.action != Action::Read;
+    let is_write = job.command.writes();
     let job = Arc::new(job);
     let transaction = job.clone();
     let operation = match broker

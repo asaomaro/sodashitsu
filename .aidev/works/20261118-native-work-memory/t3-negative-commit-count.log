@@ -1,0 +1,31 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: unused variable: `preparation`
+   --> crates/server/src/runtime/work_binding/memory.rs:142:13
+    |
+142 |         let preparation = writer.preparation_name().to_owned();
+    |             ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_preparation`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.23s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_rechecks_count_with_owned_preparation_present ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_rechecks_count_with_owned_preparation_present stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_rechecks_count_with_owned_preparation_present' (1537628) panicked at crates/server/src/runtime/panes/tests/../../work_binding/memory/tests.rs:308:5:
+assertion failed: matches!(held.await.unwrap(), Err(Error::ResourceLimit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_rechecks_count_with_owned_preparation_present
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 657 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

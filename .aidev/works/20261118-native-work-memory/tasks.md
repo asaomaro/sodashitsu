@@ -12,8 +12,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: 既存の固定操作、実Callerとrun・報告、固定record、対象PJの両世代、メモと固定変更のwriter。
   検証: 固定済みの別workspace、未固定、旧revision、異なるペインと資格、終了と次の会話、同じPJの再確認、設定と実体の切替後の旧要求を検証する。待機と件数は実ファイル処理を接続したT3で再確認する。
-- [ ] T3: 私用領域、一覧と読取り、原子的な版付きの保存を実装する。
-  対象: `crates/server/src/runtime/work_binding/{memory,memory/directory,memory/tests,transaction,tests}.rs`、`crates/persist/src/atomic.rs::PreparedWrite`。
+- [x] T3: 私用領域、一覧と読取り、原子的な版付きの保存を実装する。
+  対象: `crates/server/src/runtime/mod.rs`、`runtime/work_binding/{mod,memory,memory/directory,memory/tests,transaction,tests}.rs`、`crates/persist/src/atomic.rs::PreparedWrite`。
   依存: T1、T2
   AC: AC1, AC2, AC3, AC4
   点検: Root FD、各段の権限と名前、件数と一時領域、SHA-256、競合、確定・切断・停止の実効果。

@@ -183,6 +183,12 @@ mod linux {
         }
     }
     impl<'op> PreparedWrite<'op> {
+        /// The exact private entry owned by this preparation, relative to its
+        /// destination directory. Use it when checking neighboring entries.
+        pub fn preparation_name(&self) -> &Path {
+            &self.temporary.name
+        }
+
         pub fn prepare(
             context: &'op Context,
             parent: &'op ParentDir<'op>,
