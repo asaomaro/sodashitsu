@@ -1,8 +1,8 @@
 schema: 11
 slug: 03-ssh
 parent: 20261118-native-machine-connections
-current: coding
-approved: [tasks, coding]
+current: review
+approved: [tasks, coding, test, review]
 mode: autonomous
 profile: full
 humanGates: []

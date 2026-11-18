@@ -118,3 +118,9 @@ CHECK: findings
 FINDINGS: 2
 - [should] 回収結果から OpenSSH 自身の終了コード 0 は分からない。試験用相手の終了ステータスと区別する。 — 根拠: crates/server/src/runtime/machines/ssh/tests.rs:174、crates/server/src/runtime/machines/ssh/process.rs:238 [conv:-]
 - [should] タイムアウト時にも子・試験用相手の回収と隔離フォルダの削除を待ってから失敗を報告する。 — 根拠: crates/server/src/runtime/machines/ssh/tests.rs:122、crates/server/src/runtime/machines/ssh/tests.rs:174 [conv:-]
+
+## 最終レビュー R6
+CHECK: ok
+FINDINGS: 0
+
+`a9e3784..9ed6c42` の限定差分で、自然終了・回収の観測範囲と、期限切れ後の明示停止および試験用相手の回収を独立再レビューした。関連7件を確認し追加指摘なし。
