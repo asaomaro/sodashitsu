@@ -1,0 +1,20 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.74s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::committed_cancellation_blocks_replacement_even_before_notification' (3153235) panicked at crates/server/src/runtime/machines/operations/tests.rs:1125:5:
+assertion failed: result.status() == Status::Cancelled && still_original && came_online &&
+    original_directory
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::committed_cancellation_blocks_replacement_even_before_notification ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::committed_cancellation_blocks_replacement_even_before_notification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 575 filtered out; finished in 5.27s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

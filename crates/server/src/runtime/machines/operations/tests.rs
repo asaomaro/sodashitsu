@@ -1038,8 +1038,7 @@ async fn stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_au
     );
 }
 
-#[tokio::test]
-async fn cancellation_while_retiring_old_child_does_not_spawn_the_replacement_probe() {
+async fn cancel_while_retiring_old_child(notify: bool) {
     let initial = profile();
     let p = Profile::new(
         initial.id(),
@@ -1087,9 +1086,21 @@ async fn cancellation_while_retiring_old_child_does_not_spawn_the_replacement_pr
     })
     .await
     .unwrap();
-    f.handle
-        .cancel(&f.auth.grant, accepted.reference())
-        .unwrap();
+    if notify {
+        f.handle
+            .cancel(&f.auth.grant, accepted.reference())
+            .unwrap();
+    } else {
+        // Delay only notification, after the real Book accepted the cancellation.
+        let inner = &f.handle.0;
+        inner
+            .state
+            .lock()
+            .unwrap()
+            .book
+            .request_cancel(&f.auth.grant.owner(), accepted.reference(), inner.now())
+            .unwrap();
+    }
     release.send(()).unwrap();
     let result = f.settled(accepted.reference()).await;
     let still_original = f.store.current().unwrap() == before;
@@ -1114,6 +1125,16 @@ async fn cancellation_while_retiring_old_child_does_not_spawn_the_replacement_pr
     assert!(
         result.status() == Status::Cancelled && still_original && came_online && original_directory
     );
+}
+
+#[tokio::test]
+async fn cancellation_while_retiring_old_child_does_not_spawn_the_replacement_probe() {
+    cancel_while_retiring_old_child(true).await;
+}
+
+#[tokio::test]
+async fn committed_cancellation_blocks_replacement_even_before_notification() {
+    cancel_while_retiring_old_child(false).await;
 }
 
 async fn replace_disabled_with_reap_loss(unsafe_disk: bool) {
@@ -1232,4 +1253,109 @@ async fn unsafe_catalog_without_a_rename_is_unknown_after_successful_probe_reap(
     assert_eq!(result.error(), Some(Failure::SaveUnknown));
     assert!(!result.cleanup_incomplete());
     assert_eq!(result.status(), Status::Unknown);
+}
+
+async fn operation_with_old_child_reap_loss(change: impl FnOnce(&Profile) -> Change, saved: bool) {
+    let original = profile();
+    let p = Profile::new(
+        original.id(),
+        original.label(),
+        original.target().clone(),
+        original.remote_state_dir().clone(),
+        true,
+    )
+    .unwrap();
+    let f = Fixture::new(vec![p.clone()]).await;
+    let ssh = SshFixture::new("hold").await;
+    let (entered, pid) = tokio::sync::oneshot::channel();
+    let (release, gate) = tokio::sync::oneshot::channel();
+    f.manager.pause_reap_fixture(
+        p.id(),
+        super::super::ssh::RegistrationFault {
+            entered,
+            release: gate,
+        },
+    );
+    f.manager.queue_fixture(p.id(), ssh.command(&p));
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !matches!(
+            f.manager.snapshot(p.id()).unwrap().phase,
+            manager::Phase::Online { .. }
+        ) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let before = f.store.current().unwrap();
+    let request = f.request(change(&p));
+    let expected = saved.then(|| {
+        candidate(&before, request.change(), Some(p.id()))
+            .unwrap()
+            .0
+    });
+    let accepted = f.handle.submit(f.auth.grant.clone(), request).unwrap();
+    let pid = tokio::time::timeout(Duration::from_secs(5), pid)
+        .await
+        .unwrap()
+        .unwrap();
+    let at_reap = f
+        .handle
+        .observe(&f.auth.grant, accepted.reference())
+        .unwrap();
+    nix::sys::wait::waitpid(nix::unistd::Pid::from_raw(pid as i32), None).unwrap();
+    release.send(()).unwrap();
+    let done = f.settled(accepted.reference()).await;
+    let current = f.store.current().unwrap();
+    let published = f.manager.catalog().unwrap();
+    assert!(!f.manager_owner.wait().await);
+    assert!(f.scopes.wait().await);
+    let operations_complete = f.owner.wait().await;
+    f.auth.finish(f.store).await;
+    ssh.finish_if_used().await;
+    assert!(matches!(
+        at_reap.status(),
+        Status::Checking | Status::Publishing
+    ));
+    assert_eq!(published, current);
+    if saved {
+        assert_ne!(current.revision(), before.revision());
+        assert_eq!(current.machines(), expected.unwrap().machines());
+        assert_eq!(done.save_effect(), SaveEffect::Replaced);
+    } else {
+        assert_eq!(current, before);
+        assert_eq!(done.save_effect(), SaveEffect::None);
+    }
+    assert_eq!(done.status(), Status::Unknown);
+    assert_eq!(done.error(), Some(Failure::CleanupIncomplete));
+    assert!(done.cleanup_incomplete() && !operations_complete);
+}
+
+#[tokio::test]
+async fn disable_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped() {
+    operation_with_old_child_reap_loss(|p| Change::Disable { machine_id: p.id() }, true).await;
+}
+
+#[tokio::test]
+async fn remove_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped() {
+    operation_with_old_child_reap_loss(|p| Change::Remove { machine_id: p.id() }, true).await;
+}
+
+#[tokio::test]
+async fn replace_receipt_reports_old_child_reap_loss_before_running_candidate() {
+    operation_with_old_child_reap_loss(
+        |p| Change::Replace {
+            machine_id: p.id(),
+            label: p.label().into(),
+            target: p.target().clone(),
+            remote_state_dir: RemoteDirectory::parse("/replacement state").unwrap(),
+        },
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn reconnect_receipt_reports_reap_loss_of_the_original_worker() {
+    operation_with_old_child_reap_loss(|p| Change::Reconnect { machine_id: p.id() }, false).await;
 }

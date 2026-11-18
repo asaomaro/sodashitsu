@@ -304,6 +304,15 @@ impl Job {
         if *self.cancelled.borrow() || self.inner.clients.status() != RuntimeStatus::Running {
             return Err(Error::Closed);
         }
+        let mut state = self.inner.state.lock().map_err(|_| Error::Internal)?;
+        if state.stopping
+            || state
+                .book
+                .cancellation_requested(&self.caller.owner(), self.reference())
+                .map_err(core)?
+        {
+            return Err(Error::Closed);
+        }
         if Instant::now() >= self.deadline {
             return Err(Error::Unavailable);
         }
@@ -339,28 +348,14 @@ impl Job {
         }
         if let Change::Reconnect { machine_id } = self.request.change() {
             let snapshot = self.inner.manager.snapshot(*machine_id)?;
-            let previous = match snapshot.phase {
-                manager::Phase::Online { connection, .. } => connection,
-                _ => Uuid::nil(),
-            };
             self.check()?;
             self.book(|b, o, r| b.publish(o, r, SaveEffect::None))?;
-            self.inner
+            let attempt = self
+                .inner
                 .manager
                 .reconnect(*machine_id, snapshot.epoch.generation())?;
             drop(serial);
-            let result = tokio::select! { biased;
-                _=cancelled.changed()=>return Err(Error::Closed),
-                result=tokio::time::timeout_at(
-                self.deadline,
-                self.inner.manager.wait_reconnect(
-                    *machine_id,
-                    snapshot.epoch.generation(),
-                    previous,
-                ),
-            )=>result.map_err(|_| Error::Unavailable)?,
-            };
-            result?;
+            attempt.wait(self.deadline).await?;
             self.book(Book::succeed)?;
             return Ok(());
         }

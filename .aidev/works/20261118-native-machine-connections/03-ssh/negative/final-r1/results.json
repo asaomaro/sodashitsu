@@ -1,0 +1,26 @@
+{
+  "retirement-publication": {
+    "named_failure": "disable_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "bd186bc087c492445a4906c4e27e3362a6b60e7c478d277947535e39f42635ee"
+  },
+  "suspension-settlement": {
+    "named_failure": "replace_receipt_reports_old_child_reap_loss_before_running_candidate",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "bd186bc087c492445a4906c4e27e3362a6b60e7c478d277947535e39f42635ee"
+  },
+  "reconnect-settlement": {
+    "named_failure": "reconnect_receipt_reports_reap_loss_of_the_original_worker",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "bd186bc087c492445a4906c4e27e3362a6b60e7c478d277947535e39f42635ee"
+  },
+  "book-before-notification": {
+    "named_failure": "committed_cancellation_blocks_replacement_even_before_notification",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "f382ea6d3dfc72eafd9b00267bd5ab98b23fbdfbc91ad415658987b576089f5f"
+  }
+}

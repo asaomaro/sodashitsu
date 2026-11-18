@@ -87,3 +87,11 @@ CHECK: findings
 FINDINGS: 1
 - [must] 保存先の不整合で known=false でも実回収が成功し保存効果が None の場合、SaveUnknown が Failed になる。Unknown として保存効果と回収結果を保持する。 — 根拠: crates/server/src/runtime/machines/operations.rs:500、crates/machines/src/operations/book.rs:383 [conv:-]
 R1の6件は修正確認済み。R2の限定修正は回帰と元条件の負対照を追加し、上限2のため独立最終レビューで再点検する。
+
+## 最終レビュー R1
+CHECK: findings
+FINDINGS: 3
+- [must] Disable/Remove の保存が既知でも旧 SSH の回収が不明になると、manager の catalog が旧版のままになる。 — 根拠: crates/server/src/runtime/machines/manager.rs:728 [conv:-]
+- [must] Replace/Enable/Reconnect で旧 SSH の回収失敗が Stopped→Closed に変わり、操作の cleanup_incomplete が false になる。 — 根拠: crates/server/src/runtime/machines/manager.rs:584、crates/server/src/runtime/machines/manager.rs:621 [conv:-]
+- [must] Book の取消と watch 通知の間に新しい SSH を起動できる。起動直前に受付停止と Book の確定済み取消も確認する。 — 根拠: crates/server/src/runtime/machines/operations.rs:225、crates/server/src/runtime/machines/operations.rs:302 [conv:-]
+R1は前回の cross の修正、外部ログの643件とSHAを確認。3件を coding へ差し戻す。

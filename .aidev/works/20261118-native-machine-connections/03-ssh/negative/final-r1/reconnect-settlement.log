@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.97s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::reconnect_receipt_reports_reap_loss_of_the_original_worker' (3152567) panicked at crates/server/src/runtime/machines/operations/tests.rs:1329:5:
+assertion `left == right` failed
+  left: Failed
+ right: Unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::reconnect_receipt_reports_reap_loss_of_the_original_worker ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::reconnect_receipt_reports_reap_loss_of_the_original_worker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 575 filtered out; finished in 1.26s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

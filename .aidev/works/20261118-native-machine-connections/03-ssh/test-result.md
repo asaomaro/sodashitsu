@@ -2913,3 +2913,7 @@ smoke: pass (exit 0, 2 本)
 Rust 643件（保存3、機械契約46、サーバ571、統合23）が成功、失敗・無視は0。Bのサーバ／bridge／拒否の既存プロセス検証は12件。Aの追加検証は、認証済みSSHリンク2本、未知ホスト鍵の拒否1件、実Hello/Ping/Pong、実子の回収、Aの再起動後のcatalog維持、BのPTY維持。生ログは `external-ssh-smoke.log`、SHAと環境は `external-ssh-env.json`。設定の33コマンドをbyte単位で復元し、外部worktreeのtracked cleanを確認した。
 
 公開API/CLI/Vueの結合、別UIDの実プロセス、他OS、正式な資源比較は後続の検証範囲に残る。
+
+## 最終レビュー R1 の差し戻し修正
+- 対象109件が成功。実 SSH の旧子が回収できない場合、Disable/Remove は保存済み revision を公開して既知 Replaced と回収不明を記録、Replace/Reconnect は旧 worker の回収不明を記録する。Book の確定取消を通知前に検査し、停止済みの phase を待機中に戻さない。
+- 旧条件の負対照5件で、compile成功、指定テストFAILED、bytes/SHA復元を確認。生ログは `negative/final-r1/`。production check（警告0）と差分検査を通過。

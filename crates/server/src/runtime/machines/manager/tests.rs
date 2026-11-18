@@ -589,3 +589,20 @@ async fn shutdown_retains_external_probe_reservation_until_its_actual_owner_rele
         "drain must retain the actual global reservation, including fallback cleanup"
     );
 }
+
+#[tokio::test]
+async fn published_worker_end_is_not_overwritten_before_its_reap_result_arrives() {
+    let cell = Cell::new(&profile(true)).unwrap();
+    cell.phase.send_replace(Phase::Stopped);
+    cell.pause();
+    cell.stop();
+    assert!(matches!(*cell.phase.borrow(), Phase::Stopped));
+    cell.done.send_replace(Some(false));
+    let result = Reconnect {
+        cell,
+        previous: None,
+    }
+    .wait(Instant::now())
+    .await;
+    assert_eq!(result, Err(Error::ShutdownIncomplete));
+}

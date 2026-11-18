@@ -49,6 +49,7 @@ pub(in crate::runtime) struct Snapshot {
     #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
     pub profile: Profile,
     pub epoch: Epoch,
+    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
     pub phase: Phase,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,7 +86,7 @@ impl Cell {
         }))
     }
     fn stop(&self) {
-        self.phase.send_replace(if self.done.borrow().is_some() {
+        self.set_intent_phase(if self.done.borrow().is_some() {
             Phase::Stopped
         } else {
             Phase::Stopping
@@ -103,7 +104,7 @@ impl Cell {
     }
     fn pause(&self) {
         if self.done.borrow().is_none() {
-            self.phase.send_replace(Phase::Pausing);
+            self.set_intent_phase(Phase::Pausing);
         }
         self.desired.send_modify(|d| d.paused = true);
         if let Some(link) = self
@@ -114,6 +115,17 @@ impl Cell {
         {
             link.stop();
         }
+    }
+    fn set_intent_phase(&self, next: Phase) {
+        self.phase.send_if_modified(|phase| {
+            // A command racing the worker's final publication must not send it
+            // back to a phase that waits for a transition that will never come.
+            if matches!(phase, Phase::Stopped) {
+                return false;
+            }
+            *phase = next;
+            true
+        });
     }
     fn resume(&self) {
         self.desired.send_modify(|d| d.paused = false);
@@ -211,6 +223,55 @@ pub(in crate::runtime) struct Ticket(oneshot::Receiver<Result<()>>);
 impl Ticket {
     pub async fn wait(self) -> Result<()> {
         self.0.await.map_err(|_| Error::OutcomeUnknown)?
+    }
+}
+pub(in crate::runtime) struct Reconnect {
+    cell: Arc<Cell>,
+    previous: Option<Uuid>,
+}
+impl Reconnect {
+    pub async fn wait(self, deadline: Instant) -> Result<()> {
+        let mut phase = self.cell.phase.subscribe();
+        loop {
+            let current = *phase.borrow_and_update();
+            match current {
+                Phase::Stopped => {
+                    return if self.cell.joined().await {
+                        Err(Error::Closed)
+                    } else {
+                        Err(Error::ShutdownIncomplete)
+                    };
+                }
+                // A request's observation deadline cannot conceal the outcome
+                // of retiring the owning cell's SSH child.
+                Phase::Stopping => phase
+                    .changed()
+                    .await
+                    .map_err(|_| Error::ShutdownIncomplete)?,
+                Phase::Online { connection, .. } if Some(connection) != self.previous => {
+                    if Instant::now() >= deadline {
+                        return Err(Error::Unavailable);
+                    }
+                    self.cell.epoch.check()?;
+                    let active = self.cell.current.lock().map_err(|_| Error::Internal)?;
+                    if active
+                        .as_ref()
+                        .is_some_and(|h| h.info().connection == connection && !h.is_closed())
+                    {
+                        return Ok(());
+                    }
+                    return Err(Error::Unavailable);
+                }
+                Phase::Backoff { error, .. } => return Err(error),
+                Phase::Disabled => return Err(Error::Unavailable),
+                _ => {
+                    tokio::time::timeout_at(deadline, phase.changed())
+                        .await
+                        .map_err(|_| Error::Unavailable)?
+                        .map_err(|_| Error::Closed)?;
+                }
+            }
+        }
     }
 }
 pub(in crate::runtime) struct Publication {
@@ -422,6 +483,10 @@ impl Handle {
             phase: *cell.phase.borrow(),
         })
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy opens a current scope")
+    )]
     pub fn online(&self, id: Uuid, generation: Uuid) -> Result<(Epoch, link::Handle)> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
@@ -446,7 +511,7 @@ impl Handle {
         }
         Ok((cell.epoch.clone(), link))
     }
-    pub fn reconnect(&self, id: Uuid, generation: Uuid) -> Result<()> {
+    pub fn reconnect(&self, id: Uuid, generation: Uuid) -> Result<Reconnect> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() {
             return Err(Error::Closed);
@@ -468,15 +533,29 @@ impl Handle {
             return Err(Error::Busy);
         }
         cell.epoch.check()?;
-        if let Some(link) = cell.current.lock().map_err(|_| Error::Internal)?.as_ref() {
-            cell.phase.send_replace(Phase::Stopping);
-            link.stop();
-        } else {
-            cell.phase.send_replace(Phase::Waiting);
-        }
+        let previous = {
+            let current = cell.current.lock().map_err(|_| Error::Internal)?;
+            if let Some(link) = current.as_ref() {
+                cell.set_intent_phase(Phase::Stopping);
+                link.stop();
+                Some(link.info().connection)
+            } else {
+                cell.phase.send_if_modified(|phase| {
+                    if matches!(phase, Phase::Stopping | Phase::Stopped) {
+                        return false;
+                    }
+                    *phase = Phase::Waiting;
+                    true
+                });
+                None
+            }
+        };
         cell.desired
             .send_modify(|d| d.serial = d.serial.wrapping_add(1));
-        Ok(())
+        Ok(Reconnect {
+            cell: cell.clone(),
+            previous,
+        })
     }
     pub fn seal(&self) {
         self.0.failed();
@@ -561,33 +640,6 @@ impl Handle {
             owner,
         })
     }
-    pub async fn wait_reconnect(&self, id: Uuid, generation: Uuid, previous: Uuid) -> Result<()> {
-        let cell = self
-            .0
-            .table
-            .lock()
-            .map_err(|_| Error::Internal)?
-            .cells
-            .get(&id)
-            .cloned()
-            .ok_or(Error::NotFound)?;
-        if cell.epoch.generation() != generation {
-            return Err(Error::Conflict);
-        }
-        let mut phase = cell.phase.subscribe();
-        loop {
-            match *phase.borrow_and_update() {
-                Phase::Online { connection, .. } if connection != previous => {
-                    return self.online(id, generation).map(|_| ());
-                }
-                Phase::Backoff { error, .. } => return Err(error),
-                Phase::Stopped => return Err(Error::Closed),
-                Phase::Disabled => return Err(Error::Unavailable),
-                _ => (),
-            }
-            phase.changed().await.map_err(|_| Error::Closed)?;
-        }
-    }
     pub(super) fn reserve_probe(&self) -> Result<ssh::Reservation> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() {
@@ -618,11 +670,18 @@ impl Handle {
         cell.pause();
         let mut phase = cell.phase.subscribe();
         loop {
-            if matches!(
-                *phase.borrow_and_update(),
-                Phase::Paused | Phase::Disabled | Phase::Stopped
-            ) {
-                break;
+            let current = *phase.borrow_and_update();
+            match current {
+                Phase::Stopped => {
+                    guard.finished = true;
+                    return if cell.joined().await {
+                        Err(Error::Closed)
+                    } else {
+                        Err(Error::ShutdownIncomplete)
+                    };
+                }
+                Phase::Paused | Phase::Disabled => break,
+                _ => (),
             }
             phase
                 .changed()
@@ -723,11 +782,13 @@ async fn apply(
     for cell in &retiring {
         cell.stop();
     }
+    let mut retired = true;
     for cell in &retiring {
         inner.scopes.retire_epoch(&cell.epoch).await;
-        if !cell.joined().await {
-            return Err(Error::ShutdownIncomplete);
-        }
+        retired &= cell.joined().await;
+    }
+    if !retired {
+        inner.failed();
     }
     if let Some(proof) = proven.as_ref() {
         if !catalog
@@ -760,7 +821,11 @@ async fn apply(
             cell.stop();
             cell.done.send_replace(Some(true));
         }
-        return Ok(());
+        return if retired {
+            Ok(())
+        } else {
+            Err(Error::ShutdownIncomplete)
+        };
     }
     for (profile, cell) in starting {
         let permit = inner

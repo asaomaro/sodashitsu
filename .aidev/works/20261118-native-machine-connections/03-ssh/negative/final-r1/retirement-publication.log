@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::disable_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped' (3151361) panicked at crates/server/src/runtime/machines/operations/tests.rs:1320:5:
+assertion `left == right` failed
+  left: Catalog { version: 1, revision: 7c9f9e5b-e7ba-4421-ab5b-545d9662498b, machines: [Profile { id: 77ae98b1-87f7-4f61-871e-4b3cbd80109f, label: "private", target: Target("fixture"), remote_state_dir: RemoteDirectory("/private state"), enabled: true }] }
+ right: Catalog { version: 1, revision: 0505d3ea-9c0f-41f3-838a-45f583d34147, machines: [Profile { id: 77ae98b1-87f7-4f61-871e-4b3cbd80109f, label: "private", target: Target("fixture"), remote_state_dir: RemoteDirectory("/private state"), enabled: false }] }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::disable_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::disable_publishes_new_revision_even_if_retiring_old_child_cannot_be_reaped
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 575 filtered out; finished in 1.27s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
