@@ -1,0 +1,22 @@
+{
+  "product_head": "991be44c168518b5333ccd33574044f9c9f12b37",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "0286a2e98f9b9700dd2c10c520ffbbd3df25327514c83ca6bb73815fde29bb0a",
+  "private_home_cwd_path": true,
+  "scope": "permanent runtime/auth/HTTP/owned PTY/VT/shutdown + private process; Vue/DOM and other migration families pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_test_executions": 94,
+  "reported_test_groups": [
+    50,
+    10,
+    33,
+    1
+  ],
+  "private_raw_sha256": "8a7c2004cfb30ffe7e200d21302d6c5bc63d51fc7add42653bf9f40b5b3d0625",
+  "log_sha256": "8a7c2004cfb30ffe7e200d21302d6c5bc63d51fc7add42653bf9f40b5b3d0625",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "0286a2e98f9b9700dd2c10c520ffbbd3df25327514c83ca6bb73815fde29bb0a",
+  "external_tracked_clean": true
+}

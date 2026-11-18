@@ -1,4 +1,4 @@
-# 実装中の検証記録
+# テスト結果: actual agent observation runtime
 
 ## T1: caller / Source / admission / actual IO
 
@@ -45,3 +45,57 @@
 - closing wireをfalseへ変異すると指定test FAILED / exit101、全バイト/SHA256復元。`negative/cross-internal-stop.log`。runtime累計42論理/46variant。
 - 復元後の通常サーバlib全397件成功（97.77秒、0 failed/ignored）、fmt成功。`t3-server-regression.log` は最終397へ更新した。前396の実行はT3コミットの履歴に保存されており、合計件数へ加算しない。
 - cross R2 `CHECK: ok / FINDINGS: 0`。この修正を含む正式committed外部release/process smokeはtest工程で実行する。
+
+## 正式test R1 / 子scopeの受入判定
+
+committed product `991be44c168518b5333ccd33574044f9c9f12b37` を外部 `/tmp/soda-native-live-external-omw5fkrr/worktree` / 独立target / private HOME・cwd・PATHでビルドし、恒久runtime smokeが成功。94 unit executions（50+10+33+1、重複なし、全て上記397のsubset）＋実process 1 scenario。通常397 unit +同一process scenarioのunique集計は398 passed / 0 failed / 0 skipped。実行を重複加算しない。
+
+全生出力: [external-runtime-smoke.log](external-runtime-smoke.log)、commit/環境/復元: [external-runtime-env.json](external-runtime-env.json)。root config29行の元bytes/SHA `0286a2e98f9b9700dd2c10c520ffbbd3df25327514c83ca6bb73815fde29bb0a`へ完全復元し、外部tracked sourceもclean。
+
+- AC1: runtime slice pass — actual Cookie/caller/runtime pointer/current Source/workspace/pane/Hub Slot/run/owned Probe、namespace/body/method境界。
+- AC2: runtime slice pass — same実identityのUUID継続、actual foreground/画面変更の棄却、PJ epoch/削除、stop/start/newrun/new担当、native server restartで保存workspaceを維持し旧run/担当を復元しない。Core pin/exec/別PTYは01-coreで受入済み。
+- AC3: runtime slice pass — actual private native process→PTY/VT glyph/cursor→bounded screen→Codex inference→strict HTTP。working/blocked/反例は01-coreで受入済み。unrecognizedを不存在やidleへしない。
+- AC4: runtime slice pass — finite2・1run・8/sec・250ms・5sec純失効、actual worker/ticket/file lease、caller abort/deadline/shutdown cancel/worker panic/owner loss、非blocking retained Stop/allpane停止、internal closing取消。
+- AC5: runtime slice pass — strict2KiB request/4KiB scalar DTO/固定エラー/現在認証/late結果/秘匿。raw画面・PID・argv・host path・自由OS例外・準備完了/入力grant無し。
+- AC7: runtime test portion pass —42論理/46variantの実guard変異/指定FAILED/元bytes・SHA復元、scoped回帰、全server397、重要taskcheck/cross再点検、正式committed外部恒久smoke。fresh finalはreviewへ。
+- AC6 / AC-I1..AC-I5: actual API部分は接続済み、実served DOM/表示操作・focus・IME・PTY伝播防止は03-ui/親へ保留。この子では受入しない。
+
+## 失敗の証跡
+正式test R1では失敗が発生していない。coding中のfixture/compile失敗・T2/cross指摘と修正は上記へ区別し、guard陰性の原文は46 logへ保存した。CoreとRuntimeの反復実行を件数へ重複加算しない。
+
+## 起動確認（smoke）
+
+以下は実行した生出力の全体。
+
+```text
+smoke: 20261117-native-agent-observation/02-runtime
+note: 起動確認は work 全体の性質なので、記録は親 20261117-native-agent-observation に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-runtime
+
+running 50 tests
+..................................................
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 5.47s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 387 filtered out; finished in 0.50s
+
+
+running 33 tests
+.................................
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 364 filtered out; finished in 2.07s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 396 filtered out; finished in 0.05s
+
+native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown
+smoke: pass (exit 0)
+```
+
+## 未検証の穴
+- Vue/実DOM/キーボード・IME・focus・古い応答のUI棄却は03-ui/親で検証する。
+- Linux専用fixtureのみ。他OS、実モデル/実アカウント、正式PSS/CPU/条件を揃えた性能比較は未検証。
+- operator/task.prompt/実hook/会話・usage・fork・graph・予約・remote/machine/CLI-TUI/desktop-media等の全移行は上位台帳の未完了のまま。

@@ -29,7 +29,7 @@
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual private server/認証Cookie/namespace/method/media/body/duplicate/schema/response上限/固定error/秘匿、実pane start/observe/stop/restart/current性、shutdown時のaccepted worker drain、related regression。Coreだけのendpoint placeholderを公開しない。
-- [ ] T4: runtime回帰/正式外部smoke/独立reviewを終えUIへ進む
+- [x] T4: runtime回帰/正式外部smoke/独立reviewを終えUIへ進む
   点検: docs/tests-onlyはcrossへ。product修正は該当重要taskへ戻して再点検、fresh final必須。
   対象: 全runtime slice、02-runtime test-result/review、committed外部worktree/独立target、親進捗/未結合一覧
   依存: T1, T2, T3

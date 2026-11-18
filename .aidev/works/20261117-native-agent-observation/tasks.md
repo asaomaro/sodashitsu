@@ -13,7 +13,7 @@ rootが一次照合と実装を行う。01はowned OS+判定schema、02はactual
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: owned実PTY/前面/世代/exec/wrapper/不完全、有限snapshot/分類正負/strict schema/Tracker。actual認証/HTTP/DOMは後続へ残す。
-- [ ] T2: actual caller/run/観測owner/HTTPを子reviewまで完成する
+- [x] T2: actual caller/run/観測owner/HTTPを子reviewまで完成する
   点検: 認証/状態/実所有/protocol。子の重要taskをtaskcheck、子cross/fresh final、親全体review。
   対象: research A3,A4、architecture owner/Hub/HTTP、02-runtime、runtime/panes/owner/observation.rs、runtime/agents.rs、runtime/http/agents.rs（新）、Shared/cleanup
   依存: T1
