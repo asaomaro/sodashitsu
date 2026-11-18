@@ -240,8 +240,7 @@ mod tests {
     };
     use serde_json::json;
     use sodashitsu_protocol::pane_invocation::{
-        CAPABILITY_ENV, Capability, Failure, PANE_ENV, RUN_ENV, SOCKET_ENV, StatusReply,
-        StatusRequest, Target,
+        CAPABILITY_ENV, Capability, Failure, PANE_ENV, RUN_ENV, Reply, Request, SOCKET_ENV, Target,
     };
     use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
     use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -337,7 +336,7 @@ mod tests {
         server: &ServerHandle,
         secret: &Secret,
         pane: Uuid,
-    ) -> (tokio::net::unix::SocketAddr, StatusRequest) {
+    ) -> (tokio::net::unix::SocketAddr, Request) {
         let info = server
             .shared
             .panes
@@ -378,10 +377,7 @@ mod tests {
         };
         (
             address,
-            StatusRequest {
-                target,
-                capability: Capability::parse(get(CAPABILITY_ENV)).unwrap(),
-            },
+            Request::status(target, Capability::parse(get(CAPABILITY_ENV)).unwrap()),
         )
     }
     async fn send_invocation(address: &tokio::net::unix::SocketAddr, line: &[u8]) -> UnixStream {
@@ -430,19 +426,17 @@ mod tests {
         let original = request.target;
         let request_a = request.encode();
         assert_eq!(
-            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
-            Some(StatusReply::Running(original))
+            Reply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(Reply::Running(original))
         );
         request.target = b_scope.target;
         assert_eq!(
-            StatusReply::parse(
-                &reply(&mut send_invocation(&address, &request.encode()).await).await
-            ),
-            Some(StatusReply::Rejected(Failure::Unauthorized))
+            Reply::parse(&reply(&mut send_invocation(&address, &request.encode()).await).await),
+            Some(Reply::Rejected(Failure::Unauthorized))
         );
         assert_eq!(
-            StatusReply::parse(&reply(&mut send_invocation(&address, &[b'x'; 1024]).await).await),
-            Some(StatusReply::Rejected(Failure::InvalidRequest))
+            Reply::parse(&reply(&mut send_invocation(&address, &[b'x'; 1024]).await).await),
+            Some(Reply::Rejected(Failure::InvalidRequest))
         );
 
         let (entered, release) = shared.files.pause_next_domain_save();
@@ -490,7 +484,7 @@ mod tests {
         let awaited = {
             let panes = shared.panes.clone();
             let auth = crate::runtime::pane_invocation::Authenticated::for_test(
-                StatusRequest::parse(&request_a).unwrap(),
+                Request::parse(&request_a).unwrap(),
                 deadline,
             );
             tokio::spawn(async move { panes.current_invocation(auth).await })
@@ -508,15 +502,15 @@ mod tests {
         }
         let mut rejected = send_invocation(&address, &request_a).await;
         assert_eq!(
-            StatusReply::parse(&reply(&mut rejected).await),
-            Some(StatusReply::Rejected(Failure::Busy))
+            Reply::parse(&reply(&mut rejected).await),
+            Some(Reply::Rejected(Failure::Busy))
         );
         assert_eq!(shared.panes.send.capacity(), empty - 16);
         drop(release);
         edit.await.unwrap().unwrap();
         assert_eq!(
             awaited.await.unwrap(),
-            StatusReply::Rejected(Failure::Unavailable)
+            Reply::Rejected(Failure::Unavailable)
         );
         shared
             .panes
@@ -539,8 +533,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
-            Some(StatusReply::Rejected(Failure::StalePane))
+            Reply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(Reply::Rejected(Failure::StalePane))
         );
         shared
             .panes
@@ -550,12 +544,12 @@ mod tests {
         let (_, fresh) = child_scope(&server, &secret, pane).await;
         assert_ne!(fresh.target.run_id, original.run_id);
         assert_eq!(
-            StatusReply::parse(&reply(&mut send_invocation(&address, &fresh.encode()).await).await),
-            Some(StatusReply::Running(fresh.target))
+            Reply::parse(&reply(&mut send_invocation(&address, &fresh.encode()).await).await),
+            Some(Reply::Running(fresh.target))
         );
         assert_eq!(
-            StatusReply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
-            Some(StatusReply::Rejected(Failure::StalePane))
+            Reply::parse(&reply(&mut send_invocation(&address, &request_a).await).await),
+            Some(Reply::Rejected(Failure::StalePane))
         );
         let b_pid = shared
             .panes
@@ -569,10 +563,8 @@ mod tests {
             .internal_stop_for_test(b_scope.target.pane_id)
             .await;
         assert_eq!(
-            StatusReply::parse(
-                &reply(&mut send_invocation(&address, &b_scope.encode()).await).await
-            ),
-            Some(StatusReply::Rejected(Failure::StalePane))
+            Reply::parse(&reply(&mut send_invocation(&address, &b_scope.encode()).await).await),
+            Some(Reply::Rejected(Failure::StalePane))
         );
         use nix::{
             sys::signal::{Signal, kill},

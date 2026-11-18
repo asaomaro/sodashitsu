@@ -2,7 +2,7 @@
 
 共通の通信と状態、サーバーのrun所有と読取、実フックCLI、独立検証の順に進める。それぞれをローカルコミットする。仕様の入口と合格条件は設計に定める。
 
-- [ ] T1: 共通の型付き報告、応答、単一runの状態を実装する。
+- [x] T1: 共通の型付き報告、応答、単一runの状態を実装する。
   対象: `crates/protocol/src/{lib,pane_invocation,agent_report}.rs` と共通試験。共通型への呼び替えは `crates/{server/src/runtime/{pane_invocation,panes/mod,panes/hub,panes/topology},sodactl/src/pane_invocation}.rs`。既存経路の型を合わせ、新操作の入場はT2まで拒否する。
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC5

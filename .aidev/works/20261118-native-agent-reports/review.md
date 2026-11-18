@@ -65,3 +65,20 @@ CHECK: ok
 FINDINGS: 0
 
 両エンジンのイベント列と削除・再起動の受け入れを再確認した。
+
+## タスク点検ログ
+
+### T1 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] 同一エンジン・同一会話IDで再開した後の終了を独立に観測する。 — 根拠: crates/protocol/src/agent_report.rs:199 [conv:-]
+
+同じエンジンと会話を再開し、sourceが変わって現在報告となった後、その会話の終了で終了済みになることを明示した。
+
+### T1 R2
+
+CHECK: ok
+FINDINGS: 0
+
+同一会話の再開、遅い別会話の終了、状態ごとの型と既存状態照会を確認した。

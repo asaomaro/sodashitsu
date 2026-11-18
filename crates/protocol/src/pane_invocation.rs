@@ -1,5 +1,8 @@
 //! The one-request protocol for a local client invoking its current pane.
-use crate::json::{self, Limits};
+use crate::{
+    agent_report::Event,
+    json::{self, Limits},
+};
 use serde_json::{Value, json as value};
 use uuid::Uuid;
 
@@ -70,29 +73,56 @@ impl Capability {
     }
 }
 
-pub struct StatusRequest {
+pub struct Request {
     pub target: Target,
     pub capability: Capability,
+    pub operation: Operation,
 }
 
-impl StatusRequest {
+pub enum Operation {
+    Status,
+    AgentReport(Event),
+}
+
+impl Request {
+    pub fn status(target: Target, capability: Capability) -> Self {
+        Self {
+            target,
+            capability,
+            operation: Operation::Status,
+        }
+    }
+
     pub fn parse(line: &[u8]) -> Option<Self> {
         let message = parse_line(line)?;
         let fields = message.as_object()?;
-        if fields.len() != 5 || fields.get("operation")?.as_str()? != "status" {
-            return None;
-        }
+        let operation = match fields.get("operation")?.as_str()? {
+            "status" if fields.len() == 5 => Operation::Status,
+            "agent_report" if fields.len() == 6 => {
+                Operation::AgentReport(Event::parse(fields.get("event")?)?)
+            }
+            _ => return None,
+        };
         Some(Self {
             target: target(&message)?,
             capability: Capability::parse(fields.get("capability")?.as_str()?)?,
+            operation,
         })
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        encode(value!({
-            "version": 1, "operation": "status", "pane_id": self.target.pane_id.to_string(),
+        let operation = match &self.operation {
+            Operation::Status => "status",
+            Operation::AgentReport(_) => "agent_report",
+        };
+        let mut message = value!({
+            "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
             "run_id": self.target.run_id.to_string(), "capability": self.capability.encode(),
-        }))
+        });
+        if let Operation::AgentReport(event) = &self.operation {
+            message["event"] = event.encode();
+        }
+        encode(message)
     }
 }
 
@@ -129,12 +159,13 @@ impl Failure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusReply {
+pub enum Reply {
     Running(Target),
+    ReportAccepted(Target),
     Rejected(Failure),
 }
 
-impl StatusReply {
+impl Reply {
     pub fn parse(line: &[u8]) -> Option<Self> {
         let message = parse_line(line)?;
         let fields = message.as_object()?;
@@ -143,10 +174,15 @@ impl StatusReply {
         }
         if let Some(result) = fields.get("result") {
             let fields = result.as_object()?;
-            if fields.len() != 3 || fields.get("status")?.as_str()? != "running" {
+            if fields.len() != 3 {
                 return None;
             }
-            return Some(Self::Running(target(result)?));
+            let target = target(result)?;
+            if fields.get("status").and_then(Value::as_str) == Some("running") {
+                return Some(Self::Running(target));
+            }
+            return (fields.get("accepted").and_then(Value::as_bool) == Some(true))
+                .then_some(Self::ReportAccepted(target));
         }
         let error = fields.get("error")?.as_object()?;
         if error.len() != 1 {
@@ -162,6 +198,11 @@ impl StatusReply {
             Self::Running(target) => encode(value!({
                 "version": 1, "result": {
                     "pane_id": target.pane_id.to_string(), "run_id": target.run_id.to_string(), "status": "running",
+                }
+            })),
+            Self::ReportAccepted(target) => encode(value!({
+                "version": 1, "result": {
+                    "pane_id": target.pane_id.to_string(), "run_id": target.run_id.to_string(), "accepted": true,
                 }
             })),
             Self::Rejected(failure) => {
@@ -208,26 +249,28 @@ fn encode(message: Value) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_report::{Engine, SessionId, Source};
 
-    fn fixture() -> StatusRequest {
-        StatusRequest {
-            target: Target {
+    fn fixture() -> Request {
+        Request::status(
+            Target {
                 pane_id: parse_id("3aca9f7e-b179-4c0f-b9b7-5c3bc09b6eba").unwrap(),
                 run_id: parse_id("507dc925-a55b-4771-95db-56b52d4a2196").unwrap(),
             },
-            capability: Capability::new([0xad; CAPABILITY_BYTES]),
-        }
+            Capability::new([0xad; CAPABILITY_BYTES]),
+        )
     }
 
     #[test]
     fn request_and_reply_round_trip_without_returning_the_capability() {
         let sent = fixture();
-        let decoded = StatusRequest::parse(&sent.encode()).unwrap();
+        let decoded = Request::parse(&sent.encode()).unwrap();
         assert_eq!(decoded.target, sent.target);
         assert_eq!(decoded.capability.bytes(), sent.capability.bytes());
-        let reply = StatusReply::Running(sent.target);
+        assert!(matches!(decoded.operation, Operation::Status));
+        let reply = Reply::Running(sent.target);
         let line = reply.encode();
-        assert_eq!(StatusReply::parse(&line), Some(reply));
+        assert_eq!(Reply::parse(&line), Some(reply));
         assert!(!String::from_utf8(line).unwrap().contains("capability"));
         for failure in [
             Failure::InvalidRequest,
@@ -236,8 +279,69 @@ mod tests {
             Failure::Busy,
             Failure::Unavailable,
         ] {
-            let reply = StatusReply::Rejected(failure);
-            assert_eq!(StatusReply::parse(&reply.encode()), Some(reply));
+            let reply = Reply::Rejected(failure);
+            assert_eq!(Reply::parse(&reply.encode()), Some(reply));
+        }
+    }
+
+    #[test]
+    fn agent_report_has_a_distinct_bounded_and_strict_wire_shape() {
+        let mut request = fixture();
+        let session = "s".repeat(128);
+        request.operation = Operation::AgentReport(Event::Start {
+            engine: Engine::Codex,
+            session: SessionId::parse(&session).unwrap(),
+            source: Source::Resume,
+        });
+        let line = String::from_utf8(request.encode()).unwrap();
+        assert!(line.len() <= LINE_BYTES);
+        let decoded = Request::parse(line.as_bytes()).unwrap();
+        assert_eq!(decoded.target, request.target);
+        assert!(matches!(decoded.operation,
+            Operation::AgentReport(Event::Start { engine: Engine::Codex, source: Source::Resume, session: id })
+                if id.as_str() == session));
+        for (original, replacement) in [
+            ("agent_report", "status"),
+            ("\"engine\":\"codex\"", "\"engine\":\"unknown\""),
+            ("\"engine\":\"codex\"", "\"engine\":\"codex\",\"pid\":1"),
+            (
+                "\"engine\":\"codex\"",
+                "\"engine\":\"claude\",\"engine\":\"codex\"",
+            ),
+            ("\"source\":\"resume\"", "\"source\":null"),
+            ("\"source\":\"resume\",", ""),
+            ("\"type\":\"start\"", "\"type\":\"end\""),
+            ("\"version\":1", "\"version\":2"),
+            ("\"version\":1", "\"version\":1,\"extra\":null"),
+        ] {
+            assert!(line.contains(original));
+            assert!(
+                Request::parse(line.replace(original, replacement).as_bytes()).is_none(),
+                "replacement must be rejected: {replacement}"
+            );
+        }
+        assert!(Request::parse(line.replace(&session, &"s".repeat(129)).as_bytes()).is_none());
+
+        request.operation = Operation::AgentReport(Event::End {
+            engine: Engine::Claude,
+            session: SessionId::parse("other_session").unwrap(),
+        });
+        assert!(
+            matches!(Request::parse(&request.encode()).unwrap().operation,
+            Operation::AgentReport(Event::End { engine: Engine::Claude, session }) if session.as_str() == "other_session")
+        );
+        let reply = Reply::ReportAccepted(request.target);
+        let line = String::from_utf8(reply.encode()).unwrap();
+        assert_eq!(Reply::parse(line.as_bytes()), Some(reply));
+        assert!(!line.contains("other_session") && !line.contains("capability"));
+        for replacement in [
+            "\"accepted\":false",
+            "\"accepted\":1",
+            "\"accepted\":true,\"status\":\"running\"",
+        ] {
+            assert!(
+                Reply::parse(line.replace("\"accepted\":true", replacement).as_bytes()).is_none()
+            );
         }
     }
 
@@ -260,21 +364,21 @@ mod tests {
             ),
         ] {
             assert!(valid.contains(old));
-            assert!(StatusRequest::parse(valid.replace(old, new).as_bytes()).is_none());
+            assert!(Request::parse(valid.replace(old, new).as_bytes()).is_none());
         }
         let invalid = fixture();
         let bad_capability = invalid.capability.encode().to_ascii_uppercase();
         let noncanonical = valid.replace(&invalid.capability.encode(), &bad_capability);
-        assert!(StatusRequest::parse(noncanonical.as_bytes()).is_none());
+        assert!(Request::parse(noncanonical.as_bytes()).is_none());
         let mut oversized = valid.trim_end().as_bytes().to_vec();
         oversized.resize(LINE_BYTES, b' ');
         oversized.push(b'\n');
-        assert!(StatusRequest::parse(&oversized).is_none());
+        assert!(Request::parse(&oversized).is_none());
         oversized.remove(LINE_BYTES - 1);
-        assert!(StatusRequest::parse(&oversized).is_some());
-        assert!(StatusRequest::parse(valid.trim_end().as_bytes()).is_none());
-        assert!(StatusRequest::parse(format!("{valid}{valid}").as_bytes()).is_none());
-        assert!(StatusRequest::parse(&[0xff, b'\n']).is_none());
+        assert!(Request::parse(&oversized).is_some());
+        assert!(Request::parse(valid.trim_end().as_bytes()).is_none());
+        assert!(Request::parse(format!("{valid}{valid}").as_bytes()).is_none());
+        assert!(Request::parse(&[0xff, b'\n']).is_none());
     }
 
     #[test]
@@ -285,12 +389,12 @@ mod tests {
             "{\"version\":1,\"error\":{\"code\":\"busy\",\"message\":\"details\"}}\n",
             "{\"version\":1,\"error\":{\"code\":\"busy\",\"code\":\"unavailable\"}}\n",
         ] {
-            assert!(StatusReply::parse(input.as_bytes()).is_none());
+            assert!(Reply::parse(input.as_bytes()).is_none());
         }
-        let bad_status = String::from_utf8(StatusReply::Running(fixture().target).encode())
+        let bad_status = String::from_utf8(Reply::Running(fixture().target).encode())
             .unwrap()
             .replace("running", "stopped");
-        assert!(StatusReply::parse(bad_status.as_bytes()).is_none());
+        assert!(Reply::parse(bad_status.as_bytes()).is_none());
         let name = socket_name(fixture().target.run_id);
         assert!(valid_socket_name(&name));
         assert!(!valid_socket_name(&format!("/{name}")));

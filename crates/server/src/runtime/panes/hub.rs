@@ -17,7 +17,7 @@ use crate::{
 use serde_json::{Value, json};
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
 #[cfg(target_os = "linux")]
-use sodashitsu_protocol::pane_invocation::{CAPABILITY_BYTES, Capability, Failure, StatusReply};
+use sodashitsu_protocol::pane_invocation::{CAPABILITY_BYTES, Capability, Failure, Reply};
 use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
@@ -618,10 +618,7 @@ impl State {
         }
     }
     #[cfg(target_os = "linux")]
-    fn invocation_status(
-        &self,
-        request: &sodashitsu_protocol::pane_invocation::StatusRequest,
-    ) -> StatusReply {
+    fn invocation_status(&self, request: &sodashitsu_protocol::pane_invocation::Request) -> Reply {
         use subtle::ConstantTimeEq;
 
         #[cfg(test)]
@@ -638,12 +635,12 @@ impl State {
             })
             .and_then(|slot| slot.capability.as_ref())
         else {
-            return StatusReply::Rejected(Failure::StalePane);
+            return Reply::Rejected(Failure::StalePane);
         };
         if !bool::from(capability.bytes().ct_eq(request.capability.bytes())) {
-            return StatusReply::Rejected(Failure::Unauthorized);
+            return Reply::Rejected(Failure::Unauthorized);
         }
-        StatusReply::Running(target)
+        Reply::Running(target)
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
         if matches!(&job.operation, Operation::Stop(..)) {

@@ -63,7 +63,7 @@ enum Job {
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
-        oneshot::Sender<sodashitsu_protocol::pane_invocation::StatusReply>,
+        oneshot::Sender<sodashitsu_protocol::pane_invocation::Reply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
 }
@@ -241,16 +241,16 @@ impl Hub {
     pub(super) async fn current_invocation(
         &self,
         authenticated: super::pane_invocation::Authenticated,
-    ) -> sodashitsu_protocol::pane_invocation::StatusReply {
-        use sodashitsu_protocol::pane_invocation::{Failure, StatusReply};
+    ) -> sodashitsu_protocol::pane_invocation::Reply {
+        use sodashitsu_protocol::pane_invocation::{Failure, Reply};
 
         if self.clients.status() != Status::Running || authenticated.expired() {
-            return StatusReply::Rejected(Failure::Unavailable);
+            return Reply::Rejected(Failure::Unavailable);
         }
         // A disconnected socket can release its connection slot before the Hub sees
         // its job. Keep a separate permit until that job actually leaves the queue.
         let Ok(permit) = self.invocation_jobs.clone().try_acquire_owned() else {
-            return StatusReply::Rejected(Failure::Busy);
+            return Reply::Rejected(Failure::Busy);
         };
         let (reply, receive) = oneshot::channel();
         match self
@@ -259,11 +259,9 @@ impl Hub {
         {
             Ok(()) => receive
                 .await
-                .unwrap_or(StatusReply::Rejected(Failure::Unavailable)),
-            Err(mpsc::error::TrySendError::Full(_)) => StatusReply::Rejected(Failure::Busy),
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                StatusReply::Rejected(Failure::Unavailable)
-            }
+                .unwrap_or(Reply::Rejected(Failure::Unavailable)),
+            Err(mpsc::error::TrySendError::Full(_)) => Reply::Rejected(Failure::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => Reply::Rejected(Failure::Unavailable),
         }
     }
     pub(in crate::runtime) async fn observe_agent(

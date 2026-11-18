@@ -1,7 +1,7 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
 use sodashitsu_protocol::pane_invocation::{
-    Failure, LINE_BYTES, StatusReply, StatusRequest, socket_name,
+    Failure, LINE_BYTES, Operation, Reply, Request, socket_name,
 };
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
@@ -16,12 +16,12 @@ const DEADLINE: Duration = Duration::from_secs(2);
 
 /// The constructor is confined to the socket handler after checking its peer.
 pub(super) struct Authenticated {
-    request: StatusRequest,
+    request: Request,
     deadline: Instant,
 }
 
 impl Authenticated {
-    pub(super) fn request(&self) -> &StatusRequest {
+    pub(super) fn request(&self) -> &Request {
         &self.request
     }
 
@@ -30,7 +30,7 @@ impl Authenticated {
     }
 
     #[cfg(test)]
-    pub(super) fn for_test(request: StatusRequest, deadline: Instant) -> Self {
+    pub(super) fn for_test(request: Request, deadline: Instant) -> Self {
         Self { request, deadline }
     }
 }
@@ -112,7 +112,7 @@ async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadl
     let exchange = async {
         if !peer_is_owner(&socket, uid) {
             let _ = socket
-                .write_all(&StatusReply::Rejected(Failure::Unauthorized).encode())
+                .write_all(&Reply::Rejected(Failure::Unauthorized).encode())
                 .await;
             return;
         }
@@ -126,8 +126,8 @@ async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadl
             .await;
         let result = match read {
             Ok(0) | Err(_) => return,
-            Ok(_) => match StatusRequest::parse(&line) {
-                Some(request) => {
+            Ok(_) => match Request::parse(&line) {
+                Some(request) if matches!(request.operation, Operation::Status) => {
                     let authenticated = Authenticated { request, deadline };
                     tokio::select! {
                         biased;
@@ -135,7 +135,7 @@ async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadl
                         result = shared.panes.current_invocation(authenticated) => result,
                     }
                 }
-                None => StatusReply::Rejected(Failure::InvalidRequest),
+                _ => Reply::Rejected(Failure::InvalidRequest),
             },
         };
         let _ = outbound.write_all(&result.encode()).await;

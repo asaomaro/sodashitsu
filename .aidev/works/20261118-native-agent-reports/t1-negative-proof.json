@@ -1,0 +1,14 @@
+[
+  {
+    "id": "end-scope",
+    "test": "only_the_current_matching_end_can_clear_a_report",
+    "exit": 101,
+    "restored_sha256": "108df6741654e11f3549debd04a168e3aa42b93eaab91d8559557862d5b98624"
+  },
+  {
+    "id": "unknown-request-field",
+    "test": "agent_report_has_a_distinct_bounded_and_strict_wire_shape",
+    "exit": 101,
+    "restored_sha256": "d95a25d5b1d7aa87ff10f80603b20dd7e64af8709cd56cade67c992c45b4a86e"
+  }
+]

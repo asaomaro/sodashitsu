@@ -24,8 +24,8 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
 mod linux {
     use super::Failure;
     use sodashitsu_protocol::pane_invocation::{
-        CAPABILITY_ENV, Capability, LINE_BYTES, PANE_ENV, RUN_ENV, SOCKET_ENV, StatusReply,
-        StatusRequest, Target, parse_id, valid_socket_name,
+        CAPABILITY_ENV, Capability, LINE_BYTES, PANE_ENV, RUN_ENV, Reply, Request, SOCKET_ENV,
+        Target, parse_id, valid_socket_name,
     };
     use std::{
         env,
@@ -48,7 +48,7 @@ mod linux {
         }
     }
 
-    fn scope() -> Option<(tokio::net::unix::SocketAddr, StatusRequest)> {
+    fn scope() -> Option<(tokio::net::unix::SocketAddr, Request)> {
         let name = env::var(SOCKET_ENV).ok()?;
         if !valid_socket_name(&name) {
             return None;
@@ -59,14 +59,14 @@ mod linux {
             run_id: parse_id(&env::var(RUN_ENV).ok()?)?,
         };
         let capability = Capability::parse(&env::var(CAPABILITY_ENV).ok()?)?;
-        Some((address, StatusRequest { target, capability }))
+        Some((address, Request::status(target, capability)))
     }
 
     async fn exchange(
         address: &tokio::net::unix::SocketAddr,
-        request: &StatusRequest,
+        request: &Request,
         uid: u32,
-    ) -> Result<StatusReply, Failure> {
+    ) -> Result<Reply, Failure> {
         tokio::time::timeout(DEADLINE, async {
             let mut stream = UnixStream::connect_addr(address)
                 .await
@@ -84,9 +84,9 @@ mod linux {
                 .read_to_end(&mut line)
                 .await
                 .map_err(|_| error("current pane reply could not be read"))?;
-            match StatusReply::parse(&line) {
-                Some(reply @ StatusReply::Running(target)) if target == request.target => Ok(reply),
-                Some(StatusReply::Rejected(failure)) => Err(error(failure.code())),
+            match Reply::parse(&line) {
+                Some(reply @ Reply::Running(target)) if target == request.target => Ok(reply),
+                Some(Reply::Rejected(failure)) => Err(error(failure.code())),
                 _ => Err(error("current pane reply is invalid")),
             }
         })
@@ -114,7 +114,7 @@ mod linux {
         use sodashitsu_protocol::pane_invocation::socket_name;
         use tokio::net::UnixListener;
 
-        fn fixture() -> (UnixListener, StatusRequest) {
+        fn fixture() -> (UnixListener, Request) {
             let id = || sodashitsu_domain::new_id().unwrap();
             let address = SocketAddr::from_abstract_name(socket_name(id())).unwrap();
             let listener = UnixListener::bind_addr(&address.into()).unwrap();
@@ -123,7 +123,7 @@ mod linux {
                 run_id: id(),
             };
             let capability = Capability::new([2; 32]);
-            (listener, StatusRequest { target, capability })
+            (listener, Request::status(target, capability))
         }
 
         #[tokio::test]
@@ -133,12 +133,12 @@ mod linux {
             let address = listener.local_addr().unwrap();
             let mut other = request.target;
             other.run_id = sodashitsu_domain::new_id().unwrap();
-            let good = StatusReply::Running(request.target).encode();
+            let good = Reply::Running(request.target).encode();
             let mut extra = good.clone();
             extra.extend_from_slice(b"{}\n");
             for (line, expected) in [
-                (good.clone(), Some(StatusReply::Running(request.target))),
-                (StatusReply::Running(other).encode(), None),
+                (good.clone(), Some(Reply::Running(request.target))),
+                (Reply::Running(other).encode(), None),
                 (extra, None),
                 (vec![b'x'; LINE_BYTES + 1], None),
             ] {
@@ -176,7 +176,7 @@ mod linux {
                 let mut sent = vec![0; request.encode().len()];
                 stream.read_exact(&mut sent).await.unwrap();
                 stream
-                    .write_all(&StatusReply::Running(request.target).encode())
+                    .write_all(&Reply::Running(request.target).encode())
                     .await
                     .unwrap();
                 tokio::time::sleep(DEADLINE.saturating_mul(2)).await;
