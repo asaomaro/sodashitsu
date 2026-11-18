@@ -27,3 +27,7 @@
 
 ## D6: architectureの初期化時点を実装に合わせて明確化
 - Rootがowner/observation.rs::beginを直読し、owned probeはowner開始時に受け取るがTrackerは初回のactual Hub/current run検証後に生成することを再確認した。architectureの「run開始時にprobe/Tracker」をこの遅延初期化へ明確化した。未操作paneのproc IOを増やさず、current/owned/上限の設計を変更するものではない。公開protocolやproductコード差分無し。親cross/finalへこの文書差分も渡す。
+
+## D7: local deliverと上位の残task継続
+- 親全12AC・正式79・cross/fresh final zero・全子strict verifyを確認し、観測familyをlocal履歴へ着地する。mainへは未着地（feature branchのtask commits）で事後記録モードではない。remote無し・tracker none・backlog directory無しを確認。台帳は上位native tasks/progressへ観測の完了範囲だけ追記し、T7/T8全体や他OS/正式性能は未完了のまま。
+- 各taskを含むfamily差分は基点0ca7fbfから計測する。途中push/PRをせず全移行の最後に履歴をそのままpushする利用者指示を優先し、leaf完了で停止しない。人間PRレビューは未実施。

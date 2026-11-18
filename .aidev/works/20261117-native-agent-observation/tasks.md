@@ -25,7 +25,7 @@ rootが一次照合と実装を行う。01はowned OS+判定schema、02はactual
   依存: T2
   AC: AC1, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   検証: strict actual API/相関/current one promise、served dialog/明示更新/TTL/late/pane/run/切断/IME/focus/PTY漏れ、関連端末回帰。
-- [ ] T4: 親全結線/独立review/local deliverを行い後続へ進む
+- [x] T4: 親全結線/独立review/local deliverを行い後続へ進む
   点検: 自前product差分の無い統合検証は単独taskcheckへ数えずfamily cross/fresh finalで点検。
   対象: 全12AC、actual process→PTY→API→served DOM、独立target恒久smoke、docs/migration/progress.md/上位tasks
   依存: T1, T2, T3

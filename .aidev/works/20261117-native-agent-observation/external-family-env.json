@@ -1,0 +1,21 @@
+{
+  "product_head": "ef5aab17703f4852489cb4b5042c0d7bd632e530",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "independent_target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "config_original_sha256": "e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0",
+  "private_home_cwd_path": true,
+  "scope": "parent actual core/runtime/API/Vue stop/new-run/native-restart integration: 64 UI unit +14 browser +1 runtime process; child unchanged Rust397/Core73 regressions inherited; other migration families pending",
+  "exit": 0,
+  "status": "pass",
+  "reported_test_executions": 78,
+  "reported_test_groups": [
+    64,
+    14
+  ],
+  "private_raw_sha256": "b5490be9f5f2703d4bc29cd4432e47bfe7fc842d1840c1a7aa670977e0c935c9",
+  "log_sha256": "b5490be9f5f2703d4bc29cd4432e47bfe7fc842d1840c1a7aa670977e0c935c9",
+  "config_exact_bytes_restored": true,
+  "config_restored_sha256": "e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0",
+  "external_tracked_clean": true,
+  "reported_process_scenarios": 1
+}

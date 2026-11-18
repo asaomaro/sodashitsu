@@ -26,3 +26,69 @@
 
 ## 未検証の穴
 Linux private fixtureのreadonly担当観測だけ。他OS/正式PSS・CPU/実モデル・実アカウント、CLI/TUI/desktop/control/operator/task.prompt/hooks/fork/会話/usage/graph/残T8〜T13は上位へ残す。Node引継ぎ/互換reader/本体converterは追加しない。親単独taskcheckやcodingの架空記録は作らない。
+
+## 正式親test / committed独立target
+- product ef5aab17703f4852489cb4b5042c0d7bd632e530。tracked clean外部worktree `/tmp/soda-native-live-external-omw5fkrr/worktree` / 独立targetで`aidev smoke`経由の恒久UIと同一binaryのactual runtime process smokeを実行。64unit+14browser=78、実runtime process1を合わせ79成功/0failed/0skip。正常union969へ重複加算しない。
+- `external-family-env.json` / `external-family-smoke.log`。web型/build/releaseembed、実JS/CSS asset一致、通常restartと終了所有を確認。config30commandsをこの実行だけ外部結合一本へ置換し、finallyでbytes/SHA256 e8d17438e47395dd22ee2af34ad3524aa39b3c428475b5b3854c0a63093954f0完全復元。external tracked clean=true。
+- `git diff --quiet 991be44 HEAD -- crates` exit0をRootが確認した。Rust productは02正式全397成功以降不変で、全体Rust/core回帰の重複実行を避けた。
+
+## 起動確認（生出力）
+```text
+smoke: 20261117-native-agent-observation
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-ui && python3 scripts/smoke_agent_observation_runtime.py /tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/agent-observation.test.ts (12 tests) 12ms
+ ✓ tests/agent-client.test.ts (36 tests) 27ms
+ ✓ tests/agent-transport.test.ts (16 tests) 40ms
+
+ Test Files  3 passed (3)
+      Tests  64 passed (64)
+   Start at  10:50:14
+   Duration  308ms (transform 73%, tests 13%, import 12%, worker 2%)
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.54 kB │ gzip: 187.39 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 881ms
+
+Running 14 tests using 1 worker
+
+(node:903168) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/14] tests/agent-observation-family.spec.ts:7:1 › family stop new run and native server restart retain workspace IDs without reusing a former agent
+[2/14] tests/agent-observation-integration.spec.ts:8:1 › actual native foreground and VT idle evidence reach the served readonly dialog
+[3/14] tests/agent-observation-integration.spec.ts:17:1 › unrelated publication preserves snapshot focus clipboard and terminal; Space explicitly refreshes
+[4/14] tests/agent-observation-integration.spec.ts:24:1 › actual selected target removal closes a delayed result and focuses an existing current action
+[5/14] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+[6/14] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+[7/14] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+[8/14] tests/agent-observation-ui.spec.ts:32:1 › five second expiry clears data without moving focus or polling
+[9/14] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+[10/14] tests/agent-observation-ui.spec.ts:47:1 › late actual reply after close never reopens or steals focus from another modal
+[11/14] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+[12/14] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
+[13/14] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
+[14/14] tests/agent-observation-ui.spec.ts:62:1 › expiry preserves the focused result element while clearing its stale contents
+  14 passed (24.7s)
+native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown
+smoke: pass (exit 0)
+
+```
+
+全12ACは子の個別証拠と上記の親全結線でpass。最終独立reviewとdeliverは次工程。未検証OS/正式性能/残機能の穴は上位へそのまま残す。

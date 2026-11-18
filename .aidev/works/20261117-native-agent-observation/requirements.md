@@ -40,20 +40,20 @@ full/autonomous aidev。Rootが実装/一次source・依存の意味を確認し
 元repo/固定参照/稼働server/PTY/実state/実資格情報を変更しない。検証はprivate HOME/PATH/cwd/config/PJ/state/portと専用CLI/プロセスfixtureだけ。既存Nodeの機能調査はread-onlyで、build/install/runや互換比較の基盤を追加しない。NodeはJS拡張、Rustはbackend/desktop処理、Python音声・Vue維持の方針を変えない。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: actual認証/所有PTY/current workspace/pane/runと実前面プロセスへ担当を結び付け、別runtime/callerや任意PID/path・古い世代の結果を拒否する。
-- [ ] AC2: private実PTY/子プロセスで前面交代・run停止/再起動・pane削除・世代ABAを検査し、担当の非再利用UUID/消失/新規担当と不明を区別する。通常再起動で旧PIDへ再接続しない。
-- [ ] AC3: Claude/Codexの正の状態と反例をactual fixture出力/実体で検証し、種類・状態・根拠/鮮度・unknown/staleを正しく返す。起動ackや推定を準備完了/入力許可/LLM完了と断定しない。
-- [ ] AC4: 件数/byte/観測範囲/頻度/同時照合/queue/期限が有限で、遅い照合・取消・切断・故障/stopでも実settlementとleaseを保持し、既存端末/保存/拡張と終了を壊さない。
-- [ ] AC5: strict current DTO/固定error/有界返答を提供し、secret/argv/自由例外/画面全文/会話を公開せず、旧形式readerや架空grant/capabilityを追加しない。
-- [ ] AC6: actual current APIとserved Vueから現在の担当/状態/鮮度/不明/失効を確認でき、別paneやlate結果へ誤表示せず通常の選択・端末入力・既存modal操作を保つ。
-- [ ] AC7: 重要guardのactual build/named failure/exact復元、関連回帰、taskcheck/cross/fresh final、committed独立target恒久smokeが通り、残機能/未検証OS/正式性能を引き継ぐ。
+- [x] AC1: actual認証/所有PTY/current workspace/pane/runと実前面プロセスへ担当を結び付け、別runtime/callerや任意PID/path・古い世代の結果を拒否する。
+- [x] AC2: private実PTY/子プロセスで前面交代・run停止/再起動・pane削除・世代ABAを検査し、担当の非再利用UUID/消失/新規担当と不明を区別する。通常再起動で旧PIDへ再接続しない。
+- [x] AC3: Claude/Codexの正の状態と反例をactual fixture出力/実体で検証し、種類・状態・根拠/鮮度・unknown/staleを正しく返す。起動ackや推定を準備完了/入力許可/LLM完了と断定しない。
+- [x] AC4: 件数/byte/観測範囲/頻度/同時照合/queue/期限が有限で、遅い照合・取消・切断・故障/stopでも実settlementとleaseを保持し、既存端末/保存/拡張と終了を壊さない。
+- [x] AC5: strict current DTO/固定error/有界返答を提供し、secret/argv/自由例外/画面全文/会話を公開せず、旧形式readerや架空grant/capabilityを追加しない。
+- [x] AC6: actual current APIとserved Vueから現在の担当/状態/鮮度/不明/失効を確認でき、別paneやlate結果へ誤表示せず通常の選択・端末入力・既存modal操作を保つ。
+- [x] AC7: 重要guardのactual build/named failure/exact復元、関連回帰、taskcheck/cross/fresh final、committed独立target恒久smokeが通り、残機能/未検証OS/正式性能を引き継ぐ。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: 現在paneの担当情報へ明示操作で入り、閉じる/Escapeで戻る。対象無し/未判定も理由を示す。
-- [ ] AC-I2 選択/更新: 現在paneの切替と明示更新/受信更新を区別し、観測のためだけにprocess起動/指示/停止を送らない。失敗/失効時も自動制御へ変わらない。
-- [ ] AC-I3 キーボード: Tab/Enter/Escapeと通常コピー/IMEで情報確認から退出まで完結する。
-- [ ] AC-I4 フォーカス: 開く/閉じるで現在の起点へ移動し、観測完了や別pane更新/遅延で入力中のfocusを奪わない。
-- [ ] AC-I5 既存操作: modal上のキー/貼付/ホイールをPTYへ漏らさず、表示更新で端末widgetや入力先を不必要に作り直さない。
+- [x] AC-I1 開く/閉じる: 現在paneの担当情報へ明示操作で入り、閉じる/Escapeで戻る。対象無し/未判定も理由を示す。
+- [x] AC-I2 選択/更新: 現在paneの切替と明示更新/受信更新を区別し、観測のためだけにprocess起動/指示/停止を送らない。失敗/失効時も自動制御へ変わらない。
+- [x] AC-I3 キーボード: Tab/Enter/Escapeと通常コピー/IMEで情報確認から退出まで完結する。
+- [x] AC-I4 フォーカス: 開く/閉じるで現在の起点へ移動し、観測完了や別pane更新/遅延で入力中のfocusを奪わない。
+- [x] AC-I5 既存操作: modal上のキー/貼付/ホイールをPTYへ漏らさず、表示更新で端末widgetや入力先を不必要に作り直さない。
 
 ## 未確定事項 / researchで解消すること
 既存Rust PTYの所有/前面照合/プロセス世代/Terminalの有限観測APIと終了lease、実CLIの種類と状態の根拠・official support/変更可能性、未判定/失効の表現、有限で軽い周期/イベント駆動、current API/最小Vueの結線。NodeのAgentMonitor定周期をそのまま採用せず、軽量性と安全なcurrent性の代替を比較する。利用者の製品方針判断が必要な事案は現時点でない。
