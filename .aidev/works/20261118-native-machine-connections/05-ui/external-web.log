@@ -1,0 +1,60 @@
+smoke: 20261118-native-machine-connections/05-ui
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-web
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/machine-leave.test.ts (4 tests) 6ms
+ ✓ tests/machine-operations.test.ts (6 tests) 22ms
+ ✓ tests/machine.test.ts (9 tests) 54ms
+ ✓ tests/machine-scope.test.ts (7 tests) 76ms
+ ✓ tests/agent-client.test.ts (37 tests) 48ms
+ ✓ tests/file-operations.test.ts (22 tests) 51ms
+ ✓ tests/work-client.test.ts (23 tests) 491ms
+
+ Test Files  7 passed (7)
+      Tests  108 passed (108)
+   Start at  02:24:34
+   Duration  1.16s (transform 64%, tests 21%, import 12%, worker 3%)
+
+  Transform  transforming modules took 2.33s · 64% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 93 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.06 kB │ gzip:   5.52 kB
+dist/assets/app.js   720.30 kB │ gzip: 202.57 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.41s
+
+Running 1 test using 1 worker
+
+(node:157656) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1 passed (32.9s)
+
+Running 3 tests using 1 worker
+
+(node:159250) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/3] tests/browser.spec.ts:47:1 › network reconnect gets a new connection and never replays an old input batch
+[3/3] tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+  3 passed (11.1s)
+smoke: pass (exit 0)

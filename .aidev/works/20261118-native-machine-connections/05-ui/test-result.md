@@ -56,3 +56,20 @@ smoke: fail (exit 1)
 ```
 
 恒久スクリプトはVueパッケージのディレクトリでpnpmを起動するよう修正する。
+
+## T6 と正式再検証
+
+対象はコミット `8adb62f`。独立worktreeと独立Cargo target、隔離HOME・Corepackキャッシュ、実OpenSSHとChromiumで `aidev smoke` の恒久 `--machine-web` を実行した。関連Vitest 108件、型検査、Vueビルド、Rustリリース、実A/Bブラウザー1件、通常のローカル回帰3件が成功した。Vue全体は同じ実装を使用する506件が成功済みで、独立worktreeの108件はその内数。独立worktreeの追跡ファイルと34本のsmoke設定はバイト単位で確認した。配信されたJSとCSSもブラウザー試験で成果物と照合した。詳細は `external-web.log` と `external-web.json`。
+
+| 基準 | この子での確認 |
+| --- | --- |
+| AC1、AC2、AC8 | ネイティブな登録・状態照会・取消の境界、無効化、明示切替、結果不明と同じIDの扱い、古いrevisionの送信拒否。 |
+| AC3、AC4、AC7 | 接続元の実認証とBのscope・物理ID・実PTY。物理再接続の端末保持と、実B再起動後の旧scope入力停止・明示再選択。 |
+| AC5、AC6、AC9、AC10 | Bでのworkspace作成・入力・resize・PJ読取、ローカルの回帰、有限台帳と旧応答の回収、恒久smokeと配信成果物の照合。 |
+| AC-I1、AC-I2、AC-I3、AC-I4、AC-I5 | 実ブラウザーの開閉と復帰、同じIDの明示照会、通常ワークスペース内の切替失敗時の元PJ・ドラフト復元、Tab・Enter・Space・IME・clipboard・wheel、他フォームのフォーカスとPTYの境界。 |
+
+同じ切替・管理のブラウザー試験を変異した配信でも流した。元ペインの復元だけを外すと元PJの表示を確認できず、別操作による旧結果の再評価を復活させると新しい操作結果の画面が消えた。各ケースの出力とソースSHAは `negative/cross/` に記載。Bの通常終了ではPTY停止の通知も届き得るため、新peerへ暗黙移動していないことは旧ワークスペース画面の要素を観測した。同一peerの物理再接続では端末要素の同一性を引き続き観測した。
+
+## 未検証の穴
+
+親の統合testで、レジストリ・OSピア認証・AのOpenSSH所有・A/B中継・CLI・served Vueを通した全15ACを照合する。この子の実SSH試験は同一OSユーザーの隔離環境で行った。他OS、実際に別UIDで動くプロセス、正式なPSS・CPU比較はこの子の判定範囲外。

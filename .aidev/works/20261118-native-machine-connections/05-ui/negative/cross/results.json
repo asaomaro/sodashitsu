@@ -1,0 +1,12 @@
+{
+  "workspace-origin": {
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "9fdaf8074443b2be8a52d3e3c5fd869bf0752d234161cad6806f9bd5b051c423"
+  },
+  "unrelated-completion": {
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "ef9ebf2078e53feca4aa76d649a90cdedddb4094bcde7792ee4c656a91ba155f"
+  }
+}

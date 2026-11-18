@@ -1,0 +1,53 @@
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 93 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.06 kB │ gzip:   5.52 kB
+dist/assets/app.js   720.33 kB │ gzip: 202.59 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.00s
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 59.55s
+
+Running 1 test using 1 worker
+
+(node:156827) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1) tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: '接続先の管理' }).getByRole('region', { name: '接続先の操作結果' }).getByText('名前を変更 · new draft while the old request settles')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: '接続先の管理' }).getByRole('region', { name: '接続先の操作結果' }).getByText('名前を変更 · new draft while the old request settles') with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '接続先の管理' }).getByRole('region', { name: '接続先の操作結果' }).getByText('名前を変更 · new draft while the old request settles')
+
+
+      474 |       await preview.press('Enter');
+      475 |       await manager.getByRole('button', { name: '名前を変更', exact: true }).press('Enter');
+    > 476 |       await expect(results.getByText('名前を変更 · new draft while the old request settles')).toBeVisible();
+          |                                                                                          ^
+      477 |       await expect(pickerOpener).toHaveText(/private managed B updated/);
+      478 |       await expect(explicit.getByRole('status')).toHaveText('完了');
+      479 |       await explicit.getByRole('button', { name: '状態を確認' }).click();
+        at /workspaces/sodashiitsu-rust/web/tests/machine-workspace.spec.ts:476:90
+
+    Error Context: ../../../tmp/soda05-cross-negative-unrelated-completion/machine-workspace-the-serv-ffbee--the-selected-machine-scope/error-context.md
+
+
+  1 failed
+    tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope 

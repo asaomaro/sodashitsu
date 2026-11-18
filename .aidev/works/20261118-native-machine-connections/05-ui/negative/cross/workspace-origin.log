@@ -1,0 +1,61 @@
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 93 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.06 kB │ gzip:   5.52 kB
+dist/assets/app.js   720.20 kB │ gzip: 202.54 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 896ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 37.77s
+
+Running 1 test using 1 worker
+
+(node:140003) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1) tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: 'プロジェクトのファイル' }).getByText('ワークスペース: local duplicate UUID fixture · プロジェクト: /tmp/soda-machine-web-khedrrec/local-project')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: 'プロジェクトのファイル' }).getByText('ワークスペース: local duplicate UUID fixture · プロジェクト: /tmp/soda-machine-web-khedrrec/local-project') with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'プロジェクトのファイル' }).getByText('ワークスペース: local duplicate UUID fixture · プロジェクト: /tmp/soda-machine-web-khedrrec/local-project')
+
+
+      155 |     await page.keyboard.press('Escape');
+      156 |     await expect(editor).toHaveValue('private local draft');
+    > 157 |     await expect(files.getByText(`ワークスペース: local duplicate UUID fixture · プロジェクト: ${ready.localProject}`)).toBeVisible();
+          |                                                                                                            ^
+      158 |     await expect(page.locator('.workspace-group button').filter({ hasText: ready.pane.slice(0, 8) })).toHaveAttribute('aria-current', 'true');
+      159 |     await expect(page.locator('.connection')).toHaveText('接続済み');
+      160 |
+        at /workspaces/sodashiitsu-rust/web/tests/machine-workspace.spec.ts:157:108
+
+    attachment #1: private-fixture-diagnostics (text/plain) ────────────────────────────────────────
+    Traceback (most recent call last):
+      File "/workspaces/sodashiitsu-rust/scripts/machine_web_fixture.py", line 149, in <module>
+        main()
+      File "/workspaces/sodashiitsu-rust/scripts/machine_web_fixture.py", line 140, in main
+        assert receipt_file.read_text() == 'private receipt intentionally save...
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../tmp/soda05-cross-negative-workspace-origin/machine-workspace-the-serv-ffbee--the-selected-machine-scope/error-context.md
+
+
+  1 failed
+    tests/machine-workspace.spec.ts:21:1 › the served Vue workspace sends terminal input through the selected machine scope 
