@@ -48,6 +48,34 @@ def http(url, method, path, body=None, cookie=None):
     finally:
         connection.close()
 
+def check_management(url, token, boot, instance):
+    code, ah, _ = http(url, 'POST', '/api/v1/login', {'token': token})
+    assert code == 200
+    first_cookie = ah['set-cookie'].split(';')[0]
+    code, _, view = http(url, 'GET', '/api/v1/machines', cookie=first_cookie)
+    assert code == 200 and view['runtime_id'] == boot and len(view['machines']) == 1
+    row = view['machines'][0]
+    assert row['status'] == 'online' and row['peer_instance_id'] == instance
+    assert row['last_response_ms'] > 0
+    req = {'machine_id': row['id'], 'expected_generation': row['profile_generation']}
+    code, _, opened = http(url, 'POST', '/api/v1/machines/open', req, first_cookie)
+    assert code == 200 and opened['peer_instance_id'] == instance
+    assert opened['connection_id'] == row['connection_id']
+    assert opened['runtime_id'] == boot and opened['machine_id'] == row['id']
+    assert set(opened) == {'scope_id', 'runtime_id', 'machine_id', 'profile_generation', 'peer_instance_id', 'connection_id', 'capabilities'}
+    assert opened['capabilities'][:2] == ['workspace-v1', 'terminal-v1']
+    code, _, repeated = http(url, 'POST', '/api/v1/machines/open', req, first_cookie)
+    assert code == 200 and repeated['scope_id'] == opened['scope_id']
+    code, ah, _ = http(url, 'POST', '/api/v1/login', {'token': token})
+    assert code == 200
+    second_cookie = ah['set-cookie'].split(';')[0]
+    code, _, separate = http(url, 'POST', '/api/v1/machines/open', req, second_cookie)
+    assert code == 200 and separate['scope_id'] != opened['scope_id']
+    code, _, _ = http(url, 'POST', '/api/v1/machines/open', req)
+    assert code == 401
+    code, _, _ = http(url, 'POST', '/api/v1/machines/open', dict(req, expected_generation=str(uuid.uuid4())), first_cookie)
+    assert code == 409
+
 @contextlib.contextmanager
 def server(state, env, cwd):
     had_auth = (state / 'auth.json').exists()
@@ -311,11 +339,12 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
             aenv = dict(env, PATH=str(bindir) + ':/usr/bin:/bin', SODA_TEST_SSH_CONFIG=str(peer.config))
             astate = root / 'A'
             saved = catalog(astate, bstate)
-            with server(astate, aenv, root) as (a, _, _):
+            with server(astate, aenv, root) as (a, aurl, atoken):
                 aboot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
                 until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
                 assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
                 assert peer.executions == 1
+                check_management(aurl, atoken, aboot, instance)
                 stop_a(a, connected=True)
             until(lambda: peer.done == 1 or peer.errors)
             assert not peer.errors
@@ -344,8 +373,8 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         b.send_signal(signal.SIGTERM)
         assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     assert not (bstate / 'bridge.json').exists()
-    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; public A proxy/CLI/Vue pending',
+    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management HTTP and scope open; forwarding/CLI/Vue pending',
         'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_second_uid_process_tested': False}))
+        'actual_management_scope_open': True, 'actual_second_uid_process_tested': False}))

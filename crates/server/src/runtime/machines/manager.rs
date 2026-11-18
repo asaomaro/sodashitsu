@@ -30,7 +30,6 @@ pub(in crate::runtime) enum Phase {
     Waiting,
     Connecting,
     Online {
-        #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
         peer: Uuid,
         connection: Uuid,
     },
@@ -46,11 +45,10 @@ pub(in crate::runtime) enum Phase {
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct Snapshot {
-    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
     pub profile: Profile,
     pub epoch: Epoch,
-    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
     pub phase: Phase,
+    pub last_response: Option<Instant>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Desired {
@@ -542,19 +540,22 @@ impl Handle {
             .machines()
             .iter()
             .find(|p| p.id() == id)
-            .cloned()
             .ok_or(Error::NotFound)?;
-        let cell = table.cells.get(&id).ok_or(Error::NotFound)?;
-        Ok(Snapshot {
-            profile,
-            epoch: cell.epoch.clone(),
-            phase: *cell.phase.borrow(),
-        })
+        snapshot(&table, profile)
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy opens a current scope")
-    )]
+    pub fn registry(&self) -> Result<(Uuid, Vec<Snapshot>)> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        if table.sealed || *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        let profiles = table
+            .catalog
+            .machines()
+            .iter()
+            .map(|profile| snapshot(&table, profile))
+            .collect::<Result<_>>()?;
+        Ok((table.catalog.revision(), profiles))
+    }
     pub fn online(&self, id: Uuid, generation: Uuid) -> Result<(Epoch, link::Handle)> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
@@ -565,18 +566,23 @@ impl Handle {
             return Err(Error::Conflict);
         }
         cell.epoch.check()?;
-        if !matches!(*cell.phase.borrow(), Phase::Online { .. }) || cell.desired.borrow().paused {
+        let current = cell.current.lock().map_err(|_| Error::Internal)?;
+        let Phase::Online { connection, peer } = *cell.phase.borrow() else {
             return Err(Error::Unavailable);
-        }
-        let link = cell
-            .current
-            .lock()
-            .map_err(|_| Error::Internal)?
-            .clone()
+        };
+        let link = current
+            .as_ref()
+            .filter(|handle| {
+                handle.info().connection == connection
+                    && handle.info().peer == peer
+                    && !handle.is_closed()
+            })
+            .cloned()
             .ok_or(Error::Unavailable)?;
-        if link.is_closed() {
+        if cell.desired.borrow().paused {
             return Err(Error::Unavailable);
         }
+        cell.epoch.check()?;
         Ok((cell.epoch.clone(), link))
     }
     pub fn reconnect(&self, id: Uuid, generation: Uuid) -> Result<Reconnect> {
@@ -628,6 +634,12 @@ impl Handle {
             previous,
             previous_flight,
         })
+    }
+    pub fn check_running(&self) -> Result<()> {
+        if *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        Ok(())
     }
     pub fn seal(&self) {
         self.0.failed();
@@ -795,6 +807,27 @@ impl Handle {
             .reserve_publication()?
             .publish(previous, catalog, proven))
     }
+}
+fn snapshot(table: &Table, profile: &Profile) -> Result<Snapshot> {
+    let cell = table.cells.get(&profile.id()).ok_or(Error::NotFound)?;
+    let link = cell.current.lock().map_err(|_| Error::Internal)?;
+    let mut phase = *cell.phase.borrow();
+    let mut last_response = None;
+    if let Phase::Online { connection, .. } = phase {
+        last_response = link
+            .as_ref()
+            .filter(|link| link.info().connection == connection)
+            .and_then(link::Handle::last_response);
+        if last_response.is_none() {
+            phase = Phase::Stopping;
+        }
+    }
+    Ok(Snapshot {
+        profile: profile.clone(),
+        epoch: cell.epoch.clone(),
+        phase,
+        last_response,
+    })
 }
 fn same_epoch(a: &Profile, b: &Profile) -> bool {
     a.id() == b.id()

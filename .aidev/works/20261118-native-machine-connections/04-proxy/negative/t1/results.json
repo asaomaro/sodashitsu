@@ -1,0 +1,32 @@
+{
+  "scope-connection": {
+    "named_failure": "online_never_returns_a_physical_handle_for_another_connection_or_peer",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "c7bb4addf52dfea866aedd3dbaf07017e903942229eb803b5a04354234a3cd0b"
+  },
+  "scope-peer": {
+    "named_failure": "online_never_returns_a_physical_handle_for_another_connection_or_peer",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "c7bb4addf52dfea866aedd3dbaf07017e903942229eb803b5a04354234a3cd0b"
+  },
+  "object-only": {
+    "named_failure": "machine_management_uses_normal_http_auth_host_origin_and_private_current_data",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "a3e37c807600e13ce401908100bf11ec2f8e7a56fa88f7024f06303d204b3c7d"
+  },
+  "known-catalog": {
+    "named_failure": "unsafe_store_blocks_fresh_machine_admission_even_before_manager_seal",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "d23ca9c8060b22751045562928ad0c60918b4aa81db28b3d5e1d2ce5a1236eed"
+  },
+  "manager-closed": {
+    "named_failure": "machine_http_receipts_pin_runtime_intent_owner_and_revision",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "d23ca9c8060b22751045562928ad0c60918b4aa81db28b3d5e1d2ce5a1236eed"
+  }
+}

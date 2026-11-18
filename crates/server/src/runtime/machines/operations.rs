@@ -128,10 +128,6 @@ impl Handle {
         }
         Ok(())
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
-    )]
     pub fn submit(&self, caller: CallerGrant, request: ChangeRequest) -> Result<Record> {
         self.authorize(&caller, request.reference())?;
         let owner = caller.owner();
@@ -148,6 +144,8 @@ impl Handle {
                 .map(|a| a.record)
                 .map_err(core);
         }
+        self.0.store.check_known()?;
+        self.0.manager.check_running()?;
         let permit = self
             .0
             .slots
@@ -202,10 +200,6 @@ impl Handle {
         });
         Ok(admitted.record)
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
-    )]
     pub fn observe(&self, caller: &CallerGrant, reference: OperationRef) -> Result<Record> {
         self.authorize(caller, reference)?;
         self.0
@@ -216,10 +210,6 @@ impl Handle {
             .observe(&caller.owner(), reference, self.0.now())
             .map_err(core)
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
-    )]
     pub fn cancel(&self, caller: &CallerGrant, reference: OperationRef) -> Result<Record> {
         self.authorize(caller, reference)?;
         let (record, signal) = {

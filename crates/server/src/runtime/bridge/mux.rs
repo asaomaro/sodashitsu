@@ -169,6 +169,10 @@ impl Handle {
     pub fn status(&self) -> watch::Receiver<Option<Error>> {
         self.0.status.subscribe()
     }
+    pub(in crate::runtime) fn last_response(&self) -> Option<Instant> {
+        let state = self.0.lock().ok()?;
+        state.closed.is_none().then_some(state.last_response)
+    }
     pub fn is_closed(&self) -> bool {
         self.0.status.borrow().is_some()
     }

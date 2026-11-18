@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 2 tests
+test runtime::http::machines::tests::machine_management_uses_normal_http_auth_host_origin_and_private_current_data ... ok
+test runtime::http::machines::tests::machine_http_receipts_pin_runtime_intent_owner_and_revision ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 583 filtered out; finished in 0.27s
+

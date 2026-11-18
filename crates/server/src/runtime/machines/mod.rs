@@ -1,7 +1,7 @@
 //! A-side machine services. Boot identity is the actual local bridge instance.
 mod catalog;
 mod link;
-mod manager;
+pub(super) mod manager;
 mod operations;
 mod scope;
 mod ssh;
@@ -10,10 +10,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Clone)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "04-proxy consumes the installed service handles")
-)]
 pub(super) struct Handle {
     pub runtime: Uuid,
     pub store: Arc<catalog::Store>,

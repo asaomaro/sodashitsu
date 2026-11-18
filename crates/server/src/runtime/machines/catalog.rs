@@ -205,6 +205,13 @@ impl Store {
         );
         (wait, release)
     }
+    pub fn check_known(&self) -> Result<()> {
+        let loaded = self.loaded.lock().map_err(|_| Error::Internal)?;
+        if !loaded.known {
+            return Err(Error::OutcomeUnknown);
+        }
+        Ok(())
+    }
     pub fn current(&self) -> Result<Catalog> {
         let loaded = self.loaded.lock().map_err(|_| Error::Internal)?;
         if !loaded.known {

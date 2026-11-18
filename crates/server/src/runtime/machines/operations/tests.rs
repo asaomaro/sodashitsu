@@ -1359,3 +1359,43 @@ async fn replace_receipt_reports_old_child_reap_loss_before_running_candidate() 
 async fn reconnect_receipt_reports_reap_loss_of_the_original_worker() {
     operation_with_old_child_reap_loss(|p| Change::Reconnect { machine_id: p.id() }, false).await;
 }
+
+#[tokio::test]
+async fn unsafe_store_blocks_fresh_machine_admission_even_before_manager_seal() {
+    let p = profile();
+    let f = Fixture::new(vec![p.clone()]).await;
+    let before = f.store.current().unwrap();
+    let next = Catalog::new(id(), before.machines().to_vec()).unwrap();
+    let (at_read, release) = f.store.hold(catalog::Phase::BeforeRead);
+    let mut save = f
+        .store
+        .save(
+            f.auth.grant.clone(),
+            before.revision(),
+            next,
+            Arc::new(|| Ok(())),
+        )
+        .unwrap();
+    at_read.await.unwrap();
+    std::fs::write(f.auth.path.join("machines.json"), b"{}").unwrap();
+    release.send(()).unwrap();
+    assert!(!save.wait().await.unwrap().known);
+    assert!(f.manager.check_running().is_ok());
+    let request = ChangeRequest::new(
+        OperationRef::new(f.runtime, id()).unwrap(),
+        before.revision(),
+        Change::Rename {
+            machine_id: p.id(),
+            label: "forbidden by unknown disk".into(),
+        },
+    )
+    .unwrap();
+    let reference = request.reference();
+    let denied = matches!(
+        f.handle.submit(f.auth.grant.clone(), request),
+        Err(Error::OutcomeUnknown)
+    );
+    let unseen = f.handle.observe(&f.auth.grant, reference).is_err();
+    f.finish().await;
+    assert!(denied && unseen);
+}

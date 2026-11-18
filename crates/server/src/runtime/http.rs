@@ -5,6 +5,8 @@ mod apps;
 mod artifacts;
 mod displays;
 mod files;
+#[cfg(target_os = "linux")]
+mod machines;
 mod registrations;
 mod work;
 use super::{Shared, lifecycle::Status, ws};
@@ -142,7 +144,12 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let status = response.status();
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
-        agents::sanitize(&response)
+        #[cfg(target_os = "linux")]
+        let machine = machines::sanitize(&response);
+        #[cfg(not(target_os = "linux"))]
+        let machine: Option<Response> = None;
+        machine
+            .or_else(|| agents::sanitize(&response))
             .or_else(|| work::sanitize(&response))
             .or_else(|| files::sanitize(&response))
             .unwrap_or_else(|| failure(status))
@@ -659,7 +666,10 @@ async fn websocket(
     upgrade.on_upgrade(move |socket| ws::run(socket, shared, lease))
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
-    Router::new()
+    let router = Router::new();
+    #[cfg(target_os = "linux")]
+    let router = router.merge(machines::routes());
+    router
         .merge(files::routes())
         .merge(work::routes())
         .merge(agents::routes())

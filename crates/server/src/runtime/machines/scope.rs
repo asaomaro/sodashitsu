@@ -156,6 +156,9 @@ impl Pin {
     pub fn peer(&self) -> Uuid {
         self.entry.peer
     }
+    pub fn capabilities(&self) -> &[String] {
+        &self.link.info().capabilities
+    }
     pub fn realm(&self) -> Uuid {
         self.realm
     }
@@ -236,7 +239,6 @@ impl Registry {
         Ok(())
     }
     /// Acceptance owns creation even if the HTTP waiter subsequently disappears.
-    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy scope open entry"))]
     pub async fn open(&self, caller: &CallerGrant, epoch: &Epoch, link: Handle) -> Result<Pin> {
         self.authorize(caller, epoch)?;
         #[cfg(test)]
@@ -341,10 +343,6 @@ impl Registry {
             }
         }
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
-    )]
     pub fn pin(&self, caller: &CallerGrant, scope: Uuid) -> Result<Pin> {
         let entry = self
             .0

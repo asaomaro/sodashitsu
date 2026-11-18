@@ -24,10 +24,6 @@ const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 pub(in crate::runtime) struct Info {
     pub connection: Uuid,
     pub peer: Uuid,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy negotiated capability allowlist")
-    )]
     pub capabilities: Vec<String>,
 }
 #[derive(Clone)]
@@ -138,6 +134,7 @@ struct Job {
 #[derive(Clone)]
 pub(in crate::runtime) struct Handle {
     info: Arc<Info>,
+    mux: mux::Handle,
     send: mpsc::Sender<Job>,
     slots: Arc<Semaphore>,
     stop: watch::Sender<bool>,
@@ -174,6 +171,13 @@ impl Handle {
     }
     pub fn info(&self) -> &Info {
         &self.info
+    }
+    pub fn last_response(&self) -> Option<Instant> {
+        if self.is_closed() {
+            None
+        } else {
+            self.mux.last_response()
+        }
     }
     pub fn is_closed(&self) -> bool {
         *self.stop.borrow() || *self.closed.borrow() || self.closed.has_changed().is_err()
@@ -427,6 +431,7 @@ fn start_wire_id(
     let hooks = Arc::new(std::sync::Mutex::new(None));
     let handle = Handle {
         info: info.clone(),
+        mux: mux.clone(),
         send,
         slots: Arc::new(Semaphore::new(REQUESTS)),
         stop,

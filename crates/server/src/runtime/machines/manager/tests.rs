@@ -786,3 +786,44 @@ async fn reconnect_before_first_worker_poll_retires_the_handed_off_actual_ssh() 
 async fn suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh() {
     proof_handoff_retires_stale_transport(true).await;
 }
+
+#[tokio::test]
+async fn online_never_returns_a_physical_handle_for_another_connection_or_peer() {
+    let f = AgentHttpFixture::new().await;
+    let first = SshFixture::new("hold").await;
+    let second = SshFixture::new("hold").await;
+    let one = profile(true);
+    let two = profile(true);
+    let catalogue = Catalog::new(id(), vec![one.clone(), two.clone()]).unwrap();
+    let commands = BTreeMap::from([
+        (one.id(), VecDeque::from([first.command(&one)])),
+        (two.id(), VecDeque::from([second.command(&two)])),
+    ]);
+    let (h, owner, scopes) = start(&f, catalogue, commands);
+    let one_live = phase(&h, one.id(), |state| matches!(state, Phase::Online { .. })).await;
+    let two_live = phase(&h, two.id(), |state| matches!(state, Phase::Online { .. })).await;
+    let one_epoch = one_live.epoch.generation();
+    let original = h.online(one.id(), one_epoch).unwrap().1;
+    let next = h.online(two.id(), two_live.epoch.generation()).unwrap().1;
+    let cell = h.0.table.lock().unwrap().cells[&one.id()].clone();
+    *cell.current.lock().unwrap() = Some(next.clone());
+    cell.phase.send_replace(Phase::Online {
+        connection: original.info().connection,
+        peer: next.info().peer,
+    });
+    let wrong_connection = matches!(h.online(one.id(), one_epoch), Err(Error::Unavailable));
+    cell.phase.send_replace(Phase::Online {
+        connection: next.info().connection,
+        peer: original.info().peer,
+    });
+    let wrong_peer = matches!(h.online(one.id(), one_epoch), Err(Error::Unavailable));
+    *cell.current.lock().unwrap() = Some(original);
+    cell.phase.send_replace(one_live.phase);
+    let correct = h.online(one.id(), one_epoch).is_ok();
+    assert!(owner.wait().await);
+    assert!(scopes.wait().await);
+    first.finish_if_used().await;
+    second.finish_if_used().await;
+    f.finish().await;
+    assert!(wrong_connection && wrong_peer && correct);
+}
