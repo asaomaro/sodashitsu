@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired' (2216088) panicked at crates/server/src/runtime/machines/catalog/tests.rs:190:5:
+assertion failed: Store::load(f.files.clone(), f.clients.clone()).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 478 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

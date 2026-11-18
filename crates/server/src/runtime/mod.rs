@@ -11,6 +11,8 @@ mod extensions;
 mod files;
 mod http;
 mod lifecycle;
+#[cfg(target_os = "linux")]
+mod machines;
 mod panes;
 mod storage;
 mod tasks;

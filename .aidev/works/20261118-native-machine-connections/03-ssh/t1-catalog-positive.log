@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 11 tests
+test runtime::machines::catalog::tests::cancellation_after_prepare_checks_actual_intent_again_and_preserves_old_catalog ... ok
+test runtime::machines::catalog::tests::actual_namespace_damage_before_commit_faults_clients_and_never_publishes_candidate ... ok
+test runtime::machines::catalog::tests::known_rename_with_failed_post_read_reports_saved_catalog_but_seals_uncertain_disk ... ok
+test runtime::machines::catalog::tests::same_expected_revision_is_serialized_and_eight_actual_owners_bound_queue ... ok
+test runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename ... ok
+test runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission ... ok
+test runtime::machines::catalog::tests::missing_catalog_is_native_empty_and_actual_save_restores_exact_ids_and_private_mode ... ok
+test runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired ... ok
+test runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save ... ok
+test runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout ... ok
+test runtime::machines::catalog::tests::a_second_accepted_save_cannot_run_while_first_actual_worker_is_paused ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 0.07s
+

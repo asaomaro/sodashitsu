@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout' (2220228) panicked at crates/server/src/runtime/machines/catalog/tests.rs:319:5:
+assertion `left == right` failed
+  left: Catalog { version: 1, revision: a13b1d0f-f31a-4969-b71c-ec243353f2fb, machines: [] }
+ right: Catalog { version: 1, revision: 26c65389-74e8-46ed-b896-49c24072bacd, machines: [Profile { id: 0339bb71-43b6-4eb1-bcbc-8df1b352c0fd, label: "private", target: Target("fixture"), remote_state_dir: RemoteDirectory("/状態 $ (inert)"), enabled: true }] }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 478 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename' (2234932) panicked at crates/server/src/runtime/machines/catalog/tests.rs:279:5:
+assertion `left == right` failed
+  left: Replaced
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 479 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

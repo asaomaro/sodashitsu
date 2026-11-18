@@ -1,0 +1,27 @@
+warning: unused variable: `intent_rejected`
+   --> crates/server/src/runtime/machines/catalog.rs:369:22
+    |
+369 |         let (actual, intent_rejected) =
+    |                      ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_intent_rejected`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog' (2234324) panicked at crates/server/src/runtime/machines/catalog/tests.rs:493:5:
+actual CreateOnly collision must seal catalog admission
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 479 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

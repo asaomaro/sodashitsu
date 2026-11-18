@@ -18,7 +18,7 @@
 重要T1..T7は個別taskcheck、T8 test/docのみはcrossへ。全体cross/fresh final、修正再点検。各重要guardは一個別変異→compile→指定FAILED→bytes/SHA復元。private actual OpenSSHと実Rust bridgeは担当sliceの契約/OS所有として検証し、公開proxy/served UI/CLI共同受入を偽らない。committed外部worktree/独立target恒久smokeをtest工程で一度行い、既存全体の無理由な二重実行を避ける。
 
 ## タスク
-- [ ] T1: native machine catalogの実保存とpublic effectを所有する
+- [x] T1: native machine catalogの実保存とpublic effectを所有する
   対象: research A1/A2、machines::{Catalog,Profile}、runtime/storage.rs::StateFiles、runtime/displays/settings.rsのchecked IO pattern、runtime/machines/{mod,catalog}.rs（新）
   依存: なし
   AC: AC1, AC6, AC7, AC9

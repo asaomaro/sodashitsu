@@ -1,0 +1,121 @@
+[
+  {
+    "guard": "private-mode",
+    "test": "runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "single-link",
+    "test": "runtime::machines::catalog::tests::malformed_unknown_duplicate_oversized_symlink_and_hardlink_catalogs_are_not_repaired",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "actual-runtime",
+    "test": "runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "expected-revision",
+    "test": "runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "commit-auth",
+    "test": "runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "commit-intent",
+    "test": "runtime::machines::catalog::tests::cancellation_after_prepare_checks_actual_intent_again_and_preserves_old_catalog",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "commit-disk",
+    "test": "runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "irreversible-publication",
+    "test": "runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "unsafe-seal",
+    "test": "runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "eight-owners",
+    "test": "runtime::machines::catalog::tests::same_expected_revision_is_serialized_and_eight_actual_owners_bound_queue",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "27f16f6746b645b34dc72bfdf28266d2ce21469291c5bd25cde04c6cfbd5f575"
+  },
+  {
+    "guard": "single-writer",
+    "test": "runtime::machines::catalog::tests::a_second_accepted_save_cannot_run_while_first_actual_worker_is_paused",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9c0eba45dd5764d1cbf754409d3c64f22e1c09481eb6aaf6a70d1cfb4ae49c4d"
+  },
+  {
+    "guard": "namespace-authority",
+    "test": "runtime::machines::catalog::tests::actual_namespace_damage_before_commit_faults_clients_and_never_publishes_candidate",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9c0eba45dd5764d1cbf754409d3c64f22e1c09481eb6aaf6a70d1cfb4ae49c4d"
+  },
+  {
+    "guard": "actual-monitor",
+    "test": "runtime::machines::catalog::tests::cancelled_observer_after_known_rename_keeps_owner_and_publishes_despite_logout",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9c0eba45dd5764d1cbf754409d3c64f22e1c09481eb6aaf6a70d1cfb4ae49c4d"
+  },
+  {
+    "guard": "unknown-current",
+    "test": "runtime::machines::catalog::tests::external_disk_identity_change_after_prepare_is_not_overwritten_and_seals_admission",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "9c0eba45dd5764d1cbf754409d3c64f22e1c09481eb6aaf6a70d1cfb4ae49c4d"
+  },
+  {
+    "guard": "create-only-classification",
+    "test": "runtime::machines::catalog::tests::actual_create_only_collision_after_last_check_seals_instead_of_claiming_old_empty_catalog",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "99b2e013ffd2b3a44ece2fed3b1315b3f6797bba31de28db50cf0eee6fa5ec61"
+  },
+  {
+    "guard": "r2-commit-auth",
+    "test": "runtime::machines::catalog::tests::logout_after_prepare_rechecks_actual_auth_before_rename",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "99b2e013ffd2b3a44ece2fed3b1315b3f6797bba31de28db50cf0eee6fa5ec61"
+  },
+  {
+    "guard": "r2-commit-intent",
+    "test": "runtime::machines::catalog::tests::cancellation_after_prepare_checks_actual_intent_again_and_preserves_old_catalog",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "99b2e013ffd2b3a44ece2fed3b1315b3f6797bba31de28db50cf0eee6fa5ec61"
+  }
+]
