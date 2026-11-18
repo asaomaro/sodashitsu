@@ -73,3 +73,15 @@ D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件�
 - 決定: resumeのOutcomeUnknown/Closedだけではlifecycle workerを終了しない。試行した新linkのactual IO終了は引き続き待つ。既存token/realm/scopeを残し、元absolute/detach期限とactual owner/epoch/currentの範囲内で同peerのverified resumeのみを許す。local stop/epoch/owner失効/期限/実join不完全は従来どおり終結する。
 - 理由 / 代替案: ACK喪失はrealmの不存在や完了を証明しない。固定capabilityを持つ同realm resumeは入力/業務操作の再送ではない。unknown createには元のcapabilityが無いので既存unknown記録を保持し新createへ変えない。
 - 影響: 狭いfatal条件一行と専用adversarial回帰/旧guard陰性を追加。taskcheckは上限2なので第三ラウンドは行わず、この最後の差分の独立判断をcross/fresh finalへ渡す。T4有効陰性15実行、子累計66実行（同じguardの途中改修後再検証を含み、unique logical guard数ではない）。
+
+## D13: profile常駐workerを実SSH予算と通知待ちで所有し、保存の反映枠はeffect前に予約する
+- 背景: T5はT2/T3/T4のconsumer。normal enabled profileを各1workerで実接続し、T6のprobe/save/known publicationへ渡すproducerを作る。
+- 決定: profile32/actual child4/connecting2、停止・再設定は実旧IO/childのjoinまで待つ。未接続の空き待ちはSemaphore通知、失敗だけ1→2→4→8→16→32→60秒、正常接続60秒で1へ戻す。無登録/disabledはworker/timerを起こさない。label-onlyはepoch/SSHを保ち、target/remote_state_dir/enable変更・removeは旧epoch失効後に実retireする。samepeer reconnectだけscopeの固定realmをresumeし、新peerは旧scopeを直ちに失効する。
+- 理由 / 代替案: 実Hello前にonlineを作らず、原SSH argvを使う。Source/current lockを保持してIOしない。保存前にPublicationの8枠を予約し、known effect後のpublishは既存予約からinfallibleに所有する。停止後でも既存予約はsystem catalogを反映し、接続は開始しない。scope detach/resumeの結果と旧入力/業務操作の再送は分ける。
+- 影響: live target変更のprobe前はSuspensionで旧childを実joinしてparkする。失敗時はT6 ownerがprobeの実終了を確認後abortし同epochで再接続、known commitならfor_publicationで旧epochをretireする。異常Dropはcleanup不明なのでmachine admissionをsealし、未回収probeより先に旧childを起こさない。T6の実caller/保存/receiptは後続で接続する。公開API/起動は04/T7へ残す。
+
+## D14: constructor登録失敗後もfallbackのactual reapをprofile ownerへ伝える
+- 背景: T5 R1 must1。既存ChildOwnerのDrop reaperはactual PID/Poolを保持していたが、同期Attempt生成のErrだけを受けたmanagerは終了成功/再試行へ進めた。
+- 決定: Reservationにbounded cleanup trackingを加え、spawn前失敗とspawn済みを区別する。managerはAttempt生成失敗時にactual reaper終了を待ち、所有不明はmachine admissionをsealする。Owner drainは全worker/変更ownerの後に同じPoolの4active/2connecting枠の返却も待つ。reaperは実try_wait成功後だけcompleteを出す。
+- 理由 / 代替案: active permitの保持だけでは上位ownerの完了を証明しない。誤ったPIDを再信号しない既存WNOWAIT/group signal/ECHILD境界を変えず、そのactual結果を有限watchで伝える。T5のprivate fault hookは実PIDをspawnした後だけ登録失敗/回収停止を制御し、偽PID/偽grant/偽終了を作らない。
+- 影響: 通常FD登録/handshakeは既存OpenSSH/pipeを使う。Rootは既存ChildOwnerと実reaper/installed Tokio permit所有を一次確認し、新unsafe/追加SSHライブラリは導入しない。回帰/元guard陰性/復元後関連検証と独立R2を行う。正式B bridge共同受入・外部smoke・OS/性能はT8/親/上位へ残す。

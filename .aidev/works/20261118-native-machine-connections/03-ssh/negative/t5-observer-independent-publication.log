@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::owned_publication_survives_observer_drop_and_old_boot_revision_is_not_adopted' (2781206) panicked at crates/server/src/runtime/machines/manager/tests.rs:326:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::owned_publication_survives_observer_drop_and_old_boot_revision_is_not_adopted ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::owned_publication_survives_observer_drop_and_old_boot_revision_is_not_adopted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 2.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

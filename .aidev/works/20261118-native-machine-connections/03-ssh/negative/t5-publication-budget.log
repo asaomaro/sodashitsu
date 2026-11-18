@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::eight_owned_publications_keep_their_budget_after_observers_drop_and_stop_closes_admission' (2775107) panicked at crates/server/src/runtime/machines/manager/tests.rs:402:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::eight_owned_publications_keep_their_budget_after_observers_drop_and_stop_closes_admission ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::eight_owned_publications_keep_their_budget_after_observers_drop_and_stop_closes_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

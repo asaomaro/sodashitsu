@@ -1,0 +1,787 @@
+//! One owned worker per enabled profile; actual child permits outlive observers.
+use super::super::{
+    Error, Result,
+    lifecycle::{Clients, Status},
+};
+use super::{
+    link,
+    scope::{Epoch, Registry},
+    ssh,
+};
+use sodashitsu_machines::{Catalog, Profile};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{Notify, Semaphore, oneshot, watch},
+    time::Instant,
+};
+use uuid::Uuid;
+const WORKERS: usize = 32;
+const CHANGES: usize = 8;
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Phase {
+    Disabled,
+    Waiting,
+    Connecting,
+    Online { peer: Uuid, connection: Uuid },
+    Backoff { until: Instant, error: Error },
+    Pausing,
+    Paused,
+    Stopping,
+    Stopped,
+}
+#[derive(Clone)]
+pub(super) struct Snapshot {
+    pub profile: Profile,
+    pub epoch: Epoch,
+    pub phase: Phase,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Desired {
+    paused: bool,
+    stopped: bool,
+    serial: u64,
+}
+struct Cell {
+    epoch: Epoch,
+    phase: watch::Sender<Phase>,
+    desired: watch::Sender<Desired>,
+    current: Mutex<Option<link::Handle>>,
+    done: watch::Sender<Option<bool>>,
+}
+impl Cell {
+    fn new(profile: &Profile) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            epoch: Epoch::new(profile.id())?,
+            phase: watch::channel(if profile.enabled() {
+                Phase::Waiting
+            } else {
+                Phase::Disabled
+            })
+            .0,
+            desired: watch::channel(Desired {
+                paused: false,
+                stopped: false,
+                serial: 0,
+            })
+            .0,
+            current: Mutex::new(None),
+            done: watch::channel(None).0,
+        }))
+    }
+    fn stop(&self) {
+        self.phase.send_replace(if self.done.borrow().is_some() {
+            Phase::Stopped
+        } else {
+            Phase::Stopping
+        });
+        self.epoch.invalidate();
+        self.desired.send_modify(|d| d.stopped = true);
+        if let Some(link) = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            link.stop();
+        }
+    }
+    fn pause(&self) {
+        if self.done.borrow().is_none() {
+            self.phase.send_replace(Phase::Pausing);
+        }
+        self.desired.send_modify(|d| d.paused = true);
+        if let Some(link) = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            link.stop();
+        }
+    }
+    fn resume(&self) {
+        self.desired.send_modify(|d| d.paused = false);
+    }
+    async fn joined(&self) -> bool {
+        let mut done = self.done.subscribe();
+        loop {
+            if let Some(complete) = *done.borrow_and_update() {
+                return complete;
+            }
+            if done.changed().await.is_err() {
+                return false;
+            }
+        }
+    }
+}
+struct Table {
+    catalog: Catalog,
+    cells: BTreeMap<Uuid, Arc<Cell>>,
+    sealed: bool,
+}
+struct Inner {
+    table: Mutex<Table>,
+    serial: Arc<tokio::sync::Mutex<()>>,
+    pool: Arc<ssh::Pool>,
+    scopes: Registry,
+    clients: Arc<Clients>,
+    stop: watch::Sender<bool>,
+    workers: Arc<Semaphore>,
+    changes: Arc<Semaphore>,
+    changed: Notify,
+    complete: AtomicBool,
+    #[cfg(test)]
+    commands: Option<Mutex<BTreeMap<Uuid, std::collections::VecDeque<std::process::Command>>>>,
+    #[cfg(test)]
+    registration: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
+}
+#[derive(Clone)]
+pub(super) struct Handle(Arc<Inner>);
+pub(super) struct Owner(Arc<Inner>);
+impl Inner {
+    fn stop(&self, seal: bool) {
+        let cells = {
+            let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+            table.sealed |= seal;
+            self.stop.send_replace(true);
+            table.cells.values().cloned().collect::<Vec<_>>()
+        };
+        for cell in cells {
+            cell.stop();
+        }
+    }
+    fn failed(&self) {
+        self.complete.store(false, Ordering::Release);
+        self.stop(true);
+    }
+}
+impl Owner {
+    /// Close profile admission now. Accepted known publications can still settle.
+    pub fn stop(&self) {
+        self.0.stop(false);
+    }
+    pub async fn wait(&self) -> bool {
+        self.0.stop(true);
+        loop {
+            let changed = self.0.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.0.changes.available_permits() == CHANGES
+                && self.0.workers.available_permits() == WORKERS
+            {
+                break;
+            }
+            changed.await;
+        }
+        let drained = self.0.pool.drained().await;
+        drained && self.0.complete.load(Ordering::Acquire)
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.0.stop(true);
+    }
+}
+/// A proven transport can be moved from the operation's owned probe after save.
+/// Construction requires the actual link owner, never a serialized online flag.
+pub(super) struct Proven {
+    pub profile: Profile,
+    pub handle: link::Handle,
+    pub owner: link::Owner,
+}
+pub(super) struct Ticket(oneshot::Receiver<Result<()>>);
+impl Ticket {
+    pub async fn wait(self) -> Result<()> {
+        self.0.await.map_err(|_| Error::OutcomeUnknown)?
+    }
+}
+pub(super) struct Publication {
+    inner: Arc<Inner>,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+impl Publication {
+    pub fn publish(mut self, previous: Uuid, catalog: Catalog, proven: Option<Proven>) -> Ticket {
+        let permit = self.permit.take().expect("owned publication permit");
+        let (reply, wait) = oneshot::channel();
+        let inner = self.inner.clone();
+        tokio::spawn(async move {
+            let mut monitor = Monitor {
+                inner: inner.clone(),
+                permit: Some(permit),
+                completed: false,
+                cell: None,
+            };
+            let _serial = inner.serial.lock().await;
+            let mut proven = proven;
+            let mut result = apply(&inner, previous, catalog, &mut proven).await;
+            if let Some(mut unused) = proven {
+                unused.handle.stop();
+                if !unused.owner.wait().await.complete {
+                    result = Err(Error::ShutdownIncomplete);
+                }
+            }
+            if result.is_err() {
+                inner.failed();
+            }
+            monitor.completed = true;
+            let _ = reply.send(result);
+        });
+        Ticket(wait)
+    }
+}
+impl Drop for Publication {
+    fn drop(&mut self) {
+        drop(self.permit.take());
+        self.inner.changed.notify_waiters();
+    }
+}
+/// The operations owner holds this while probing/saving. Abnormal drop seals
+/// machine admission; it never resumes an old child ahead of probe cleanup.
+pub(super) struct Suspension {
+    inner: Arc<Inner>,
+    cell: Arc<Cell>,
+    _serial: Option<tokio::sync::OwnedMutexGuard<()>>,
+    finished: bool,
+}
+impl Suspension {
+    pub fn abort(mut self) {
+        self.cell.resume();
+        self.finished = true;
+    }
+    pub fn for_publication(mut self) {
+        self.finished = true;
+    }
+}
+impl Drop for Suspension {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.inner.failed();
+        }
+    }
+}
+struct Monitor {
+    inner: Arc<Inner>,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    completed: bool,
+    cell: Option<Arc<Cell>>,
+}
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        if !self.completed {
+            if let Some(cell) = &self.cell {
+                cell.done.send_replace(Some(false));
+            }
+            self.inner.failed();
+        }
+        drop(self.permit.take());
+        self.inner.changed.notify_waiters();
+    }
+}
+impl Handle {
+    pub fn start(
+        catalog: Catalog,
+        scopes: Registry,
+        clients: Arc<Clients>,
+    ) -> Result<(Self, Owner)> {
+        Self::build(
+            catalog,
+            scopes,
+            clients,
+            #[cfg(test)]
+            None,
+        )
+    }
+    fn build(
+        catalog: Catalog,
+        scopes: Registry,
+        clients: Arc<Clients>,
+        #[cfg(test)] commands: Option<
+            BTreeMap<Uuid, std::collections::VecDeque<std::process::Command>>,
+        >,
+    ) -> Result<(Self, Owner)> {
+        let inner = Arc::new(Inner {
+            table: Mutex::new(Table {
+                catalog: catalog.clone(),
+                cells: BTreeMap::new(),
+                sealed: false,
+            }),
+            serial: Arc::new(tokio::sync::Mutex::new(())),
+            pool: Arc::new(ssh::Pool::new()),
+            scopes,
+            clients,
+            stop: watch::channel(false).0,
+            workers: Arc::new(Semaphore::new(WORKERS)),
+            changes: Arc::new(Semaphore::new(CHANGES)),
+            changed: Notify::new(),
+            complete: AtomicBool::new(true),
+            #[cfg(test)]
+            commands: commands.map(Mutex::new),
+            #[cfg(test)]
+            registration: Mutex::new(BTreeMap::new()),
+        });
+        let handle = Self(inner.clone());
+        let mut starting = vec![];
+        for profile in catalog.machines() {
+            let cell = Cell::new(profile)?;
+            inner
+                .table
+                .lock()
+                .map_err(|_| Error::Internal)?
+                .cells
+                .insert(profile.id(), cell.clone());
+            if profile.enabled() {
+                let permit = inner
+                    .workers
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| Error::Busy)?;
+                starting.push((profile.clone(), cell, permit));
+            } else {
+                cell.done.send_replace(Some(true));
+            }
+        }
+        for (profile, cell, permit) in starting {
+            spawn(&inner, profile, cell, None, permit);
+        }
+        Ok((handle, Owner(inner)))
+    }
+    pub fn catalog(&self) -> Result<Catalog> {
+        Ok(self
+            .0
+            .table
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .catalog
+            .clone())
+    }
+    pub fn snapshot(&self, id: Uuid) -> Result<Snapshot> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        let profile = table
+            .catalog
+            .machines()
+            .iter()
+            .find(|p| p.id() == id)
+            .cloned()
+            .ok_or(Error::NotFound)?;
+        let cell = table.cells.get(&id).ok_or(Error::NotFound)?;
+        Ok(Snapshot {
+            profile,
+            epoch: cell.epoch.clone(),
+            phase: *cell.phase.borrow(),
+        })
+    }
+    pub fn online(&self, id: Uuid, generation: Uuid) -> Result<(Epoch, link::Handle)> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        if table.sealed || *self.0.stop.borrow() || self.0.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        let cell = table.cells.get(&id).ok_or(Error::NotFound)?;
+        if cell.epoch.generation() != generation {
+            return Err(Error::Conflict);
+        }
+        cell.epoch.check()?;
+        if !matches!(*cell.phase.borrow(), Phase::Online { .. }) || cell.desired.borrow().paused {
+            return Err(Error::Unavailable);
+        }
+        let link = cell
+            .current
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .clone()
+            .ok_or(Error::Unavailable)?;
+        if link.is_closed() {
+            return Err(Error::Unavailable);
+        }
+        Ok((cell.epoch.clone(), link))
+    }
+    pub fn reconnect(&self, id: Uuid, generation: Uuid) -> Result<()> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        if table.sealed || *self.0.stop.borrow() {
+            return Err(Error::Closed);
+        }
+        let cell = table.cells.get(&id).ok_or(Error::NotFound)?;
+        if cell.epoch.generation() != generation {
+            return Err(Error::Conflict);
+        }
+        if cell.desired.borrow().paused {
+            return Err(Error::Busy);
+        }
+        cell.epoch.check()?;
+        cell.desired
+            .send_modify(|d| d.serial = d.serial.wrapping_add(1));
+        Ok(())
+    }
+    pub fn reserve_probe(&self) -> Result<ssh::Reservation> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        if table.sealed || *self.0.stop.borrow() {
+            return Err(Error::Closed);
+        }
+        self.0.pool.reserve()
+    }
+    pub async fn suspend(&self, id: Uuid, generation: Uuid) -> Result<Suspension> {
+        let serial = self.0.serial.clone().lock_owned().await;
+        let cell = {
+            let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+            if table.sealed || *self.0.stop.borrow() {
+                return Err(Error::Closed);
+            }
+            let cell = table.cells.get(&id).cloned().ok_or(Error::NotFound)?;
+            if cell.epoch.generation() != generation {
+                return Err(Error::Conflict);
+            }
+            cell.epoch.check()?;
+            cell
+        };
+        let mut guard = Suspension {
+            inner: self.0.clone(),
+            cell: cell.clone(),
+            _serial: Some(serial),
+            finished: false,
+        };
+        cell.pause();
+        let mut phase = cell.phase.subscribe();
+        loop {
+            if matches!(
+                *phase.borrow_and_update(),
+                Phase::Paused | Phase::Disabled | Phase::Stopped
+            ) {
+                break;
+            }
+            phase
+                .changed()
+                .await
+                .map_err(|_| Error::ShutdownIncomplete)?;
+        }
+        if interrupted(&self.0, &cell) {
+            guard.finished = true;
+            return Err(Error::Closed);
+        }
+        Ok(guard)
+    }
+    /// Reserve before the durable effect. Already reserved publications may
+    /// settle even after stop; drain retains this permit until real completion.
+    pub fn reserve_publication(&self) -> Result<Publication> {
+        let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+        if table.sealed {
+            return Err(Error::Closed);
+        }
+        let permit = self
+            .0
+            .changes
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        Ok(Publication {
+            inner: self.0.clone(),
+            permit: Some(permit),
+        })
+    }
+    #[cfg(test)]
+    pub fn publish(
+        &self,
+        previous: Uuid,
+        catalog: Catalog,
+        proven: Option<Proven>,
+    ) -> Result<Ticket> {
+        Ok(self
+            .reserve_publication()?
+            .publish(previous, catalog, proven))
+    }
+}
+fn same_epoch(a: &Profile, b: &Profile) -> bool {
+    a.id() == b.id()
+        && a.target() == b.target()
+        && a.remote_state_dir() == b.remote_state_dir()
+        && a.enabled() == b.enabled()
+}
+fn spawn(
+    inner: &Arc<Inner>,
+    profile: Profile,
+    cell: Arc<Cell>,
+    proven: Option<Proven>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) {
+    let inner = inner.clone();
+    tokio::spawn(async move {
+        let mut monitor = Monitor {
+            inner: inner.clone(),
+            permit: Some(permit),
+            completed: false,
+            cell: Some(cell.clone()),
+        };
+        let complete = run(&inner, &profile, &cell, proven).await;
+        if !complete {
+            inner.failed();
+        }
+        cell.phase.send_replace(Phase::Stopped);
+        cell.done.send_replace(Some(complete));
+        monitor.completed = true;
+    });
+}
+async fn apply(
+    inner: &Arc<Inner>,
+    previous: Uuid,
+    catalog: Catalog,
+    proven: &mut Option<Proven>,
+) -> Result<()> {
+    let (old, mut cells) = {
+        let table = inner.table.lock().map_err(|_| Error::Internal)?;
+        if table.catalog.revision() != previous {
+            return Err(Error::Conflict);
+        }
+        (table.catalog.clone(), table.cells.clone())
+    };
+    let retiring: Vec<_> = old
+        .machines()
+        .iter()
+        .filter(|p| {
+            catalog
+                .machines()
+                .iter()
+                .find(|n| n.id() == p.id())
+                .is_none_or(|n| !same_epoch(p, n))
+        })
+        .filter_map(|p| cells.remove(&p.id()))
+        .collect();
+    for cell in &retiring {
+        cell.stop();
+    }
+    for cell in &retiring {
+        inner.scopes.retire_epoch(&cell.epoch).await;
+        if !cell.joined().await {
+            return Err(Error::ShutdownIncomplete);
+        }
+    }
+    if let Some(proof) = proven.as_ref() {
+        if !catalog
+            .machines()
+            .iter()
+            .any(|p| p == &proof.profile && p.enabled())
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    let mut starting = vec![];
+    for profile in catalog.machines() {
+        if !cells.contains_key(&profile.id()) {
+            let cell = Cell::new(profile)?;
+            cells.insert(profile.id(), cell.clone());
+            if profile.enabled() {
+                starting.push((profile.clone(), cell));
+            } else {
+                cell.done.send_replace(Some(true));
+            }
+        }
+    }
+    {
+        let mut table = inner.table.lock().map_err(|_| Error::Internal)?;
+        table.catalog = catalog;
+        table.cells = cells;
+    }
+    if *inner.stop.borrow() {
+        for (_, cell) in starting {
+            cell.stop();
+            cell.done.send_replace(Some(true));
+        }
+        return Ok(());
+    }
+    for (profile, cell) in starting {
+        let permit = inner
+            .workers
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::Closed)?;
+        let proof = if proven.as_ref().is_some_and(|p| p.profile == profile) {
+            proven.take()
+        } else {
+            None
+        };
+        spawn(inner, profile, cell, proof, permit);
+    }
+    Ok(())
+}
+struct Backoff(u64);
+impl Backoff {
+    fn healthy(&mut self, duration: Duration) {
+        if duration >= Duration::from_secs(60) {
+            self.0 = 1;
+        }
+    }
+    fn next(&mut self) -> Duration {
+        let delay = self.0;
+        self.0 = (self.0 * 2).min(60);
+        Duration::from_secs(delay)
+    }
+}
+fn interrupted(inner: &Inner, cell: &Cell) -> bool {
+    *inner.stop.borrow()
+        || cell.desired.borrow().stopped
+        || cell.epoch.check().is_err()
+        || inner.clients.status() != Status::Running
+}
+async fn attempt(
+    _inner: &Inner,
+    profile: &Profile,
+    reservation: ssh::Reservation,
+) -> Result<ssh::Attempt> {
+    #[cfg(test)]
+    if let Some(fault) = _inner.registration.lock().unwrap().remove(&profile.id()) {
+        reservation.fail_registration(fault);
+    }
+    let cleanup = reservation.cleanup();
+    let result = {
+        #[cfg(test)]
+        if let Some(commands) = &_inner.commands {
+            let command = commands
+                .lock()
+                .map_err(|_| Error::Internal)?
+                .get_mut(&profile.id())
+                .and_then(|c| c.pop_front())
+                .ok_or(Error::SpawnFailed)?;
+            ssh::Attempt::spawn_fixture(profile, command, reservation)
+        } else {
+            ssh::Attempt::start(profile, reservation)
+        }
+        #[cfg(not(test))]
+        {
+            ssh::Attempt::start(profile, reservation)
+        }
+    };
+    match result {
+        Ok(attempt) => Ok(attempt),
+        Err(error) => {
+            if cleanup.wait().await {
+                Err(error)
+            } else {
+                Err(Error::ShutdownIncomplete)
+            }
+        }
+    }
+}
+async fn run(
+    inner: &Arc<Inner>,
+    profile: &Profile,
+    cell: &Arc<Cell>,
+    mut proven: Option<Proven>,
+) -> bool {
+    let mut desired = cell.desired.subscribe();
+    let mut stop = inner.stop.subscribe();
+    let mut status = inner.clients.subscribe();
+    let mut backoff = Backoff(1);
+    loop {
+        if interrupted(inner, cell) {
+            break;
+        }
+        let intent = *desired.borrow_and_update();
+        if intent.paused {
+            cell.phase.send_replace(Phase::Paused);
+            tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>() }
+            continue;
+        }
+        let connection = if let Some(proven) = proven.take() {
+            Ok((proven.handle, proven.owner))
+        } else {
+            cell.phase.send_replace(Phase::Waiting);
+            let reservation = tokio::select! { biased;
+                _=stop.changed()=>continue, _=status.changed()=>continue, _=desired.changed()=>continue,
+                reservation=inner.pool.reserve_wait()=>match reservation { Ok(r)=>r, Err(_)=>return false },
+            };
+            if interrupted(inner, cell) || desired.has_changed().unwrap_or(true) {
+                continue;
+            }
+            cell.phase.send_replace(Phase::Connecting);
+            match attempt(inner, profile, reservation).await {
+                Err(error) => Err(error),
+                Ok(mut attempt) => {
+                    let hello = tokio::select! { biased;
+                        _=desired.changed()=>Err(Error::Closed), _=status.changed()=>Err(Error::Closed),
+                        hello=attempt.handshake(stop.clone())=>hello,
+                    };
+                    if let Err(error) = hello {
+                        if !attempt.close().await {
+                            return false;
+                        }
+                        if *desired.borrow() != intent || interrupted(inner, cell) {
+                            continue;
+                        }
+                        Err(error)
+                    } else {
+                        match attempt.take_connected() {
+                            Ok(connected) => match connected.start_mux() {
+                                Ok(transport) => link::start_owned(transport).await,
+                                Err(error) => Err(error),
+                            },
+                            Err(error) => {
+                                if !attempt.close().await {
+                                    return false;
+                                }
+                                Err(error)
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let error = match connection {
+            Ok((handle, mut owner)) => {
+                *cell.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.clone());
+                let began = Instant::now();
+                let binding = tokio::select! { biased;
+                    _=desired.changed()=>Err(Error::Closed), _=stop.changed()=>Err(Error::Closed), _=status.changed()=>Err(Error::Closed),
+                    binding=inner.scopes.rebind_epoch(&cell.epoch, handle.clone())=>binding,
+                };
+                if binding.is_ok()
+                    && !interrupted(inner, cell)
+                    && !handle.is_closed()
+                    && *desired.borrow() == intent
+                {
+                    cell.phase.send_replace(Phase::Online {
+                        peer: handle.info().peer,
+                        connection: handle.info().connection,
+                    });
+                    let mut closed = handle.closed();
+                    tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=closed.changed()=>() }
+                }
+                cell.current
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                cell.phase.send_replace(Phase::Stopping);
+                handle.stop();
+                let exit = owner.wait().await;
+                drop(owner);
+                if !exit.complete {
+                    return false;
+                }
+                if *desired.borrow() != intent || interrupted(inner, cell) {
+                    continue;
+                }
+                backoff.healthy(began.elapsed());
+                exit.error
+            }
+            Err(Error::ShutdownIncomplete) => return false,
+            Err(error) => error,
+        };
+        if interrupted(inner, cell) {
+            break;
+        }
+        let until = Instant::now() + backoff.next();
+        cell.phase.send_replace(Phase::Backoff { until, error });
+        tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=tokio::time::sleep_until(until)=>() }
+    }
+    if let Some(mut proof) = proven {
+        proof.handle.stop();
+        return proof.owner.wait().await.complete;
+    }
+    true
+}
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

@@ -363,6 +363,43 @@ impl Registry {
         pin.check(caller)?;
         Ok(pin)
     }
+    pub async fn rebind_epoch(&self, epoch: &Epoch, link: Handle) -> Result<()> {
+        self.peer_changed(epoch, link.info().peer);
+        let scopes: Vec<_> = self
+            .0
+            .entries
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .values()
+            .filter(|e| e.epoch.generation == epoch.generation && e.peer == link.info().peer)
+            .map(|e| e.id)
+            .collect();
+        for scope in scopes {
+            if let Err(Error::ShutdownIncomplete) = self.resume(scope, link.clone()).await {
+                return Err(Error::ShutdownIncomplete);
+            }
+        }
+        Ok(())
+    }
+    pub async fn retire_epoch(&self, epoch: &Epoch) {
+        epoch.invalidate();
+        loop {
+            let changed = self.0.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let remaining = self
+                .0
+                .entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .values()
+                .any(|e| e.epoch.generation == epoch.generation);
+            if !remaining {
+                return;
+            }
+            changed.await;
+        }
+    }
     /// New B boot: stop old views immediately; never silently bind their scope IDs.
     pub fn peer_changed(&self, epoch: &Epoch, peer: Uuid) {
         let entries = self.0.entries.lock().unwrap_or_else(|e| e.into_inner());

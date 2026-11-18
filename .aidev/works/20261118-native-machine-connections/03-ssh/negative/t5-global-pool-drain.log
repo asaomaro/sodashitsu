@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::shutdown_retains_external_probe_reservation_until_its_actual_owner_releases_it' (2783646) panicked at crates/server/src/runtime/machines/manager/tests.rs:582:5:
+drain must retain the actual global reservation, including fallback cleanup
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::shutdown_retains_external_probe_reservation_until_its_actual_owner_releases_it ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::shutdown_retains_external_probe_reservation_until_its_actual_owner_releases_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

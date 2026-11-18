@@ -1,0 +1,114 @@
+[
+  {
+    "guard": "enabled-generation",
+    "test": "runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "directory-generation",
+    "test": "runtime::machines::manager::tests::changed_remote_directory_retires_old_generation_and_actual_child_before_new_connection",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "expected-generation",
+    "test": "runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "publication-budget",
+    "test": "runtime::machines::manager::tests::eight_owned_publications_keep_their_budget_after_observers_drop_and_stop_closes_admission",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "publication-revision",
+    "test": "runtime::machines::manager::tests::owned_publication_survives_observer_drop_and_old_boot_revision_is_not_adopted",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "actual-child-join",
+    "test": "runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "actual-cancelled-handshake-join",
+    "test": "runtime::machines::manager::tests::stopping_an_unproven_connection_reaps_it_before_disabled_generation_is_published",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "backoff-cap",
+    "test": "runtime::machines::manager::tests::retry_is_one_to_sixty_seconds_and_only_sixty_healthy_seconds_reset_it",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "healthy-reset",
+    "test": "runtime::machines::manager::tests::retry_is_one_to_sixty_seconds_and_only_sixty_healthy_seconds_reset_it",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "observer-independent-publication",
+    "test": "runtime::machines::manager::tests::owned_publication_survives_observer_drop_and_old_boot_revision_is_not_adopted",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "abandoned-suspension",
+    "test": "runtime::machines::manager::tests::abandoned_suspension_seals_machine_admission_instead_of_racing_unjoined_probe_cleanup",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "registration-actual-reap",
+    "test": "runtime::machines::manager::tests::registration_failure_keeps_profile_owned_until_actual_spawned_pid_is_reaped",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "global-pool-drain",
+    "test": "runtime::machines::manager::tests::shutdown_retains_external_probe_reservation_until_its_actual_owner_releases_it",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "0c04109539a875464df4194c40fcda9bdca472b9b77a454c9f1b7d08dd51c73a"
+  },
+  {
+    "guard": "registration-completion-order",
+    "test": "runtime::machines::manager::tests::registration_failure_keeps_profile_owned_until_actual_spawned_pid_is_reaped",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "85297b0bbcccd4c1b4109dab66f2da7b0a30d65a91d62e91790675e6c0e27c09"
+  },
+  {
+    "guard": "actual-active-budget",
+    "test": "runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "85297b0bbcccd4c1b4109dab66f2da7b0a30d65a91d62e91790675e6c0e27c09"
+  },
+  {
+    "guard": "actual-connect-budget",
+    "test": "runtime::machines::manager::tests::two_private_unproven_ssh_handshakes_bound_actual_child_starts",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "85297b0bbcccd4c1b4109dab66f2da7b0a30d65a91d62e91790675e6c0e27c09"
+  }
+]

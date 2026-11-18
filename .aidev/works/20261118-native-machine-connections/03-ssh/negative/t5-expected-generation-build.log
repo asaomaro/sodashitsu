@@ -1,0 +1,12 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `generation`
+   --> crates/server/src/runtime/machines/manager.rs:380:36
+    |
+380 |     pub fn online(&self, id: Uuid, generation: Uuid) -> Result<(Epoch, link::Handle)> {
+    |                                    ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_generation`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.25s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)

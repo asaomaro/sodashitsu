@@ -1,0 +1,34 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused imports: `bridge::test_client` and `caller::CallerGrant`
+ --> crates/server/src/runtime/machines/manager/tests.rs:3:5
+  |
+3 |     bridge::test_client, caller::CallerGrant, http::AgentHttpFixture,
+  |     ^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.24s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 4 tests
+test runtime::machines::manager::tests::empty_and_disabled_profiles_do_not_spawn_ssh_or_install_idle_retry_work ... ok
+test runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child ... ok
+test runtime::machines::manager::tests::real_ssh_manual_reconnect_reaps_old_child_and_preserves_profile_epoch ... ok
+test runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots ... FAILED
+
+failures:
+
+---- runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots stdout ----
+
+thread 'runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots' (2724837) panicked at crates/server/src/runtime/machines/manager/tests.rs:171:77:
+called `Result::unwrap()` on an `Err` value: Invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 522 filtered out; finished in 1.81s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

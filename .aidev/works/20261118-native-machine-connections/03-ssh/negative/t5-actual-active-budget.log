@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots' (2785162) panicked at crates/server/src/runtime/machines/manager/tests.rs:189:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::private_real_ssh_budget_keeps_fifth_profile_waiting_and_shutdown_joins_all_slots
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 2.56s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

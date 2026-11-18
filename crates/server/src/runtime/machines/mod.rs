@@ -2,5 +2,6 @@
 #![allow(dead_code)] // Intermediate T1..T6 producers; remove at actual startup in T7.
 mod catalog;
 mod link;
+mod manager;
 mod scope;
 mod ssh;

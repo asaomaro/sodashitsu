@@ -42,7 +42,7 @@
   AC: AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（owner/realm/resume/失効/immutable pin）。
   検証: same actual caller/epoch/peer/realm、summary role分離、logout/reset/TTL/manager stop、samepeer detached resumeでのみbinding更新/旧IO不復活、newpeer/変更epoch旧scope拒否、秘密をwire DTO/log/fileへ出さずfinite memory/実CloseRealm所有。04の公開scope APIを代替しない。
-- [ ] T5: profileごとの実link/接続予算/backoffをmanagerへ集約する
+- [x] T5: profileごとの実link/接続予算/backoffをmanagerへ集約する
   対象: research A4、architecture PhysicalLink/ProfileEpoch、runtime/machines/{manager,mod}.rs（新）、T2 SSH/T3link/T4scope
   依存: T3, T4
   AC: AC1, AC2, AC4, AC6, AC7, AC8, AC9

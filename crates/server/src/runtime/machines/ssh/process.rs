@@ -26,9 +26,46 @@ pub(in crate::runtime::machines) struct Pool {
     active: Arc<Semaphore>,
     connecting: Arc<Semaphore>,
 }
+#[derive(Clone, Copy)]
+enum SpawnState {
+    Unstarted,
+    Started,
+    Finished(bool),
+}
+pub(in crate::runtime::machines) struct Cleanup(watch::Receiver<SpawnState>);
+impl Cleanup {
+    pub async fn wait(mut self) -> bool {
+        loop {
+            let state = *self.0.borrow_and_update();
+            if let SpawnState::Finished(complete) = state {
+                return complete;
+            }
+            if self.0.changed().await.is_err() {
+                return matches!(state, SpawnState::Unstarted);
+            }
+        }
+    }
+}
+#[cfg(test)]
+pub(in crate::runtime::machines) struct RegistrationFault {
+    pub entered: tokio::sync::oneshot::Sender<u32>,
+    pub release: tokio::sync::oneshot::Receiver<()>,
+}
 pub(in crate::runtime::machines) struct Reservation {
     _active: OwnedSemaphorePermit,
     connecting: Mutex<Option<OwnedSemaphorePermit>>,
+    tracking: watch::Sender<SpawnState>,
+    #[cfg(test)]
+    registration: Mutex<Option<RegistrationFault>>,
+}
+impl Reservation {
+    pub fn cleanup(&self) -> Cleanup {
+        Cleanup(self.tracking.subscribe())
+    }
+    #[cfg(test)]
+    pub fn fail_registration(&self, fault: RegistrationFault) {
+        *self.registration.lock().unwrap() = Some(fault);
+    }
 }
 impl Pool {
     pub fn new() -> Self {
@@ -44,6 +81,32 @@ impl Pool {
             2usize.saturating_sub(self.connecting.available_permits()),
         )
     }
+    pub async fn reserve_wait(&self) -> Result<Reservation> {
+        let active = self
+            .active
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::Closed)?;
+        let connecting = self
+            .connecting
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::Closed)?;
+        Ok(Reservation {
+            _active: active,
+            connecting: Mutex::new(Some(connecting)),
+            tracking: watch::channel(SpawnState::Unstarted).0,
+            #[cfg(test)]
+            registration: Mutex::new(None),
+        })
+    }
+    pub async fn drained(&self) -> bool {
+        let active = self.active.clone().acquire_many_owned(4).await;
+        let connecting = self.connecting.clone().acquire_many_owned(2).await;
+        active.is_ok() && connecting.is_ok()
+    }
     pub fn reserve(&self) -> Result<Reservation> {
         let active = self
             .active
@@ -58,6 +121,9 @@ impl Pool {
         Ok(Reservation {
             _active: active,
             connecting: Mutex::new(Some(connecting)),
+            tracking: watch::channel(SpawnState::Unstarted).0,
+            #[cfg(test)]
+            registration: Mutex::new(None),
         })
     }
 }
@@ -118,6 +184,8 @@ struct ChildOwner {
     lease: Lease,
     signals: Option<Signal>,
     reservation: Arc<Reservation>,
+    #[cfg(test)]
+    reaper_gate: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 impl ChildOwner {
     fn observed(&mut self) -> std::result::Result<bool, Errno> {
@@ -185,25 +253,43 @@ impl Drop for ChildOwner {
             drop(child.stdout.take());
             drop(child.stderr.take());
         }
+        if self.child.is_none() {
+            self.reservation
+                .tracking
+                .send_replace(SpawnState::Finished(true));
+            return;
+        }
         if self.lease != Lease::Lost
             && let (Some(mut child), Some(mut signals)) = (self.child.take(), self.signals.take())
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             let reservation = self.reservation.clone();
+            #[cfg(test)]
+            let gate = self.reaper_gate.take();
             runtime.spawn(async move {
-                let _reservation = reservation;
-                loop {
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    let _ = gate.await;
+                }
+                let complete = loop {
                     match child.try_wait() {
-                        Ok(Some(_)) => return,
+                        Ok(Some(_)) => break true,
                         Ok(None) => (),
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => return,
+                        Err(_) => break false,
                     }
                     if signals.recv().await.is_none() {
-                        return;
+                        break false;
                     }
-                }
+                };
+                reservation
+                    .tracking
+                    .send_replace(SpawnState::Finished(complete));
             });
+        } else {
+            self.reservation
+                .tracking
+                .send_replace(SpawnState::Finished(false));
         }
     }
 }
@@ -225,7 +311,19 @@ pub(super) fn spawn(
         signals: Some(signals),
         lease: Lease::Held,
         reservation: reservation.clone(),
+        #[cfg(test)]
+        reaper_gate: None,
     };
+    reservation.tracking.send_replace(SpawnState::Started);
+    #[cfg(test)]
+    {
+        let fault = reservation.registration.lock().unwrap().take();
+        if let Some(fault) = fault {
+            child.reaper_gate = Some(fault.release);
+            let _ = fault.entered.send(child.pid.as_raw() as u32);
+            return Err(Error::Unavailable);
+        }
+    }
     let pipes = child.child.as_mut().unwrap();
     // Establish ChildOwner before any fallible registration. Its fallback reap
     // retains the reservation even if one pipe fails to enter the reactor.

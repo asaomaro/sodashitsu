@@ -323,7 +323,21 @@ impl Drop for Owner {
         self.stop();
     }
 }
-pub(super) fn start(transport: ssh::Transport) -> Result<(Handle, Owner)> {
+pub(super) async fn start_owned(mut transport: ssh::Transport) -> Result<(Handle, Owner)> {
+    let connection = match sodashitsu_domain::new_id() {
+        Ok(id) => id,
+        Err(_) => {
+            transport.handle.stop();
+            let mux = transport.owner.wait().await;
+            transport.process.stop();
+            let child = transport.process.wait().await;
+            return Err(if mux.physical_joined && child.complete {
+                Error::Internal
+            } else {
+                Error::ShutdownIncomplete
+            });
+        }
+    };
     let ssh::Transport {
         peer,
         capabilities,
@@ -333,9 +347,18 @@ pub(super) fn start(transport: ssh::Transport) -> Result<(Handle, Owner)> {
         incoming,
         process,
     } = transport;
-    let (handle, wire) = start_wire(peer, capabilities, nonce, handle, owner, incoming)?;
+    let (handle, wire) = start_wire_id(
+        peer,
+        capabilities,
+        nonce,
+        handle,
+        owner,
+        incoming,
+        connection,
+    );
     Ok((handle, Owner { wire, process }))
 }
+#[cfg(test)]
 pub(super) fn start_wire(
     peer: Uuid,
     capabilities: Vec<String>,
@@ -345,6 +368,25 @@ pub(super) fn start_wire(
     incoming: mpsc::Receiver<mux::Incoming>,
 ) -> Result<(Handle, WireOwner)> {
     let connection = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+    Ok(start_wire_id(
+        peer,
+        capabilities,
+        nonce,
+        mux,
+        owner,
+        incoming,
+        connection,
+    ))
+}
+fn start_wire_id(
+    peer: Uuid,
+    capabilities: Vec<String>,
+    nonce: Uuid,
+    mux: mux::Handle,
+    owner: mux::Owner,
+    incoming: mpsc::Receiver<mux::Incoming>,
+    connection: Uuid,
+) -> (Handle, WireOwner) {
     let info = Arc::new(Info {
         connection,
         peer,
@@ -385,14 +427,14 @@ pub(super) fn start_wire(
         #[cfg(test)]
         hooks,
     ));
-    Ok((
+    (
         handle.clone(),
         WireOwner {
             handle,
             task: Some(task),
             exit: None,
         },
-    ))
+    )
 }
 
 #[cfg(test)]

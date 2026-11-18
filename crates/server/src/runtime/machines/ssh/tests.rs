@@ -13,14 +13,14 @@ fn profile() -> Profile {
     )
     .unwrap()
 }
-struct Fixture {
+pub(in crate::runtime::machines) struct Fixture {
     path: PathBuf,
     config: PathBuf,
     peer: Uuid,
     process: tokio::process::Child,
 }
 impl Fixture {
-    async fn new(mode: &str) -> Self {
+    pub(in crate::runtime::machines) async fn new(mode: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "soda-machine-ssh-{}",
             sodashitsu_domain::new_id().unwrap()
@@ -78,7 +78,7 @@ impl Fixture {
             process,
         }
     }
-    fn command(&self, profile: &Profile) -> Command {
+    pub(in crate::runtime::machines) fn command(&self, profile: &Profile) -> Command {
         let configured = command(profile);
         let mut cmd = Command::new("/usr/bin/ssh");
         cmd.arg("-F").arg(&self.config).args(configured.get_args());
@@ -90,6 +90,26 @@ impl Fixture {
             .current_dir(&self.path);
         cmd
     }
+    pub(in crate::runtime::machines) fn observed_directory(&self) -> String {
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(self.path.join("observed.json")).unwrap())
+                .unwrap();
+        value["state_dir"].as_str().unwrap().to_owned()
+    }
+    pub(in crate::runtime::machines) fn connect_seen(&self) -> bool {
+        self.path.join("observed.json").exists()
+    }
+    pub(in crate::runtime::machines) async fn finish_if_used(mut self) {
+        if self.path.join("observed.json").exists() {
+            self.finish().await;
+            return;
+        }
+        if self.process.try_wait().unwrap().is_none() {
+            self.process.start_kill().unwrap();
+            self.process.wait().await.unwrap();
+        }
+        std::fs::remove_dir_all(self.path).unwrap();
+    }
     async fn saw_connect(&self) {
         tokio::time::timeout(Duration::from_secs(3), async {
             while !self.path.join("observed.json").exists() {
@@ -99,7 +119,7 @@ impl Fixture {
         .await
         .unwrap();
     }
-    async fn finish(mut self) {
+    pub(in crate::runtime::machines) async fn finish(mut self) {
         let result = tokio::time::timeout(Duration::from_secs(4), self.process.wait()).await;
         let successful = if result.is_err() {
             self.process.start_kill().unwrap();

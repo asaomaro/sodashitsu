@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::retry_is_one_to_sixty_seconds_and_only_sixty_healthy_seconds_reset_it' (2780183) panicked at crates/server/src/runtime/machines/manager/tests.rs:210:5:
+assertion `left == right` failed
+  left: [1, 2, 4, 8, 16, 32, 64, 120, 120]
+ right: [1, 2, 4, 8, 16, 32, 60, 60, 60]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::retry_is_one_to_sixty_seconds_and_only_sixty_healthy_seconds_reset_it ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::retry_is_one_to_sixty_seconds_and_only_sixty_healthy_seconds_reset_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

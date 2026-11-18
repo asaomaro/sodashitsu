@@ -21,6 +21,8 @@ use tokio::{
 };
 use uuid::Uuid;
 mod process;
+#[cfg(test)]
+pub(super) use process::RegistrationFault;
 pub(super) use process::Reservation;
 pub(super) type Pool = process::Pool;
 pub(super) type ProcessOwner = process::Owner;
@@ -150,6 +152,14 @@ impl Attempt {
     pub fn start(profile: &Profile, reservation: Reservation) -> Result<Self> {
         Self::spawn(profile, command(profile), reservation)
     }
+    #[cfg(test)]
+    pub(super) fn spawn_fixture(
+        profile: &Profile,
+        command: Command,
+        reservation: Reservation,
+    ) -> Result<Self> {
+        Self::spawn(profile, command, reservation)
+    }
     fn spawn(profile: &Profile, command: Command, reservation: Reservation) -> Result<Self> {
         let nonce = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
         let (input, output, owner) = process::spawn(command, reservation)?;
@@ -224,6 +234,9 @@ impl Attempt {
         }
     }
     pub fn into_connected(mut self) -> Result<Connected> {
+        self.take_connected()
+    }
+    pub fn take_connected(&mut self) -> Result<Connected> {
         let peer = self.peer.ok_or(Error::Unavailable)?;
         if self.process.as_ref().is_none_or(|p| *p.closed().borrow()) {
             return Err(Error::Unavailable);
@@ -249,4 +262,4 @@ impl Attempt {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

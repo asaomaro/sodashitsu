@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child' (2756653) panicked at crates/server/src/runtime/machines/manager/tests.rs:115:5:
+assertion failed: link.is_closed()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_joins_actual_child
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 538 filtered out; finished in 0.67s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

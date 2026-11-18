@@ -43,3 +43,14 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 stop/admission直列化とfinite owned Closeのslot待ち修正を独立再点検し追加指摘なし。Root最終一次点検でresume ACK不明時の既存scope/capability保持を最小修正し、専用回帰と旧guard個別陰性を追加した。このR2は最後の一行差分の独立判定を代替しない。上限2を守り、cross/fresh finalでその差分を必ず確認する。
+
+### T5 R1
+CHECK: findings
+FINDINGS: 1
+- [must] 実spawn後のFD登録失敗ではfallback reaperだけがPID/Poolを保持するが、manager workerは通常backoff/停止へ進み、actual reap前にcomplete=trueや同profile再試行へ進める。 — 根拠: runtime/machines/ssh/process.rs::spawn/ChildOwner::drop、manager.rs::run/Owner::wait [conv:-]
+修正前report1。Reservationのunstarted/started/実終了をtracking watchで保持し、managerのAttempt生成失敗でもactual cleanupを待つ。fallback reaperは実try_wait後だけ終了をpublishし、所有不明はShutdownIncompleteでmachine admissionを閉じる。manager drainはworker/変更ownerだけでなくshared process Pool全枠の返却も待つ。実PID生成→登録失敗注入→reap保持の回帰と、外部probe reservation保持の回帰を追加した。通常17件成功、個別陰性/復元/独立R2へ渡す。
+
+### T5 R2
+CHECK: ok
+FINDINGS: 0
+登録失敗後のactual cleanup tracking/旧PID回収前の同profile retry阻止/Pool全枠終了待ちを独立再点検し追加指摘なし。復元後71関連試験（catalog12/SSH7/link19/scope16/manager17）とproduction check/fmt/diffcheck成功。T5有効陰性16、初回のredundant close試験passは件数外。これを公開API/実起動/正式外部/親共同受入の完了とはしない。T6以降へ継続。
