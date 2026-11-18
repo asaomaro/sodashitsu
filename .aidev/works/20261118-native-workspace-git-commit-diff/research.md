@@ -21,3 +21,7 @@
 - `runtime/git_history/repository.rs::Repository` のFDとリポジトリ内prefixを、固定引数の二つの読取りの双方に使える。採用時の同じ物理検査と現在世代は共通のまま保持する。
 - `runtime/git_history/process.rs::collect_child` はリーダーとグループ停止、1MiBを所有する。二回のコマンドを直列に走らせる場合も同じContextを保持する。
 - `runtime/http/files.rs` と `runtime/http/files/git.rs` は通常ログインのGit入口とキャッシュなしの定形エラーを提供する。パスの検査はGitに委ねず、引用やエラー診断の本文をブラウザへ渡さない。
+
+## 実ファイル種別の追加確認
+
+通常のgitlinkは参照対象をsuperprojectに保持しない場合がある。cat-fileのパス照会がmissingでも、ls-treeではモード160000とそのIDを返す。単一ファイルの判定ではobjectの存在とは別に、選択コミットと第一親のls-treeで元のエントリを確かめる。 [Git ls-tree](https://git-scm.com/docs/git-ls-tree)

@@ -34,3 +34,18 @@ CHECK: ok
 FINDINGS: 0
 
 完全ID、既存FilePath、厳密JSONとGitの型、制御文字と出力上限を確認した。
+
+### T2 R1
+
+CHECK: findings
+FINDINGS: 1
+- [must] 通常のgitlinkは参照先オブジェクトを持たないことがあり、cat-fileのmissingでは単一ファイルと区別できない。 — 根拠: runtime/git_history/diff.rs [conv:-]
+
+コミットと第一親のls-treeのモードを確認するようにし、参照先オブジェクトのない実gitlinkを試験する。
+
+### T2 R2
+
+CHECK: ok
+FINDINGS: 0
+
+参照先objectのないgitlinkと、第一親にだけあるgitlinkを実リポジトリで区別できることを確認した。

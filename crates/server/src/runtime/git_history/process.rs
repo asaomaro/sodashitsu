@@ -1,3 +1,5 @@
+mod confinement;
+
 use super::{Failure, Result, io_failure};
 use nix::{
     errno::Errno,
@@ -186,11 +188,11 @@ fn collect_child(context: &Context, child: Child) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn log(
+pub(super) fn run(
     context: &Context,
     directory: &ParentDir<'_>,
-    pathspec: Option<&Path>,
     git: &Tool,
+    configure: impl FnOnce(&mut Command),
 ) -> Result<Vec<u8>> {
     if !git.path().is_absolute() {
         return Err(Failure::MissingGit);
@@ -216,40 +218,54 @@ pub(super) fn log(
             "--no-replace-objects",
             "-c",
             "core.fsmonitor=false",
-            "log",
-            "--full-history",
-            "--parents",
-            "--topo-order",
-            "--all",
-            "--decorate=full",
-            "--decorate-refs=refs/*",
-            "--decorate-refs=HEAD",
-            "--no-color",
-            "--no-show-signature",
-            "--no-notes",
-            "--no-patch",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--diff-merges=off",
-            "--no-renames",
-            "--encoding=UTF-8",
-            "-z",
-            FORMAT,
-            "-n",
         ])
-        .arg(GIT_RECORDS.to_string())
-        .arg("--")
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    configure(&mut command);
+    command
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
-    if let Some(pathspec) = pathspec {
-        command.arg(pathspec);
-    }
     git.constrain(context, &mut command, directory)?;
     let child = directory
         .spawn_in(context, &mut command)
         .map_err(io_failure)?;
     collect_child(context, child)
 }
-mod confinement;
+
+pub(super) fn log(
+    context: &Context,
+    directory: &ParentDir<'_>,
+    pathspec: Option<&Path>,
+    git: &Tool,
+) -> Result<Vec<u8>> {
+    run(context, directory, git, |command| {
+        command
+            .args([
+                "log",
+                "--full-history",
+                "--parents",
+                "--topo-order",
+                "--all",
+                "--decorate=full",
+                "--decorate-refs=refs/*",
+                "--decorate-refs=HEAD",
+                "--no-color",
+                "--no-show-signature",
+                "--no-notes",
+                "--no-patch",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--diff-merges=off",
+                "--no-renames",
+                "--encoding=UTF-8",
+                "-z",
+                FORMAT,
+                "-n",
+            ])
+            .arg(GIT_RECORDS.to_string())
+            .arg("--");
+        if let Some(pathspec) = pathspec {
+            command.arg(pathspec);
+        }
+    })
+}

@@ -18,6 +18,7 @@ pub(super) fn grant(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant,
 fn git_error(reason: GitFailure) -> Response {
     let (status, code) = match reason {
         GitFailure::Scope(reason) => return error(reason),
+        GitFailure::NotFile => (StatusCode::CONFLICT, "git_path_not_file"),
         GitFailure::Unsupported => (StatusCode::CONFLICT, "git_unsupported"),
         GitFailure::Changed => (StatusCode::CONFLICT, "git_changed"),
         GitFailure::Limit => (StatusCode::PAYLOAD_TOO_LARGE, "git_limit"),

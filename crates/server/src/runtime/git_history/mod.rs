@@ -1,5 +1,6 @@
-//! One scoped, read-only Git history query.
+//! Scoped, read-only Git history and commits.
 mod broker;
+mod diff;
 mod process;
 mod repository;
 
@@ -17,6 +18,7 @@ pub(super) enum Failure {
     Cancelled,
     Failed,
     MissingGit,
+    NotFile,
     Cleanup,
     Scope(super::files::Failure),
 }
@@ -49,19 +51,29 @@ fn query<T>(
     git: Option<&process::Tool>,
     prepare: impl FnOnce(History) -> Result<T>,
 ) -> Result<T> {
+    with_repository(context, project, |repository| {
+        let history = if let Some((metadata, relative_path)) = repository.target() {
+            let bytes = process::log(
+                context,
+                metadata,
+                relative_path,
+                git.ok_or(Failure::MissingGit)?,
+            )?;
+            History::parse(&bytes).map_err(protocol_failure)?
+        } else {
+            History::NotRepository
+        };
+        prepare(history)
+    })
+}
+
+fn with_repository<T>(
+    context: &Context,
+    project: &Path,
+    work: impl FnOnce(&repository::Repository<'_>) -> Result<T>,
+) -> Result<T> {
     let repository = repository::Repository::find(context, project)?;
-    let history = if let Some((metadata, relative_path)) = repository.target() {
-        let bytes = process::log(
-            context,
-            metadata,
-            relative_path,
-            git.ok_or(Failure::MissingGit)?,
-        )?;
-        History::parse(&bytes).map_err(protocol_failure)?
-    } else {
-        History::NotRepository
-    };
-    let output = prepare(history)?;
+    let output = work(&repository)?;
     repository.recheck(context)?;
     Ok(output)
 }
