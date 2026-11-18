@@ -1,0 +1,61 @@
+# 点検記録
+
+## 要件 R1
+CHECK: findings
+FINDINGS: 3
+- [should] 起動失敗の接続口・認証状態の回収を AC3 に含める。 — 根拠: requirements.md:14 [conv:-]
+- [should] 同UIDの別ペインから対象の識別情報を指定する場合と、同じOSユーザーの隔離を区別する。 — 根拠: requirements.md:17 [conv:-]
+- [should] 外部HTTP・SSHブリッジからの直接呼び出しを AC5 で検証する。 — 根拠: requirements.md:17 [conv:-]
+
+三点を対応する基準へ追加し、後続のフックとこの作業の初期CLIの範囲を明確にした。
+
+## 要件 R2
+CHECK: findings
+FINDINGS: 1
+- [should] 別ペイン試験は、呼出元の有効な出所と認証に別の対象IDを組み合わせる。認証元の欠落だけで合格しない。 — 根拠: requirements.md:26 [conv:-]
+
+A 自身への正例に成功した出所のまま、B の pane/run を指定する条件を AC2 に追加。R2上限後の修正を設計の独立点検にも渡す。
+
+## 設計 R1
+CHECK: findings
+FINDINGS: 3
+- [should] 接続時のPIDを後から引く間の本人性を確かめる。 — 根拠: design.md:8 [conv:-]
+- [should] 起動環境で通常認証とSSH資格をどう扱うか、実際に検証する範囲を示す。 — 根拠: design.md:7 [conv:-]
+- [should] 接続の期限と受理済みHub照会の所有・実終結を分ける。 — 根拠: design.md:15 [conv:-]
+
+数値PIDを認証に使わず、UnixソケットのOS資格と現行runの個別認証材を照合する設計に変更した。一般認証の既存除去と新しい環境の制約、期限後のHubの回収責務を明記した。
+
+## 設計 R2
+CHECK: ok
+FINDINGS: 0
+
+3件の修正を確認した。初回の点検開始と依頼の間に被覆索引と既存ソースの出所を補足しており、R1のサイズ差はこの補足で発生した。指摘の修正は件数の報告後に行った。
+
+## 構造設計 R1
+CHECK: findings
+FINDINGS: 2
+- [should] UIDを照合済みのソケットとHub入場を型で結び付ける。 — 根拠: architecture.md:16 [conv:-]
+- [should] 接続期限や停止の後、受理済みの照会が実行されず回収される条件を固定する。 — 根拠: architecture.md:17 [conv:-]
+
+非公開の照合済み要求の生成元と、応答先・期限・サービス停止の三条件を明記した。
+
+## 構造設計 R2
+CHECK: ok
+FINDINGS: 0
+
+照合済み要求の公開範囲と、受理済み照会の期限・応答先・停止による終結を確認した。
+
+## 計画 R1
+CHECK: findings
+FINDINGS: 3
+- [should] Aの有効な認証材を保ってBを指定する負例を固定する。 — 根拠: tasks.md:18 [conv:-]
+- [should] サーバー側のUID不一致と、専用の一般認証環境の継承防止に実際の入力を示す。 — 根拠: tasks.md:18,30 [conv:-]
+- [should] 実ソケットを占有し、通常操作と期限後・停止後の回収を観測する。 — 根拠: tasks.md:18,30 [conv:-]
+
+T2/T4へ具体的な試験の入力と観測を追加した。
+
+## 計画 R2
+CHECK: ok
+FINDINGS: 0
+
+有効な出所・資格と別の ID、通常認証の非継承、サーバー側 UID と実ソケット占有の検証入力を確認した。
