@@ -64,3 +64,15 @@ FINDINGS: 3
 CHECK: ok
 FINDINGS: 0
 元の起動・revisionを保持する操作ID、正確な応答形式と不明分類、pane応答の必須項目を修正した。3件の負対照と実OpenSSHの同一receipt確認が通過。
+
+### cross R1
+CHECK: findings
+FINDINGS: 2
+- [must] DATAを選んだ段階で物理送信と数えるため、先頭で0バイトのまま取り消すと結果不明になる。 — 根拠: crates/server/src/runtime/bridge/mux/driver.rs:157 [conv:-]
+- [must] 一覧が実muxの終了を検査しても、発行済みPinの共通判定はlink actorの通知まで旧接続を許可する。 — 根拠: crates/server/src/runtime/machines/scope.rs:171 [conv:-]
+実書き込みの同期pollと取消を同じmuxロックで直列化し、正の書き込み結果のみ記録する。linkの共通判定に実muxを加え、両側を回帰テストと負対照で確認した。
+
+### cross R2
+CHECK: ok
+FINDINGS: 0
+実muxの終了、取消と初回pollが競合した場合の境界を再点検済み。

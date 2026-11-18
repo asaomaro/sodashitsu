@@ -4,7 +4,12 @@ use sodashitsu_machines::{
     limits,
     wire::{Decoder, Encoder, Frame, Kind},
 };
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use std::{
+    io,
+    pin::Pin,
+    task::{Context, Poll},
+};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use uuid::Uuid;
 pub(in crate::runtime) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
@@ -57,19 +62,44 @@ pub(in crate::runtime) async fn write<W: AsyncWrite + Unpin>(
     id: Uuid,
     payload: &[u8],
 ) -> Result<()> {
+    write_with(encoder, kind, id, payload, |cx, bytes| {
+        Pin::new(&mut *writer).poll_write(cx, bytes)
+    })
+    .await
+}
+
+pub(super) async fn write_with(
+    encoder: &mut Encoder,
+    kind: Kind,
+    id: Uuid,
+    payload: &[u8],
+    mut poll_write: impl FnMut(&mut Context<'_>, &[u8]) -> Poll<io::Result<usize>>,
+) -> Result<()> {
     let bytes = encoder
         .encode(kind, id, payload)
         .map_err(|_| Error::InvalidInput)?;
-    tokio::time::timeout(std::time::Duration::from_secs(5), writer.write_all(&bytes))
-        .await
-        .map_err(|_| Error::Unavailable)?
-        .map_err(|_| Error::Unavailable)?;
-    Ok(())
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let mut remaining = bytes.as_slice();
+        while !remaining.is_empty() {
+            let written = std::future::poll_fn(|cx| poll_write(cx, remaining))
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            if written == 0 {
+                return Err(Error::Unavailable);
+            }
+            remaining = remaining.get(written..).ok_or(Error::Internal)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| Error::Unavailable)?
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use sodashitsu_machines::{RemoteDirectory, control::Control};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::UnixStream;
     fn id(n: u128) -> Uuid {
         Uuid::from_u128(0xc0000000000040008000000000000000 | n)

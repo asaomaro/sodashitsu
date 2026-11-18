@@ -173,14 +173,14 @@ impl Handle {
         &self.info
     }
     pub fn last_response(&self) -> Option<Instant> {
-        if self.is_closed() {
+        if *self.stop.borrow() || *self.closed.borrow() || self.closed.has_changed().is_err() {
             None
         } else {
             self.mux.last_response()
         }
     }
     pub fn is_closed(&self) -> bool {
-        *self.stop.borrow() || *self.closed.borrow() || self.closed.has_changed().is_err()
+        self.last_response().is_none()
     }
     pub fn closed(&self) -> watch::Receiver<bool> {
         self.closed.clone()

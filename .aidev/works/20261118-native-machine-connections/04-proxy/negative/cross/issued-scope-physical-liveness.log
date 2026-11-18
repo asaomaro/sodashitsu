@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.21s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::issued_scope_rejects_actual_mux_loss_before_link_notification' (3688489) panicked at crates/server/src/runtime/machines/scope/tests.rs:1035:5:
+assertion failed: notification_not_seen && refused
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::issued_scope_rejects_actual_mux_loss_before_link_notification ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::issued_scope_rejects_actual_mux_loss_before_link_notification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 603 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -3,6 +3,7 @@ use sodashitsu_machines::{
     flow::{ControlWrite, DataWrite},
     wire::Kind,
 };
+use std::task::Poll;
 use tokio::io::{AsyncRead, AsyncWrite};
 struct StopGuard(Arc<Shared>);
 impl Drop for StopGuard {
@@ -108,12 +109,6 @@ fn next_work(state: &mut State, prefer_data: bool) -> Result<Work> {
     }
     Ok(state.flow.take_data().map(Work::Data).unwrap_or(Work::Wait))
 }
-fn mark_data_start(meta: &mut Meta) {
-    meta.data_writing = true;
-    meta.signals
-        .data_started
-        .store(true, std::sync::atomic::Ordering::Release);
-}
 async fn writer<W: AsyncWrite + Unpin>(
     mut output: W,
     shared: Arc<Shared>,
@@ -135,7 +130,7 @@ async fn writer<W: AsyncWrite + Unpin>(
                         .get_mut(&item.channel_id())
                         .ok_or(Error::Internal)?;
                     if meta.send_fence.is_none() {
-                        mark_data_start(meta);
+                        meta.data_writing = true;
                     }
                     meta.send_fence.clone()
                 }
@@ -143,7 +138,7 @@ async fn writer<W: AsyncWrite + Unpin>(
             };
             (work, fence)
         };
-        let work = match (work, fence) {
+        let work = match (work, &fence) {
             (Work::Data(item), Some(fence)) => {
                 // Call the authority outside the mux lock: grants may refer back
                 // to the owning link during a currentness check.
@@ -155,7 +150,7 @@ async fn writer<W: AsyncWrite + Unpin>(
                     && !state.flow.status(id).map_err(|_| Error::Internal)?.closing;
                 let meta = state.metas.get_mut(&id).ok_or(Error::Internal)?;
                 if started {
-                    mark_data_start(meta);
+                    meta.data_writing = true;
                     Work::Data(item)
                 } else {
                     meta.reason = Reason::Cancelled;
@@ -187,7 +182,40 @@ async fn writer<W: AsyncWrite + Unpin>(
         };
         // Phase publication above is visible before the peer's resulting bytes.
         shared.wake_readers();
-        let result = tokio::select! {biased;_ = status.changed()=>Err(Error::Closed),result=io::write(&mut output,&mut encoder,kind,id,&payload)=>result};
+        let result = tokio::select! {
+            biased;
+            _ = status.changed() => Err(Error::Closed),
+            result = io::write_with(&mut encoder, kind, id, &payload, |cx, bytes| {
+                if kind != Kind::Data {
+                    return std::pin::Pin::new(&mut output).poll_write(cx, bytes);
+                }
+                // The fence can inspect the link. Evaluate it before taking the
+                // mux lock, then serialize each physical poll with cancellation.
+                let allowed = fence.as_ref().is_none_or(|check| {
+                    check.upgrade().is_some_and(|check| check())
+                });
+                let denied = || {
+                    Poll::Ready(Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)))
+                };
+                let Ok(mut state) = shared.lock() else {
+                    return denied();
+                };
+                if !allowed
+                    || state.closed.is_some()
+                    || (fence.is_some() && state.flow.status(id).is_ok_and(|state| state.closing))
+                {
+                    return denied();
+                }
+                let Some(meta) = state.metas.get(&id) else {
+                    return denied();
+                };
+                let result = std::pin::Pin::new(&mut output).poll_write(cx, bytes);
+                if matches!(result, Poll::Ready(Ok(count)) if count > 0) {
+                    meta.signals.data_started.store(true, std::sync::atomic::Ordering::Release);
+                }
+                result
+            }) => result,
+        };
         {
             let mut state = shared.lock()?;
             match work {

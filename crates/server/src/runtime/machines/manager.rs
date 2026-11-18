@@ -597,7 +597,7 @@ impl Handle {
             .filter(|handle| {
                 handle.info().connection == connection
                     && handle.info().peer == peer
-                    && handle.last_response().is_some()
+                    && !handle.is_closed()
             })
             .cloned()
             .ok_or(Error::Unavailable)?;

@@ -1,0 +1,20 @@
+{
+  "zero-byte-still-before-send": {
+    "named_failure": "selected_data_blocked_before_any_physical_byte_is_before_send",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "17ef99c6ba8d50cf7c4b67f196fe3650f93ec9561c90fc31a3d3baec1051d9d4"
+  },
+  "one-byte-is-unconfirmed": {
+    "named_failure": "selected_data_with_one_physical_byte_is_unconfirmed",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "17ef99c6ba8d50cf7c4b67f196fe3650f93ec9561c90fc31a3d3baec1051d9d4"
+  },
+  "issued-scope-physical-liveness": {
+    "named_failure": "issued_scope_rejects_actual_mux_loss_before_link_notification",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "4bef95a11f010a8cf2757fe9b80a2e60c777ebcb97d04cbc9f31d960686f3176"
+  }
+}

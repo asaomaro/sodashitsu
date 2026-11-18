@@ -854,7 +854,8 @@ mod tests {
         // Closing the physical mux is synchronous; no link-driver or manager
         // task is polled between the real close and the stale-packet check.
         mux.stop();
-        let still_unpublished = !link.is_closed() && matches!(changes.has_changed(), Ok(false));
+        let still_unpublished =
+            !*link.closed().borrow() && matches!(changes.has_changed(), Ok(false));
         let refused = !stamp.current(&service.store, &service.manager);
         drop(right);
         assert!(wire.wait().await.complete);

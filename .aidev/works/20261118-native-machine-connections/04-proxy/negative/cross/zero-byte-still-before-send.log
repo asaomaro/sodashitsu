@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.40s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::selected_data_blocked_before_any_physical_byte_is_before_send' (3687244) panicked at crates/server/src/runtime/machines/scope/tests.rs:1173:9:
+assertion failed: matches!(result, Err(Failure::Before(_)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::selected_data_blocked_before_any_physical_byte_is_before_send ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::selected_data_blocked_before_any_physical_byte_is_before_send
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 603 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

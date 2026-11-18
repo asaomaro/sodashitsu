@@ -321,30 +321,42 @@ impl Raw {
     }
 }
 fn raw(peer: Uuid) -> (Handle, link::WireOwner, Raw) {
+    raw_with(peer, |stream| Box::new(stream)).0
+}
+
+fn raw_with(
+    peer: Uuid,
+    wrap: impl FnOnce(tokio::net::UnixStream) -> crate::runtime::bridge::io::BoxIo,
+) -> (
+    (Handle, link::WireOwner, Raw),
+    crate::runtime::bridge::mux::Handle,
+) {
     use sodashitsu_machines::wire::{Decoder, Encoder};
     let (a, b) = tokio::net::UnixStream::pair().unwrap();
     let nonce = id();
     let (mux, owner, incoming) =
-        crate::runtime::bridge::mux::start(Box::new(a), nonce, Decoder::new(), Encoder::new())
-            .unwrap();
+        crate::runtime::bridge::mux::start(wrap(a), nonce, Decoder::new(), Encoder::new()).unwrap();
     let (handle, owner) = link::start_wire(
         peer,
         vec!["workspace-v1".into(), "terminal-v1".into()],
         nonce,
-        mux,
+        mux.clone(),
         owner,
         incoming,
     )
     .unwrap();
     (
-        handle,
-        owner,
-        Raw {
-            socket: b,
-            decoder: Decoder::new(),
-            encoder: Encoder::new(),
-            nonce,
-        },
+        (
+            handle,
+            owner,
+            Raw {
+                socket: b,
+                decoder: Decoder::new(),
+                encoder: Encoder::new(),
+                nonce,
+            },
+        ),
+        mux,
     )
 }
 #[tokio::test]
@@ -993,4 +1005,181 @@ async fn abandoned_browser_upgrade_releases_reservation_without_opening_a_remote
     assert!(wire.wait().await.complete);
     a.finish().await;
     assert!(!premature && outbound.is_err());
+}
+
+#[tokio::test]
+async fn issued_scope_rejects_actual_mux_loss_before_link_notification() {
+    let local = AgentHttpFixture::new().await;
+    let grant = caller(&local);
+    let ((handle, mut wire, mut peer), mux) = raw_with(id(), |stream| Box::new(stream));
+    let service = local.server.shared.machines.get().unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, _) = tokio::join!(
+        service.scopes.open(&grant, &epoch, handle.clone()),
+        peer.ready(60_000),
+    );
+    let pin = pin.unwrap();
+    assert!(pin.check(&grant).is_ok());
+
+    mux.stop();
+    let notification_not_seen = !*handle.closed().borrow();
+    let refused = matches!(pin.check(&grant), Err(Error::Closed))
+        && matches!(service.scopes.pin(&grant, pin.id()), Err(Error::Closed))
+        && matches!(
+            service.relay.prepare_websocket(pin, grant),
+            Err(Error::Closed)
+        );
+    drop(peer);
+    assert!(wire.wait().await.complete);
+    local.finish().await;
+    assert!(notification_not_seen && refused);
+}
+
+struct DataGate {
+    socket: tokio::net::UnixStream,
+    reached: Option<oneshot::Sender<()>>,
+    partial: bool,
+}
+
+impl tokio::io::AsyncRead for DataGate {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().socket).poll_read(cx, buf)
+    }
+}
+impl tokio::io::AsyncWrite for DataGate {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::{pin::Pin, task::Poll};
+        let own = self.get_mut();
+        if own.reached.is_none() {
+            return Poll::Pending;
+        }
+        if bytes.starts_with(b"SDB1")
+            && bytes.get(4) == Some(&(sodashitsu_machines::wire::Kind::Data as u8))
+        {
+            let result = if own.partial {
+                Pin::new(&mut own.socket).poll_write(cx, &bytes[..1])
+            } else {
+                Poll::Pending
+            };
+            if !own.partial || matches!(result, Poll::Ready(Ok(1))) {
+                let _ = own.reached.take().unwrap().send(());
+            }
+            return result;
+        }
+        Pin::new(&mut own.socket).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().socket).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().socket).poll_shutdown(cx)
+    }
+}
+
+async fn proxy_cancel_at_first_physical_write(partial: bool) {
+    use crate::runtime::machines::proxy::{Failure, Relay};
+    use axum::{body::Body, http::Request};
+    use sodashitsu_machines::control::Control;
+
+    let local = AgentHttpFixture::new().await;
+    let grant = caller(&local);
+    let (reached, observed) = oneshot::channel();
+    let ((handle, mut wire, mut peer), _) = raw_with(id(), |socket| {
+        Box::new(DataGate {
+            socket,
+            reached: Some(reached),
+            partial,
+        })
+    });
+    let service = local.server.shared.machines.get().unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, expected_realm) = tokio::join!(
+        service.scopes.open(&grant, &epoch, handle),
+        peer.ready(60_000),
+    );
+    let relay = Relay::new(
+        local.server.shared.clients.clone(),
+        service.store.clone(),
+        service.manager.clone(),
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/workspaces")
+        .header("host", "machine.invalid")
+        .body(Body::from(r#"{"cwd":"/","shell":"/bin/cat"}"#))
+        .unwrap();
+    let observer = relay.http(pin.unwrap(), grant, request).unwrap();
+    let open = peer.read().await;
+    let Control::Open {
+        request_id,
+        realm_id,
+        kind: ChannelKind::Http,
+    } = open.control().unwrap()
+    else {
+        panic!("expected an accepted HTTP channel");
+    };
+    assert_eq!(realm_id, expected_realm);
+    let opened = Control::Opened { request_id };
+    crate::runtime::bridge::io::write(
+        &mut peer.socket,
+        &mut peer.encoder,
+        opened.kind(),
+        open.channel_id(),
+        &opened.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), observed)
+        .await
+        .unwrap()
+        .unwrap();
+    relay.stop();
+    let result = tokio::time::timeout(Duration::from_secs(2), observer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(wire.wait().await.complete);
+    let mut physical = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        peer.socket.read_to_end(&mut physical),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    drop(peer);
+    assert!(relay.drained().await);
+    local.finish().await;
+    if partial {
+        assert_eq!(physical, b"S");
+        assert!(matches!(result, Err(Failure::Unconfirmed)));
+    } else {
+        assert!(physical.is_empty());
+        assert!(matches!(result, Err(Failure::Before(_))));
+    }
+}
+
+#[tokio::test]
+async fn selected_data_blocked_before_any_physical_byte_is_before_send() {
+    proxy_cancel_at_first_physical_write(false).await;
+}
+
+#[tokio::test]
+async fn selected_data_with_one_physical_byte_is_unconfirmed() {
+    proxy_cancel_at_first_physical_write(true).await;
 }

@@ -218,6 +218,8 @@ async fn forward(
         Ok(known)
     });
     if result.is_err() {
+        // Cancelling serializes with the physical writer's synchronous poll.
+        // Any subsequent poll is fenced, so the observed byte marker is final.
         transport.stream.abort_unsent();
     }
     let sent = transport.stream.outbound_data_started();

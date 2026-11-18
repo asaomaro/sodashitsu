@@ -30,3 +30,6 @@
 ## T6 結合試験の入口と手順
 - `./scripts/smoke --machine-ssh` にrelease CLIの境界試験と実B読み取り・管理操作を追加した。aidevの既存の登録項目が新しいCLIを実行するため、同じコマンドを設定に重複登録しない。
 - シェルとPythonの構文確認、T5の実サーバーとCLIの結合を確認済み。コミットしたrelease成果物を使う独立worktreeの正式検証はtest工程で実行する。
+
+## 横断点検の修正
+- 関連machine 130件、bridge 56件が成功。実Unix streamで先頭が0バイトのまま取消、先頭1バイトを観測後に取消、mux停止通知前の発行済みスコープとWS受付の拒否を確認。3件の負対照の生ログと復元SHAは `negative/cross/`。
