@@ -1,4 +1,4 @@
-use super::{Failure, Result, diff, io_failure, process::Tool, protocol_failure, query};
+use super::{Failure, Result, diff, io_failure, process::Tool, protocol_failure, query, worktree};
 use crate::runtime::{
     caller::CallerGrant,
     files,
@@ -8,7 +8,7 @@ use sodashitsu_persist::{
     Kind,
     operation::{Context, OperationPool, Outcome},
 };
-use sodashitsu_workspace_files::{GitCommitDiffRequest, Id, ScopeRequest};
+use sodashitsu_workspace_files::{GitCommitDiffRequest, GitWorktreeDiffRequest, Id, ScopeRequest};
 use std::{
     env, fs,
     os::unix::fs::PermissionsExt,
@@ -24,13 +24,16 @@ const DEADLINE: Duration = Duration::from_secs(8);
 enum Query {
     History(ScopeRequest),
     CommitDiff(GitCommitDiffRequest),
+    Changes(ScopeRequest),
+    WorktreeDiff(GitWorktreeDiffRequest),
 }
 
 impl Query {
     fn workspace(&self) -> Id {
         match self {
-            Self::History(request) => *request.workspace_id(),
+            Self::History(request) | Self::Changes(request) => *request.workspace_id(),
             Self::CommitDiff(request) => *request.workspace_id(),
+            Self::WorktreeDiff(request) => *request.workspace_id(),
         }
     }
 
@@ -51,6 +54,18 @@ impl Query {
                     .encode(workspace, request.commit_id().as_str())
                     .map_err(protocol_failure)
             }),
+            Self::Changes(request) => worktree::status(context, project, git, |result| {
+                result
+                    .encode(*request.workspace_id())
+                    .map_err(worktree::git_result)
+            }),
+            Self::WorktreeDiff(request) => {
+                worktree::diff(context, project, git, &request, |result| {
+                    result
+                        .encode(*request.workspace_id(), *request.mode())
+                        .map_err(worktree::git_result)
+                })
+            }
         }
     }
 }
@@ -121,6 +136,25 @@ impl Broker {
         deadline: Instant,
     ) -> Result<String> {
         self.submit(caller, Query::CommitDiff(request), deadline)
+            .await
+    }
+
+    pub(in crate::runtime) async fn changes(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: ScopeRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        self.submit(caller, Query::Changes(request), deadline).await
+    }
+
+    pub(in crate::runtime) async fn worktree_diff(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: GitWorktreeDiffRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        self.submit(caller, Query::WorktreeDiff(request), deadline)
             .await
     }
 

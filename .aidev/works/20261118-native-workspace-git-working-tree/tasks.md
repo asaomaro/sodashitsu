@@ -12,8 +12,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: ルートcwd、部分PJと祖先の許可、Landlockとseccomp、読み取りと実回収、固定されたGit引数。
   検証: 全体・部分、上位ignore、通常と競合、ステージと未ステージ、未作成のHEAD、単一リンクと外部filter、兄弟ファイルの読取り拒否、index・参照不変。
-- [ ] T3: 共通枠、認証、HTTPと定形エラーを接続する。
-  対象: `crates/server/src/runtime/{git_history/broker,git_history/broker/tests,http/files,http/files/git,http/files/git/tests,bridge/service_tests}.rs`。
+- [x] T3: 共通枠、認証、HTTPと定形エラーを接続する。
+  対象: `crates/server/src/runtime/{git_history/broker,git_history/broker/tests,git_history/worktree,http/files,http/files/git,http/files/git/tests,bridge/service_tests}.rs`。
   依存: T1、T2
   AC: AC1, AC2, AC3, AC4
   点検: 実Caller資格、現行プロジェクト、共通2枠と絶対期限、file body上限、no-store、既存経路。

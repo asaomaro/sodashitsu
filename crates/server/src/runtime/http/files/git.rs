@@ -3,11 +3,13 @@ use crate::runtime::git_history::{self, Failure as GitFailure};
 
 pub(super) const PATH: &str = "/api/v1/files/git-history";
 pub(super) const DIFF_PATH: &str = "/api/v1/files/git-commit-diff";
+pub(super) const STATUS_PATH: &str = "/api/v1/files/git-status";
+pub(super) const WORKTREE_DIFF_PATH: &str = "/api/v1/files/git-worktree-diff";
 
 pub(super) fn body_limit(path: &str) -> Option<usize> {
     match path {
-        PATH => Some(1024),
-        DIFF_PATH => Some(limits::SMALL_BYTES),
+        PATH | STATUS_PATH => Some(1024),
+        DIFF_PATH | WORKTREE_DIFF_PATH => Some(limits::SMALL_BYTES),
         _ => None,
     }
 }
@@ -91,6 +93,43 @@ pub(super) async fn commit_diff(
             shared
                 .git_history
                 .commit_diff(caller, request, deadline)
+                .await
+        }
+        .await,
+    )
+}
+
+pub(super) async fn changes(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let deadline = git_history::deadline();
+    output(
+        async {
+            let caller = request_owner(&headers, &shared)?;
+            let request = core::ScopeRequest::parse(&body)
+                .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
+            shared.git_history.changes(caller, request, deadline).await
+        }
+        .await,
+    )
+}
+
+pub(super) async fn worktree_diff(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let deadline = git_history::deadline();
+    output(
+        async {
+            let caller = request_owner(&headers, &shared)?;
+            let request = core::GitWorktreeDiffRequest::parse(&body)
+                .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
+            shared
+                .git_history
+                .worktree_diff(caller, request, deadline)
                 .await
         }
         .await,

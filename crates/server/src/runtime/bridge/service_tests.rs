@@ -185,7 +185,7 @@ async fn verified_bridge_session_cannot_submit_a_local_work_binding() {
 }
 
 #[tokio::test]
-async fn verified_bridge_session_cannot_submit_a_local_git_history() {
+async fn verified_bridge_session_cannot_submit_local_git_queries() {
     use crate::runtime::{files, git_history};
 
     let f = Fixture::new().await;
@@ -208,7 +208,14 @@ async fn verified_bridge_session_cannot_submit_a_local_git_history() {
     assert_eq!(
         shared
             .git_history
-            .execute(caller.clone(), request, git_history::deadline())
+            .execute(caller.clone(), request.clone(), git_history::deadline())
+            .await,
+        Err(git_history::Failure::Scope(files::Failure::Unauthorized))
+    );
+    assert_eq!(
+        shared
+            .git_history
+            .changes(caller.clone(), request, git_history::deadline())
             .await,
         Err(git_history::Failure::Scope(files::Failure::Unauthorized))
     );
@@ -222,7 +229,21 @@ async fn verified_bridge_session_cannot_submit_a_local_git_history() {
     assert_eq!(
         shared
             .git_history
-            .commit_diff(caller, request, git_history::deadline())
+            .commit_diff(caller.clone(), request, git_history::deadline())
+            .await,
+        Err(git_history::Failure::Scope(files::Failure::Unauthorized))
+    );
+    let worktree = serde_json::to_vec(&serde_json::json!({
+        "workspace_id":f.f.workspace,
+        "mode":"staged",
+        "path":null,
+    }))
+    .unwrap();
+    let request = sodashitsu_workspace_files::GitWorktreeDiffRequest::parse(&worktree).unwrap();
+    assert_eq!(
+        shared
+            .git_history
+            .worktree_diff(caller, request, git_history::deadline())
             .await,
         Err(git_history::Failure::Scope(files::Failure::Unauthorized))
     );

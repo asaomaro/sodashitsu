@@ -298,3 +298,166 @@ async fn actual_git_commit_diff_http_rejects_untrusted_input_and_session() {
     assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
     f.finish().await;
 }
+
+fn git_worktree_call(f: &AgentHttpFixture, path: &str) -> reqwest::RequestBuilder {
+    f.client
+        .post(format!("{}{path}", f.server.url()))
+        .header("cookie", &f.cookie)
+}
+
+#[tokio::test]
+async fn actual_git_worktree_http_uses_current_project_and_reports_three_read_modes() {
+    let f = AgentHttpFixture::new().await;
+    let repo = f.root.join("worktree-http");
+    let project = repo.join("project");
+    let new_project = f.root.join("new-project");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&new_project).unwrap();
+    fixture_git(&repo, &["init", "-b", "main"]);
+    fs::write(project.join("file"), "base\n").unwrap();
+    fixture_git(&repo, &["add", "project/file"]);
+    fixture_git(&repo, &["commit", "-m", "base"]);
+    fs::write(project.join("file"), "index\n").unwrap();
+    fixture_git(&repo, &["add", "project/file"]);
+    fs::write(project.join("file"), "working\n").unwrap();
+    fs::write(project.join("new"), "new text\n").unwrap();
+    fs::write(repo.join("external"), "external scope\n").unwrap();
+    assign(&f, Some(&project));
+    let request = json!({"workspace_id":f.workspace});
+    let report = checked(
+        git_worktree_call(&f, STATUS_PATH)
+            .json(&request)
+            .send()
+            .await
+            .unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        report,
+        json!({
+            "version":1, "workspace_id":f.workspace, "status":"changes",
+            "files":[{"path":"file","status":"MM"},{"path":"new","status":"??"}],
+        })
+    );
+    for (mode, path, expected, contents) in [
+        ("staged", Some("file"), "diff", "-base\n+index\n"),
+        ("unstaged", None, "diff", "-index\n+working\n"),
+        ("unstaged", Some("new"), "untracked", "new text\n"),
+    ] {
+        let reply = checked(
+            git_worktree_call(&f, WORKTREE_DIFF_PATH)
+                .json(&json!({
+                    "workspace_id":f.workspace, "mode":mode, "path":path,
+                }))
+                .send()
+                .await
+                .unwrap(),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(reply["mode"], mode);
+        assert_eq!(reply["status"], expected);
+        let patch = reply["patch"].as_str().unwrap();
+        assert!(patch.contains(contents) && !patch.contains("external scope"));
+    }
+    assign(&f, Some(&new_project));
+    let new_report = checked(
+        git_worktree_call(&f, STATUS_PATH)
+            .json(&request)
+            .send()
+            .await
+            .unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(new_report["status"], "not_repository");
+    let diff = checked(
+        git_worktree_call(&f, WORKTREE_DIFF_PATH)
+            .json(&json!({
+                "workspace_id":f.workspace, "mode":"unstaged", "path":null,
+            }))
+            .send()
+            .await
+            .unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(diff["status"], "not_repository");
+    assert_eq!(diff["patch"], "");
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn actual_git_worktree_http_rejects_unknown_oversize_and_revoked_requests() {
+    let f = AgentHttpFixture::new().await;
+    let repo = f.root.join("worktree-invalid");
+    fs::create_dir_all(&repo).unwrap();
+    assign(&f, Some(&repo));
+    let report = json!({"workspace_id":f.workspace});
+    let diff = json!({"workspace_id":f.workspace, "mode":"staged", "path":null});
+    for (path, body) in [(STATUS_PATH, report), (WORKTREE_DIFF_PATH, diff)] {
+        let url = format!("{}{path}", f.server.url());
+        let denied = f.client.post(url).json(&body).send().await.unwrap();
+        assert_eq!(
+            checked(denied, StatusCode::UNAUTHORIZED).await,
+            json!({"error":{"code":"authentication_required"}})
+        );
+        let duplicate = format!(
+            "{{\"workspace_id\":\"{}\",{}",
+            f.workspace,
+            &body.to_string()[1..]
+        );
+        let rejected = git_worktree_call(&f, path)
+            .header("content-type", "application/json")
+            .body(duplicate)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            checked(rejected, StatusCode::BAD_REQUEST).await,
+            json!({"error":{"code":"file_invalid"}})
+        );
+        let mut unknown = body.clone();
+        unknown["cwd"] = json!("/anywhere");
+        let rejected = git_worktree_call(&f, path)
+            .json(&unknown)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            checked(rejected, StatusCode::BAD_REQUEST).await,
+            json!({"error":{"code":"file_invalid"}})
+        );
+        let wide = git_worktree_call(&f, path)
+            .header("content-type", "application/json")
+            .body(" ".repeat(body_limit(path).unwrap() + 1))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wide.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(wide.headers()["cache-control"], "no-store");
+    }
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    let request = json!({"workspace_id":f.workspace});
+    assert_eq!(
+        checked(
+            git_worktree_call(&f, STATUS_PATH)
+                .json(&request)
+                .send()
+                .await
+                .unwrap(),
+            StatusCode::UNAUTHORIZED
+        )
+        .await,
+        json!({"error":{"code":"authentication_required"}}),
+    );
+    f.finish().await;
+}

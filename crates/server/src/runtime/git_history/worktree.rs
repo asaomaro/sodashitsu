@@ -19,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn git_result(error: core::Error) -> Failure {
+pub(super) fn git_result(error: core::Error) -> Failure {
     match error {
         core::Error::Limit => Failure::Limit,
         _ => Failure::Failed,

@@ -334,6 +334,24 @@ esac
             .await,
         busy
     );
+    assert_eq!(
+        broker
+            .changes(f.caller.clone(), input(f.workspace), deadline())
+            .await,
+        busy
+    );
+    let worktree = GitWorktreeDiffRequest::new(
+        *input(f.workspace).workspace_id(),
+        sodashitsu_workspace_files::GitDiffMode::Unstaged,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        broker
+            .worktree_diff(f.caller.clone(), worktree, deadline())
+            .await,
+        busy
+    );
     let diff_pid = f.marker("diff-process").await;
     assert!(fs::read_to_string(format!("/proc/{probe_pid}/stat")).is_err());
     let limit = tokio::time::Instant::from_std(started + Duration::from_millis(2450));

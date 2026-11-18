@@ -19,3 +19,10 @@ CHECK: ok
 FINDINGS: 0
 
 Git cwdの実FDとメタデータの単一FD、部分の読み取り、Gitによる単一パスの確認、子制限と回収、既存Gitの権限を独立に照合した。
+
+### T3 R1
+
+CHECK: ok
+FINDINGS: 0
+
+同じ通常資格、設定済みの現行PJ、共通枠と期限、no-store、既存ルート、ブリッジ拒否を確認した。

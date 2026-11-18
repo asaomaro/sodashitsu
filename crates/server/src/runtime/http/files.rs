@@ -18,7 +18,9 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
     #[cfg(target_os = "linux")]
     let routes = routes
         .route(git::PATH, post(git::history))
-        .route(git::DIFF_PATH, post(git::commit_diff));
+        .route(git::DIFF_PATH, post(git::commit_diff))
+        .route(git::STATUS_PATH, post(git::changes))
+        .route(git::WORKTREE_DIFF_PATH, post(git::worktree_diff));
     routes.layer(DefaultBodyLimit::max(limits::LARGE_BYTES))
 }
 fn known_file(path: &str) -> bool {
