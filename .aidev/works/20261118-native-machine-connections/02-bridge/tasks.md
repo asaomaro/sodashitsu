@@ -24,8 +24,8 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（認証/一般保存/失効所有）。
   検証: actual Unix proof factory、normal Secret parse/text/hash/persisted session不変、Bridge same raw textをnormal parseしても不許可/Cookie build拒否/非保存、loaded/blocked/generation/絶対期限/current owner、bounded separate ephemeral枠、realm close/reset/fault/shutdownでactual Clients失効、guard外通知/queued/dropまで失効保持。
-- [ ] T3: finite共通mux streamとphysical reader/writer/actual settlementを結線する
-  対象: research A1/A4、runtime/bridge/{mux,stream,io}.rs（新）、01-core wire/control/Flow/ControlQueue、runtime transport resource所有
+- [x] T3: finite共通mux streamとphysical reader/writer/actual settlementを結線する
+  対象: research A1/A4、runtime/bridge/{mux,stream,io}.rs（新）、01-core wire/control/Flow/ControlQueueとactual stream用read-only status/writable API（D8）、runtime transport resource所有
   依存: T1, T2
   AC: AC2, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（protocol/credit/queue/実IO）。

@@ -8,7 +8,7 @@
 
 writerはControlQueueを先に選び、wire Encoderで送信直前にglobal sequenceを付ける。ControlQueueは128件/512KiBにin-flightを含める。queued/frame/adapter/physical IOはhost groupが実終結まで所有し、future dropでsettledとしない。dataはround-robinでchannelごと最大16KiB。
 
-Closeは`begin_close`で未送信分を破棄し、physical writerが開始直前に`start_close`、実write後に`close_written`を呼ぶ。early Closedは保持するが、開始したCloseのwrite完了/対応ACK、peer CloseへのACK、actual stream/job settlementが揃うまでslotを返さない。同時Closeも同じ。HalfCloseはqueued dataを実送信した後で、response方向を残す。local Closeに先行してpeerが物理送信済みのDataは、元credit内で捨てるだけで追加creditを出さない。
+Closeは`begin_close`で未送信分を破棄し、physical writerが開始直前に`start_close`、実write後に`close_written`を呼ぶ。early Closedは保持するが、開始したCloseのwrite完了/対応ACK、peer CloseへのACK、actual stream/job settlementが揃うまでslotを返さない。同時Closeも同じ。HalfCloseはqueued dataを実送信した後、writerが`start_half_close`→actual write→`half_close_written`で記録し、response方向を残す。開始済みwriteはpeer Close/host abortと競合しても実完了を記録し、完了までslotを返さない。local Closeに先行してpeerが物理送信済みのDataは、元credit内で捨てるだけで追加creditを出さない。
 
 UUID tombstoneは物理link寿命内4096件/64KiBまで保持し、古いUUIDを忘れて再利用しない。上限時はhostがlinkを閉じる。別link/scopeへold job/inputを再送しない。
 

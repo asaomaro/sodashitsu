@@ -1,0 +1,25 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.28s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes ... FAILED
+
+failures:
+
+---- runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes stdout ----
+
+thread 'runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes' (1497482) panicked at crates/server/src/runtime/bridge/mux/tests.rs:151:46:
+called `Result::unwrap()` on an `Err` value: Custom { kind: ConnectionReset, error: "machine stream closed" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes' (1497482) panicked at crates/server/src/runtime/bridge/mux/tests.rs:157:46:
+called `Result::unwrap()` on an `Err` value: JoinError::Panic(Id(10), "called `Result::unwrap()` on an `Err` value: Custom { kind: ConnectionReset, error: \"machine stream closed\" }", ...)
+
+
+failures:
+    runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 432 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown ... FAILED
+
+failures:
+
+---- runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown stdout ----
+
+thread 'runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown' (1605646) panicked at crates/server/src/runtime/bridge/mux/tests.rs:415:5:
+consumed peer EOF changed into reset
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.32s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 15 tests
+test runtime::bridge::mux::driver::tests::graceful_close_waits_for_actual_peer_consumption ... ok
+test runtime::bridge::mux::driver::tests::cold_reader_observes_closed_state_on_its_first_poll ... ok
+test runtime::bridge::mux::driver::tests::open_and_close_deadlines_are_exact_one_shots ... ok
+test runtime::bridge::mux::driver::tests::idle_live_link_only_schedules_heartbeat_and_silence_deadline ... ok
+test runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready ... ok
+test runtime::bridge::mux::tests::actual_half_close_completion_can_follow_peer_close_without_faulting_link ... ok
+test runtime::bridge::mux::tests::control_outbox_is_bounded_and_phase_controls_are_not_host_forged ... ok
+test runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown ... ok
+test runtime::bridge::mux::tests::malformed_current_stream_id_and_wrong_link_nonce_are_rejected ... ok
+test runtime::bridge::mux::tests::peer_close_wakes_actual_pending_read_and_waits_for_stream_drop ... ok
+test runtime::bridge::mux::tests::dropping_host_control_completion_closes_only_that_physical_link ... ok
+test runtime::bridge::mux::tests::cancelling_owner_wait_does_not_remove_actual_join_handles ... ok
+test runtime::bridge::mux::tests::opened_host_adoption_barrier_precedes_coalesced_following_data ... ok
+test runtime::bridge::mux::tests::partial_three_byte_credit_progresses_a_real_async_write ... ok
+test runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 425 filtered out; finished in 0.02s
+

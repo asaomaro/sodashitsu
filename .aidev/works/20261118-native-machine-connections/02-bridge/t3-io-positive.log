@@ -1,0 +1,11 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.24s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 2 tests
+test runtime::bridge::io::tests::malformed_header_and_truncated_payload_end_only_owned_transport ... ok
+test runtime::bridge::io::tests::actual_unix_fragmentation_coalescence_and_bootstrap_sequence_continuity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 423 filtered out; finished in 0.00s
+

@@ -41,3 +41,21 @@
 - 決定: Rootがauth_values/auth_lifecycleを追加探索し、private HOME/TMPDIR/PATH＋明示tool cacheで実行した。
 - 理由・代替案: 新Bridgeのunitだけで一般認証/現在保存形式の回帰を受入しない。default auth-only compileも確認した。
 - 影響: 既存integration23とdefault auth unit23を別群として46件で記録する。追加アンカー探索1をcoding metricsへ計上し、同群は後続で理由無しに二重実行しない。
+
+## D8: actual AsyncIO adapterのCore観測口
+- 背景: T3のactual AsyncWriteはcreditが3bytesだけ空いた時もpartial writeで前進する必要があり、opaque Flowの全chunk enqueueだけでは待ち続ける。
+- 決定: Coreにread-only ChannelStatusとwritable byte数を追加し、actual stream adapterから使う。入力/認証/完了の根拠にはせず、更新は既存Flowの検証付きmethodだけで行う。
+- 理由・代替案: 可変phaseの二重管理やenqueueを繰り返す推測的二分探索を避ける。01の既存挙動/保存wireは不変更で、同familyのruntime consumerの必要観測口としてT3差分へ含める。
+- 影響: Coreのpartial3bytes/phase/inflight実遷移testを追加し、T3 taskcheck/crossと親統合でconsumerとの整合を再点検する。Core単独smoke件数は41へ増える。actual Unix frame helper2件は成功。
+
+## D9: T3 actual IOの終了競合とfair scheduling
+- 背景: 実Unix多重化のcoding試験で、cold stop後のwatchを新規subscribeすると次の変更を待つ問題と、peerが消費する前のgraceful Closeが受信側をresetする問題を検出した。pending WINDOWの固定ID順も、低IDが再readyになると他channelを飢餓にできた。
+- 決定: reader/dispatchは通知待ち前にcurrent closedを検査。graceful Closeは実peer consumptionまで待ち、既に消費したEOF/実write済HalfCloseは遅いCloseでresetにしない。purgeした未読bytesをconsumedに変換しない。data/control比は最大8control後にready dataを一回、channel intentはround-robinとする。
+- 理由・代替案: queue空やfuture取消だけを完了とせず、byte ring以外の64KiB adapter bufferを足さない。Coreのread-only consumed flagsをactual counterから派生させ、actual service権限へ昇格しない。
+- 影響: raw failureはt3-initial-mux-failed.log/t3-duplex-failed.log/t3-eof-before-fix.log/t3-window-fair-before-fix.logへ保存。cold stopで所有testだけ中断後、非待機のfirst-poll回帰を追加。現mux13 testsとframe IO2成功、Coreは42へ増加。恒久Core smoke件数は以前の40/41と区別する。T3には実Auth/HTTPサービス/SSHの受入を含めない。
+
+## D10: T3 R1 HalfCloseの開始/完了分離
+- 背景: 独立taskcheckで、HalfClose実送信の完了通知よりpeer Close/host abortが先にclosingを立てると全linkがInternalになる不具合を検出。
+- 決定: Coreでstart_half_closeとactual completionを分け、開始済みHalfCloseの完了はclosing後も採用する。half in-flight中のsettlement/Closed ACK/slot releaseを拒否し、poll_shutdownは実完了まで待つ。旧呼出側へfallbackせず現在APIをすべて更新する。
+- 理由・代替案: peerの反応をactual write完了に読み替えず、正常な終了を全link faultへ変えない。
+- 影響: 実UnixへHalfClose bytesを書いた後だけwrite結果の通知をholdするfixtureを追加し、peer Closeを先行させてから解放する。Mux14からpure graceful-consume試験も追加し15へ、Coreは開始/完了の追加で43。Core READMEとconsumer/crossで同一契約を維持する。

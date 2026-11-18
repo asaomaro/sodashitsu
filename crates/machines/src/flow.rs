@@ -35,6 +35,7 @@ struct Channel {
     incoming: Direction,
     in_flight: Option<usize>,
     finish_send: bool,
+    half_close_started: bool,
     close_started: bool,
     close_written: bool,
     peer_close: bool,
@@ -52,6 +53,7 @@ impl Channel {
             incoming: Direction::new(),
             in_flight: None,
             finish_send: false,
+            half_close_started: false,
             close_started: false,
             close_written: false,
             peer_close: false,
@@ -65,14 +67,38 @@ impl Channel {
         self.outgoing.purge();
         self.incoming.purge();
     }
+    fn writing(&self) -> bool {
+        self.in_flight.is_some() || (self.half_close_started && !self.outgoing.eof)
+    }
     fn ready_to_release(&self) -> bool {
         self.closing
             && self.settled
-            && self.in_flight.is_none()
+            && !self.writing()
             && (self.close_written || self.peer_close)
             && (!self.close_started || (self.close_written && self.peer_closed))
             && (!self.peer_close || self.closed_written)
     }
+}
+/// Read-only transport phase; it is never authentication or an accepted completion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelStatus {
+    pub opened: bool,
+    pub closing: bool,
+    pub finish_send: bool,
+    pub half_close_started: bool,
+    pub outgoing_eof: bool,
+    pub incoming_eof: bool,
+    pub incoming_empty: bool,
+    pub incoming_consumed_all: bool,
+    pub outgoing_consumed_all: bool,
+    pub outgoing_empty: bool,
+    pub in_flight: bool,
+    pub close_started: bool,
+    pub close_written: bool,
+    pub peer_close: bool,
+    pub closed_written: bool,
+    pub peer_closed: bool,
+    pub settled: bool,
 }
 /// Returned bytes remain owned by the physical writer until it really finishes.
 pub struct DataWrite {
@@ -139,6 +165,45 @@ impl Flow {
         }
         c.opened = true;
         Ok(())
+    }
+    pub fn status(&mut self, id: Uuid) -> Result<ChannelStatus> {
+        let c = self.channel(id)?;
+        Ok(ChannelStatus {
+            opened: c.opened,
+            closing: c.closing,
+            finish_send: c.finish_send,
+            half_close_started: c.half_close_started,
+            outgoing_eof: c.outgoing.eof,
+            incoming_eof: c.incoming.eof,
+            incoming_empty: c.incoming.queued == 0,
+            incoming_consumed_all: c.incoming.total == c.incoming.consumed,
+            outgoing_consumed_all: c.outgoing.total == c.outgoing.consumed,
+            outgoing_empty: c.outgoing.queued == 0 && c.in_flight.is_none(),
+            in_flight: c.writing(),
+            close_started: c.close_started,
+            close_written: c.close_written,
+            peer_close: c.peer_close,
+            closed_written: c.closed_written,
+            peer_closed: c.peer_closed,
+            settled: c.settled,
+        })
+    }
+    /// Stream poll_write may accept a partial buffer when only part of the credit is free.
+    pub fn writable(&mut self, id: Uuid) -> Result<usize> {
+        let c = self.channel(id)?;
+        if !c.opened || c.closing || c.finish_send {
+            return Err(Error::Changed);
+        }
+        let outstanding = c
+            .outgoing
+            .total
+            .checked_sub(c.outgoing.consumed)
+            .ok_or(Error::Invalid)?;
+        let reserved = c.outgoing.queued + c.in_flight.unwrap_or(0);
+        (limits::CREDIT as u64)
+            .checked_sub(outstanding + reserved as u64)
+            .map(|n| n as usize)
+            .ok_or(Error::Invalid)
     }
     pub fn enqueue(&mut self, id: Uuid, bytes: &[u8]) -> Result<()> {
         if bytes.is_empty() || bytes.len() > limits::DATA_BYTES {
@@ -307,14 +372,28 @@ impl Flow {
             && !c.closing
             && c.finish_send
             && !c.outgoing.eof
+            && !c.half_close_started
             && c.outgoing.queued == 0
             && c.in_flight.is_none())
     }
-    pub fn half_close_written(&mut self, id: Uuid) -> Result<()> {
+    pub fn start_half_close(&mut self, id: Uuid) -> Result<()> {
         if !self.half_close_ready(id)? {
             return Err(Error::Changed);
         }
-        self.channel(id)?.outgoing.eof = true;
+        self.channel(id)?.half_close_started = true;
+        Ok(())
+    }
+    pub fn half_close_written(&mut self, id: Uuid) -> Result<()> {
+        let c = self.channel(id)?;
+        if !c.half_close_started
+            || c.outgoing.eof
+            || c.outgoing.queued != 0
+            || c.in_flight.is_some()
+        {
+            return Err(Error::Changed);
+        }
+        // Closing can race an actual completed write; it does not erase it.
+        c.outgoing.eof = true;
         Ok(())
     }
     pub fn peer_half_close(&mut self, id: Uuid) -> Result<()> {
@@ -336,7 +415,7 @@ impl Flow {
     /// Called by the physical writer immediately before starting its Close write.
     pub fn start_close(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if !c.closing || c.close_started || c.in_flight.is_some() {
+        if !c.closing || c.close_started || c.writing() {
             return Err(Error::Changed);
         }
         c.close_started = true;
@@ -344,7 +423,7 @@ impl Flow {
     }
     pub fn close_written(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if !c.closing || !c.close_started || c.close_written || c.in_flight.is_some() {
+        if !c.closing || !c.close_started || c.close_written || c.writing() {
             return Err(Error::Changed);
         }
         c.close_written = true;
@@ -361,7 +440,7 @@ impl Flow {
     }
     pub fn closed_written(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if !c.peer_close || c.closed_written || c.in_flight.is_some() {
+        if !c.peer_close || c.closed_written || c.writing() {
             return Err(Error::Changed);
         }
         c.closed_written = true;
@@ -377,7 +456,7 @@ impl Flow {
     }
     pub fn settled(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if !c.closing || c.in_flight.is_some() {
+        if !c.closing || c.writing() {
             return Err(Error::Changed);
         }
         c.settled = true;

@@ -27,3 +27,14 @@ FINDINGS: 1
 CHECK: ok
 FINDINGS: 0
 R1逆順衝突のactual state guard/immutable normal verifierと回帰を独立再点検し追加指摘なし。Normal default auth unit23（新Bridge17を含む）＋native auth_lifecycle17/auth_values6＝46 passed/0 failed/0 skip。auth-only feature check/fmt成功。T2 successful guard14件（R1修正のreverse raw1＋他13）をactual compile/named FAILED/exact復元で確認し、生出力/復元hashはnegative/t2*-results.jsonと各log。T4/T5のactual owner/期限timer/startup未結線を引き続き未受入とする。
+
+### T3 R1
+CHECK: findings
+FINDINGS: 1
+- [must] actual HalfClose writeが終わる前にpeer Close/host abortがclosingを立てると、half_close_writtenが!closingを理由に失敗し正常link全体をInternalで閉じる。 — 根拠: runtime/bridge/mux/driver.rs writer、machines/flow.rs::half_close_written [conv:-]
+report1後、HalfClose開始/実完了を分離し、closing後も開始済みwriteを記録する。actual Unixでwrite完了通知を遅延しCloseを先行させる回帰を追加する。
+
+### T3 R2
+CHECK: ok
+FINDINGS: 0
+HalfCloseの開始/実完了分離とclosing中の実write保持を独立再点検し追加指摘なし。Core43、bridge26（endpoint9/IO2/mux15）passed、fmt成功。5guardを個別compile→指定named FAILED→exact bytes/SHA復元し、negative/t3-results.jsonと各生logへ保存。正常EOF/actual peer consume/cold reader/window fairnessの回帰を含む。Exit.physical_joinedはphysical IOだけで、virtual service/broker/permitの実joinはT4/T5で別途所有する。

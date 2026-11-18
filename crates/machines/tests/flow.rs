@@ -160,6 +160,7 @@ fn half_close_preserves_queued_request_and_later_response() {
     assert!(!f.half_close_ready(id(1)).unwrap());
     f.data_written(w).unwrap();
     assert!(f.half_close_ready(id(1)).unwrap());
+    f.start_half_close(id(1)).unwrap();
     f.half_close_written(id(1)).unwrap();
     assert!(!f.half_close_ready(id(1)).unwrap());
     f.receive(id(1), b"response").unwrap();
@@ -300,5 +301,60 @@ fn simultaneous_close_cannot_release_its_unfinished_local_write_or_ack() {
     f.close_written(id(1)).unwrap();
     assert!(f.release(id(1)).is_err());
     f.peer_closed(id(1)).unwrap();
+    f.release(id(1)).unwrap();
+}
+
+#[test]
+fn stream_partial_credit_and_readonly_status_follow_actual_flow() {
+    let mut f = opened();
+    assert_eq!(f.writable(id(1)).unwrap(), 65536);
+    for _ in 0..4 {
+        f.enqueue(id(1), &vec![0; 16384]).unwrap();
+    }
+    assert_eq!(f.writable(id(1)).unwrap(), 0);
+    let write = f.take_data().unwrap();
+    assert!(f.status(id(1)).unwrap().in_flight);
+    f.data_written(write).unwrap();
+    f.window(id(1), 3).unwrap();
+    assert_eq!(f.writable(id(1)).unwrap(), 3);
+    f.enqueue(id(1), b"abc").unwrap();
+    assert_eq!(f.writable(id(1)).unwrap(), 0);
+    f.begin_close(id(1)).unwrap();
+    assert!(f.status(id(1)).unwrap().closing);
+    assert!(f.writable(id(1)).is_err());
+}
+
+#[test]
+fn consumed_status_is_not_faked_by_receive_or_purging_unread_data() {
+    let mut f = opened();
+    f.receive(id(1), b"body").unwrap();
+    f.peer_half_close(id(1)).unwrap();
+    assert!(!f.status(id(1)).unwrap().incoming_consumed_all);
+    f.begin_close(id(1)).unwrap();
+    let status = f.status(id(1)).unwrap();
+    assert!(status.incoming_empty);
+    assert!(!status.incoming_consumed_all);
+    let mut f = opened();
+    f.enqueue(id(1), b"sent").unwrap();
+    let w = f.take_data().unwrap();
+    f.data_written(w).unwrap();
+    assert!(!f.status(id(1)).unwrap().outgoing_consumed_all);
+    f.window(id(1), 4).unwrap();
+    assert!(f.status(id(1)).unwrap().outgoing_consumed_all);
+}
+
+#[test]
+fn started_half_close_records_completion_after_peer_close_without_early_settlement() {
+    let mut f = opened();
+    f.finish_send(id(1)).unwrap();
+    f.start_half_close(id(1)).unwrap();
+    f.peer_close(id(1)).unwrap();
+    assert!(f.status(id(1)).unwrap().in_flight);
+    assert!(f.settled(id(1)).is_err());
+    assert!(f.closed_written(id(1)).is_err());
+    f.half_close_written(id(1)).unwrap();
+    assert!(f.status(id(1)).unwrap().outgoing_eof);
+    f.closed_written(id(1)).unwrap();
+    f.settled(id(1)).unwrap();
     f.release(id(1)).unwrap();
 }

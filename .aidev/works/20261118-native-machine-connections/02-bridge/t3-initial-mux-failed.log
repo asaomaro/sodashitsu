@@ -1,0 +1,18 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.43s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 8 tests
+test runtime::bridge::mux::tests::dropping_host_control_completion_closes_only_that_physical_link ... ok
+test runtime::bridge::mux::tests::malformed_current_stream_id_and_wrong_link_nonce_are_rejected ... ok
+test runtime::bridge::mux::tests::peer_close_wakes_actual_pending_read_and_waits_for_stream_drop ... ok
+test runtime::bridge::mux::tests::cancelling_owner_wait_does_not_remove_actual_join_handles ... ok
+test runtime::bridge::mux::tests::opened_host_adoption_barrier_precedes_coalesced_following_data ... ok
+test runtime::bridge::mux::tests::partial_three_byte_credit_progresses_a_real_async_write ... ok
+test runtime::bridge::mux::tests::actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes ... FAILED
+test runtime::bridge::mux::tests::control_outbox_is_bounded_and_phase_controls_are_not_host_forged has been running for over 60 seconds
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+Caused by:
+  process didn't exit successfully: `/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058 'runtime::bridge::mux'` (signal: 2, SIGINT: terminal interrupt signal)

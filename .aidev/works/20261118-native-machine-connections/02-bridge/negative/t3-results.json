@@ -1,0 +1,37 @@
+[
+  {
+    "guard": "half-close-race",
+    "test": "runtime::bridge::mux::tests::actual_half_close_completion_can_follow_peer_close_without_faulting_link",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "d9d5c6159cfde08497a01600775f6825710760d8413f1ff2b7d1a05e85807b8f"
+  },
+  {
+    "guard": "cold-reader",
+    "test": "runtime::bridge::mux::driver::tests::cold_reader_observes_closed_state_on_its_first_poll",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "6017c97ff94703fb9e03f23f0d0e3763740055f057477e108dc63d028723f1af"
+  },
+  {
+    "guard": "consumed-eof",
+    "test": "runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "33c669a90f568cd457307be24836c48ace0208c0ea7c8cfa5a201c202f00dccf"
+  },
+  {
+    "guard": "graceful-consumption",
+    "test": "runtime::bridge::mux::driver::tests::graceful_close_waits_for_actual_peer_consumption",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "6017c97ff94703fb9e03f23f0d0e3763740055f057477e108dc63d028723f1af"
+  },
+  {
+    "guard": "window-fairness",
+    "test": "runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "6017c97ff94703fb9e03f23f0d0e3763740055f057477e108dc63d028723f1af"
+  }
+]

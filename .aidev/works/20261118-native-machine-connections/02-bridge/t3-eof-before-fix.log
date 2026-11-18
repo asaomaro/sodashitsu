@@ -1,0 +1,39 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused `Poll` that must be used
+   --> crates/server/src/runtime/bridge/mux/tests.rs:372:5
+    |
+372 | /     std::future::poll_fn(|cx| {
+373 | |         std::task::Poll::Ready(std::pin::Pin::new(&mut left).poll_shutdown(cx))
+374 | |     })
+375 | |     .await;
+    | |__________^
+    |
+    = note: this `Poll` may be a `Pending` variant, which should be handled
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+372 |     let _ = std::future::poll_fn(|cx| {
+    |     +++++++
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown ... FAILED
+
+failures:
+
+---- runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown stdout ----
+
+thread 'runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown' (1505011) panicked at crates/server/src/runtime/bridge/mux/tests.rs:404:5:
+consumed peer EOF changed into reset
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::mux::tests::normal_peer_close_preserves_consumed_eof_and_already_written_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 434 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

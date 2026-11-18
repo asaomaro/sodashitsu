@@ -1,0 +1,629 @@
+//! Actual Unix byte transport tests; no OS/auth/service capability is inferred.
+use super::*;
+use crate::runtime::bridge::stream::MuxStream;
+use sodashitsu_machines::control::{ChannelKind, Role};
+use tokio::{
+    io::{AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::UnixStream,
+};
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(0xd0000000000040008000000000000000 | n)
+}
+struct End {
+    handle: Handle,
+    owner: Owner,
+    events: mpsc::Receiver<Incoming>,
+}
+async fn prelude() -> (UnixStream, UnixStream, Decoder, Encoder, Decoder, Encoder) {
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    let (mut ae, mut be) = (Encoder::new(), Encoder::new());
+    let (mut ad, mut bd) = (Decoder::new(), Decoder::new());
+    // Inert wire prelude advances both actual directions to seq2. This fixture
+    // does not claim to validate OS/auth/Hello; the service host owns that step.
+    io::write(
+        &mut a,
+        &mut ae,
+        sodashitsu_machines::wire::Kind::Ping,
+        id(1),
+        &Control::Ping { id: id(2) }.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        io::read(&mut b, &mut bd).await.unwrap().unwrap().sequence(),
+        1
+    );
+    io::write(
+        &mut b,
+        &mut be,
+        sodashitsu_machines::wire::Kind::Pong,
+        id(1),
+        &Control::Pong { id: id(2) }.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        io::read(&mut a, &mut ad).await.unwrap().unwrap().sequence(),
+        1
+    );
+    (a, b, ad, ae, bd, be)
+}
+async fn pair() -> (End, End) {
+    let (a, b, ad, ae, bd, be) = prelude().await;
+    let (ah, ao, ar) = start(Box::new(a), id(1), ad, ae).unwrap();
+    let (bh, bo, br) = start(Box::new(b), id(1), bd, be).unwrap();
+    (
+        End {
+            handle: ah,
+            owner: ao,
+            events: ar,
+        },
+        End {
+            handle: bh,
+            owner: bo,
+            events: br,
+        },
+    )
+}
+async fn open(a: &mut End, b: &mut End, n: u128) -> (MuxStream, MuxStream) {
+    let left = a.handle.reserve(id(n)).unwrap();
+    a.handle
+        .send(
+            id(n),
+            &Control::Open {
+                request_id: id(n + 1000),
+                realm_id: id(3),
+                kind: ChannelKind::Http,
+            },
+        )
+        .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(1), b.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.channel_id, id(n));
+    assert!(matches!(&event.control,Control::Open{request_id,..}if *request_id==id(n+1000)));
+    let right = b.handle.reserve(id(n)).unwrap();
+    b.handle
+        .send(
+            id(n),
+            &Control::Opened {
+                request_id: id(n + 1000),
+            },
+        )
+        .unwrap();
+    event.completion.finish(Ok(()));
+    let event = tokio::time::timeout(Duration::from_secs(1), a.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(&event.control,Control::Opened{request_id}if *request_id==id(n+1000)));
+    a.handle.opened(id(n)).unwrap();
+    event.completion.finish(Ok(()));
+    (left, right)
+}
+async fn stop(a: &mut End, b: &mut End) {
+    a.owner.stop();
+    b.owner.stop();
+    let (a, b) = tokio::join!(a.owner.wait(), b.owner.wait());
+    assert!(a.physical_joined);
+    assert!(b.physical_joined);
+}
+async fn retired(end: &End) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if end.handle.0.lock().unwrap().metas.is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+#[tokio::test]
+async fn actual_duplex_streams_cross_credit_windows_and_close_without_losing_binary_bytes() {
+    let (mut a, mut b) = pair().await;
+    let (left, right) = open(&mut a, &mut b, 10).await;
+    let (ar, mut aw) = tokio::io::split(left);
+    let (br, mut bw) = tokio::io::split(right);
+    let forward: Vec<_> = (0..300_123).map(|n| (n % 251) as u8).collect();
+    let reverse: Vec<_> = (0..230_007).map(|n| (255 - n % 239) as u8).collect();
+    let f = forward.clone();
+    let r = reverse.clone();
+    let send_a = tokio::spawn(async move {
+        aw.write_all(&f).await.unwrap();
+        aw.shutdown().await.unwrap();
+    });
+    let send_b = tokio::spawn(async move {
+        bw.write_all(&r).await.unwrap();
+        bw.shutdown().await.unwrap();
+    });
+    let read_a = tokio::spawn(async move {
+        let mut reader = ar;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await.unwrap();
+        bytes
+    });
+    let read_b = tokio::spawn(async move {
+        let mut reader = br;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await.unwrap();
+        bytes
+    });
+    let (received_a, received_b) = tokio::time::timeout(Duration::from_secs(5), async {
+        send_a.await.unwrap();
+        send_b.await.unwrap();
+        (read_a.await.unwrap(), read_b.await.unwrap())
+    })
+    .await
+    .unwrap();
+    assert_eq!(received_a, reverse);
+    assert_eq!(received_b, forward);
+    retired(&a).await;
+    retired(&b).await;
+    assert!(!a.handle.is_closed());
+    assert!(!b.handle.is_closed());
+    stop(&mut a, &mut b).await;
+}
+#[tokio::test]
+async fn partial_three_byte_credit_progresses_a_real_async_write() {
+    let (mut a, mut b) = pair().await;
+    let (mut left, mut right) = open(&mut a, &mut b, 11).await;
+    left.write_all(&vec![7; 65536]).await.unwrap();
+    left.flush().await.unwrap();
+    {
+        let write = left.write(b"abcdefghij");
+        tokio::pin!(write);
+        tokio::select! {result=&mut write=>panic!("wrote without consumed credit: {result:?}"),_=tokio::time::sleep(Duration::from_millis(10))=>()};
+        let mut three = [0; 3];
+        right.read_exact(&mut three).await.unwrap();
+        assert_eq!(three, [7; 3]);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), write)
+                .await
+                .unwrap()
+                .unwrap(),
+            3
+        );
+    }
+    drop(left);
+    drop(right);
+    stop(&mut a, &mut b).await;
+}
+#[tokio::test]
+async fn opened_host_adoption_barrier_precedes_coalesced_following_data() {
+    let (mut a, mut b) = pair().await;
+    let mut left = a.handle.reserve(id(12)).unwrap();
+    a.handle
+        .send(
+            id(12),
+            &Control::Open {
+                request_id: id(1012),
+                realm_id: id(3),
+                kind: ChannelKind::Http,
+            },
+        )
+        .unwrap();
+    let event = b.events.recv().await.unwrap();
+    let mut right = b.handle.reserve(id(12)).unwrap();
+    b.handle
+        .send(
+            id(12),
+            &Control::Opened {
+                request_id: id(1012),
+            },
+        )
+        .unwrap();
+    event.completion.finish(Ok(()));
+    let send = tokio::spawn(async move {
+        right.write_all(b"after opened").await.unwrap();
+        right.flush().await.unwrap();
+        right
+    });
+    let event = a.events.recv().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(
+        b.handle
+            .0
+            .lock()
+            .unwrap()
+            .flow
+            .status(id(12))
+            .unwrap()
+            .opened
+    );
+    assert!(!a.handle.is_closed());
+    assert!(
+        !a.handle
+            .0
+            .lock()
+            .unwrap()
+            .flow
+            .status(id(12))
+            .unwrap()
+            .opened
+    );
+    a.handle.opened(id(12)).unwrap();
+    event.completion.finish(Ok(()));
+    let mut bytes = [0; 12];
+    tokio::time::timeout(Duration::from_secs(1), left.read_exact(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&bytes, b"after opened");
+    drop(left);
+    drop(send.await.unwrap());
+    stop(&mut a, &mut b).await;
+}
+#[tokio::test]
+async fn peer_close_wakes_actual_pending_read_and_waits_for_stream_drop() {
+    let (mut a, mut b) = pair().await;
+    let (mut left, right) = open(&mut a, &mut b, 13).await;
+    b.handle.abort_channel(id(13), Reason::Cancelled).unwrap();
+    drop(right);
+    let mut byte = [0];
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), left.read(&mut byte))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(a.handle.0.lock().unwrap().flow.len(), 1);
+    drop(left);
+    retired(&a).await;
+    retired(&b).await;
+    stop(&mut a, &mut b).await;
+}
+#[tokio::test]
+async fn dropping_host_control_completion_closes_only_that_physical_link() {
+    let (mut a, mut b) = pair().await;
+    a.handle
+        .send_link(&Control::RealmOpen {
+            request_id: id(100),
+            role: Role::TerminalClient,
+        })
+        .unwrap();
+    let event = b.events.recv().await.unwrap();
+    drop(event);
+    let result = tokio::time::timeout(Duration::from_secs(1), b.owner.wait())
+        .await
+        .unwrap();
+    assert!(result.physical_joined);
+    assert!(b.handle.is_closed());
+    a.owner.stop();
+    assert!(a.owner.wait().await.physical_joined);
+    let (mut other_a, mut other_b) = pair().await;
+    let (mut left, mut right) = open(&mut other_a, &mut other_b, 14).await;
+    left.write_all(b"alive").await.unwrap();
+    let mut bytes = [0; 5];
+    right.read_exact(&mut bytes).await.unwrap();
+    assert_eq!(&bytes, b"alive");
+    drop(left);
+    drop(right);
+    stop(&mut other_a, &mut other_b).await;
+}
+#[tokio::test]
+async fn control_outbox_is_bounded_and_phase_controls_are_not_host_forged() {
+    let (mut a, mut b) = pair().await;
+    for n in 0..OUT_CONTROLS {
+        a.handle
+            .send_link(&Control::RealmOpen {
+                request_id: id(100 + n as u128),
+                role: Role::Summary,
+            })
+            .unwrap();
+    }
+    assert!(matches!(
+        a.handle.send_link(&Control::RealmOpen {
+            request_id: id(999),
+            role: Role::Summary
+        }),
+        Err(Error::Busy)
+    ));
+    assert!(
+        a.handle
+            .send_link(&Control::Window { consumed: 1 })
+            .is_err()
+    );
+    assert!(a.handle.send_link(&Control::Closed).is_err());
+    assert!(a.handle.reserve(id(1)).is_err());
+    assert!(a.handle.send_link(&Control::Ping { id: id(999) }).is_err());
+    stop(&mut a, &mut b).await;
+}
+#[tokio::test]
+async fn cancelling_owner_wait_does_not_remove_actual_join_handles() {
+    let (mut a, mut b) = pair().await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(5), a.owner.wait())
+            .await
+            .is_err()
+    );
+    assert!(a.owner.task.is_some());
+    assert!(!a.handle.is_closed());
+    stop(&mut a, &mut b).await;
+    assert!(a.owner.wait().await.physical_joined);
+}
+#[tokio::test]
+async fn malformed_current_stream_id_and_wrong_link_nonce_are_rejected() {
+    for wrong_nonce in [false, true] {
+        let (a, mut raw, ad, ae, _, mut re) = prelude().await;
+        let (handle, mut owner, _events) = start(Box::new(a), id(1), ad, ae).unwrap();
+        let (kind, header, payload) = if wrong_nonce {
+            (
+                sodashitsu_machines::wire::Kind::Ping,
+                id(999),
+                Control::Ping { id: id(888) }.encode().unwrap(),
+            )
+        } else {
+            (
+                sodashitsu_machines::wire::Kind::Data,
+                id(999),
+                b"unknown channel".to_vec(),
+            )
+        };
+        io::write(&mut raw, &mut re, kind, header, &payload)
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(1), owner.wait())
+            .await
+            .unwrap();
+        assert_eq!(result.reason, Error::InvalidInput);
+        assert!(result.physical_joined);
+        assert!(handle.is_closed());
+    }
+}
+
+#[tokio::test]
+async fn normal_peer_close_preserves_consumed_eof_and_already_written_shutdown() {
+    let (mut a, mut b) = pair().await;
+    let (mut left, mut right) = open(&mut a, &mut b, 20).await;
+    left.write_all(b"request").await.unwrap();
+    // Start shutdown without waiting for its completion notification.
+    let _initial_shutdown = std::future::poll_fn(|cx| {
+        std::task::Poll::Ready(std::pin::Pin::new(&mut left).poll_shutdown(cx))
+    })
+    .await;
+    let mut request = Vec::new();
+    right.read_to_end(&mut request).await.unwrap();
+    assert_eq!(request, b"request");
+    right.shutdown().await.unwrap();
+    drop(right);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if a.handle
+                .0
+                .lock()
+                .unwrap()
+                .flow
+                .status(id(20))
+                .unwrap()
+                .closing
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut byte = [0];
+    let eof = left.read(&mut byte).await;
+    let shutdown = left.shutdown().await;
+    drop(left);
+    stop(&mut a, &mut b).await;
+    assert!(matches!(eof, Ok(0)), "consumed peer EOF changed into reset");
+    assert!(
+        shutdown.is_ok(),
+        "already-written shutdown changed into reset"
+    );
+}
+
+struct HalfGate {
+    paused: std::sync::atomic::AtomicBool,
+    released: std::sync::atomic::AtomicBool,
+    waker: AtomicWaker,
+}
+impl HalfGate {
+    fn release(&self) {
+        self.released
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.waker.wake();
+    }
+}
+struct DelayHalfCompletion {
+    socket: UnixStream,
+    pending: Option<usize>,
+    gate: Arc<HalfGate>,
+}
+impl tokio::io::AsyncRead for DelayHalfCompletion {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_read(cx, buffer)
+    }
+}
+impl tokio::io::AsyncWrite for DelayHalfCompletion {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::{sync::atomic::Ordering, task::Poll};
+        if let Some(n) = self.pending {
+            self.gate.waker.register(cx.waker());
+            if !self.gate.released.load(Ordering::Acquire) {
+                return Poll::Pending;
+            }
+            self.pending = None;
+            return Poll::Ready(Ok(n));
+        }
+        let result = std::pin::Pin::new(&mut self.socket).poll_write(cx, bytes);
+        if let Poll::Ready(Ok(n)) = result {
+            if n == bytes.len()
+                && bytes.len() >= 5
+                && &bytes[..4] == b"SDB1"
+                && bytes[4] == sodashitsu_machines::wire::Kind::HalfClose as u8
+            {
+                self.pending = Some(n);
+                self.gate.paused.store(true, Ordering::Release);
+                self.gate.waker.register(cx.waker());
+                if !self.gate.released.load(Ordering::Acquire) {
+                    return Poll::Pending;
+                }
+                self.pending = None;
+            }
+        }
+        result
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.socket).poll_shutdown(cx)
+    }
+}
+#[tokio::test]
+async fn actual_half_close_completion_can_follow_peer_close_without_faulting_link() {
+    let (socket, mut raw, decoder, encoder, mut peer_decoder, mut peer_encoder) = prelude().await;
+    let gate = Arc::new(HalfGate {
+        paused: std::sync::atomic::AtomicBool::new(false),
+        released: std::sync::atomic::AtomicBool::new(false),
+        waker: AtomicWaker::new(),
+    });
+    let (handle, mut owner, mut events) = start(
+        Box::new(DelayHalfCompletion {
+            socket,
+            pending: None,
+            gate: gate.clone(),
+        }),
+        id(1),
+        decoder,
+        encoder,
+    )
+    .unwrap();
+    let mut stream = handle.reserve(id(30)).unwrap();
+    handle
+        .send(
+            id(30),
+            &Control::Open {
+                request_id: id(1030),
+                realm_id: id(3),
+                kind: ChannelKind::Http,
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        io::read(&mut raw, &mut peer_decoder)
+            .await
+            .unwrap()
+            .unwrap()
+            .control()
+            .unwrap(),
+        Control::Open { .. }
+    ));
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        sodashitsu_machines::wire::Kind::Opened,
+        id(30),
+        &Control::Opened {
+            request_id: id(1030),
+        }
+        .encode()
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let event = events.recv().await.unwrap();
+    handle.opened(id(30)).unwrap();
+    event.completion.finish(Ok(()));
+    let shutdown = tokio::spawn(async move {
+        let result = stream.shutdown().await;
+        (stream, result)
+    });
+    let half = tokio::time::timeout(
+        Duration::from_secs(1),
+        io::read(&mut raw, &mut peer_decoder),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
+    assert_eq!(half.kind(), sodashitsu_machines::wire::Kind::HalfClose);
+    assert!(gate.paused.load(std::sync::atomic::Ordering::Acquire));
+    io::write(
+        &mut raw,
+        &mut peer_encoder,
+        sodashitsu_machines::wire::Kind::Close,
+        id(30),
+        &Control::Close {
+            reason: Reason::Closed,
+        }
+        .encode()
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if handle
+                .0
+                .lock()
+                .unwrap()
+                .flow
+                .status(id(30))
+                .unwrap()
+                .closing
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !handle
+            .0
+            .lock()
+            .unwrap()
+            .flow
+            .status(id(30))
+            .unwrap()
+            .outgoing_eof
+    );
+    gate.release();
+    let closed = tokio::time::timeout(
+        Duration::from_secs(1),
+        io::read(&mut raw, &mut peer_decoder),
+    )
+    .await
+    .unwrap();
+    let (stream, result) = tokio::time::timeout(Duration::from_secs(1), shutdown)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(stream);
+    let stayed_live = !handle.is_closed();
+    owner.stop();
+    drop(raw);
+    let exit = owner.wait().await;
+    assert!(exit.physical_joined);
+    assert!(
+        result.is_ok(),
+        "actual HalfClose completion was rejected after peer Close"
+    );
+    assert!(
+        matches!(closed,Ok(Some(frame))if frame.kind()==sodashitsu_machines::wire::Kind::Closed)
+    );
+    assert!(stayed_live);
+}

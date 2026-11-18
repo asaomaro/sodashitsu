@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready ... FAILED
+
+failures:
+
+---- runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready stdout ----
+
+thread 'runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready' (1606746) panicked at crates/server/src/runtime/bridge/mux/driver.rs:519:9:
+an already-ready channel was starved by repeated readiness
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::mux::driver::tests::pending_windows_are_fair_even_when_a_lower_id_keeps_becoming_ready
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
