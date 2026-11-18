@@ -394,3 +394,89 @@ async fn work_memory_and_binding_clear_share_the_writer_and_cancel_unpublished_d
     assert!(matches!(notes.read("aborted").await, Err(Error::Conflict)));
     notes.f.finish().await;
 }
+
+#[tokio::test]
+async fn work_memory_recovers_when_preparation_has_abandoned_owned_shape() {
+    let notes = Notes::new().await;
+    let directory = notes.directory();
+    let broker = &notes.f.server.shared.work_binding;
+    let (entered, release) = broker.pause_commit_for_test(false);
+    let preparing = notes.start(write("aborted", "prepared content", None));
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let staging = directory.parent().unwrap().join(".pending");
+    let container = [&staging, &directory]
+        .into_iter()
+        .find(|candidate| {
+            fs::read_dir(candidate).ok().is_some_and(|entries| {
+                entries.filter_map(std::result::Result::ok).any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".soda-tmp-")
+                })
+            })
+        })
+        .expect("find the actual preparation parent");
+    let orphan = container.join(".soda-tmp-0123456789abcdef0123456789abcdef");
+    fs::create_dir(&orphan).unwrap();
+    fs::set_permissions(&orphan, fs::Permissions::from_mode(0o700)).unwrap();
+    save_fixture(&orphan.join("data"), b"private interrupted preparation");
+    preparing.abort();
+    assert!(preparing.await.err().unwrap().is_cancelled());
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while broker.in_flight_for_test() != 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let list_works = matches!(notes.execute(MemoAction::List).await, Ok(MemoReply::Listed(names)) if names.is_empty());
+    let write_works = matches!(
+        notes.execute(write("recovered", "new memo", None)).await,
+        Ok(MemoReply::Written { .. })
+    );
+    let previous_preserved =
+        fs::read(orphan.join("data")).unwrap() == b"private interrupted preparation";
+    let aborted_unpublished = !directory.join("aborted").exists();
+    notes.f.finish().await;
+
+    assert!(
+        list_works,
+        "abandoned preparation blocked the public memo list"
+    );
+    assert!(write_works && previous_preserved && aborted_unpublished);
+}
+
+#[tokio::test]
+async fn work_memory_does_not_prepare_in_a_symlinked_stage_and_keeps_reads_available() {
+    let notes = Notes::new().await;
+    let directory = notes.directory();
+    let original = written(notes.execute(write("memo", "old", None)).await.unwrap());
+    let staging = directory.parent().unwrap().join(".pending");
+    let unsafe_target = notes.f.root.join("outside");
+    fs::create_dir(&unsafe_target).unwrap();
+    save_fixture(
+        &unsafe_target.join("marker"),
+        b"outside the staging directory",
+    );
+    fs::rename(&staging, staging.with_file_name("previous-stage")).unwrap();
+    std::os::unix::fs::symlink(&unsafe_target, &staging).unwrap();
+
+    assert!(matches!(
+        notes
+            .execute(write("memo", "may not be written", Some(original)))
+            .await,
+        Err(Error::Unsupported)
+    ));
+    assert!(
+        matches!(notes.read("memo").await, Ok(MemoReply::Read { text, .. }) if text.as_str() == "old")
+    );
+    assert_eq!(fs::read_dir(&unsafe_target).unwrap().count(), 1);
+    notes.f.finish().await;
+}

@@ -1,0 +1,8 @@
+{
+  "test": "work_memory_recovers_when_preparation_has_abandoned_owned_shape",
+  "exit": 101,
+  "negative_head": "e7fe9c4",
+  "tested_source_sha256": "e1ff24ed6b34577d1ca824e5ee2008e79af204e6d6785d3beb1ec14009be1bbb",
+  "log_sha256": "2a5f19050647405bc014d37a34865d4f4585e6335f4c1aeb9e4525809c0942bb",
+  "scratch_restored": true
+}

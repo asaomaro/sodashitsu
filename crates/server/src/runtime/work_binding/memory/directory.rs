@@ -13,6 +13,7 @@ use std::{
 use uuid::Uuid;
 
 const DEPTH: usize = 3;
+const STAGING: &str = ".pending";
 
 pub(super) struct Area<'op> {
     chain: Vec<ParentDir<'op>>,
@@ -123,21 +124,37 @@ impl<'op> Area<'op> {
         Ok(())
     }
 
-    pub(super) fn list(
-        &self,
-        context: &Context,
-        deadline: Instant,
-        preparation: Option<&Path>,
-    ) -> Result<Vec<Name>> {
+    pub(super) fn staging(&self, context: &'op Context) -> Result<ParentDir<'op>> {
+        let parent = self.chain.get(DEPTH - 1).ok_or(Error::Conflict)?;
+        let name = Path::new(STAGING);
+        if let Some(current) = metadata(context, parent, name)? {
+            validate_dir(current, self.uid, 1)?;
+        }
+        let (directory, _) =
+            ParentDir::create_child_private(context, parent, name).map_err(io_error)?;
+        self.verify_staging(context, &directory)?;
+        Ok(directory)
+    }
+
+    pub(super) fn verify_staging(&self, context: &Context, staging: &ParentDir<'_>) -> Result<()> {
+        let parent = self.chain.get(DEPTH - 1).ok_or(Error::Conflict)?;
+        let info = metadata(context, parent, Path::new(STAGING))?.ok_or(Error::Conflict)?;
+        validate_dir(info, self.uid, 1)?;
+        if info.identity != staging.identity() {
+            return Err(Error::Conflict);
+        }
+        staging.verify_current(context).map_err(io_error)
+    }
+
+    pub(super) fn list(&self, context: &Context, deadline: Instant) -> Result<Vec<Name>> {
         let Some(dir) = self.leaf() else {
             return Ok(Vec::new());
         };
-        let allowance = usize::from(preparation.is_some());
         let entries = dir
             .names(
                 context,
-                FILE_COUNT + 1 + allowance,
-                (FILE_COUNT + 1 + allowance) * NAME_BYTES,
+                FILE_COUNT + 1,
+                (FILE_COUNT + 1) * NAME_BYTES,
                 deadline,
             )
             .map_err(io_error)?;
@@ -150,9 +167,6 @@ impl<'op> Area<'op> {
         }
         let mut names = Vec::new();
         for entry in entries.names {
-            if preparation.is_some_and(|name| name.as_os_str() == entry) {
-                continue;
-            }
             if names.len() == FILE_COUNT {
                 return Err(Error::ResourceLimit);
             }

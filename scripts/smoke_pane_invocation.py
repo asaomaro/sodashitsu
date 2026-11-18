@@ -340,6 +340,10 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
                        name=note, text='other pane', expected_version=None)
                 assert memory(workspace_a, a, arun, binding_revision, 'read', name=note)['text'] == memo
                 binding(workspace_b, b, brun, 'unbound', action='clear', expected_revision=separate)
+                abandoned = note_path.parents[1] / '.pending' / '.soda-tmp-0123456789abcdef0123456789abcdef'
+                abandoned.mkdir(mode=0o700)
+                (abandoned / 'data').write_bytes(b'private interrupted preparation')
+                (abandoned / 'data').chmod(0o600)
         if verify_children:
             parent = 'a_legitimate'
             child = 'child_a'
@@ -491,6 +495,11 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
             if verify_memory:
                 read = memory(workspace_a, a, recovered, binding_revision, 'read', name=note)
                 assert read['text'] == memo and read['content_version'] == memo_version
+                memory(workspace_a, a, recovered, binding_revision, 'write',
+                       name='after-restart.md', text='recovered', expected_version=None)
+                assert memory(workspace_a, a, recovered, binding_revision, 'list')['entries'] == [
+                    'MEMORY.md', 'after-restart.md']
+                assert (abandoned / 'data').read_bytes() == b'private interrupted preparation'
                 hook(ws, a, recovered, dirs[0], 'claude', 'next_memory_parent', source='clear')
                 memory(workspace_a, a, recovered, binding_revision, 'read', expected=409, name=note)
                 binding_revision = binding(workspace_a, a, recovered, 'bound', action='set',

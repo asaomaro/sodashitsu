@@ -121,7 +121,7 @@ impl Access<'_, '_> {
             return Err(Error::Conflict);
         }
         let dir = self.area.leaf().ok_or(Error::Conflict)?;
-        let entries = self.area.list(self.context, self.job.deadline, None)?;
+        let entries = self.area.list(self.context, self.job.deadline)?;
         if previous.is_none() && entries.len() == FILE_COUNT {
             return Err(Error::ResourceLimit);
         }
@@ -138,8 +138,9 @@ impl Access<'_, '_> {
             return Ok(reply());
         }
         let path = Path::new(name.as_str());
-        let writer = PreparedWrite::prepare(self.context, dir, path, bytes).map_err(io_error)?;
-        let preparation = writer.preparation_name().to_owned();
+        let staging = self.area.staging(self.context)?;
+        let writer = PreparedWrite::prepare_staged(self.context, dir, &staging, path, bytes)
+            .map_err(io_error)?;
         let mode = if previous.is_none() {
             CommitMode::CreateOnly
         } else {
@@ -154,9 +155,8 @@ impl Access<'_, '_> {
                 {
                     return Err(Error::Conflict);
                 }
-                let entries =
-                    self.area
-                        .list(self.context, self.job.deadline, Some(&preparation))?;
+                self.area.verify_staging(self.context, &staging)?;
+                let entries = self.area.list(self.context, self.job.deadline)?;
                 if previous.is_none() && entries.len() == FILE_COUNT {
                     return Err(Error::ResourceLimit);
                 }
@@ -207,10 +207,7 @@ pub(super) fn perform(
         area,
     };
     let reply = match action {
-        Action::List => access
-            .area
-            .list(context, job.deadline, None)
-            .map(Reply::Listed),
+        Action::List => access.area.list(context, job.deadline).map(Reply::Listed),
         Action::Read { name } => access.read(name).and_then(|memo| {
             let memo = memo.ok_or(Error::NotFound)?;
             Ok(Reply::Read {

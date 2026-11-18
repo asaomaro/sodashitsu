@@ -37,3 +37,19 @@ events:
   - { ts: 2026-11-18T22:54:52Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
   - { ts: 2026-11-18T22:55:53Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 0 } }
   - { ts: 2026-11-18T22:55:53Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-18T22:56:44Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-18T22:56:44Z, phase: coding, event: approved, metrics: { tasks_done: 5, unplanned_lookups: 0, task_checks: 5, task_check_findings: 2, task_check_mode: delegated } }
+  - { ts: 2026-11-18T22:56:44Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-18T23:03:15Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
+  - { ts: 2026-11-18T23:03:49Z, phase: test, event: approved, metrics: { passed: 784, failed: 0 } }
+  - { ts: 2026-11-18T23:03:49Z, phase: review, event: start, metrics: { marks: 2 } }
+  - { ts: 2026-11-18T23:06:31Z, phase: review, event: sent_back }
+  - { ts: 2026-11-18T23:06:31Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-18T23:06:31Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-18T23:06:31Z, phase: coding, event: start }
+  - { ts: 2026-11-18T23:13:48Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T6, mode: delegated } }
+  - { ts: 2026-11-18T23:15:49Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-18T23:16:55Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T6, findings: 0 } }
+  - { ts: 2026-11-18T23:16:55Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-18T23:16:55Z, phase: coding, event: approved, metrics: { tasks_done: 6, unplanned_lookups: 0, task_checks: 6, task_check_findings: 2, task_check_mode: delegated } }
+  - { ts: 2026-11-18T23:16:55Z, phase: test, event: start, metrics: { marks: 0 } }

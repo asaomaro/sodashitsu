@@ -30,3 +30,10 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 配布バイナリと実I/Oの確認、外部環境・副作用、最終独立レビュー。
   検証: 実PTYで親会話を報告し、通常ログインの固定とメモを照合する。再起動、次の会話、別ペイン、ブリッジ、期限と競合の負対照を観測し、厳密に検証してからローカル着地する。
+
+- [x] T6: 中断後に残る準備領域を分離し、再開できることを確認する。
+  対象: `crates/persist/src/atomic.rs`、`runtime/work_binding/{memory,memory/directory,memory/tests}.rs`、`runtime/http/work/memory_tests.rs`、`scripts/smoke_pane_invocation.py`、`docs/{work-binding,work-memory}.md`。
+  依存: T1、T2、T3、T4、T5
+  AC: AC2, AC3, AC4, AC5
+  点検: 同じ物理FS内の原子的確定、準備の所有と回収、残存物と名前境界、認証失効の優先。
+  検証: 準備途中に同じ形の残存を作り、一覧と保存が続くことを再現する。根拠になる旧実装・負対照、正負の確定と名前上限、確定後ログアウトと再ログイン、実起動と最終再レビューを行う。

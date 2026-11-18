@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 35.33s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_recovers_when_preparation_has_abandoned_owned_shape ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_recovers_when_preparation_has_abandoned_owned_shape stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_recovers_when_preparation_has_abandoned_owned_shape' (1642681) panicked at crates/server/src/runtime/panes/tests/../../work_binding/memory/tests.rs:449:5:
+abandoned preparation blocked the public memo list
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_recovers_when_preparation_has_abandoned_owned_shape
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 660 filtered out; finished in 0.28s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

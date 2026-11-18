@@ -92,3 +92,34 @@ CHECK: ok
 FINDINGS: 0
 
 固定照会のrevisionをメモ要求のbinding_revisionに渡すことを確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+HTTPの受付から現行の固定、親・run、物理PJと私用領域、確定の回収、実起動までの条件を照合した。
+
+## 最終独立レビュー R1
+
+CHECK: findings
+FINDINGS: 3
+- [must] 保存準備が中断して一時領域を残すと、次の一覧と保存を妨げる。 — 根拠: crates/persist/src/atomic.rs、runtime/work_binding/memory/directory.rs [conv:-]
+- [should] 確定後に資格を失った場合の応答を実際の401と揃える。 — 根拠: runtime/work_binding/mod.rs [conv:-]
+- [should] 作業先固定の手順から使用可能な作業メモへリンクする。 — 根拠: docs/work-binding.md [conv:-]
+
+メモとは別の私用領域でファイルを準備し、回収前に中断した残存物をメモとして数えない。現行資格が失効したときは401を優先し、再ログインした利用者が実効果を読み直す。
+
+### T6 R1
+
+CHECK: ok
+FINDINGS: 0
+
+中断中に残る準備の場所、公開先の再確認、通常のatomic機能、認証失効後の照会を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+メモ専用領域、別の準備FD、既存の認証と確定時の結果、実起動での再開まで照合した。

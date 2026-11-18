@@ -69,14 +69,16 @@ mod linux {
             // If opening/stat of a just-created directory fails, ownership cannot
             // safely be established. Leave it and report incomplete cleanup.
             let setup = (|| {
-                let directory = file::open_relative(
-                    context,
+                // Complete ownership after mkdir even if cancellation arrives
+                // before the descriptor is opened. Drop can then clean our entry.
+                let fd = nix::fcntl::openat(
                     &parent.file,
                     &name,
-                    (OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC)
-                        .bits(),
-                )?;
-                context.ensure_live()?;
+                    OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|e| os(e, Stage::Prepare))?;
+                let directory = File::from(fd);
                 let meta = file::descriptor_metadata(&directory)?;
                 if meta.uid != file::current_uid()? || meta.mode & 0o077 != 0 {
                     return Err(Error::new(Kind::Permissions, Stage::Prepare));
@@ -114,7 +116,6 @@ mod linux {
             )
             .map_err(|e| os(e, Stage::Prepare))?;
             temporary.data = Some(File::from(fd));
-            context.ensure_live()?;
             temporary.data_identity = Some(
                 file::descriptor_metadata(temporary.data.as_ref().expect("created data file"))?
                     .identity,
@@ -175,6 +176,7 @@ mod linux {
     }
     pub struct PreparedWrite<'op> {
         temporary: Temporary<'op>,
+        destination: &'op ParentDir<'op>,
         target: PathBuf,
     }
     impl std::fmt::Debug for PreparedWrite<'_> {
@@ -183,12 +185,6 @@ mod linux {
         }
     }
     impl<'op> PreparedWrite<'op> {
-        /// The exact private entry owned by this preparation, relative to its
-        /// destination directory. Use it when checking neighboring entries.
-        pub fn preparation_name(&self) -> &Path {
-            &self.temporary.name
-        }
-
         pub fn prepare(
             context: &'op Context,
             parent: &'op ParentDir<'op>,
@@ -207,12 +203,41 @@ mod linux {
             bytes: &[u8],
             mode: u32,
         ) -> Result<Self> {
+            Self::prepare_between(context, parent, parent, target, bytes, mode)
+        }
+
+        /// Prepare in an independently verified, private staging directory.
+        /// A committed file is still published with one atomic rename.
+        pub fn prepare_staged(
+            context: &'op Context,
+            destination: &'op ParentDir<'op>,
+            staging: &'op ParentDir<'op>,
+            target: &Path,
+            bytes: &[u8],
+        ) -> Result<Self> {
+            Self::prepare_between(context, destination, staging, target, bytes, 0o600)
+        }
+
+        fn prepare_between(
+            context: &'op Context,
+            destination: &'op ParentDir<'op>,
+            staging: &'op ParentDir<'op>,
+            target: &Path,
+            bytes: &[u8],
+            mode: u32,
+        ) -> Result<Self> {
             if mode & !0o777 != 0 {
                 return Err(Error::new(Kind::Permissions, Stage::Prepare));
             }
-            file::check_context(parent.context, context)?;
+            file::check_context(destination.context, context)?;
             file::basename(target)?;
-            let mut temporary = Temporary::create(context, parent)?;
+            if !std::ptr::eq(destination, staging) {
+                destination.verify_current(context)?;
+                if destination.identity().device != staging.identity().device {
+                    return Err(Error::new(Kind::Unsupported, Stage::Prepare));
+                }
+            }
+            let mut temporary = Temporary::create(context, staging)?;
             let mut remaining = bytes;
             while !remaining.is_empty() {
                 context.ensure_live()?;
@@ -245,6 +270,7 @@ mod linux {
             context.ensure_live()?;
             Ok(Self {
                 temporary,
+                destination,
                 target: target.to_owned(),
             })
         }
@@ -273,19 +299,22 @@ mod linux {
             }
             context.commit(|| {
                 if let Some(lease) = lease {
-                    lease.verify_for(context, self.temporary.parent, &self.target)?;
+                    lease.verify_for(context, self.destination, &self.target)?;
                 }
                 check()?;
                 self.temporary.verify(context)?;
+                if !std::ptr::eq(self.destination, self.temporary.parent) {
+                    self.destination.verify_current(context)?;
+                }
                 if let Some(lease) = lease {
-                    lease.verify_for(context, self.temporary.parent, &self.target)?;
+                    lease.verify_for(context, self.destination, &self.target)?;
                 }
                 let previously_none = context.possible_replacement();
                 let result = match mode {
                     CommitMode::Replace => nix::fcntl::renameat(
                         &self.temporary.directory,
                         Path::new(DATA),
-                        &self.temporary.parent.file,
+                        &self.destination.file,
                         &self.target,
                     ),
                     CommitMode::CreateOnly => {
@@ -294,7 +323,7 @@ mod linux {
                             nix::fcntl::renameat2(
                                 &self.temporary.directory,
                                 Path::new(DATA),
-                                &self.temporary.parent.file,
+                                &self.destination.file,
                                 &self.target,
                                 nix::fcntl::RenameFlags::RENAME_NOREPLACE,
                             )
@@ -310,6 +339,10 @@ mod linux {
                     Err(nix::errno::Errno::EEXIST) if mode == CommitMode::CreateOnly => {
                         context.no_replacement(previously_none);
                         return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
+                    }
+                    Err(nix::errno::Errno::EXDEV) => {
+                        context.no_replacement(previously_none);
+                        return Err(Error::new(Kind::Unsupported, Stage::Commit));
                     }
                     Err(e) => return Err(os(e, Stage::Commit)),
                 }

@@ -186,3 +186,63 @@ async fn actual_http_work_memory_binds_body_slots_before_read_and_recovers_on_di
     slots(&f, 4).await;
     f.finish().await;
 }
+
+#[tokio::test]
+async fn actual_http_work_memory_revoked_after_rename_reveals_no_effect_until_new_login() {
+    let f = AgentHttpFixture::new().await;
+    let (mut write, directory) = setup(&f).await;
+    write["action"] = json!("write");
+    write["name"] = json!("saved");
+    write["expected_version"] = Value::Null;
+    write["text"] = json!("stored data");
+    let (entered, release) = f.server.shared.work_binding.pause_commit_for_test(true);
+    let request = post(&f, PATH).json(&write);
+    let pending = tokio::spawn(async move { request.send().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read(directory.join("saved")).unwrap(), b"stored data");
+
+    let logout = post(&f, "/api/v1/logout").send().await.unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    release.send(()).unwrap();
+    let response = pending.await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"authentication_required"}})
+    );
+
+    let reauth = f
+        .client
+        .post(format!("{}/api/v1/login", f.server.url()))
+        .json(&json!({"token": f.token.expose()}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reauth.status(), StatusCode::OK);
+    let cookie = reauth.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let read = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "binding_revision":write["binding_revision"],"action":"read","name":"saved"});
+    let response = f
+        .client
+        .post(format!("{}{PATH}", f.server.url()))
+        .header("cookie", cookie)
+        .json(&read)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["text"],
+        "stored data"
+    );
+    f.finish().await;
+}
