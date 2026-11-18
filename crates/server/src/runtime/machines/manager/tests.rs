@@ -601,8 +601,69 @@ async fn published_worker_end_is_not_overwritten_before_its_reap_result_arrives(
     let result = Reconnect {
         cell,
         previous: None,
+        previous_flight: None,
     }
     .wait(Instant::now())
     .await;
     assert_eq!(result, Err(Error::ShutdownIncomplete));
+}
+
+async fn reconnect_waits_for_connecting_child_ownership(overlap_suspend: bool) {
+    use std::{future::Future, task::Poll};
+
+    let f = AgentHttpFixture::new().await;
+    let ssh = SshFixture::new("hold").await;
+    let p = profile(true);
+    let catalog = Catalog::new(id(), vec![p.clone()]).unwrap();
+    let commands = BTreeMap::from([(p.id(), VecDeque::from([ssh.command(&p)]))]);
+    let (h, owner, scopes) = start(&f, catalog, commands);
+    let (entered, pid) = oneshot::channel();
+    let (release, gate) = oneshot::channel();
+    h.registration_fixture(
+        p.id(),
+        ssh::RegistrationFault {
+            entered,
+            release: gate,
+        },
+    );
+    let pid = pid.await.unwrap();
+    let snapshot = h.snapshot(p.id()).unwrap();
+    assert!(matches!(snapshot.phase, Phase::Connecting));
+    let attempt = h.reconnect(p.id(), snapshot.epoch.generation()).unwrap();
+    let mut suspend =
+        overlap_suspend.then(|| Box::pin(h.suspend(p.id(), snapshot.epoch.generation())));
+    if let Some(suspend) = suspend.as_mut() {
+        std::future::poll_fn(|cx| Poll::Ready(suspend.as_mut().poll(cx).is_pending())).await;
+        assert!(matches!(h.snapshot(p.id()).unwrap().phase, Phase::Pausing));
+    }
+    let mut waiting = Box::pin(attempt.wait(Instant::now()));
+    let observed = tokio::time::timeout(Duration::from_millis(80), &mut waiting).await;
+    let pending = observed.is_err();
+    // The child belongs to this test and is held after its final group signal.
+    nix::sys::wait::waitpid(nix::unistd::Pid::from_raw(pid as i32), None).unwrap();
+    release.send(()).unwrap();
+    let receipt = match observed {
+        Err(_) => waiting.await,
+        Ok(result) => result,
+    };
+    let suspended_incomplete = match suspend {
+        Some(suspend) => matches!(suspend.await, Err(Error::ShutdownIncomplete)),
+        None => true,
+    };
+    assert!(!owner.wait().await);
+    assert!(scopes.wait().await);
+    ssh.finish_if_used().await;
+    f.finish().await;
+    assert!(pending && suspended_incomplete);
+    assert_eq!(receipt, Err(Error::ShutdownIncomplete));
+}
+
+#[tokio::test]
+async fn reconnect_deadline_cannot_hide_actual_reap_loss_during_connect() {
+    reconnect_waits_for_connecting_child_ownership(false).await;
+}
+
+#[tokio::test]
+async fn reconnect_keeps_prior_child_when_another_operation_pauses_the_worker() {
+    reconnect_waits_for_connecting_child_ownership(true).await;
 }

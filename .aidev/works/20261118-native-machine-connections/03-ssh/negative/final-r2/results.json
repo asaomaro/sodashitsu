@@ -1,0 +1,14 @@
+{
+  "prior-child-connecting": {
+    "named_failure": "reconnect_deadline_cannot_hide_actual_reap_loss_during_connect",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "e8e1a8c82e7c5021eb926e5a1a44b576b9487f844ecd7ea021c37af99eb1101f"
+  },
+  "prior-child-pausing": {
+    "named_failure": "reconnect_keeps_prior_child_when_another_operation_pauses_the_worker",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "e8e1a8c82e7c5021eb926e5a1a44b576b9487f844ecd7ea021c37af99eb1101f"
+  }
+}

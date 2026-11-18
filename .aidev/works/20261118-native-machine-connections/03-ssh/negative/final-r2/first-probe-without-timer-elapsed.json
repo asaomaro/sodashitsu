@@ -1,0 +1,8 @@
+{
+  "prior-child-connecting": {
+    "named_failure": "reconnect_deadline_cannot_hide_actual_reap_loss_during_connect",
+    "exit": 0,
+    "valid": false,
+    "restored_sha256": "653b796faf4b91b92f23fe041df6159a7befc659584c94a468c1fede18a820e0"
+  }
+}

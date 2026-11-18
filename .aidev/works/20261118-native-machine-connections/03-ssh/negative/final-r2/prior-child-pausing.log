@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.95s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::reconnect_keeps_prior_child_when_another_operation_pauses_the_worker' (3190572) panicked at crates/server/src/runtime/machines/manager/tests.rs:657:5:
+assertion failed: pending && suspended_incomplete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::reconnect_keeps_prior_child_when_another_operation_pauses_the_worker ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::reconnect_keeps_prior_child_when_another_operation_pauses_the_worker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 578 filtered out; finished in 0.62s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

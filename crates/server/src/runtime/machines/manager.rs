@@ -63,6 +63,7 @@ struct Cell {
     phase: watch::Sender<Phase>,
     desired: watch::Sender<Desired>,
     current: Mutex<Option<link::Handle>>,
+    flight: Mutex<Option<watch::Receiver<Option<bool>>>>,
     done: watch::Sender<Option<bool>>,
 }
 impl Cell {
@@ -82,6 +83,7 @@ impl Cell {
             })
             .0,
             current: Mutex::new(None),
+            flight: Mutex::new(None),
             done: watch::channel(None).0,
         }))
     }
@@ -129,6 +131,20 @@ impl Cell {
     }
     fn resume(&self) {
         self.desired.send_modify(|d| d.paused = false);
+    }
+    fn begin_flight(self: &Arc<Self>, intent: Option<Desired>) -> Option<Flight> {
+        let mut slot = self.flight.lock().unwrap_or_else(|e| e.into_inner());
+        if intent.is_some_and(|intent| *self.desired.borrow() != intent) {
+            return None;
+        }
+        debug_assert!(slot.is_none());
+        let (result, observer) = watch::channel(None);
+        *slot = Some(observer);
+        Some(Flight {
+            cell: self.clone(),
+            result,
+            complete: false,
+        })
     }
     async fn joined(&self) -> bool {
         let mut done = self.done.subscribe();
@@ -225,12 +241,45 @@ impl Ticket {
         self.0.await.map_err(|_| Error::OutcomeUnknown)?
     }
 }
+/// Observe a specific attempt or live transport through actual child/IO
+/// cleanup, independent of the worker's user-visible phase.
+struct Flight {
+    cell: Arc<Cell>,
+    result: watch::Sender<Option<bool>>,
+    complete: bool,
+}
+impl Flight {
+    fn finish(mut self) {
+        self.complete = true;
+    }
+}
+impl Drop for Flight {
+    fn drop(&mut self) {
+        let mut slot = self.cell.flight.lock().unwrap_or_else(|e| e.into_inner());
+        self.result.send_replace(Some(self.complete));
+        if self.complete {
+            slot.take();
+        }
+        // Keep a failed result available until the worker publishes Stopped.
+    }
+}
 pub(in crate::runtime) struct Reconnect {
     cell: Arc<Cell>,
     previous: Option<Uuid>,
+    previous_flight: Option<watch::Receiver<Option<bool>>>,
 }
 impl Reconnect {
-    pub async fn wait(self, deadline: Instant) -> Result<()> {
+    pub async fn wait(mut self, deadline: Instant) -> Result<()> {
+        if let Some(mut old) = self.previous_flight.take() {
+            loop {
+                let complete = *old.borrow_and_update();
+                match complete {
+                    Some(true) => break,
+                    Some(false) => return Err(Error::ShutdownIncomplete),
+                    None => old.changed().await.map_err(|_| Error::ShutdownIncomplete)?,
+                }
+            }
+        }
         let mut phase = self.cell.phase.subscribe();
         loop {
             let current = *phase.borrow_and_update();
@@ -242,12 +291,6 @@ impl Reconnect {
                         Err(Error::ShutdownIncomplete)
                     };
                 }
-                // A request's observation deadline cannot conceal the outcome
-                // of retiring the owning cell's SSH child.
-                Phase::Stopping => phase
-                    .changed()
-                    .await
-                    .map_err(|_| Error::ShutdownIncomplete)?,
                 Phase::Online { connection, .. } if Some(connection) != self.previous => {
                     if Instant::now() >= deadline {
                         return Err(Error::Unavailable);
@@ -533,6 +576,9 @@ impl Handle {
             return Err(Error::Busy);
         }
         cell.epoch.check()?;
+        // Intent changes and initial attempt registration share this lock.
+        let flight = cell.flight.lock().map_err(|_| Error::Internal)?;
+        let previous_flight = flight.clone();
         let previous = {
             let current = cell.current.lock().map_err(|_| Error::Internal)?;
             if let Some(link) = current.as_ref() {
@@ -555,6 +601,7 @@ impl Handle {
         Ok(Reconnect {
             cell: cell.clone(),
             previous,
+            previous_flight,
         })
     }
     pub fn seal(&self) {
@@ -621,7 +668,7 @@ impl Handle {
                 };
             }
         };
-        let transport = connected.start_mux()?;
+        let transport = connected.start_mux().await?;
         let (handle, mut owner) = link::start_owned(transport).await?;
         if *self.0.stop.borrow()
             || *cancelled.borrow_and_update()
@@ -738,6 +785,7 @@ fn spawn(
     permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let inner = inner.clone();
+    let proof_flight = proven.as_ref().map(|_| cell.begin_flight(None).unwrap());
     tokio::spawn(async move {
         let mut monitor = Monitor {
             inner: inner.clone(),
@@ -745,7 +793,7 @@ fn spawn(
             completed: false,
             cell: Some(cell.clone()),
         };
-        let complete = run(&inner, &profile, &cell, proven).await;
+        let complete = run(&inner, &profile, &cell, proven, proof_flight).await;
         if !complete {
             inner.failed();
         }
@@ -910,6 +958,7 @@ async fn run(
     profile: &Profile,
     cell: &Arc<Cell>,
     mut proven: Option<Proven>,
+    mut proven_flight: Option<Flight>,
 ) -> bool {
     let mut desired = cell.desired.subscribe();
     let mut stop = inner.stop.subscribe();
@@ -925,7 +974,9 @@ async fn run(
             tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>() }
             continue;
         }
+        let flight;
         let connection = if let Some(proven) = proven.take() {
+            flight = proven_flight.take().unwrap();
             Ok((proven.handle, proven.owner))
         } else {
             cell.phase.send_replace(Phase::Waiting);
@@ -936,6 +987,10 @@ async fn run(
             if interrupted(inner, cell) || desired.has_changed().unwrap_or(true) {
                 continue;
             }
+            let Some(started) = cell.begin_flight(Some(intent)) else {
+                continue;
+            };
+            flight = started;
             cell.phase.send_replace(Phase::Connecting);
             match attempt(inner, profile, reservation).await {
                 Err(error) => Err(error),
@@ -949,12 +1004,13 @@ async fn run(
                             return false;
                         }
                         if *desired.borrow() != intent || interrupted(inner, cell) {
+                            flight.finish();
                             continue;
                         }
                         Err(error)
                     } else {
                         match attempt.take_connected() {
-                            Ok(connected) => match connected.start_mux() {
+                            Ok(connected) => match connected.start_mux().await {
                                 Ok(transport) => link::start_owned(transport).await,
                                 Err(error) => Err(error),
                             },
@@ -1001,6 +1057,7 @@ async fn run(
                     return false;
                 }
                 if *desired.borrow() != intent || interrupted(inner, cell) {
+                    flight.finish();
                     continue;
                 }
                 backoff.healthy(began.elapsed());
@@ -1009,16 +1066,29 @@ async fn run(
             Err(Error::ShutdownIncomplete) => return false,
             Err(error) => error,
         };
-        if interrupted(inner, cell) {
-            break;
-        }
-        let until = Instant::now() + backoff.next();
-        cell.phase.send_replace(Phase::Backoff { until, error });
+        flight.finish();
+        let until = {
+            // Do not publish the previous attempt's failure after a new intent
+            // has been serialized with ownership of that attempt.
+            let _flight = cell.flight.lock().unwrap_or_else(|e| e.into_inner());
+            if interrupted(inner, cell) {
+                break;
+            }
+            if *desired.borrow() != intent {
+                continue;
+            }
+            let until = Instant::now() + backoff.next();
+            cell.phase.send_replace(Phase::Backoff { until, error });
+            until
+        };
         tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=tokio::time::sleep_until(until)=>() }
     }
     if let Some(mut proof) = proven {
         proof.handle.stop();
-        return proof.owner.wait().await.complete;
+        if !proof.owner.wait().await.complete {
+            return false;
+        }
+        proven_flight.take().unwrap().finish();
     }
     true
 }

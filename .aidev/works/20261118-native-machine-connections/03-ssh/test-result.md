@@ -2917,3 +2917,8 @@ Rust 643件（保存3、機械契約46、サーバ571、統合23）が成功、�
 ## 最終レビュー R1 の差し戻し修正
 - 対象109件が成功。実 SSH の旧子が回収できない場合、Disable/Remove は保存済み revision を公開して既知 Replaced と回収不明を記録、Replace/Reconnect は旧 worker の回収不明を記録する。Book の確定取消を通知前に検査し、停止済みの phase を待機中に戻さない。
 - 旧条件の負対照5件で、compile成功、指定テストFAILED、bytes/SHA復元を確認。生ログは `negative/final-r1/`。production check（警告0）と差分検査を通過。
+- 修正コミット `5c6141ba83d89971aa5a9f3b828499e20f3ab480` で独立 worktree / target から `--machine-ssh` を再実行し、`smoke: pass (exit 0)`。実 SSH 2本、未知ホスト鍵の拒否、再起動、終了時の実子の回収、BのPTY維持を再確認した。生ログは `external-final-r1-smoke.log`、設定とSHAの証拠は `external-final-r1-env.json`。変更に関連する109件を再実行し、前コミットの643件の結果と区別した。
+
+## 最終レビュー R2 の差し戻し修正
+- 実 SSH 子が接続確立中、または別操作で Pausing に切り替わった場合に、前の実回収を deadline 後まで待ち ECHILD を ShutdownIncomplete と返す2件を追加。restore 後の関連111件、production check（警告0）、整形/差分検査が成功した。
+- 前の実回収の待機を外すと2件ともコンパイル成功後に指定FAILED。SHA/bytes復元あり。最初の時刻未経過の実行は陰性として不成立で、件数に入れない。証拠は `negative/final-r2/`。

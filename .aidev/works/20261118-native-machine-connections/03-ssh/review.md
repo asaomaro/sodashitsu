@@ -95,3 +95,9 @@ FINDINGS: 3
 - [must] Replace/Enable/Reconnect で旧 SSH の回収失敗が Stopped→Closed に変わり、操作の cleanup_incomplete が false になる。 — 根拠: crates/server/src/runtime/machines/manager.rs:584、crates/server/src/runtime/machines/manager.rs:621 [conv:-]
 - [must] Book の取消と watch 通知の間に新しい SSH を起動できる。起動直前に受付停止と Book の確定済み取消も確認する。 — 根拠: crates/server/src/runtime/machines/operations.rs:225、crates/server/src/runtime/machines/operations.rs:302 [conv:-]
 R1は前回の cross の修正、外部ログの643件とSHAを確認。3件を coding へ差し戻す。
+
+## 最終レビュー R2
+CHECK: findings
+FINDINGS: 1
+- [must] 表示状態が Waiting/Pausing になると接続確立中または退役中の実 SSH 子を待たず Reconnect を期限切れにでき、後続の実回収不明が receipt に残らない。 — 根拠: crates/server/src/runtime/machines/manager.rs:105、crates/server/src/runtime/machines/manager.rs:247、crates/server/src/runtime/machines/manager.rs:536、crates/server/src/runtime/machines/manager.rs:939 [conv:-]
+R1の3件は修正確認済み。R2の指摘を coding へ差し戻す。

@@ -134,9 +134,19 @@ pub(in crate::runtime) struct Transport {
     pub process: ProcessOwner,
 }
 impl Connected {
-    pub fn start_mux(self) -> Result<Transport> {
+    pub async fn start_mux(mut self) -> Result<Transport> {
         let (handle, owner, incoming) =
-            mux::start(self.io, self.nonce, self.decoder, self.encoder)?;
+            match mux::start(self.io, self.nonce, self.decoder, self.encoder) {
+                Ok(mux) => mux,
+                Err(error) => {
+                    self.process.stop();
+                    return if self.process.wait().await.complete {
+                        Err(error)
+                    } else {
+                        Err(Error::ShutdownIncomplete)
+                    };
+                }
+            };
         Ok(Transport {
             peer: self.peer,
             capabilities: self.capabilities,
