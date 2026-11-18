@@ -64,3 +64,7 @@ smoke: pass (exit 0)
 ## T7 実際の入出力と終了
 
 隔離worktreeで対象22件が通過した。保存が保留中でも別の実PTYへ送った入力が画面に出ることを観測した。実TCP切断は公開前に取り消し、実renameの競合では先に存在したファイルを保持した。書込みを確定後に止め、停止待ちの間は新しいサーバーが状態を取得できず、回収が終わると確定した記録で再起動できることを観測した。非対応試験は保存済みパスと現在のdevice/inodeを一致させた。非対応の照会判定と切断の検出を個別に無効にした隔離ビルドで、それぞれが期待どおり失敗した。[照会の負対照](t7-negative-unsupported-read.log) [切断の負対照](t7-negative-disconnect.log) [復元記録](t7-negative-proof.json)
+
+## 最終の配布用起動確認
+
+コミット `8f6ae34` の隔離worktreeと専用HOMEで `aidev smoke 20261118-native-work-binding` が成功した。Rust753件と実起動2本が通過し、作業先固定の実CLI・PTY・保存・通常再起動、ブリッジからの拒否を再確認した。38本の恒久起動設定は元のバイト列に戻した。[生出力](external-work-binding-r3.log) [検証情報](external-work-binding-r3.json)
