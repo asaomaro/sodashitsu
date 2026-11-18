@@ -1,6 +1,6 @@
 # 作業計画 — Git の変更状況と未コミット差分
 
-- [ ] T1: ステージの区分、変更一覧、単一rawパス、応答の制限を定義する。
+- [x] T1: ステージの区分、変更一覧、単一rawパス、応答の制限を定義する。
   対象: `crates/workspace-files/src/{requests,git_worktree,lib}.rs`、`crates/protocol/src/git_diff.rs` のPatch。
   依存: なし
   AC: AC1, AC2, AC3, AC4

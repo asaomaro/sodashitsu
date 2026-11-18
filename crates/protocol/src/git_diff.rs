@@ -66,6 +66,10 @@ impl Patch {
             .collect();
         Ok(Self(text))
     }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
 }
 
 pub enum CommitDiff {
@@ -85,7 +89,7 @@ impl CommitDiff {
             Self::NotRepository => ("not_repository", String::new()),
             Self::CommitNotFound => ("commit_not_found", String::new()),
             Self::NotCommit => ("not_commit", String::new()),
-            Self::Diff(patch) => ("diff", patch.0),
+            Self::Diff(patch) => ("diff", patch.into_string()),
         };
         json::encode(
             &value!({"version":1,"workspace_id":workspace,"commit_id":id,"status":status,"patch":patch}),

@@ -5,3 +5,10 @@
 requirements、design、architecture、tasksを別コンテキストで点検し、すべて0件だった。単一差分のパスの出力を実Gitで追加確認し、AC表記をaidevのcoverageに合わせた。
 
 ## タスク点検ログ
+
+### T1 R1、R2
+
+CHECK: ok
+FINDINGS: 0
+
+通常の入出力と、実Gitで追試して加えたステージ削除・同名未追跡、未追跡埋め込みリポジトリの形式を独立して確認した。

@@ -1,6 +1,7 @@
 //! Current project file values and operation-bound IO. A ticket is not authority.
 mod codec;
 mod fs;
+pub mod git_worktree;
 pub mod limits;
 mod replies;
 mod requests;
@@ -12,8 +13,8 @@ pub use fs::{
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{
-    GitCommitDiffRequest, ListRequest, ReadRequest, SaveRequest, ScopeRequest, SearchMode,
-    SearchRequest, StatusRequest,
+    GitCommitDiffRequest, GitDiffMode, GitWorktreeDiffRequest, ListRequest, ReadRequest,
+    SaveRequest, ScopeRequest, SearchMode, SearchRequest, StatusRequest,
 };
 pub use status::{Effect, ErrorCode, State, WriteStatus};
 pub use ticket::{ProjectInstance, ProjectSpec, ReadTicket};
