@@ -23,7 +23,7 @@
   依存: T1
   AC: AC1, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I4
   検証: explicit open/refreshのみ、1actual promise＋latest intent1、cancel/late/close/context/pane/run/PJ/phase/epoch/hidden/dispose、期限timerは失効だけ、unknown/staleへ前値を混ぜない。promise実settlement前にslotを返さず、UI intentから観測権限を捏造しない。
-- [ ] T3: native dialogとAppの実入力・対象・focus境界を接続する
+- [x] T3: native dialogとAppの実入力・対象・focus境界を接続する
   点検: current publication/実操作/PTY境界のためtaskcheck。
   対象: research A5/親design Vue操作、web/src/components/AgentObservation.vue（新）、web/src/App.vue、必要な既存style、testsのdialog/current/focus/browser harness
   依存: T1, T2

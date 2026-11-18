@@ -1,0 +1,62 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.48 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 845ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 25.74s
+
+Running 1 test using 1 worker
+
+(node:762564) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+  1) tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation 
+
+    Error: expect(locator).not.toBeVisible() failed
+
+    Locator:  getByRole('dialog', { name: '担当情報', exact: true })
+    Expected: not visible
+    Received: visible
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "not toBeVisible" getByRole('dialog', { name: '担当情報', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '担当情報', exact: true })
+        20 × locator resolved to <dialog open="" data-v-de9197a1="" aria-labelledby="agent-observation-title" class="extension-manager agent-observation">…</dialog>
+           - unexpected value "visible"
+
+
+      27 |  const doc=await state(page,soda),p=doc.snapshot.workspaces[0]!.tabs[0]!.panes[0]!,run=(await status(page,soda,p.id)).run_id,connection=String(wire.received.find(f=>f.event==='welcome')!.connection_id);
+      28 |  const stopped=await page.request.post(soda.url+`/api/v1/panes/${p.id}/stop`,{headers:{'Soda-Connection-Id':connection,'Soda-Run-Id':run!}});expect(stopped.status()).toBe(200);
+    > 29 |  await expect(dialog(page)).not.toBeVisible();await expect(page.locator('.terminal-heading')).toContainText('終了');await expect(opener(page)).toBeFocused();const count=calls;
+         |                                 ^
+      30 |  await opener(page).click();await expect(dialog(page)).toContainText('端末は停止しています。観測は行いません。');await expect(dialog(page).getByLabel('確認結果',{exact:true})).toHaveCount(0);expect(calls).toBe(count);
+      31 | });
+      32 | test('five second expiry clears data without moving focus or polling',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:29:33
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-actua-dfde6-nal-performs-no-observation/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-actua-dfde6-nal-performs-no-observation/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation 
+
+exact-source-sha256: ae075cc896394948c7489954e58c0ceae9b25ead04dba2873b74d5b3bc315a58

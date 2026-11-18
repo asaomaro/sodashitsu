@@ -1,0 +1,56 @@
+
+Running 9 tests using 1 worker
+
+(node:754593) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/9] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+[2/9] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+  1) tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: '担当情報', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: '担当情報', exact: true }) with timeout 8000ms
+      - waiting for getByRole('button', { name: '担当情報', exact: true })
+        20 × locator resolved to <button class="quiet" data-agent-opener="" data-pane-id="5a5cc86c-d2de-4a5d-a00e-9f7313d536ca">担当情報</button>
+           - unexpected value "inactive"
+
+
+       at harness.ts:37
+
+      35 | export function frames(page:Page){const sent:Record<string,unknown>[]=[],received:Record<string,unknown>[]=[];page.on('websocket',ws=>{ws.on('framesent',event=>{try{sent.push(JSON.parse(String(event.payload)));}catch{}});ws.on('framereceived',event=>{try{received.push(JSON.parse(String(event.payload)));}catch{}});});return {sent,received,bytes:()=>sent.filter(f=>f.method==='pane_input').map(f=>Buffer.from((f.params as {data_base64:string}).data_base64,'base64url')).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))};}
+      36 | export async function command(page:Page,command:string,marker:string){await input(page).pressSequentially(command,{delay:8});await input(page).press('Enter');await expect(output(page)).toContainText(marker);}
+    > 37 | export async function tabTo(page:Page,target:Locator){await expect(target).toBeVisible();for(let i=0;i<40;i++){if(await target.evaluate(element=>document.activeElement===element))return;await page.keyboard.press('Tab');}await expect(target).toBeFocused();}
+         |                                                                                                                                                                                                                                                  ^
+      38 |
+        at tabTo (/workspaces/sodashiitsu-rust/web/tests/harness.ts:37:242)
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:19:129
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-nativ-925c7-he-dialog-without-PTY-input/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-nativ-925c7-he-dialog-without-PTY-input/error-context.md
+
+
+(node:754983) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/9] tests/agent-observation-ui.spec.ts:25:1 › actual stop closes the view and reopening a stopped terminal performs no observation
+[4/9] tests/agent-observation-ui.spec.ts:32:1 › five second expiry clears data without moving focus or polling
+[5/9] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+[6/9] tests/agent-observation-ui.spec.ts:47:1 › late actual reply after close never reopens or steals focus from another modal
+[7/9] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+[8/9] tests/agent-observation-ui.spec.ts:55:1 › actual websocket disconnect closes the modal and reconnect does not observe
+[9/9] tests/agent-observation-ui.spec.ts:58:1 › actual logout discards the delayed view and a new login does not revive it
+  1 failed
+    tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input 
+  8 passed (22.7s)

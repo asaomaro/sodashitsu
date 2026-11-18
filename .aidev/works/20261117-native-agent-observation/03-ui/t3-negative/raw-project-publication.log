@@ -1,0 +1,62 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.48 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 897ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 25.75s
+
+Running 1 test using 1 worker
+
+(node:760305) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again
+  1) tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again 
+
+    Error: expect(locator).not.toBeVisible() failed
+
+    Locator:  getByRole('dialog', { name: '担当情報', exact: true })
+    Expected: not visible
+    Received: visible
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "not toBeVisible" getByRole('dialog', { name: '担当情報', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '担当情報', exact: true })
+        20 × locator resolved to <dialog open="" data-v-de9197a1="" aria-labelledby="agent-observation-title" class="extension-manager agent-observation">…</dialog>
+           - unexpected value "visible"
+
+
+      51 | test('actual project publications close a delayed view without automatically observing again',async({page,soda})=>{
+      52 |  const wire=frames(page);let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');const held=await heldReply(page);
+    > 53 |  try{await opener(page).click();await held.started;const doc=await state(page,soda),w=doc.snapshot.workspaces[0]!,connection=String(wire.received.find(f=>f.event==='welcome')!.connection_id);await projectChange(page,soda,connection,w.id,soda.project);await expect(dialog(page)).not.toBeVisible();await expect(opener(page)).toBeFocused();await projectChange(page,soda,connection,w.id,null);held.release();await held.close();await expect(dialog(page)).not.toBeVisible();expect(calls).toBe(1);}finally{await held.close();}
+         |                                                                                                                                                                                                                                                                                           ^
+      54 | });
+      55 | test('actual websocket disconnect closes the modal and reconnect does not observe',async({page,soda})=>{
+      56 |  let disconnect:(()=>void)|null=null;await page.routeWebSocket('**/api/v1/ws',socket=>{socket.connectToServer();if(!disconnect)disconnect=()=>socket.close({code:1001,reason:'private agent test reconnect'});});let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();await expect(dialog(page).getByLabel('確認結果',{exact:true})).toBeVisible();disconnect!();await expect(dialog(page)).not.toBeVisible();await expect(page.locator('.connection')).toHaveText('接続済み');expect(calls).toBe(1);
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:53:283
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-actua-b300f-tomatically-observing-again/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-actua-b300f-tomatically-observing-again/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:51:1 › actual project publications close a delayed view without automatically observing again 
+
+exact-source-sha256: ae075cc896394948c7489954e58c0ceae9b25ead04dba2873b74d5b3bc315a58

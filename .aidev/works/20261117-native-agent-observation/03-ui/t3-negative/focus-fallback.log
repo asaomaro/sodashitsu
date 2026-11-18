@@ -1,0 +1,62 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.44 kB │ gzip: 187.38 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 859ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 28.11s
+
+Running 1 test using 1 worker
+
+(node:779506) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action
+  1) tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.app-header button:visible:enabled').first()
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.app-header button:visible:enabled').first() with timeout 8000ms
+      - waiting for locator('.app-header button:visible:enabled').first()
+        20 × locator resolved to <button class="quiet">再接続</button>
+           - unexpected value "inactive"
+
+
+      35 | });
+      36 | test('a missing opener restores a visible current header action',async({page,soda})=>{
+    > 37 |  await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();await expect(dialog(page).getByRole('heading')).toBeFocused();await opener(page).evaluate(e=>{(e as HTMLElement).style.display='none';});await dialog(page).getByRole('button',{name:'閉じる',exact:true}).click();await expect(dialog(page)).not.toBeVisible();await expect(page.locator('.app-header button:visible:enabled').first()).toBeFocused();
+         |                                                                                                                                                                                                                                                                                                                                                                                                                             ^
+      38 | });
+      39 |
+      40 | async function heldReply(page:import('@playwright/test').Page){
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:37:413
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-a-mis-7abe7-sible-current-header-action/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-a-mis-7abe7-sible-current-header-action/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:36:1 › a missing opener restores a visible current header action 
+
+exact-source-sha256: e0258b705b0514ab2f8bf36255989b81ca042993059fd9c10ce2d6cae7e2b8bd

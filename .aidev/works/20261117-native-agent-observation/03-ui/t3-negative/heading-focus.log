@@ -1,0 +1,62 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.47 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 764ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 25.81s
+
+Running 1 test using 1 worker
+
+(node:767318) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal
+  1) tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '担当情報', exact: true }).getByRole('heading', { name: '担当情報', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '担当情報', exact: true }).getByRole('heading', { name: '担当情報', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '担当情報', exact: true }).getByRole('heading', { name: '担当情報', exact: true })
+        20 × locator resolved to <h2 data-v-6851ebcf="" id="agent-observation-title">担当情報</h2>
+           - unexpected value "inactive"
+
+
+      11 |  const calls:{body:unknown;grant:string|undefined}[]=[];page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls.push({body:r.postDataJSON(),grant:r.headers()['soda-connection-id']});});
+      12 |  const program=join(soda.project,'codex');await copyFile('/bin/cat',program);await chmod(program,0o700);await login(page,soda);await create(page,soda,program);
+    > 13 |  await page.locator('.terminal-host').evaluate(e=>{(globalThis as any).__agentTerminal=e;});await opener(page).click();const d=dialog(page);await expect(d.getByRole('heading',{name:'担当情報',exact:true})).toBeFocused();
+         |                                                                                                                                                                                                           ^
+      14 |  const body=d.getByLabel('確認結果',{exact:true});await expect(body).toHaveValue(/種類: Codex/);await expect(body).toHaveValue(/状態: 不明/);await expect(body).toHaveValue(/操作・入力の許可を保証しません/);await expect(body).toHaveAttribute('readonly','');
+      15 |  const doc=await state(page,soda),w=doc.snapshot.workspaces[0]!,p=w.tabs[0]!.panes[0]!;expect(calls).toEqual([{body:{workspace_id:w.id,pane_id:p.id,run_id:(await status(page,soda,p.id)).run_id},grant:undefined}]);
+      16 |  expect(await page.locator('.terminal-host').evaluate(e=>(globalThis as any).__agentTerminal===e)).toBe(true);await expect(d.getByRole('heading')).toBeFocused();await d.getByRole('button',{name:'閉じる',exact:true}).click();await expect(opener(page)).toBeFocused();
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:13:203
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-actua-de8ee-keeps-the-existing-terminal/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-actua-de8ee-keeps-the-existing-terminal/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:10:1 › actual served agent result is readonly inferred metadata and keeps the existing terminal 
+
+exact-source-sha256: e0258b705b0514ab2f8bf36255989b81ca042993059fd9c10ce2d6cae7e2b8bd

@@ -13,3 +13,8 @@
 - AgentClientがvisibleを一箇所で所有し、updateはcontext/phase/epoch/page変更でclose・失効するだけとする。Appが古いopen refを再送してcontext変更後に勝手に再openする経路を作らない。open/refreshのみintentを作り、旧promiseが残ればlatest intent1件を保持して実settlement後に進む。
 - PJは明示metadataとしてcontextに含めるが、観測requestへは3UUIDだけを送る。run無し/状態未確認/既知の非稼働を区別し、存在しないrunを捏造せずIOしない。
 - local request開始+5000msとserver expires_atの小さい方で鮮度を制限し、遅い応答・受信前の時計後退・期限切れをstaleにする。受信後の失効はrelative one-shot timerで、壁時計の後退に合わせて延期しない。期限timerはデータの失効だけで自動再送しない。server由来staleにも旧agentを混ぜない。時刻・状態の推定はcontrol/入力許可の根拠ではない。
+
+## D4: raw publicationと既存private browser fixtureの再利用
+- Appのphase/state/status hookと同期selected/page watchからAgentClientへ毎通知を渡し、VueがPJ/status ABAをまとめる前にcloseする。openはowner.visible一箇所で保持し、他modalの開始でもclose、managementOpenに含め既存PTY/input/resize境界を使う。
+- browserではwork-inspection-harnessの既存private HOME/PATH/cwd/state/asset一致fixtureだけを再利用し、configuredWorkやwork APIは呼ばない。copyした/bin/catをprivate codexとして識別し、実モデルCLIは動かさない。単純な新modalのためframework追加は不要。
+- serverのbuild.rs/main.rsという推測読取は不存在で、Cargo.tomlのbin soda.rsとruntime/assets.rsのinclude_bytesを実確認した。codingのunplanned_lookupは累計2（D2の1に今回1を追加）。

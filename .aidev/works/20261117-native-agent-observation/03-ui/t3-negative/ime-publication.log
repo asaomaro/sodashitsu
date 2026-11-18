@@ -1,0 +1,60 @@
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   22.98 kB │ gzip:   5.34 kB
+dist/assets/app.js   669.48 kB │ gzip: 187.37 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 850ms
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `release` profile [optimized] target(s) in 27.48s
+
+Running 1 test using 1 worker
+
+(node:770687) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input
+  1) tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: '担当情報', exact: true })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: '担当情報', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '担当情報', exact: true })
+
+
+      20 |  const before=wire.bytes().length;await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();await page.keyboard.press('Shift+Tab');await expect(body).toBeFocused();await page.keyboard.press('Tab');await expect(d.getByRole('button',{name:'閉じる',exact:true})).toBeFocused();
+      21 |  await tabTo(page,body);await context.grantPermissions(['clipboard-read','clipboard-write']);const text=await body.inputValue();await body.press('ControlOrMeta+a');await body.press('ControlOrMeta+c');expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+    > 22 |  await body.dispatchEvent('compositionstart',{data:'あ'});await body.dispatchEvent('keydown',{key:'Escape',code:'Escape',isComposing:true});await expect(d).toBeVisible();await page.keyboard.press('Escape');await expect(d).toBeVisible();await body.dispatchEvent('compositionend',{data:'あ'});await body.press('ControlOrMeta+v');await body.press('x');await body.hover();await page.mouse.wheel(0,120);await expect(body).toHaveValue(text);expect(wire.bytes().length).toBe(before);
+         |                                                                                                                                                                                                                              ^
+      23 |  await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(opener(page)).toBeFocused();expect(wire.bytes().length).toBe(before);
+      24 | });
+      25 | test('actual stop closes the view and reopening a stopped terminal performs no observation',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/agent-observation-ui.spec.ts:22:222
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/agent-observation-ui-nativ-925c7-he-dialog-without-PTY-input/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/agent-observation-ui-nativ-925c7-he-dialog-without-PTY-input/error-context.md
+
+
+  1 failed
+    tests/agent-observation-ui.spec.ts:18:1 › native keyboard copy IME paste and wheel remain in the dialog without PTY input 
+
+exact-source-sha256: e0258b705b0514ab2f8bf36255989b81ca042993059fd9c10ce2d6cae7e2b8bd
