@@ -84,3 +84,16 @@ CHECK: ok
 FINDINGS: 0
 
 専用の照会枠、制御受付終了時の失効、独立した絶対期限、送信側維持の仕様、実CLIと併せて行う別ペイン試験の手順を確認した。
+
+### T3 R1
+CHECK: findings
+FINDINGS: 1
+- [nit] --ca-file と通常ログイン環境の説明を HTTP 操作に限定する。 — 根拠: crates/sodactl/src/main.rs [conv:-]
+
+ヘルプの説明を既存HTTP操作に限定した。
+
+### T3 R2
+CHECK: ok
+FINDINGS: 0
+
+ヘルプを再確認した。
