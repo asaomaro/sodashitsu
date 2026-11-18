@@ -18,7 +18,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 実Caller資格、現行プロジェクト、共通2枠と絶対期限、file body上限、no-store、既存経路。
   検証: 実Cookie、未知・重複・上限、切替と終了、ブリッジ拒否、他Git操作と枠を共有、期限・切断と回収。
-- [ ] T4: 利用手順、負対照、配布用起動とレビューを行う。
+- [x] T4: 利用手順、負対照、配布用起動とレビューを行う。
   対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5

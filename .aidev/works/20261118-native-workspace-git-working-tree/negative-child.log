@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.08s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/da75c4934c1704e5/out/sodashitsu_server-da75c4934c1704e5)
+
+running 1 test
+test runtime::git_history::process::confinement::child::tests::git_worktree_child_rejects_socket_and_process_syscalls ... FAILED
+
+failures:
+
+---- runtime::git_history::process::confinement::child::tests::git_worktree_child_rejects_socket_and_process_syscalls stdout ----
+
+thread 'runtime::git_history::process::confinement::child::tests::git_worktree_child_rejects_socket_and_process_syscalls' (1872557) panicked at crates/server/src/runtime/git_history/process/confinement/child.rs:135:34:
+called `Result::unwrap()` on an `Err` value: Os { code: 13, kind: PermissionDenied, message: "Permission denied" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::process::confinement::child::tests::git_worktree_child_rejects_socket_and_process_syscalls
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 680 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

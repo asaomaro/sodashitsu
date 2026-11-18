@@ -23,9 +23,12 @@ from native_ws import WebSocket
 
 HISTORY = '/api/v1/files/git-history'
 COMMIT_DIFF = '/api/v1/files/git-commit-diff'
+STATUS = '/api/v1/files/git-status'
+WORKTREE_DIFF = '/api/v1/files/git-worktree-diff'
 BINARY = Path(sys.argv[1]).resolve(strict=True)
-assert sys.argv[2:] in ([], ['--git-commit-diff'])
+assert sys.argv[2:] in ([], ['--git-commit-diff'], ['--git-working-tree'])
 CHECK_COMMIT_DIFF = bool(sys.argv[2:])
+CHECK_WORKTREE = sys.argv[2:] == ['--git-working-tree']
 GIT = shutil.which('git')
 assert GIT, 'system Git is required'
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -170,6 +173,35 @@ def check_commit_diff(url, cookie, target, merge, first, blob, empty_tip, *, sco
         assert read(merge, 'subset', 409) == {'error': {'code': 'git_path_not_file'}}
 
 
+def check_worktree(url, cookie, target, *, scoped):
+    prefix = '' if scoped else 'subset/'
+    listing, _ = http(url, STATUS, target, cookie)
+    assert listing['status'] == 'changes'
+    files = {(row['path'], row['status']) for row in listing['files']}
+    assert (prefix + 'a', 'MM') in files
+    assert (prefix + 'new', '??') in files
+    if scoped:
+        assert all(name != 'outside' for name, _ in files)
+    else:
+        assert ('outside', ' M') in files
+    assert all(name != prefix + 'ignored' for name, _ in files)
+
+    def read(mode, path=None):
+        return http(url, WORKTREE_DIFF, dict(target, mode=mode, path=path), cookie)[0]
+
+    staged = read('staged', prefix + 'a')
+    assert staged['status'] == 'diff' and '+staged fixture\n' in staged['patch']
+    assert 'working fixture' not in staged['patch']
+    working = read('unstaged')
+    assert working['status'] == 'diff' and '+working fixture\n' in working['patch']
+    if scoped:
+        assert 'external scope' not in working['patch']
+    untracked = read('unstaged', prefix + 'new')
+    assert untracked['status'] == 'untracked' and untracked['patch'] == 'new text\n'
+    ignored = read('unstaged', prefix + 'ignored')
+    assert ignored['status'] == 'diff' and ignored['patch'] == ''
+
+
 def exercise(root):
     project = root / 'repository'
     nested = project / 'subset'
@@ -235,6 +267,15 @@ def exercise(root):
         if CHECK_COMMIT_DIFF:
             (nested / 'topic').write_text('dirty fixture', encoding='utf-8')
             http(url, COMMIT_DIFF, dict(target, commit_id=merge, path=None), expected=401)
+        if CHECK_WORKTREE:
+            (nested / 'a').write_text('staged fixture\n', encoding='utf-8')
+            git(project, 'add', '--', 'subset/a')
+            (nested / 'a').write_text('working fixture\n', encoding='utf-8')
+            (project / '.gitignore').write_text('subset/ignored\n', encoding='utf-8')
+            (nested / 'ignored').write_text('excluded fixture\n', encoding='utf-8')
+            (nested / 'new').write_text('new text\n', encoding='utf-8')
+            (project / 'outside').write_text('external scope\n', encoding='utf-8')
+            http(url, STATUS, target, expected=401)
         before = snapshot(project)
         ws = WebSocket(url, cookie.split('=', 1)[1])
         try:
@@ -250,12 +291,16 @@ def exercise(root):
             assert 'PARENT_ENV_SENTINEL' not in json.dumps(whole)
             if CHECK_COMMIT_DIFF:
                 check_commit_diff(url, cookie, target, merge, first, blob, empty_tip, scoped=False)
+            if CHECK_WORKTREE:
+                check_worktree(url, cookie, target, scoped=False)
             configure(url, cookie, ws.connection, workspace, nested)
             narrow, _ = http(url, HISTORY, target, cookie)
             assert topic in [row['id'] for row in narrow['commits']]
             assert outer not in [row['id'] for row in narrow['commits']]
             if CHECK_COMMIT_DIFF:
                 check_commit_diff(url, cookie, target, merge, first, blob, empty_tip, scoped=True)
+            if CHECK_WORKTREE:
+                check_worktree(url, cookie, target, scoped=True)
             assert snapshot(project) == before
             configure(url, cookie, ws.connection, workspace, empty)
             value, _ = http(url, HISTORY, target, cookie)
@@ -266,6 +311,9 @@ def exercise(root):
             if CHECK_COMMIT_DIFF:
                 diff, _ = http(url, COMMIT_DIFF, dict(target, commit_id=merge, path=None), cookie)
                 assert diff['status'] == 'not_repository' and diff['patch'] == ''
+            if CHECK_WORKTREE:
+                listing, _ = http(url, STATUS, target, cookie)
+                assert listing['status'] == 'not_repository' and not listing['files']
             configure(url, cookie, ws.connection, workspace, incomplete / 'subset')
             denied, _ = http(url, HISTORY, target, cookie, 503)
             assert denied == {'error': {'code': 'git_failed'}} and not remote_marker.exists()
@@ -300,8 +348,12 @@ def exercise(root):
     os.mkfifo(config, 0o600)
     try:
         with server(root, env) as (process, url):
-            path = COMMIT_DIFF if CHECK_COMMIT_DIFF else HISTORY
-            payload = dict(target, commit_id=merge, path=None) if CHECK_COMMIT_DIFF else target
+            if CHECK_WORKTREE:
+                path, payload = WORKTREE_DIFF, dict(target, mode='unstaged', path=None)
+            elif CHECK_COMMIT_DIFF:
+                path, payload = COMMIT_DIFF, dict(target, commit_id=merge, path=None)
+            else:
+                path, payload = HISTORY, target
 
             def outstanding():
                 try:
@@ -335,3 +387,5 @@ with tempfile.TemporaryDirectory(prefix='soda-git-history-process-') as director
 print('native git history smoke passed: real Git, authentication, workspace switch, merge, bounds, parent environment isolation, normal restart and process reaping')
 if CHECK_COMMIT_DIFF:
     print('native git commit diff smoke passed: real Git, first parent, root and empty commits, literal file, object type, dirty worktree isolation and process reaping')
+if CHECK_WORKTREE:
+    print('native git working tree smoke passed: actual status, staged and unstaged patches, untracked text, partial project, no Git writes and process reaping')

@@ -40,6 +40,7 @@ smokeCommands:
   - ./scripts/smoke --work-binding
   - ./scripts/smoke --git-history
   - ./scripts/smoke --git-commit-diff
+  - ./scripts/smoke --git-working-tree
   - ./scripts/smoke --work-memory
 smokeTimeoutSec: 420
 tracker: none

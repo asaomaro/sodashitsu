@@ -1,0 +1,16 @@
+{
+  "product_before_mutation": "1a8953fddfebd7af99025526722995782c5b6c02",
+  "trials": [
+    {
+      "test": "git_worktree_reads_real_index_changes_and_bounds_partial_project_files",
+      "exit": 101,
+      "log_sha256": "7347a4ace97ccee2f014c8b327d14dfbb6fcd105c98b64fa8c3aba8f20baf40f"
+    },
+    {
+      "test": "git_worktree_child_rejects_socket_and_process_syscalls",
+      "exit": 101,
+      "log_sha256": "937df4f7e320698c02c0faae12e73abbd7100d785d255c652559b796a0a748e6"
+    }
+  ],
+  "restored_clean": true
+}
