@@ -1,0 +1,19 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission' (2903569) panicked at crates/server/src/runtime/machines/operations/tests.rs:164:5:
+assertion failed: matches!(f.handle.submit(foreign.grant.clone(), request.clone()),
+    Err(Error::Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

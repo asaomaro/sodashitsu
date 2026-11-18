@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout' (2908985) panicked at crates/server/src/runtime/machines/operations/tests.rs:477:5:
+assertion `left == right` failed
+  left: Unknown
+ right: Succeeded
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

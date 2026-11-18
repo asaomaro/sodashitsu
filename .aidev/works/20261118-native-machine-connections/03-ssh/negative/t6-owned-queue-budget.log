@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot' (2905508) panicked at crates/server/src/runtime/machines/operations/tests.rs:346:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

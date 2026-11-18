@@ -2379,3 +2379,384 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 538 filtered out; fi
 ```
 
 T5復元後最終: t5-machines-positive.log 71 passed/0 failed/0 ignored、production t5-check.log/fmt/diffcheck成功、T5 R2追加指摘0。子累計82有効陰性実行（同guardの改修途中再実行を含み、unique logical guard数ではない）。T3/T4の上限後最小修正は引き続きcross/fresh finalで独立確認する。
+
+## T6 actual caller / catalog操作担当slice（正式外部検証前）
+
+20正常試験: actualAuth/StateFiles/Store、actualOpenSSH contract peer、同intent/異intent/owner/boot/current revision/8job/明示取消/queued logout/stop/15m/None・Replaced/known rename後logout/actual child probe・adopt・rollback/disabled reconnect/capacity待ちと別profile disable/実PID ECHILD＋取消を検証。実Rust B共同受入/公開HTTP-CLI/Vue/実startup/drain/正式外部・OS・性能は未受入。clock試験はminimal actualAuth fixture（PTY/SSH無し）でsetup IO完了後にpauseし、cleanup IO前にresume。
+
+### T6 個別guard陰性14実行
+全件compile成功→指定test FAILED/nonzero→元bytes/SHAをfinallyで復元。negative/t6-results.jsonと各build/rawに保持。
+
+#### actual-caller-runtime
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission' (2903569) panicked at crates/server/src/runtime/machines/operations/tests.rs:164:5:
+assertion failed: matches!(f.handle.submit(foreign.grant.clone(), request.clone()),
+    Err(Error::Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### boot-before-admission
+
+```text
+warning: unused variable: `reference`
+   --> crates/server/src/runtime/machines/operations.rs:121:47
+    |
+121 |     fn authorize(&self, caller: &CallerGrant, reference: OperationRef) -> Result<()> {
+    |                                               ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_reference`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot' (2904038) panicked at crates/server/src/runtime/machines/operations/tests.rs:353:5:
+assertion failed: matches!(f.handle.submit(f.auth.grant.clone(), old_boot),
+    Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### owner-receipt
+
+```text
+warning: unused variable: `owner`
+   --> crates/machines/src/operations/book.rs:195:25
+    |
+195 |     fn entry(&mut self, owner: &[u8; 32], reference: OperationRef) -> Result<&mut Entry> {
+    |                         ^^^^^ help: if this is intentional, prefix it with an underscore: `_owner`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-machines` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation' (2904791) panicked at crates/server/src/runtime/machines/operations/tests.rs:323:5:
+assertion failed: f.handle.observe(&other, first.reference()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### owned-queue-budget
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot' (2905508) panicked at crates/server/src/runtime/machines/operations/tests.rs:346:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### expected-catalog
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::stale_expected_revision_is_rejected_before_any_probe_and_saving_cannot_be_cancelled' (2906091) panicked at crates/server/src/runtime/machines/operations/tests.rs:744:5:
+assertion `left == right` failed
+  left: Some(Unavailable)
+ right: Some(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::stale_expected_revision_is_rejected_before_any_probe_and_saving_cannot_be_cancelled ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::stale_expected_revision_is_rejected_before_any_probe_and_saving_cannot_be_cancelled
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### queued-current-caller
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::queued_logout_never_starts_an_ssh_probe_under_another_servers_authority' (2906729) panicked at crates/server/src/runtime/machines/operations/tests.rs:981:5:
+assertion `left == right` failed
+  left: Some(Unavailable)
+ right: Some(Unauthorized)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::queued_logout_never_starts_an_ssh_probe_under_another_servers_authority ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::queued_logout_never_starts_an_ssh_probe_under_another_servers_authority
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.58s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### queued-stop-before-child
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_auth_is_current' (2907217) panicked at crates/server/src/runtime/machines/operations/tests.rs:1035:5:
+an accepted queued operation must check stop before starting any child
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_auth_is_current ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_auth_is_current
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.30s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### deadline-at-admission
+
+```text
+warning: unused variable: `deadline`
+   --> crates/server/src/runtime/machines/operations.rs:158:13
+    |
+158 |         let deadline = self.0.origin
+    |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_deadline`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage' (2907888) panicked at crates/server/src/runtime/machines/operations/tests.rs:521:5:
+assertion `left == right` failed
+  left: Succeeded
+ right: Failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### probe-before-save
+
+```text
+warning: unused variable: `probe`
+   --> crates/server/src/runtime/machines/operations.rs:355:20
+    |
+355 |         let (next, probe) = candidate(&before, self.request.change(), self.machine)?;
+    |                    ^^^^^ help: if this is intentional, prefix it with an underscore: `_probe`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_failed_ssh_probe_never_saves_or_publishes_candidate' (2908416) panicked at crates/server/src/runtime/machines/operations/tests.rs:264:5:
+assertion `left == right` failed
+  left: Succeeded
+ right: Failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_failed_ssh_probe_never_saves_or_publishes_candidate ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_failed_ssh_probe_never_saves_or_publishes_candidate
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.32s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### known-effect-after-logout
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout' (2908985) panicked at crates/server/src/runtime/machines/operations/tests.rs:477:5:
+assertion `left == right` failed
+  left: Unknown
+ right: Succeeded
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### replace-rollback
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap' (2909545) panicked at crates/server/src/runtime/machines/operations/tests.rs:701:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 4.85s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### cleanup-before-cancelled
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled' (2910339) panicked at crates/server/src/runtime/machines/operations/tests.rs:838:5:
+actual cleanup uncertainty must take priority over requested cancellation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### reconnect-releases-serial
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::waiting_reconnect_releases_catalog_serial_so_disabling_another_profile_can_free_capacity' (2910961) panicked at crates/server/src/runtime/machines/operations/tests.rs:100:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::waiting_reconnect_releases_catalog_serial_so_disabling_another_profile_can_free_capacity ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::waiting_reconnect_releases_catalog_serial_so_disabling_another_profile_can_free_capacity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 8.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### disabled-reconnect
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::disabled_reconnect_fails_promptly_without_blocking_later_changes_or_sealing_manager' (2911910) panicked at crates/server/src/runtime/machines/operations/tests.rs:100:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::disabled_reconnect_fails_promptly_without_blocking_later_changes_or_sealing_manager ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::disabled_reconnect_fails_promptly_without_blocking_later_changes_or_sealing_manager
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 6.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T6復元後最終: t6-machines-positive.log 91 passed/0 failed/0 ignored、t6-check.log production成功、fmt/diffcheck成功。T6 R2追加指摘0。子累計96有効陰性実行（同guard途中再検証を含みunique logical数ではない）。T3/T4最終最小差分はcross/fresh finalへ引き続き渡す。

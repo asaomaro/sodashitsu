@@ -1,0 +1,29 @@
+warning: unused variable: `deadline`
+   --> crates/server/src/runtime/machines/operations.rs:158:13
+    |
+158 |         let deadline = self.0.origin
+    |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_deadline`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage' (2907888) panicked at crates/server/src/runtime/machines/operations/tests.rs:521:5:
+assertion `left == right` failed
+  left: Succeeded
+ right: Failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

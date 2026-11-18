@@ -1,0 +1,27 @@
+warning: unused variable: `owner`
+   --> crates/machines/src/operations/book.rs:195:25
+    |
+195 |     fn entry(&mut self, owner: &[u8; 32], reference: OperationRef) -> Result<&mut Entry> {
+    |                         ^^^^^ help: if this is intentional, prefix it with an underscore: `_owner`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 1 warning (run `cargo fix --lib -p sodashitsu-machines` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation' (2904791) panicked at crates/server/src/runtime/machines/operations/tests.rs:323:5:
+assertion failed: f.handle.observe(&other, first.reference()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

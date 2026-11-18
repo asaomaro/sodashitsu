@@ -54,3 +54,15 @@ FINDINGS: 1
 CHECK: ok
 FINDINGS: 0
 登録失敗後のactual cleanup tracking/旧PID回収前の同profile retry阻止/Pool全枠終了待ちを独立再点検し追加指摘なし。復元後71関連試験（catalog12/SSH7/link19/scope16/manager17）とproduction check/fmt/diffcheck成功。T5有効陰性16、初回のredundant close試験passは件数外。これを公開API/実起動/正式外部/親共同受入の完了とはしない。T6以降へ継続。
+
+### T6 R1
+CHECK: findings
+FINDINGS: 2
+- [must] disabledにはworkerが無いのにreconnectがWaitingを作り、global serialを15分保持した後でmanagerをsealする。変更前に再接続可能な状態を検査する。 — 根拠: runtime/machines/manager.rs::reconnect/wait_reconnect、operations.rs::Job::run(Reconnect) [conv:-]
+- [must] Checking中のcancel_requestedとactual cleanup failureが重なるとcancelledが先にterminalとなり、実回収不明をCancelled/cleanup_incomplete=falseで隠す。 — 根拠: runtime/machines/operations.rs::Job::finish、machines/operations/book.rs::cancelled/fail [conv:-]
+修正前report2。disabled/既終了workerは状態を書き換える前に拒否。reconnectの待機はcatalog serialを解放し、枠待ちのために必要な他profile disableを塞がない。待ちの期限/stopをcleanup成功に変換しない。finishはactual effect/cleanup uncertaintyを取消より優先する。実PIDの登録失敗後、fixture自身の子だけを別reapしてactual ECHILDを作る回帰と、private5SSHのcapacity待ち→別profile無効化の回帰を追加。20正常試験成功、重要guard陰性/復元/独立R2へ渡す。
+
+### T6 R2
+CHECK: ok
+FINDINGS: 0
+再接続のeligibility/serial解放/停止と期限、取消とactual cleanup uncertaintyの優先修正を独立再点検し追加指摘なし。復元後91関連試験（catalog12/SSH7/link19/scope16/manager17/operations20）、production check/fmt/diffcheck成功。T6個別有効陰性14/子累計96実行。04公開HTTP-CLI/実起動T7/正式外部T8/親共同受入は未完了として継続。

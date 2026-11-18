@@ -285,6 +285,30 @@ impl Drop for Monitor {
     }
 }
 impl Handle {
+    #[cfg(test)]
+    pub(super) fn start_fixture(
+        catalog: Catalog,
+        scopes: Registry,
+        clients: Arc<Clients>,
+    ) -> Result<(Self, Owner)> {
+        Self::build(catalog, scopes, clients, Some(BTreeMap::new()))
+    }
+    #[cfg(test)]
+    pub(super) fn registration_fixture(&self, machine: Uuid, fault: ssh::RegistrationFault) {
+        self.0.registration.lock().unwrap().insert(machine, fault);
+    }
+    #[cfg(test)]
+    pub(super) fn queue_fixture(&self, machine: Uuid, command: std::process::Command) {
+        self.0
+            .commands
+            .as_ref()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .entry(machine)
+            .or_default()
+            .push_back(command);
+    }
     pub fn start(
         catalog: Catalog,
         scopes: Registry,
@@ -407,6 +431,15 @@ impl Handle {
             return Err(Error::Closed);
         }
         let cell = table.cells.get(&id).ok_or(Error::NotFound)?;
+        if !table
+            .catalog
+            .machines()
+            .iter()
+            .any(|p| p.id() == id && p.enabled())
+            || cell.done.borrow().is_some()
+        {
+            return Err(Error::Unavailable);
+        }
         if cell.epoch.generation() != generation {
             return Err(Error::Conflict);
         }
@@ -414,9 +447,120 @@ impl Handle {
             return Err(Error::Busy);
         }
         cell.epoch.check()?;
+        if let Some(link) = cell.current.lock().map_err(|_| Error::Internal)?.as_ref() {
+            cell.phase.send_replace(Phase::Stopping);
+            link.stop();
+        } else {
+            cell.phase.send_replace(Phase::Waiting);
+        }
         cell.desired
             .send_modify(|d| d.serial = d.serial.wrapping_add(1));
         Ok(())
+    }
+    pub fn seal(&self) {
+        self.0.failed();
+    }
+    pub async fn probe(
+        &self,
+        profile: &Profile,
+        suspended: Option<&Suspension>,
+        mut cancelled: watch::Receiver<bool>,
+    ) -> Result<Proven> {
+        {
+            let table = self.0.table.lock().map_err(|_| Error::Internal)?;
+            if table.sealed || *self.0.stop.borrow() {
+                return Err(Error::Closed);
+            }
+            if let Some(cell) = table.cells.get(&profile.id()) {
+                let guard = suspended.ok_or(Error::Conflict)?;
+                if !Arc::ptr_eq(&guard.inner, &self.0)
+                    || !Arc::ptr_eq(&guard.cell, cell)
+                    || !matches!(*cell.phase.borrow(), Phase::Paused | Phase::Disabled)
+                    || !cell.desired.borrow().paused
+                {
+                    return Err(Error::Conflict);
+                }
+            } else if suspended.is_some() {
+                return Err(Error::Conflict);
+            }
+        }
+        let reservation = self.reserve_probe()?;
+        let mut attempt = attempt(&self.0, profile, reservation).await?;
+        let mut stop = self.0.stop.subscribe();
+        let mut status = self.0.clients.subscribe();
+        if *stop.borrow() || *cancelled.borrow() || self.0.clients.status() != Status::Running {
+            return if attempt.close().await {
+                Err(Error::Closed)
+            } else {
+                Err(Error::ShutdownIncomplete)
+            };
+        }
+        let hello = tokio::select! { biased;
+            _=stop.changed()=>Err(Error::Closed), _=status.changed()=>Err(Error::Closed),
+            hello=attempt.handshake(cancelled.clone())=>hello,
+        };
+        if let Err(error) = hello {
+            return if attempt.close().await {
+                Err(error)
+            } else {
+                Err(Error::ShutdownIncomplete)
+            };
+        }
+        let connected = match attempt.take_connected() {
+            Ok(connected) => connected,
+            Err(error) => {
+                return if attempt.close().await {
+                    Err(error)
+                } else {
+                    Err(Error::ShutdownIncomplete)
+                };
+            }
+        };
+        let transport = connected.start_mux()?;
+        let (handle, mut owner) = link::start_owned(transport).await?;
+        if *self.0.stop.borrow()
+            || *cancelled.borrow_and_update()
+            || self.0.clients.status() != Status::Running
+        {
+            handle.stop();
+            return if owner.wait().await.complete {
+                Err(Error::Closed)
+            } else {
+                Err(Error::ShutdownIncomplete)
+            };
+        }
+        Ok(Proven {
+            profile: profile.clone(),
+            handle,
+            owner,
+        })
+    }
+    pub async fn wait_reconnect(&self, id: Uuid, generation: Uuid, previous: Uuid) -> Result<()> {
+        let cell = self
+            .0
+            .table
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .cells
+            .get(&id)
+            .cloned()
+            .ok_or(Error::NotFound)?;
+        if cell.epoch.generation() != generation {
+            return Err(Error::Conflict);
+        }
+        let mut phase = cell.phase.subscribe();
+        loop {
+            match *phase.borrow_and_update() {
+                Phase::Online { connection, .. } if connection != previous => {
+                    return self.online(id, generation).map(|_| ());
+                }
+                Phase::Backoff { error, .. } => return Err(error),
+                Phase::Stopped => return Err(Error::Closed),
+                Phase::Disabled => return Err(Error::Unavailable),
+                _ => (),
+            }
+            phase.changed().await.map_err(|_| Error::Closed)?;
+        }
     }
     pub fn reserve_probe(&self) -> Result<ssh::Reservation> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;

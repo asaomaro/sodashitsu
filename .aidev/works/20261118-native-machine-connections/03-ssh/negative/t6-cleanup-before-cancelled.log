@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled' (2910339) panicked at crates/server/src/runtime/machines/operations/tests.rs:838:5:
+actual cleanup uncertainty must take priority over requested cancellation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

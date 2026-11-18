@@ -182,6 +182,29 @@ impl Store {
             hooks: Mutex::new(None),
         }))
     }
+    #[cfg(test)]
+    pub(super) fn hold(
+        &self,
+        phase: Phase,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, wait) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        assert!(
+            self.hooks
+                .lock()
+                .unwrap()
+                .replace(Hook {
+                    phase,
+                    entered,
+                    release: gate
+                })
+                .is_none()
+        );
+        (wait, release)
+    }
     pub fn current(&self) -> Result<Catalog> {
         let loaded = self.loaded.lock().map_err(|_| Error::Internal)?;
         if !loaded.known {
@@ -419,7 +442,7 @@ impl Store {
 }
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
+pub(super) enum Phase {
     BeforeRead,
     Prepared,
     Checked,
@@ -445,4 +468,4 @@ impl Store {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -85,3 +85,15 @@ D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件�
 - 決定: Reservationにbounded cleanup trackingを加え、spawn前失敗とspawn済みを区別する。managerはAttempt生成失敗時にactual reaper終了を待ち、所有不明はmachine admissionをsealする。Owner drainは全worker/変更ownerの後に同じPoolの4active/2connecting枠の返却も待つ。reaperは実try_wait成功後だけcompleteを出す。
 - 理由 / 代替案: active permitの保持だけでは上位ownerの完了を証明しない。誤ったPIDを再信号しない既存WNOWAIT/group signal/ECHILD境界を変えず、そのactual結果を有限watchで伝える。T5のprivate fault hookは実PIDをspawnした後だけ登録失敗/回収停止を制御し、偽PID/偽grant/偽終了を作らない。
 - 影響: 通常FD登録/handshakeは既存OpenSSH/pipeを使う。Rootは既存ChildOwnerと実reaper/installed Tokio permit所有を一次確認し、新unsafe/追加SSHライブラリは導入しない。回帰/元guard陰性/復元後関連検証と独立R2を行う。正式B bridge共同受入・外部smoke・OS/性能はT8/親/上位へ残す。
+
+## D15: actual caller付き変更は8ownerでprobe/save/effect/publicationまで保持する
+- 背景: T6はCore Book/Store/managerの実consumer。receipt ownerは鍵でありCallerGrant/現在boot/current revisionの代わりにはならない。
+- 決定: actual grant/Clients/bootを受付前に検査し、Bookの同owner同intentは同record、別intentはconflict。新規8枠とguardを受理時に取得し、caller/observer終了でもowned jobを失わない。receipt15分の同じ単調originをjob絶対期限にも使い、status/cancelで延ばさない。single writerは期待catalog revisionを実probe前とStoreの最終checkで確認する。add/enable/target変更はactualSSH Hello前には保存しない。label-onlyはprobe/世代変更を起こさない。
+- 理由 / 代替案: manager Publicationを保存前に予約し、known Replacedはcaller logout/stop後もsystem currentへ反映する。actual effectをjob内部でも保持し、receipt期限を過ぎた後始末でも既知ReplacedをNoneに戻さない。Noneならprobeを実回収後に同epochへrollback、Unknown/unsafeはmachine admissionをsealする。入力/業務操作や古い参照の自動再送はしない。完了recordと実settledを分け、実終了までBook capacityを返さない。
+- 影響: actual pub/probe/reconnect helpersをmanagerへ接続、catalogのprivate test hook/Auth fixtureを共有。通常native初期化/保存のみで旧形式/Node引継ぎ/互換処理は追加しない。HTTP/CLI公開は04、実startup/drainはT7、actualRustB共同/外部/OS/性能はT8/親/上位へ残す。
+
+## D16: 再接続の待ちと設定writerを分け、取消よりactual cleanup不明を優先する
+- 背景: T6 R1 must2。disabled reconnectが待ち続けること、取消と回収失敗の競合でUnknownを失うことが指摘された。Rootは同じliveness条件を枠待ちのenabled profileにも一次確認した。
+- 決定: worker無し/disabledを事前拒否し、受理したreconnect intentの通知後はcatalog serialを解放する。4枠が埋まっていても別profile disableを実行できる。reconnect待ちの期限は再接続達成のExpired、停止は待機の終了として扱い、global enabled intent/PTY停止や実cleanup不明を捏造しない。cancel_requestedだけで先にCancelledへ移さず、actual ShutdownIncomplete/既知effectを先に守る。
+- 理由 / 代替案: global connection intentは既存managerが所有し、待ちの時間切れだけで全接続を壊さない。実cleanupが不明ならrecord Unknown/cleanup_incomplete=trueとし、全体終了もfalseとする。各guardを個別に戻すcompile/namedFAILED/exactSHA復元を行う。
+- 影響: 実privateSSH5本の枠待ち/無効化、実PIDの別reapによるECHILD＋取消、auth現在でもqueued stopが子を起こさない回帰を追加。clock試験は実child無し・setupIO完了後だけpauseしcleanupIO前にresume。独立R2とcross/fresh finalを省かない。

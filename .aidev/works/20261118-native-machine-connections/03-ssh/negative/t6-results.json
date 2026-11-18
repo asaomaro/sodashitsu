@@ -1,0 +1,100 @@
+[
+  {
+    "guard": "actual-caller-runtime",
+    "test": "runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "boot-before-admission",
+    "test": "runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "owner-receipt",
+    "test": "runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f4209f172b13b9d6517467cb1ea75d38c751e7f3be1cb593ad47b17aa6450552"
+  },
+  {
+    "guard": "owned-queue-budget",
+    "test": "runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "expected-catalog",
+    "test": "runtime::machines::operations::tests::stale_expected_revision_is_rejected_before_any_probe_and_saving_cannot_be_cancelled",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "queued-current-caller",
+    "test": "runtime::machines::operations::tests::queued_logout_never_starts_an_ssh_probe_under_another_servers_authority",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "queued-stop-before-child",
+    "test": "runtime::machines::operations::tests::stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_auth_is_current",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "deadline-at-admission",
+    "test": "runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "probe-before-save",
+    "test": "runtime::machines::operations::tests::actual_failed_ssh_probe_never_saves_or_publishes_candidate",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "known-effect-after-logout",
+    "test": "runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "replace-rollback",
+    "test": "runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "cleanup-before-cancelled",
+    "test": "runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "reconnect-releases-serial",
+    "test": "runtime::machines::operations::tests::waiting_reconnect_releases_catalog_serial_so_disabling_another_profile_can_free_capacity",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "093f205d56dbbb1346bba4889e42c3e9627e69bd692abd0eb92fdbad7b5c69e2"
+  },
+  {
+    "guard": "disabled-reconnect",
+    "test": "runtime::machines::operations::tests::disabled_reconnect_fails_promptly_without_blocking_later_changes_or_sealing_manager",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "1e0ed963992f1e09331888fc200471fb163682319cfee7f263ee2f728c1753b9"
+  }
+]

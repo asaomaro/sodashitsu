@@ -1,0 +1,28 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 20 tests
+test runtime::machines::operations::tests::disabled_reconnect_fails_promptly_without_blocking_later_changes_or_sealing_manager ... ok
+test runtime::machines::operations::tests::actual_owner_native_rename_deduplicates_same_intent_and_preserves_profile_generation ... ok
+test runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot ... ok
+test runtime::machines::operations::tests::actual_other_login_cannot_observe_cancel_or_deduplicate_another_owners_operation ... ok
+test runtime::machines::operations::tests::queued_explicit_cancel_owns_record_and_never_reaches_native_save ... ok
+test runtime::machines::operations::tests::queued_deadline_is_from_acceptance_and_expiry_never_reaches_storage ... ok
+test runtime::machines::operations::tests::logout_while_queued_rechecks_actual_caller_before_any_save ... ok
+test runtime::machines::operations::tests::stale_expected_revision_is_rejected_before_any_probe_and_saving_cannot_be_cancelled ... ok
+test runtime::machines::operations::tests::logout_after_prepare_is_known_unsaved_and_does_not_publish_candidate ... ok
+test runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout ... ok
+test runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission ... ok
+test runtime::machines::operations::tests::cancelled_probe_with_actual_reap_ownership_loss_is_unknown_not_cancelled ... ok
+test runtime::machines::operations::tests::checking_real_ssh_can_be_cancelled_and_is_reaped_before_cancelled_record_settles ... ok
+test runtime::machines::operations::tests::actual_enable_and_disable_preserve_id_but_replace_epoch_and_join_actual_ssh ... ok
+test runtime::machines::operations::tests::actual_failed_ssh_probe_never_saves_or_publishes_candidate ... ok
+test runtime::machines::operations::tests::stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_auth_is_current ... ok
+test runtime::machines::operations::tests::queued_logout_never_starts_an_ssh_probe_under_another_servers_authority ... ok
+test runtime::machines::operations::tests::private_real_ssh_add_proves_before_save_then_adopts_same_actual_connection ... ok
+test runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap ... ok
+test runtime::machines::operations::tests::waiting_reconnect_releases_catalog_serial_so_disabling_another_profile_can_free_capacity ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 539 filtered out; finished in 2.99s
+

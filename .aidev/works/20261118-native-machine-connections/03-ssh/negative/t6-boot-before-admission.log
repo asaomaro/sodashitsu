@@ -1,0 +1,28 @@
+warning: unused variable: `reference`
+   --> crates/server/src/runtime/machines/operations.rs:121:47
+    |
+121 |     fn authorize(&self, caller: &CallerGrant, reference: OperationRef) -> Result<()> {
+    |                                               ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_reference`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot' (2904038) panicked at crates/server/src/runtime/machines/operations/tests.rs:353:5:
+assertion failed: matches!(f.handle.submit(f.auth.grant.clone(), old_boot),
+    Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::eight_accepted_jobs_remain_owned_and_duplicates_do_not_need_an_extra_queue_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

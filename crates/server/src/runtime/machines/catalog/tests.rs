@@ -12,15 +12,16 @@ use std::{
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }
-struct Fixture {
-    path: PathBuf,
-    files: Arc<StateFiles>,
-    clients: Arc<Clients>,
-    auth: AuthService,
-    grant: CallerGrant,
+pub(in crate::runtime::machines) struct Fixture {
+    pub(in crate::runtime::machines) path: PathBuf,
+    pub(in crate::runtime::machines) files: Arc<StateFiles>,
+    pub(in crate::runtime::machines) clients: Arc<Clients>,
+    pub(in crate::runtime::machines) auth: AuthService,
+    pub(in crate::runtime::machines) grant: CallerGrant,
+    pub(in crate::runtime::machines) token: crate::auth::Secret,
 }
 impl Fixture {
-    async fn new() -> Self {
+    pub(in crate::runtime::machines) async fn new() -> Self {
         let path = std::env::temp_dir().join(format!("soda-machine-catalog-{}", id()));
         let clients = Clients::new();
         let (files, _) = StateFiles::open(path.clone(), clients.clone())
@@ -36,7 +37,14 @@ impl Fixture {
         };
         let Reply::Login {
             session_id: Some(secret),
-        } = auth_command(&auth, Command::Login { token }).await.unwrap()
+        } = auth_command(
+            &auth,
+            Command::Login {
+                token: token.clone(),
+            },
+        )
+        .await
+        .unwrap()
         else {
             panic!("login")
         };
@@ -47,14 +55,15 @@ impl Fixture {
             clients,
             auth,
             grant,
+            token,
         }
     }
-    async fn store(&self) -> Arc<Store> {
+    pub(in crate::runtime::machines) async fn store(&self) -> Arc<Store> {
         Store::load(self.files.clone(), self.clients.clone())
             .await
             .unwrap()
     }
-    async fn finish(self, store: Arc<Store>) {
+    pub(in crate::runtime::machines) async fn finish(self, store: Arc<Store>) {
         store.drain().await;
         assert_eq!(store.in_flight(), 0);
         drop(store);

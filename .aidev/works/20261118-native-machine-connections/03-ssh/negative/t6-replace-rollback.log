@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap' (2909545) panicked at crates/server/src/runtime/machines/operations/tests.rs:701:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::actual_failed_live_replacement_restores_old_catalog_and_epoch_after_probe_reap
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 558 filtered out; finished in 4.85s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

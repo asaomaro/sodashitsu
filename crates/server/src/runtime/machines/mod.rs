@@ -3,5 +3,6 @@
 mod catalog;
 mod link;
 mod manager;
+mod operations;
 mod scope;
 mod ssh;

@@ -48,7 +48,7 @@
   AC: AC1, AC2, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（generation/実child/予算/再接続/停止）。
   検証: profile32/active4/connect2/queue8/同profile child1、no profiles/disabled時poll無し、有限backoffとhealthy reset、label-only不変、disable/remove/replace実retire、古いconnect結果の採用拒否、samepeer resume/newboot失効、childjoinまでslot保持、remote PTYへstopを送らない。
-- [ ] T6: actual caller付きcatalog操作/取消/既知receiptを実装する
+- [x] T6: actual caller付きcatalog操作/取消/既知receiptを実装する
   対象: research A1–A4、machines::operations::{ChangeRequest,Book}、runtime/caller.rs、T1 catalog/T5manager、runtime/machines/operations.rs（新）
   依存: T1, T5
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
