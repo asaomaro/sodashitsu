@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/catalog.rs (target/debug/build/sodashitsu-machines/647b0eabe16edd92/out/catalog-647b0eabe16edd92)
+
+running 1 test
+test management_rejects_aliases_missing_unknown_and_duplicate_fields ... FAILED
+
+failures:
+
+---- management_rejects_aliases_missing_unknown_and_duplicate_fields stdout ----
+
+thread 'management_rejects_aliases_missing_unknown_and_duplicate_fields' (1202083) panicked at crates/machines/tests/catalog.rs:280:9:
+{"change":{"kind":"remove","kind":"remove","machine_id":"a0000000-0000-4000-8000-000000000001"},"expected_revision":"a0000000-0000-4000-8000-000000000066","operation_id":"a0000000-0000-4000-8000-000000000065","runtime_id":"a0000000-0000-4000-8000-000000000064"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    management_rejects_aliases_missing_unknown_and_duplicate_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test catalog`

@@ -1,0 +1,44 @@
+[
+  {
+    "guard": "target-option",
+    "test": "ssh_target_rejects_options_remote_shell_and_ambiguous_addresses",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "5cd1b6af64c95a9f8498ba62af8ce3db936b1e274b55e9234045ba60f22bb341"
+  },
+  {
+    "guard": "directory-absolute",
+    "test": "directories_are_absolute_bounded_data_not_shell_commands",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "5cd1b6af64c95a9f8498ba62af8ce3db936b1e274b55e9234045ba60f22bb341"
+  },
+  {
+    "guard": "native-version",
+    "test": "catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b60557d040300f8fc2b01abd93e531c3880925d9724521b9ec86482e0f79581b"
+  },
+  {
+    "guard": "catalog-collision",
+    "test": "names_and_catalog_entities_cannot_collide",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b60557d040300f8fc2b01abd93e531c3880925d9724521b9ec86482e0f79581b"
+  },
+  {
+    "guard": "canonical-id",
+    "test": "catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "12cf63192925fbf4ed10a57e5c2ce64e4fcc644f3cc3e5d00de307bb1299a0d2"
+  },
+  {
+    "guard": "duplicate-key",
+    "test": "management_rejects_aliases_missing_unknown_and_duplicate_fields",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "4cc6f812c6d7afd51ef03b9d32256e19d369873fd538aaead90e3afb9d5558bf"
+  }
+]

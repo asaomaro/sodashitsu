@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/catalog.rs (target/debug/build/sodashitsu-machines/647b0eabe16edd92/out/catalog-647b0eabe16edd92)
+
+running 1 test
+test ssh_target_rejects_options_remote_shell_and_ambiguous_addresses ... FAILED
+
+failures:
+
+---- ssh_target_rejects_options_remote_shell_and_ambiguous_addresses stdout ----
+
+thread 'ssh_target_rejects_options_remote_shell_and_ambiguous_addresses' (1201031) panicked at crates/machines/tests/catalog.rs:87:9:
+accepted "-host"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ssh_target_rejects_options_remote_shell_and_ambiguous_addresses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test catalog`

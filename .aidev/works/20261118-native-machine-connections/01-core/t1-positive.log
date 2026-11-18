@@ -1,0 +1,29 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-machines/2cd9fcc5dc5ec94e/out/sodashitsu_machines-2cd9fcc5dc5ec94e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/catalog.rs (target/debug/build/sodashitsu-machines/647b0eabe16edd92/out/catalog-647b0eabe16edd92)
+
+running 9 tests
+test catalog_native_roundtrip_preserves_identity_and_unicode ... ok
+test directories_are_absolute_bounded_data_not_shell_commands ... ok
+test management_rejects_aliases_missing_unknown_and_duplicate_fields ... ok
+test management_all_changes_roundtrip_and_bind_known_reference ... ok
+test catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids ... ok
+test names_and_catalog_entities_cannot_collide ... ok
+test ssh_target_valid_hosts_and_uris ... ok
+test ssh_target_rejects_options_remote_shell_and_ambiguous_addresses ... ok
+test catalog_profile_count_and_encoded_bytes_are_finite ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sodashitsu_machines
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

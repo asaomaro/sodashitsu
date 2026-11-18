@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/catalog.rs (target/debug/build/sodashitsu-machines/647b0eabe16edd92/out/catalog-647b0eabe16edd92)
+
+running 1 test
+test catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids ... FAILED
+
+failures:
+
+---- catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids stdout ----
+
+thread 'catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids' (1201864) panicked at crates/machines/tests/catalog.rs:193:9:
+accepted {"machines":[{"enabled":true,"id":"a0000000-0000-4000-8000-000000000001","label":"A","remote_state_dir":"/s","target":"dev@build.example"}],"revision":"a0000000000040008000000000000064","version":1}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    catalog_rejects_unknown_format_duplicate_fields_and_noncanonical_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test catalog`

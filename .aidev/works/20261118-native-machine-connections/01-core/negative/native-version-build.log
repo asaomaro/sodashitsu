@@ -1,0 +1,14 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+warning: field `version` is never read
+  --> crates/machines/src/registry.rs:45:13
+   |
+44 |         struct Raw {
+   |                --- field in this struct
+45 |             version: u8,
+   |             ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-machines` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s
+  Executable tests/catalog.rs (target/debug/build/sodashitsu-machines/647b0eabe16edd92/out/catalog-647b0eabe16edd92)
