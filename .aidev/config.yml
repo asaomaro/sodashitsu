@@ -34,6 +34,7 @@ smokeCommands:
   - ./scripts/smoke --machine-bridge
   - ./scripts/smoke --machine-ssh
   - ./scripts/smoke --machine-web
+  - ./scripts/smoke --pane-invocation
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]
