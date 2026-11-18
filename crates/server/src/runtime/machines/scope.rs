@@ -26,7 +26,7 @@ const DETACHED_GRACE: Duration = Duration::from_secs(60);
 
 /// A manager-issued generation. Labels do not change it; target/enable changes do.
 #[derive(Clone)]
-pub(super) struct Epoch {
+pub(in crate::runtime) struct Epoch {
     machine: Uuid,
     generation: Uuid,
     current: watch::Sender<bool>,
@@ -60,7 +60,7 @@ impl Epoch {
     }
 }
 #[derive(Clone, Copy)]
-pub(super) enum Phase {
+pub(in crate::runtime) enum Phase {
     Opening,
     Active {
         connection: Uuid,
@@ -100,8 +100,8 @@ struct Inner {
     admission: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 #[derive(Clone)]
-pub(super) struct Registry(Arc<Inner>);
-pub(super) struct Owner(Arc<Inner>);
+pub(in crate::runtime) struct Registry(Arc<Inner>);
+pub(in crate::runtime) struct Owner(Arc<Inner>);
 impl Owner {
     pub fn stop(&self) {
         let _admission = self.0.entries.lock().unwrap_or_else(|e| e.into_inner());
@@ -129,13 +129,17 @@ impl Drop for Owner {
 
 /// Immutable physical pin. A verified resume creates a new pin, never redirects this one.
 #[derive(Clone)]
-pub(super) struct Pin {
+pub(in crate::runtime) struct Pin {
     inner: Arc<Inner>,
     entry: Arc<Entry>,
     link: Handle,
     realm: Uuid,
     expires: Instant,
 }
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "04-proxy immutable relay pin consumer")
+)]
 impl Pin {
     pub fn id(&self) -> Uuid {
         self.entry.id
@@ -144,7 +148,7 @@ impl Pin {
         self.inner.runtime
     }
     pub fn machine(&self) -> Uuid {
-        self.entry.epoch.machine
+        self.entry.epoch.machine()
     }
     pub fn generation(&self) -> Uuid {
         self.entry.epoch.generation
@@ -232,6 +236,7 @@ impl Registry {
         Ok(())
     }
     /// Acceptance owns creation even if the HTTP waiter subsequently disappears.
+    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy scope open entry"))]
     pub async fn open(&self, caller: &CallerGrant, epoch: &Epoch, link: Handle) -> Result<Pin> {
         self.authorize(caller, epoch)?;
         #[cfg(test)]
@@ -336,6 +341,10 @@ impl Registry {
             }
         }
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
+    )]
     pub fn pin(&self, caller: &CallerGrant, scope: Uuid) -> Result<Pin> {
         let entry = self
             .0

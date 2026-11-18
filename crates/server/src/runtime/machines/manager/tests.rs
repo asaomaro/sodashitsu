@@ -89,6 +89,10 @@ async fn real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_join
     let online = phase(&h, p.id(), |s| matches!(s, Phase::Online { .. })).await;
     let (_, link) = h.online(p.id(), online.epoch.generation()).unwrap();
     let connection = link.info().connection;
+    let Phase::Online { peer, .. } = online.phase else {
+        panic!("online")
+    };
+    assert_eq!(peer, link.info().peer);
     assert!(matches!(h.online(p.id(), id()), Err(Error::Conflict)));
     let renamed = Catalog::new(id(), vec![rename(&p, "renamed", true)]).unwrap();
     h.publish(catalog.revision(), renamed.clone(), None)
@@ -97,6 +101,7 @@ async fn real_ssh_online_label_only_keeps_epoch_and_connection_then_disable_join
         .await
         .unwrap();
     let same = h.snapshot(p.id()).unwrap();
+    assert_eq!(same.profile.label(), "renamed");
     assert_eq!(same.epoch.generation(), online.epoch.generation());
     assert_eq!(
         h.online(p.id(), same.epoch.generation())

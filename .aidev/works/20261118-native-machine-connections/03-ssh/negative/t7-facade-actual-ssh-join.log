@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join' (3015927) panicked at crates/server/src/runtime/machines/tests.rs:372:5:
+facade must not report complete before the actual SSH owner joins
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.98s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

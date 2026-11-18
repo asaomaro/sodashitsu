@@ -113,6 +113,8 @@ struct Shared {
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     actor: Option<bridge::realm::Actor>,
+    #[cfg(target_os = "linux")]
+    machines: Arc<std::sync::OnceLock<machines::Handle>>,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
 }
@@ -162,6 +164,23 @@ async fn finish_auth(auth: &AuthService, files: &StateFiles) -> Result<()> {
     }
     result.map(|_| ()).map_err(|_| Error::Persistence)
 }
+#[cfg(target_os = "linux")]
+async fn failed_machine_start(
+    shared: Arc<Shared>,
+    mut bridge: Option<bridge::service::Owner>,
+    machines: Option<machines::Owner>,
+    error: Error,
+) -> Error {
+    shared.clients.stop();
+    let mut cleanup =
+        tokio::spawn(
+            async move { transport::finish_services(shared, bridge.as_mut(), machines).await },
+        );
+    match tokio::time::timeout(DRAIN_TIMEOUT, &mut cleanup).await {
+        Ok(Ok(Ok(_))) => error,
+        _ => Error::ShutdownIncomplete,
+    }
+}
 impl Server {
     pub async fn start(config: Config) -> Result<ServerHandle> {
         let sources = sodashitsu_work_inspection::TrustedSources::new(
@@ -176,11 +195,35 @@ impl Server {
         config: Config,
         sources: sodashitsu_work_inspection::TrustedSources,
     ) -> Result<ServerHandle> {
+        Self::start_owned(
+            config,
+            sources,
+            #[cfg(test)]
+            false,
+        )
+        .await
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    async fn start_failing_after_bridge(config: Config) -> Result<ServerHandle> {
+        Self::start_owned(
+            config,
+            sodashitsu_work_inspection::TrustedSources::new(None, None, None, None),
+            true,
+        )
+        .await
+    }
+    async fn start_owned(
+        config: Config,
+        sources: sodashitsu_work_inspection::TrustedSources,
+        #[cfg(test)] fail_after_bridge: bool,
+    ) -> Result<ServerHandle> {
         config.validate()?;
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
         let guard = ManagerGuard(clients.clone());
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
+        #[cfg(target_os = "linux")]
+        let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
@@ -250,17 +293,60 @@ impl Server {
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             #[cfg(target_os = "linux")]
             actor: None,
+            #[cfg(target_os = "linux")]
+            machines: Arc::new(std::sync::OnceLock::new()),
             #[cfg(all(test, target_os = "linux"))]
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
         #[cfg(target_os = "linux")]
-        let bridge = bridge::service::start(shared.clone()).await?;
+        let bridge = match bridge::service::start(shared.clone()).await {
+            Ok(bridge) => bridge,
+            Err(error) => return Err(failed_machine_start(shared.clone(), None, None, error).await),
+        };
+        #[cfg(target_os = "linux")]
+        let machine_start = {
+            #[cfg(test)]
+            if fail_after_bridge {
+                Err(Error::Internal)
+            } else {
+                machines::start(bridge.instance(), machine_store, clients.clone()).await
+            }
+            #[cfg(not(test))]
+            {
+                machines::start(bridge.instance(), machine_store, clients.clone()).await
+            }
+        };
+        #[cfg(target_os = "linux")]
+        let machine_owner = match machine_start {
+            Ok((handle, owner)) => {
+                if shared.machines.set(handle).is_err() {
+                    return Err(failed_machine_start(
+                        shared.clone(),
+                        Some(bridge),
+                        Some(owner),
+                        Error::Internal,
+                    )
+                    .await);
+                }
+                owner
+            }
+            Err(error) => {
+                return Err(failed_machine_start(shared.clone(), Some(bridge), None, error).await);
+            }
+        };
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;
             #[cfg(target_os = "linux")]
             {
-                transport::run(listener, owned, tls.map(|tls| tls.acceptor), bridge).await
+                transport::run(
+                    listener,
+                    owned,
+                    tls.map(|tls| tls.acceptor),
+                    bridge,
+                    machine_owner,
+                )
+                .await
             }
             #[cfg(not(target_os = "linux"))]
             {

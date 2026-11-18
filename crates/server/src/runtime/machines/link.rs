@@ -21,13 +21,17 @@ mod driver;
 const REQUESTS: usize = 32;
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 #[derive(Clone)]
-pub(super) struct Info {
+pub(in crate::runtime) struct Info {
     pub connection: Uuid,
     pub peer: Uuid,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy negotiated capability allowlist")
+    )]
     pub capabilities: Vec<String>,
 }
 #[derive(Clone)]
-pub(super) struct Ready {
+pub(in crate::runtime) struct Ready {
     pub peer: Uuid,
     pub role: Role,
     pub realm: Uuid,
@@ -117,7 +121,7 @@ struct Job {
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 #[derive(Clone)]
-pub(super) struct Handle {
+pub(in crate::runtime) struct Handle {
     info: Arc<Info>,
     send: mpsc::Sender<Job>,
     slots: Arc<Semaphore>,
@@ -269,11 +273,11 @@ impl Handle {
     }
 }
 #[derive(Clone, Copy)]
-pub(super) struct Exit {
+pub(in crate::runtime) struct Exit {
     pub complete: bool,
     pub error: Error,
 }
-pub(super) struct WireOwner {
+pub(in crate::runtime) struct WireOwner {
     handle: Handle,
     task: Option<JoinHandle<Exit>>,
     exit: Option<Exit>,
@@ -298,7 +302,7 @@ impl Drop for WireOwner {
         self.handle.stop();
     }
 }
-pub(super) struct Owner {
+pub(in crate::runtime) struct Owner {
     wire: WireOwner,
     process: ssh::ProcessOwner,
 }
@@ -312,6 +316,9 @@ impl Owner {
         self.process.stop();
         let child = self.process.wait().await;
         exit.complete &= child.complete;
+        if let Some(error) = child.error {
+            exit.error = error;
+        }
         if !exit.complete {
             exit.error = Error::ShutdownIncomplete;
         }

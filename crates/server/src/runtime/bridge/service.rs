@@ -18,6 +18,7 @@ use tokio::{
 use uuid::Uuid;
 const PHYSICAL: usize = 8;
 pub(in crate::runtime) struct Owner {
+    instance: Uuid,
     stop: watch::Sender<bool>,
     finish: watch::Sender<bool>,
     drained: watch::Receiver<Option<Result<()>>>,
@@ -25,6 +26,9 @@ pub(in crate::runtime) struct Owner {
     outcome: Option<Result<()>>,
 }
 impl Owner {
+    pub(in crate::runtime) fn instance(&self) -> Uuid {
+        self.instance
+    }
     pub(in crate::runtime) fn stop(&self) {
         self.stop.send_replace(true);
     }
@@ -79,6 +83,7 @@ pub(in crate::runtime) async fn start(shared: Arc<Shared>) -> Result<Owner> {
         .await
     });
     Ok(Owner {
+        instance,
         stop,
         finish,
         drained: drained_state,

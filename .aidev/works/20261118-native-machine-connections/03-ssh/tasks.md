@@ -54,12 +54,12 @@
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（single writer/不可逆effect/owner/current/receipt）。
   検証: queue8と実owned jobs、oldboot/expectedrevision/owner再照合、add/replace/enable actualprobe-before-save、rename no reconnect、known Replaced取消後system publish、none旧catalog/unknown閉鎖、disable/remove実join後成功、record64/owner8/15min非延長/取消/失効、HTTP入口無しのactual grant経路。公開APIは04。
-- [ ] T7: actual boot UUID/startup/shutdownへmanagerを結線する
+- [x] T7: actual boot UUID/startup/shutdownへmanagerを結線する
   対象: research A4、runtime/mod.rs::Shared/Server::start、bridge/service.rs::Ownerの実boot UUID、runtime/transport.rs::run、runtime/machines/{mod,manager}.rs
   依存: T6
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（startup/boot/current/save/二段階終了）。
-  検証: actual同boot instance、missing/disabledでSSH起動無し、通常再開catalog保持/新boot旧receipt拒否、全manager/accepted saves/scopes/SSH実終了→StateFiles/Auth cleanup、失敗startupの部分資源回収、normal serverの回帰、仮抑制除去。
+  検証: actual同boot instance、missing/disabledでSSH起動無し、通常再開catalog保持/新boot旧receipt拒否、全manager/accepted saves/scopes/SSH実終了→StateFiles/Auth cleanup、失敗startupの部分資源回収、normal serverの回帰、module全体の仮抑制除去（04公開入口待ちの限定expectは期限を明記）。
 - [ ] T8: 恒久slice smoke/文書/外部targetの検証を整える
   対象: research A7、scripts/smoke/.aidev/config.yml、private SSH fixture、runtime/machines/README.md（新）、子test-result/review
   依存: T1, T2, T3, T4, T5, T6, T7

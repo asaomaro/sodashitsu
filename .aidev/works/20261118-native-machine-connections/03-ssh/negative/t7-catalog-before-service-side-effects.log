@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock' (3018319) panicked at crates/server/src/runtime/machines/tests.rs:159:5:
+assertion failed: !root.join("auth.json").exists()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

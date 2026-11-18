@@ -80,7 +80,7 @@ fn read(ctx: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Disk>> 
     Ok(Some(Disk { catalog, metadata }))
 }
 #[derive(Clone, Debug)]
-pub(super) struct Report {
+pub(in crate::runtime) struct Report {
     pub catalog: Catalog,
     pub effect: TargetEffect,
     pub cleanup_incomplete: bool,
@@ -88,11 +88,11 @@ pub(super) struct Report {
     pub known: bool,
 }
 #[derive(Clone)]
-pub(super) enum Progress {
+pub(in crate::runtime) enum Progress {
     Pending,
     Finished(Report),
 }
-pub(super) struct Ticket(watch::Receiver<Progress>);
+pub(in crate::runtime) struct Ticket(watch::Receiver<Progress>);
 impl Ticket {
     pub async fn wait(&mut self) -> Result<Report> {
         loop {
@@ -108,7 +108,7 @@ impl Ticket {
 }
 /// Extra current intent/deadline/cancellation checks, never a substitute for grant.
 pub(super) type Check = Arc<dyn Fn() -> Result<()> + Send + Sync>;
-pub(super) struct Store {
+pub(in crate::runtime) struct Store {
     files: Arc<StateFiles>,
     clients: Arc<Clients>,
     loaded: Mutex<Loaded>,
@@ -212,6 +212,10 @@ impl Store {
         }
         Ok(loaded.catalog.clone())
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy registry change notification")
+    )]
     pub fn changed(&self) -> watch::Receiver<Uuid> {
         self.changed.subscribe()
     }
@@ -442,7 +446,7 @@ impl Store {
 }
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Phase {
+pub(in crate::runtime) enum Phase {
     BeforeRead,
     Prepared,
     Checked,

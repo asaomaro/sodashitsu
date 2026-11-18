@@ -1,0 +1,39 @@
+warning: field `instance` is never read
+  --> crates/server/src/runtime/bridge/service.rs:21:5
+   |
+20 | pub(in crate::runtime) struct Owner {
+   |                               ----- field in this struct
+21 |     instance: Uuid,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `instance` is never used
+  --> crates/server/src/runtime/bridge/service.rs:29:31
+   |
+28 | impl Owner {
+   | ---------- method in this implementation
+29 |     pub(in crate::runtime) fn instance(&self) -> Uuid {
+   |                               ^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts' (3014944) panicked at crates/server/src/runtime/machines/tests.rs:58:5:
+assertion `left == right` failed
+  left: String("d357d295-314e-4f2d-a9fb-5587b6c9322f")
+ right: "7047a2a0-86ee-437a-98ce-b15f714d0dfd"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

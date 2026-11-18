@@ -1,0 +1,14 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.35s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 6 tests
+test runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock ... ok
+test runtime::machines::tests::rejected_existing_bridge_record_also_joins_already_started_services_without_repairing_it ... ok
+test runtime::machines::tests::failure_after_actual_bridge_start_joins_services_and_endpoint_before_retry ... ok
+test runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts ... ok
+test runtime::machines::tests::actual_shutdown_retains_accepted_save_and_endpoint_until_known_effect_is_published ... ok
+test runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 559 filtered out; finished in 0.71s
+

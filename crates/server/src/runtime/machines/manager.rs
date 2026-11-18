@@ -25,19 +25,28 @@ use uuid::Uuid;
 const WORKERS: usize = 32;
 const CHANGES: usize = 8;
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Phase {
+pub(in crate::runtime) enum Phase {
     Disabled,
     Waiting,
     Connecting,
-    Online { peer: Uuid, connection: Uuid },
-    Backoff { until: Instant, error: Error },
+    Online {
+        #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
+        peer: Uuid,
+        connection: Uuid,
+    },
+    Backoff {
+        #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy retry status DTO"))]
+        until: Instant,
+        error: Error,
+    },
     Pausing,
     Paused,
     Stopping,
     Stopped,
 }
 #[derive(Clone)]
-pub(super) struct Snapshot {
+pub(in crate::runtime) struct Snapshot {
+    #[cfg_attr(not(test), expect(dead_code, reason = "04-proxy machine status DTO"))]
     pub profile: Profile,
     pub epoch: Epoch,
     pub phase: Phase,
@@ -143,8 +152,8 @@ struct Inner {
     registration: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
 }
 #[derive(Clone)]
-pub(super) struct Handle(Arc<Inner>);
-pub(super) struct Owner(Arc<Inner>);
+pub(in crate::runtime) struct Handle(Arc<Inner>);
+pub(in crate::runtime) struct Owner(Arc<Inner>);
 impl Inner {
     fn stop(&self, seal: bool) {
         let cells = {
@@ -191,18 +200,18 @@ impl Drop for Owner {
 }
 /// A proven transport can be moved from the operation's owned probe after save.
 /// Construction requires the actual link owner, never a serialized online flag.
-pub(super) struct Proven {
+pub(in crate::runtime) struct Proven {
     pub profile: Profile,
     pub handle: link::Handle,
     pub owner: link::Owner,
 }
-pub(super) struct Ticket(oneshot::Receiver<Result<()>>);
+pub(in crate::runtime) struct Ticket(oneshot::Receiver<Result<()>>);
 impl Ticket {
     pub async fn wait(self) -> Result<()> {
         self.0.await.map_err(|_| Error::OutcomeUnknown)?
     }
 }
-pub(super) struct Publication {
+pub(in crate::runtime) struct Publication {
     inner: Arc<Inner>,
     permit: Option<tokio::sync::OwnedSemaphorePermit>,
 }
@@ -244,7 +253,7 @@ impl Drop for Publication {
 }
 /// The operations owner holds this while probing/saving. Abnormal drop seals
 /// machine admission; it never resumes an old child ahead of probe cleanup.
-pub(super) struct Suspension {
+pub(in crate::runtime) struct Suspension {
     inner: Arc<Inner>,
     cell: Arc<Cell>,
     _serial: Option<tokio::sync::OwnedMutexGuard<()>>,
@@ -376,6 +385,10 @@ impl Handle {
         }
         Ok((handle, Owner(inner)))
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy current registry metadata")
+    )]
     pub fn catalog(&self) -> Result<Catalog> {
         Ok(self
             .0
@@ -562,7 +575,7 @@ impl Handle {
             phase.changed().await.map_err(|_| Error::Closed)?;
         }
     }
-    pub fn reserve_probe(&self) -> Result<ssh::Reservation> {
+    pub(super) fn reserve_probe(&self) -> Result<ssh::Reservation> {
         let table = self.0.table.lock().map_err(|_| Error::Internal)?;
         if table.sealed || *self.0.stop.borrow() {
             return Err(Error::Closed);

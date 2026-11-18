@@ -97,3 +97,10 @@ D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件�
 - 決定: worker無し/disabledを事前拒否し、受理したreconnect intentの通知後はcatalog serialを解放する。4枠が埋まっていても別profile disableを実行できる。reconnect待ちの期限は再接続達成のExpired、停止は待機の終了として扱い、global enabled intent/PTY停止や実cleanup不明を捏造しない。cancel_requestedだけで先にCancelledへ移さず、actual ShutdownIncomplete/既知effectを先に守る。
 - 理由 / 代替案: global connection intentは既存managerが所有し、待ちの時間切れだけで全接続を壊さない。実cleanupが不明ならrecord Unknown/cleanup_incomplete=trueとし、全体終了もfalseとする。各guardを個別に戻すcompile/namedFAILED/exactSHA復元を行う。
 - 影響: 実privateSSH5本の枠待ち/無効化、実PIDの別reapによるECHILD＋取消、auth現在でもqueued stopが子を起こさない回帰を追加。clock試験は実child無し・setupIO完了後だけpauseしcleanupIO前にresume。独立R2とcross/fresh finalを省かない。
+
+## D17: 実起動のbridge instanceを全A serviceへ渡し、同じ終了経路でaccepted資源を回収する
+- 背景: T7は全producerのactual startup/drain結線。従来B serviceが生成していた実instanceをAが別UUIDへ置き換えず、failed startupも既に動いたserviceのactual終了を待つ必要がある。
+- 決定: native catalogをAuth/domain/bridge/SSHより前にchecked loadする。B Ownerに既存instanceのgetterを加え、同じ値からscope/manager/operation Bookを生成してSharedのfresh OnceLockへ一度だけ設置する。通常終了とbridge/machine起動失敗のservice cleanupを共通化し、ops停止→manager停止→scope停止、accepted operations/publication→actual SSH/IO→scope→Store monitor、B IO/一般broker/auth/FileIO、最後にB endpoint identityのcleanupの順を所有する。public timeout後もowned cleanup taskは資源を保持し、未確認をcompleteにしない。
+- 理由 / 代替案: nodeの初回移行や旧形式回収は不要。missing catalogは通常新規初期化、既存native catalogのUUID/revisionは通常restartで復元するがreceipt/resume memoryは復元しない。破損したcatalog/bridge fileは上書き修復せず拒否し、起動に失敗した部分資源を回収してprivate rootの再起動を可能にする。
+- 影響: 旧machines module全体のallow(dead_code)を削除。HTTP/CLI公開は凍結した04の担当なので、この子で公開入口を先取りせず、未使用の公開入口/DTO fieldだけにcfg(not(test))のexpect(dead_code, reason="04-proxy …")を明記する。04でactual consumerを接続したら各expectを削除する（未履行expectはwarningになる）。既に使うowner/lifecycle全体を隠さない。runtime内consumerに必要な型visibilityをruntimeまで広げ、外部crateへは公開しない。正式OS/性能/配布は上位T11へ残す。
+- 検証: 実server boot/bridge identity一致、native restartのID/revision保持とoldboot receipt拒否、malformed file拒否前の無接続、bridge後のpartial failure/retry、known commit中のshutdown保持、実SSH childを持つfacadeのactual joinを追加。private contract peerとactualRust B共同受入の範囲を混同せず、T8/親統合へ渡す。

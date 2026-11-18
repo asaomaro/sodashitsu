@@ -41,8 +41,8 @@ struct Inner {
     complete: std::sync::atomic::AtomicBool,
 }
 #[derive(Clone)]
-pub(super) struct Handle(Arc<Inner>);
-pub(super) struct Owner(Arc<Inner>);
+pub(in crate::runtime) struct Handle(Arc<Inner>);
+pub(in crate::runtime) struct Owner(Arc<Inner>);
 fn core(error: sodashitsu_machines::Error) -> Error {
     use sodashitsu_machines::Error::*;
     match error {
@@ -128,6 +128,10 @@ impl Handle {
         }
         Ok(())
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
+    )]
     pub fn submit(&self, caller: CallerGrant, request: ChangeRequest) -> Result<Record> {
         self.authorize(&caller, request.reference())?;
         let owner = caller.owner();
@@ -198,6 +202,10 @@ impl Handle {
         });
         Ok(admitted.record)
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
+    )]
     pub fn observe(&self, caller: &CallerGrant, reference: OperationRef) -> Result<Record> {
         self.authorize(caller, reference)?;
         self.0
@@ -208,6 +216,10 @@ impl Handle {
             .observe(&caller.owner(), reference, self.0.now())
             .map_err(core)
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "04-proxy authenticated HTTP/CLI entry")
+    )]
     pub fn cancel(&self, caller: &CallerGrant, reference: OperationRef) -> Result<Record> {
         self.authorize(caller, reference)?;
         let (record, signal) = {

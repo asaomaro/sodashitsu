@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: field `instance` is never read
+  --> crates/server/src/runtime/bridge/service.rs:21:5
+   |
+20 | pub(in crate::runtime) struct Owner {
+   |                               ----- field in this struct
+21 |     instance: Uuid,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `instance` is never used
+  --> crates/server/src/runtime/bridge/service.rs:29:31
+   |
+28 | impl Owner {
+   | ---------- method in this implementation
+29 |     pub(in crate::runtime) fn instance(&self) -> Uuid {
+   |                               ^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.87s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)

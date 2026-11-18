@@ -66,3 +66,8 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 再接続のeligibility/serial解放/停止と期限、取消とactual cleanup uncertaintyの優先修正を独立再点検し追加指摘なし。復元後91関連試験（catalog12/SSH7/link19/scope16/manager17/operations20）、production check/fmt/diffcheck成功。T6個別有効陰性14/子累計96実行。04公開HTTP-CLI/実起動T7/正式外部T8/親共同受入は未完了として継続。
+
+### T7 R1
+CHECK: ok
+FINDINGS: 0
+actual instance共通化/Shared設置/normal shutdownとfailed startupの実資源回収/旧record非修復/partial retry/公開timeout後owner保持を独立点検し追加指摘なし。全module allowを除去し04待ちの限定expectだけをD17へ明示。復元後machines97/既存bridge54/通常runtime4/transport1の156関連outcomes、production check warnings0/fmt/diffcheck成功。重要guard4 compile/namedFAILED/exactSHA復元、子累計100有効実行（unique logical数ではない）。全体suiteの無理由二重実行を避け、正式全体はT8外部へ残す。T3/T4最後の最小差分はcross/fresh finalへ引き続き渡す。

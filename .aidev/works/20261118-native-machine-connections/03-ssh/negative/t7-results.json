@@ -1,0 +1,30 @@
+[
+  {
+    "guard": "actual-boot-identity",
+    "test": "runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b20f07f568814df9491d96c9410322b8ba81b81dfae98043896100f71f1fcc16"
+  },
+  {
+    "guard": "facade-actual-ssh-join",
+    "test": "runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fb26d833f1ac62e89d652662b5fe6d8d2d5b960a39849e5d393652bd51181b9a"
+  },
+  {
+    "guard": "partial-startup-owned-cleanup",
+    "test": "runtime::machines::tests::failure_after_actual_bridge_start_joins_services_and_endpoint_before_retry",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b20f07f568814df9491d96c9410322b8ba81b81dfae98043896100f71f1fcc16"
+  },
+  {
+    "guard": "catalog-before-service-side-effects",
+    "test": "runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "b20f07f568814df9491d96c9410322b8ba81b81dfae98043896100f71f1fcc16"
+  }
+]

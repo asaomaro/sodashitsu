@@ -62,6 +62,8 @@ async fn actual_b_realm_and_http_use_current_service_without_normal_credential_s
     let saved = std::fs::read(f.config.state_dir.join("auth.json")).unwrap();
     let (h, mut owner) = attach(&f).await;
     let r = h.realm(Role::TerminalClient).await.unwrap();
+    assert!(h.info().capabilities.iter().any(|c| c == "workspace-v1"));
+    assert!(h.info().capabilities.iter().any(|c| c == "terminal-v1"));
     assert_eq!(r.peer, h.info.peer);
     let bytes = http(&h, &r).await;
     assert!(bytes.starts_with(b"HTTP/1.1 200"));

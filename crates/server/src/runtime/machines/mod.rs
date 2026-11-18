@@ -1,8 +1,96 @@
-//! A-side machine ownership. Producers are connected to startup in T7.
-#![allow(dead_code)] // Intermediate T1..T6 producers; remove at actual startup in T7.
+//! A-side machine services. Boot identity is the actual local bridge instance.
 mod catalog;
 mod link;
 mod manager;
 mod operations;
 mod scope;
 mod ssh;
+use super::{Result, lifecycle::Clients, storage::StateFiles};
+use std::sync::Arc;
+use uuid::Uuid;
+
+#[derive(Clone)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "04-proxy consumes the installed service handles")
+)]
+pub(super) struct Handle {
+    pub runtime: Uuid,
+    pub store: Arc<catalog::Store>,
+    pub manager: manager::Handle,
+    pub scopes: scope::Registry,
+    pub operations: operations::Handle,
+}
+pub(super) struct Owner {
+    store: Arc<catalog::Store>,
+    manager: manager::Owner,
+    scopes: scope::Owner,
+    operations: operations::Owner,
+}
+impl Owner {
+    pub fn stop(&self) {
+        self.operations.stop();
+        self.manager.stop();
+        self.scopes.stop();
+    }
+    pub async fn drained(&self) -> bool {
+        self.stop();
+        let operations = self.operations.wait().await;
+        let manager = self.manager.wait().await;
+        let scopes = self.scopes.wait().await;
+        self.store.drain().await;
+        operations && manager && scopes
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+pub(super) async fn prepare(
+    files: Arc<StateFiles>,
+    clients: Arc<Clients>,
+) -> Result<Arc<catalog::Store>> {
+    catalog::Store::load(files, clients).await
+}
+pub(super) async fn start(
+    runtime: Uuid,
+    store: Arc<catalog::Store>,
+    clients: Arc<Clients>,
+) -> Result<(Handle, Owner)> {
+    let (scopes, scope_owner) = scope::Registry::new(runtime, clients.clone())?;
+    let (manager, manager_owner) =
+        manager::Handle::start(store.current()?, scopes.clone(), clients.clone())?;
+    let (operations, operations_owner) =
+        match operations::Handle::start(runtime, clients, store.clone(), manager.clone()) {
+            Ok(services) => services,
+            Err(error) => {
+                manager_owner.stop();
+                scope_owner.stop();
+                let manager = manager_owner.wait().await;
+                let scopes = scope_owner.wait().await;
+                return Err(if manager && scopes {
+                    error
+                } else {
+                    super::Error::ShutdownIncomplete
+                });
+            }
+        };
+    Ok((
+        Handle {
+            runtime,
+            store: store.clone(),
+            manager,
+            scopes,
+            operations,
+        },
+        Owner {
+            store,
+            manager: manager_owner,
+            scopes: scope_owner,
+            operations: operations_owner,
+        },
+    ))
+}
+#[cfg(test)]
+mod tests;

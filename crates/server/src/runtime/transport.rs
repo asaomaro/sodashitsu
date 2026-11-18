@@ -147,6 +147,7 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     tls: Option<tokio_rustls::TlsAcceptor>,
     #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
+    #[cfg(target_os = "linux")] machines: super::machines::Owner,
 ) -> Result<StopReport> {
     let slots = shared.transport_slots.clone();
     let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
@@ -188,51 +189,84 @@ pub(super) async fn run(
             }
         }
         #[cfg(target_os = "linux")]
-        let bridge_drained = bridge.drained().await;
-        shared.clients.drained().await;
-        let work = shared
-            .work
-            .shutdown()
-            .await
-            .map_err(|_| Error::ShutdownIncomplete);
-        let workspace_files = shared
-            .workspace_files
-            .shutdown()
-            .await
-            .map_err(|_| Error::ShutdownIncomplete);
-        let panes = shared.panes.wait_stopped().await;
-        let agents = shared
-            .agents
-            .shutdown()
-            .await
-            .map_err(|_| Error::ShutdownIncomplete);
-        let extensions = shared.extensions.wait_stopped().await;
-        let displays = shared.displays.wait_stopped().await;
-        let auth = super::finish_auth(&shared.auth, &shared.files).await;
-        #[cfg(target_os = "linux")]
-        let bridge_finished = bridge.wait().await;
-        wait_transport_resources(&slots, &handshakes).await?;
-        #[cfg(target_os = "linux")]
         {
-            bridge_drained?;
-            bridge_finished?;
+            let result = finish_services(shared, Some(&mut bridge), Some(machines)).await;
+            wait_transport_resources(&slots, &handshakes).await?;
+            result
         }
-        work?;
-        workspace_files?;
-        panes?;
-        agents?;
-        extensions?;
-        displays?;
-        auth?;
-        if shared.clients.status() == Status::Fault {
-            return Err(Error::Persistence);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let result = finish_services(shared).await;
+            wait_transport_resources(&slots, &handshakes).await?;
+            result
         }
-        Ok(StopReport { complete: true })
     });
     match tokio::time::timeout(DRAIN_TIMEOUT, &mut drain).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) | Err(_) => Err(Error::ShutdownIncomplete),
     }
+}
+
+pub(super) async fn finish_services(
+    shared: Arc<Shared>,
+    #[cfg(target_os = "linux")] mut bridge: Option<&mut super::bridge::service::Owner>,
+    #[cfg(target_os = "linux")] machines: Option<super::machines::Owner>,
+) -> Result<StopReport> {
+    shared.agents.stop();
+    #[cfg(target_os = "linux")]
+    let machines_drained = match machines.as_ref() {
+        Some(machines) => machines.drained().await,
+        None => true,
+    };
+    #[cfg(target_os = "linux")]
+    let bridge_drained = match bridge.as_mut() {
+        Some(bridge) => bridge.drained().await,
+        None => Ok(()),
+    };
+    shared.clients.drained().await;
+    let work = shared
+        .work
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete);
+    let workspace_files = shared
+        .workspace_files
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete);
+    let panes = shared.panes.wait_stopped().await;
+    let agents = shared
+        .agents
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete);
+    let extensions = shared.extensions.wait_stopped().await;
+    let displays = shared.displays.wait_stopped().await;
+    let auth = super::finish_auth(&shared.auth, &shared.files).await;
+    #[cfg(target_os = "linux")]
+    let bridge_finished = match bridge {
+        Some(bridge) => bridge.wait().await,
+        None => Ok(()),
+    };
+    #[cfg(target_os = "linux")]
+    {
+        if !machines_drained {
+            return Err(Error::ShutdownIncomplete);
+        }
+        bridge_drained?;
+        bridge_finished?;
+    }
+    work?;
+    workspace_files?;
+    panes?;
+    agents?;
+    extensions?;
+    displays?;
+    auth?;
+    if shared.clients.status() == Status::Fault {
+        return Err(Error::Persistence);
+    }
+    Ok(StopReport { complete: true })
 }
 
 #[cfg(all(test, target_os = "linux"))]

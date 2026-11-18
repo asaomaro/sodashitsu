@@ -104,7 +104,7 @@ impl AsyncWrite for Pipes {
 }
 /// The host retains this object if a handshake waiter is cancelled. A partial
 /// handshake can only be closed; it is never replayed on this or another child.
-pub(super) struct Attempt {
+pub(in crate::runtime) struct Attempt {
     pipes: Option<Pipes>,
     process: Option<process::Owner>,
     decoder: Decoder,
@@ -115,7 +115,7 @@ pub(super) struct Attempt {
     peer: Option<Uuid>,
     capabilities: Vec<String>,
 }
-pub(super) struct Connected {
+pub(in crate::runtime) struct Connected {
     pub peer: Uuid,
     pub nonce: Uuid,
     pub capabilities: Vec<String>,
@@ -124,7 +124,7 @@ pub(super) struct Connected {
     pub encoder: Encoder,
     pub process: ProcessOwner,
 }
-pub(super) struct Transport {
+pub(in crate::runtime) struct Transport {
     pub peer: Uuid,
     pub capabilities: Vec<String>,
     pub nonce: Uuid,
@@ -233,6 +233,7 @@ impl Attempt {
             }
         }
     }
+    #[cfg(test)]
     pub fn into_connected(mut self) -> Result<Connected> {
         self.take_connected()
     }

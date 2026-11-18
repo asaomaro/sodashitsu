@@ -2760,3 +2760,136 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 T6復元後最終: t6-machines-positive.log 91 passed/0 failed/0 ignored、t6-check.log production成功、fmt/diffcheck成功。T6 R2追加指摘0。子累計96有効陰性実行（同guard途中再検証を含みunique logical数ではない）。T3/T4最終最小差分はcross/fresh finalへ引き続き渡す。
+
+## T7 actual startup/drain担当slice（正式外部検証前）
+
+実server boot/actualB instance共有、native通常保存/restart/oldboot拒否、broken machine configの副作用前拒否、actual bridge後partial startup cleanup/retry、broken bridge record非修復と既開始service終了、known commit保留中のshutdown/endpoint/Flock保持、actualSSHを持つfacade実joinを6ケースで検証。公開API/実RustBとのSSH共同受入/正式外部・OS・性能はまだ未受入。後続04の入口/DTOだけに限定expectを残し、全module allowは削除。
+
+### T7 個別guard陰性4実行
+全てcompile成功、指定test FAILED/nonzero、元bytes/SHAのfinally復元。negative/t7-results.jsonと各build/rawに保持。
+
+#### actual-boot-identity
+
+```text
+warning: field `instance` is never read
+  --> crates/server/src/runtime/bridge/service.rs:21:5
+   |
+20 | pub(in crate::runtime) struct Owner {
+   |                               ----- field in this struct
+21 |     instance: Uuid,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `instance` is never used
+  --> crates/server/src/runtime/bridge/service.rs:29:31
+   |
+28 | impl Owner {
+   | ---------- method in this implementation
+29 |     pub(in crate::runtime) fn instance(&self) -> Uuid {
+   |                               ^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts' (3014944) panicked at crates/server/src/runtime/machines/tests.rs:58:5:
+assertion `left == right` failed
+  left: String("d357d295-314e-4f2d-a9fb-5587b6c9322f")
+ right: "7047a2a0-86ee-437a-98ce-b15f714d0dfd"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::actual_boot_uses_published_bridge_instance_and_normal_restart_restores_ids_not_receipts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### facade-actual-ssh-join
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join' (3015927) panicked at crates/server/src/runtime/machines/tests.rs:372:5:
+facade must not report complete before the actual SSH owner joins
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::facade_drain_keeps_actual_ssh_owner_until_real_child_and_io_join
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.98s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### partial-startup-owned-cleanup
+
+```text
+warning: variable does not need to be mutable
+   --> crates/server/src/runtime/mod.rs:175:9
+    |
+175 |     let mut cleanup =
+    |         ----^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::failure_after_actual_bridge_start_joins_services_and_endpoint_before_retry' (3017122) panicked at crates/server/src/runtime/machines/tests.rs:262:5:
+assertion failed: !root.join("bridge.json").exists()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::failure_after_actual_bridge_start_joins_services_and_endpoint_before_retry ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::failure_after_actual_bridge_start_joins_services_and_endpoint_before_retry
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+#### catalog-before-service-side-effects
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock' (3018319) panicked at crates/server/src/runtime/machines/tests.rs:159:5:
+assertion failed: !root.join("auth.json").exists()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::tests::malformed_machine_catalog_fails_before_auth_domain_or_bridge_start_and_releases_lock
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 564 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T7復元後最終: t7-machines-positive.log97/bridge-regression54/runtime-regression4/transport-regression1、計156 non-overlap関連outcomes、0failed/0ignored。t7-check.log production warnings0/fmt/diffcheck成功。T7 R1追加指摘0。有効陰性4、子累計100実行。正式全体/actualRustB-SSH/外部targetはT8/親へ残す。
