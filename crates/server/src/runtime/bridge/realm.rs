@@ -79,6 +79,8 @@ struct Inner {
     sealed: Arc<AtomicBool>,
     #[cfg(test)]
     resume_wait: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    #[cfg(test)]
+    stop_before_prune: AtomicBool,
 }
 #[derive(Clone)]
 pub(super) struct Realms(Arc<Inner>);
@@ -107,6 +109,11 @@ fn new_id() -> Result<Uuid> {
     sodashitsu_domain::new_id().map_err(|_| Error::Internal)
 }
 impl Realms {
+    #[cfg(test)]
+    pub(super) fn stop_on_next_prune_for_test(&self) {
+        self.0.stop_before_prune.store(true, Ordering::Release);
+        self.0.changed.notify_one();
+    }
     #[cfg(test)]
     pub(super) fn prune_for_test(&self) {
         self.prune(true).unwrap();
@@ -142,6 +149,8 @@ impl Realms {
             sealed: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             resume_wait: Mutex::new(None),
+            #[cfg(test)]
+            stop_before_prune: AtomicBool::new(false),
         }));
         #[cfg(test)]
         let _ = shared
@@ -366,6 +375,10 @@ impl Realms {
         let mut revocations = self.0.shared.clients.revocations();
         loop {
             let changed = self.0.changed.notified();
+            #[cfg(test)]
+            if self.0.stop_before_prune.swap(false, Ordering::AcqRel) {
+                self.0.shared.clients.stop();
+            }
             let stopping = self.0.shared.clients.status() != Status::Running;
             let deadline = self.prune(stopping)?;
             if stopping {

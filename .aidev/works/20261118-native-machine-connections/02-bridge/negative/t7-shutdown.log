@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service::tests::normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure ... FAILED
+
+failures:
+
+---- runtime::bridge::service::tests::normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure stdout ----
+
+thread 'runtime::bridge::service::tests::normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure' (2022013) panicked at crates/server/src/runtime/bridge/service.rs:239:24:
+called `Result::unwrap()` on an `Err` value: Closed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service::tests::normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 462 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

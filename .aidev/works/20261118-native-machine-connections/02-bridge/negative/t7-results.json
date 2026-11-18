@@ -1,0 +1,7 @@
+{
+  "guard": "normal-shutdown-same-poll",
+  "test": "runtime::bridge::service::tests::normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure",
+  "build": 0,
+  "test_exit": 101,
+  "restored_sha256": "a624ae2cc368904d839742d37cbee2df05543712c6ba98196000f1f791e9b9aa"
+}

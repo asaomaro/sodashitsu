@@ -101,3 +101,9 @@
 - 決定: Core::openedはactual ackをclosing後も記録し、closingを解除せず、重複/definitive rejectedは拒否する。open_rejectedは取消後も実Errorを採用し、既に開始したCloseのwrite/Closedを消さない。未受付側はUUIDに1bitの状態（4096件で固定512bytes）を足し、相関した実Closeを受けた場合だけ一度のClosedをControlQueueで実送信する。未作成stream/jobを作らず、架空ACKでsettledを作らない。
 - 理由 / 代替案: queued応答の黙殺やlink全終了で帳尻を合わせず、実応答・実write・実Close受信を別々に保持する。UUID保管64KiBは維持し、bounded metadata512bytesを明示する。旧Node互換や操作の再送は加えない。
 - 影響: actual Unix writerを停止してpeer Close/host abortを先行させ、別live channelが動く回帰を追加。拒否ErrorとCloseの交差でも未作成channelを割り当てず別channelを維持する。Core状態回帰を追加し、両側のactual read/write/settlementをcross再点検へ提示する。
+
+## D18: 正式R1のnormal shutdown競合をT7で修正する
+- 背景: 正式release全libでdisplay fixtureの通常shutdownがClosedとなった。selectでstatus.changedがPendingの後に、同じpollのrealm ownerがactual停止を観測してOkを返すと、旧branchは無条件にClosedへ変えていた。
+- 決定: realm ownerがOkのときはactual monotonic shutdown/statusを再確認し、正常停止ならOkを保つ。unexpected生存中のowner終了や実Errは成功へ変えない。cfg(test) hookはowner prune内でactual Clients.stopを起こし同一poll順序を制御するだけで、完了を注入しない。
+- 理由 / 代替案: drain/ACK/actual IO判定を緩めず、所有ownerの正常終結をエラーへ誤変換しない。旧branchで指定named FAILED、compile成功/exactSHA復元をnegative/t7-results.jsonに記録した。
+- 影響: T7をAC6/7/9へ追加し独立taskcheck/fresh finalへ渡す。crossは既にR2で通過し上限に達しているため新規R3を増やさず、新差分はT7点検と最終全体reviewで確認する。もう1件のapps clock fixtureはserver/bridgeを起動せず、apps/Controller sourceは3038db7→8df73c4で差分無し。committed external releaseの指定scopedを2回実行し各1 passed（app-deadline-scoped-r1/r2.log）。R1の失敗証跡は保持し、再正式検証で全体を再確認する。

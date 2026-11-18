@@ -174,7 +174,11 @@ async fn run(
             tokio::select! { biased;
                 _ = status.changed() => (),
                 _ = shutdown.changed() => (),
-                result = &mut realm_owner => return result.and(Err(Error::Closed)),
+                result = &mut realm_owner => return match result {
+                    Ok(()) if *shutdown.borrow() || shared.clients.status() != Status::Running => Ok(()),
+                    Ok(()) => Err(Error::Closed),
+                    Err(error) => Err(error),
+                },
                 done = links.join_next(), if !links.is_empty() => {
                     complete &= !matches!(done, Some(Err(_)) | Some(Ok(Err(Error::ShutdownIncomplete))));
                 },
@@ -214,6 +218,30 @@ mod tests {
     use crate::runtime::http::AgentHttpFixture;
     fn id() -> Uuid {
         sodashitsu_domain::new_id().unwrap()
+    }
+    #[tokio::test]
+    async fn normal_shutdown_in_the_same_poll_as_realm_owner_completion_is_not_closed_failure() {
+        let mut f = AgentHttpFixture::new().await;
+        let realms = f
+            .server
+            .shared
+            .bridge_realms
+            .get()
+            .unwrap()
+            .upgrade()
+            .unwrap();
+        // The service has polled status.changed() as Pending before it polls
+        // this owned realm future. Stop inside that future's next prune poll.
+        realms.stop_on_next_prune_for_test();
+        let result = tokio::time::timeout(Duration::from_secs(5), f.server.wait())
+            .await
+            .unwrap();
+        drop(realms);
+        drop(f.server);
+        let removed = !f.config.state_dir.join("bridge.json").exists();
+        std::fs::remove_dir_all(f.root).unwrap();
+        assert!(result.unwrap().complete);
+        assert!(removed);
     }
     #[tokio::test]
     async fn actual_server_keeps_endpoint_and_file_ownership_until_accepted_io_really_settles() {

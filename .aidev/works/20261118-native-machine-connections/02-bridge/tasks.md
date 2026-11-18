@@ -48,3 +48,9 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: docs/test/smoke-onlyは単独taskcheck無し、cross/fresh final。
   検証: scoped auth/bridge/transport/current service regression、actual binary→Unix→B actual service/PTY/bridge close/root cleanup、guard陰性とexact復元、committed独立target恒久smoke/strict verify。T6のformal外部実行/strict結果はtest工程で消化しcoding承認時は未チェックを許容する。private SSH A→B/served Vue/CLI共同受入は親T6へ明記して残す。
+- [x] T7: 正式回帰で見つかったnormal shutdownとrealm owner完了の同一poll競合を修正する
+  対象: runtime/bridge/service.rs::run、realm.rs::runのcfg(test)順序制御、正式R1のdisplay shutdown failureとscoped回帰、必要時のみ既存apps clock fixtureの切り分け
+  依存: T5
+  AC: AC6, AC7, AC9
+  点検: taskcheck必須（状態/実終了/誤ったClosed拒否）。
+  検証: status.changedを先にPendingとしてからrealm ownerがactual Clients.stopを観測してOkを返す同一pollを制御し、正常StopReport/IOjoin/identity cleanupを確認。旧branchでnamed FAILEDを確認してexact復元。serverを使わない既存apps試験は現差分が無いこととscoped結果を記録し、全体の再失敗がなければ無関係なproduct変更を増やさない。

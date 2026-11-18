@@ -66,3 +66,8 @@ FINDINGS: 1
 CHECK: ok
 FINDINGS: 0
 Openingのactual ackと取消/拒否を横断再点検し追加指摘なし。Core46/bridge48 passed、fmt/diffcheck成功。Cross修正は5logical guard/6variants（queued actual Unix/純Coreの両方を含む）でcompile/named FAILED/exact SHA復元。子累計64logical/65variants。T6恒久入口にprivate identity cleanupのpersist3も含め、正式release/current全lib/関連native回帰はtest工程で一度外部targetへ実行する。
+
+### T7 R1
+CHECK: ok
+FINDINGS: 0
+同一poll内の正常realm owner終了/monotonic status確認、actual StopReport/identity cleanupとcfg(test)順序制御を独立点検し指摘なし。旧branchのcompile/named FAILED/exactSHA復元、復元後bridge49、対象display回帰1 passed。子累計65logical/66variants。正式全体は修正commitから再実行し、R1失敗を消さない。
