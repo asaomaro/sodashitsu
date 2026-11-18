@@ -36,7 +36,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10
   点検: actual CallerGrant/scope/physical pin/allowlist/forward分類/購読/CLI解決を子taskcheck、子cross/fresh final。
   検証: actual API管理/known refs/scope、未認証/Host-Origin/logout、same UUID/late/old gen拒否、B input grant保持、送信後unknown/非再送/secret非転送、readonly providerのみ、metadata bounded coalesce、CLI list/change/status/cancel/state/pane read。
-- [ ] T5: immutable scope/管理dialog/選択/端末viewを05-uiで子reviewまで完成する
+- [x] T5: immutable scope/管理dialog/選択/端末viewを05-uiで子reviewまで完成する
   対象: research A6–A7、architecture consumer、05-ui、web/src/{machine-model,machine-client,machine-scope}.ts（新）、components/{MachineManager,MachinePicker,WorkspaceSession}.vue（新）、App/client、browser tests/JS-CSS/dist/docs/scripts
   依存: T4
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

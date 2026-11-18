@@ -113,3 +113,9 @@ FINDINGS: 5
 CHECK: findings
 FINDINGS: 1
 - [should] 最後に受付済み・処理中だった結果は、サーバー側の記録を失って `not_found` で照会を終了しても古い状態が残り、追跡を終了できない。 — 根拠: web/src/app-operations.ts:29、web/src/app-operations.ts:124、web/src/display-operations.ts:49、web/src/display-operations.ts:126 [conv:-]
+
+## 独立最終 R3
+CHECK: ok
+FINDINGS: 0
+
+`173d74b..148c276` の限定差分を独立コンテキストで再レビューした。確定した結果の保持、受付済みで失効した記録の追跡終了、照会中の終了禁止と同じ ID での明示操作、ブラウザーの不正フレーム注入の同期と R4 の証跡を確認した。
