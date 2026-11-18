@@ -74,6 +74,9 @@ fn next_work(state: &mut State, prefer_data: bool) -> Result<Work> {
                 }
                 return Err(Error::Internal);
             }
+            if status.rejected {
+                continue;
+            }
             if !status.in_flight && status.peer_close && !status.closed_written {
                 state.control_cursor = (index + 1) % count;
                 return Ok(Work::Channel(id, Control::Closed));

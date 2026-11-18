@@ -1,0 +1,38 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `ResumeToken`
+ --> crates/server/src/runtime/bridge/service_tests.rs:5:5
+  |
+5 |     ResumeToken,
+  |     ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.80s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 2 tests
+test runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service ... FAILED
+test runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service stdout ----
+
+thread 'runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service' (1661204) panicked at crates/server/src/runtime/bridge/service_tests.rs:291:9:
+assertion failed: response.starts_with(b"HTTP/1.1 404")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie stdout ----
+
+thread 'runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie' (1661203) panicked at crates/server/src/runtime/bridge/service_tests.rs:239:5:
+
+
+
+failures:
+    runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie
+    runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

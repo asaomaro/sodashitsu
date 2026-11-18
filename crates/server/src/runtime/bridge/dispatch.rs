@@ -1,0 +1,284 @@
+//! Narrow outer admission precedes the normal router and its known Host check.
+use super::super::{Error, Result, Shared, http, transport};
+use super::{realm::Actor, stream::MuxStream};
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
+    response::Response,
+};
+use sodashitsu_machines::control::{ChannelKind, Role};
+use std::{
+    future::Future,
+    io,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    sync::{OwnedSemaphorePermit, watch},
+};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct Admission {
+    shared: Arc<Shared>,
+    kind: ChannelKind,
+}
+fn canonical_id(text: &str) -> bool {
+    Uuid::parse_str(text).is_ok_and(|id| !id.is_nil() && id.to_string() == text)
+}
+fn path_allowed(method: &Method, path: &str, kind: ChannelKind) -> bool {
+    if kind == ChannelKind::Ws {
+        return method == Method::GET && path == "/api/v1/ws";
+    }
+    if kind != ChannelKind::Http {
+        return false;
+    }
+    if method == Method::GET && matches!(path, "/api/v1/state" | "/api/v1/session") {
+        return true;
+    }
+    if method == Method::POST
+        && matches!(
+            path,
+            "/api/v1/workspaces"
+                | "/api/v1/workspace-operations"
+                | "/api/v1/files/scope"
+                | "/api/v1/files/list"
+                | "/api/v1/files/read"
+                | "/api/v1/files/search"
+                | "/api/v1/work/inspect"
+                | "/api/v1/work/read"
+                | "/api/v1/agents/observe"
+        )
+    {
+        return true;
+    }
+    let fields: Vec<_> = path.split('/').collect();
+    match fields.as_slice() {
+        ["", "api", "v1", "workspaces", id] => method == Method::DELETE && canonical_id(id),
+        ["", "api", "v1", "panes", id] => method == Method::GET && canonical_id(id),
+        ["", "api", "v1", "panes", id, action] => {
+            canonical_id(id)
+                && ((method == Method::GET && *action == "status")
+                    || (method == Method::POST && matches!(*action, "start" | "stop" | "resize")))
+        }
+        _ => false,
+    }
+}
+fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
+    let headers = request.headers();
+    let mut count = 0;
+    let mut bytes = 0;
+    for (name, value) in headers {
+        count += 1;
+        bytes += name.as_str().len() + value.as_bytes().len() + 4;
+        if count > 64 || bytes > 16384 {
+            return false;
+        }
+        if !matches!(
+            name.as_str(),
+            "host"
+                | "content-type"
+                | "content-length"
+                | "connection"
+                | "soda-connection-id"
+                | "soda-run-id"
+                | "upgrade"
+                | "sec-websocket-key"
+                | "sec-websocket-version"
+                | "sec-websocket-protocol"
+        ) || value.to_str().is_err()
+            || headers.get_all(name).iter().count() != 1
+        {
+            return false;
+        }
+    }
+    let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    if host.is_empty()
+        || host.len() > 256
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+    {
+        return false;
+    }
+    if kind == ChannelKind::Ws {
+        if headers
+            .get("connection")
+            .and_then(|v| v.to_str().ok())
+            .is_none_or(|v| !v.eq_ignore_ascii_case("upgrade"))
+            || headers
+                .get("upgrade")
+                .and_then(|v| v.to_str().ok())
+                .is_none_or(|v| !v.eq_ignore_ascii_case("websocket"))
+            || headers
+                .get("sec-websocket-protocol")
+                .and_then(|v| v.to_str().ok())
+                != Some("soda.v1")
+            || headers.contains_key("content-length")
+        {
+            return false;
+        }
+    } else if headers.contains_key("upgrade")
+        || headers
+            .keys()
+            .any(|n| n.as_str().starts_with("sec-websocket-"))
+        || headers
+            .get("connection")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| !v.eq_ignore_ascii_case("close"))
+    {
+        return false;
+    }
+    true
+}
+fn failure(status: StatusCode) -> Response {
+    let mut response = http::failure(status);
+    response
+        .headers_mut()
+        .insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert("connection", HeaderValue::from_static("close"));
+    response
+}
+async fn admit(State(state): State<Admission>, mut request: Request, next: Next) -> Response {
+    let Some(actor) = &state.shared.actor else {
+        return failure(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    if !actor.current() {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    let uri = request.uri();
+    let path = uri.path();
+    if uri.to_string().len() > 512
+        || uri.scheme().is_some()
+        || uri.authority().is_some()
+        || uri.query().is_some()
+        || !path.is_ascii()
+        || path.contains('%')
+        || path.contains('\\')
+        || path.contains("//")
+        || path.split('/').any(|s| matches!(s, "." | ".."))
+        || !valid_headers(&request, state.kind)
+    {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    if actor.role() != Role::TerminalClient || !path_allowed(request.method(), path, state.kind) {
+        return failure(StatusCode::NOT_FOUND);
+    }
+    let Ok(host) = HeaderValue::from_str(&state.shared.access.authorities[0]) else {
+        return failure(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    request.headers_mut().insert("host", host);
+    next.run(request).await
+}
+fn router(shared: Arc<Shared>, kind: ChannelKind) -> Router {
+    http::router(shared.clone()).layer(middleware::from_fn_with_state(
+        Admission { shared, kind },
+        admit,
+    ))
+}
+type Cancel = Pin<Box<dyn Future<Output = ()> + Send>>;
+fn cancel(mut receiver: watch::Receiver<bool>) -> Cancel {
+    Box::pin(async move {
+        loop {
+            if *receiver.borrow_and_update() {
+                return;
+            }
+            if receiver.changed().await.is_err() {
+                return;
+            }
+        }
+    })
+}
+/// The permit follows Hyper's upgraded IO, through actual WS task termination.
+struct OwnedIo {
+    stream: MuxStream,
+    actor: Actor,
+    read_cancel: Cancel,
+    write_cancel: Cancel,
+    _permit: OwnedSemaphorePermit,
+    _resource: OwnedSemaphorePermit,
+}
+fn revoked() -> io::Error {
+    io::Error::new(io::ErrorKind::ConnectionReset, "machine realm closed")
+}
+impl AsyncRead for OwnedIo {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        if self.read_cancel.as_mut().poll(cx).is_ready() || !self.actor.current() {
+            return Poll::Ready(Err(revoked()));
+        }
+        Pin::new(&mut self.stream).poll_read(cx, buffer)
+    }
+}
+impl AsyncWrite for OwnedIo {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current() {
+            return Poll::Ready(Err(revoked()));
+        }
+        Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current() {
+            return Poll::Ready(Err(revoked()));
+        }
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+pub(super) fn view(shared: &Arc<Shared>, actor: Actor) -> Arc<Shared> {
+    Arc::new(Shared {
+        actor: Some(actor),
+        ..shared.as_ref().clone()
+    })
+}
+pub(super) fn reserve(shared: &Shared) -> Result<OwnedSemaphorePermit> {
+    shared
+        .transport_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Error::Busy)
+}
+pub(super) async fn serve(
+    stream: MuxStream,
+    shared: Arc<Shared>,
+    actor: Actor,
+    kind: ChannelKind,
+    permit: OwnedSemaphorePermit,
+    resource: OwnedSemaphorePermit,
+) {
+    let stream = OwnedIo {
+        stream,
+        read_cancel: cancel(actor.cancelled()),
+        write_cancel: cancel(actor.cancelled()),
+        actor: actor.clone(),
+        _permit: permit,
+        _resource: resource,
+    };
+    let shared = view(&shared, actor);
+    // Hyper must preserve Connection: upgrade for a WS handshake. HTTP channels
+    // remain one request/response; the WS outer guard requires an actual upgrade.
+    transport::serve(
+        stream,
+        shared.clone(),
+        router(shared, kind),
+        kind == ChannelKind::Ws,
+    )
+    .await;
+}

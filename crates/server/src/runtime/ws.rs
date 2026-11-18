@@ -539,6 +539,16 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Method::DisplaySubscribe => 8192,
                     _ => 1024,
                 };
+                #[cfg(target_os = "linux")]
+                if shared.actor.is_some()
+                    && matches!(
+                        request.method,
+                        Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
+                    )
+                {
+                    code = 1008;
+                    break;
+                }
                 if incoming_bytes > maximum {
                     code = 1008;
                     break;

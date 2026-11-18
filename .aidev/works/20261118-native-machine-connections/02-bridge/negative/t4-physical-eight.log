@@ -1,0 +1,22 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join ... FAILED
+
+failures:
+
+---- runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join stdout ----
+
+thread 'runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join' (1727450) panicked at crates/server/src/runtime/bridge/service.rs:228:9:
+assertion failed: tokio::time::timeout(Duration::from_millis(20),
+            io::read(&mut ninth, &mut decoder)).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

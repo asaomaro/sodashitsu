@@ -94,12 +94,13 @@ impl Config {
         Ok(())
     }
 }
+#[derive(Clone)]
 struct Shared {
     auth: AuthService,
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
-    panes: panes::Hub,
-    extensions: extensions::Host,
+    panes: Arc<panes::Hub>,
+    extensions: Arc<extensions::Host>,
     displays: Arc<displays::Broker>,
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
@@ -107,6 +108,9 @@ struct Shared {
     work: Arc<work::Broker>,
     agents: Arc<agents::Context>,
     access: tls::Access,
+    transport_slots: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    actor: Option<bridge::realm::Actor>,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,14 +235,17 @@ impl Server {
             auth,
             clients: clients.clone(),
             files,
-            panes,
-            extensions,
+            panes: Arc::new(panes),
+            extensions: Arc::new(extensions),
             displays,
             apps,
             artifacts,
             workspace_files,
             work,
             access,
+            transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
+            #[cfg(target_os = "linux")]
+            actor: None,
         });
         let owned = shared.clone();
         let manager = tokio::spawn(async move {

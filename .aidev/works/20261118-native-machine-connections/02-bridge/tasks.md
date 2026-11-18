@@ -30,8 +30,8 @@ private root/long path/actual Unix kernel credentials/role/auth実session/HTTP-W
   AC: AC2, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（protocol/credit/queue/実IO）。
   検証: actual private Unix byte stream/分割と連結、bootstrap後の同Decoder/Encoder sequence継続、16channel/64KiB credit/consume時WINDOW、one writer/control優先/fair round/有限pending32、short read/write/backpressure/slow/EOF/malformed/timeout、早いWINDOW/Closed/同時Close、caller取消で枠を返さずactual task/stream join。A SSH ownerからも使えるruntime内producerで、coreへOS/authを持ち込まない。
-- [ ] T4: B realm/role/private Shared routerとsummaryを既存実サービスへ接続する
-  対象: research A3–A4/F5–F9、runtime/bridge/{realm,dispatch,summary}.rs（新）、runtime/{mod,http,ws,transport,lifecycle}.rs、Shared/CallerGrant/Hub/Source、既存http handlers
+- [x] T4: B realm/role/private Shared routerとsummaryを既存実サービスへ接続する
+  対象: research A3–A4/F5–F9、runtime/bridge/{realm,dispatch,summary,link,service}.rs（新；serviceはT5 startup前のproducer）、runtime/{mod,http,ws,transport,lifecycle}.rs、Shared/CallerGrant/Hub/Source、既存http handlers
   依存: T2, T3
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck必須（authority/role/resume/transport予算）。

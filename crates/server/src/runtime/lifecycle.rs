@@ -54,6 +54,10 @@ impl Window {
     }
 }
 impl Clients {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn hold_revocations_for_test(&self) -> impl Drop + '_ {
+        self.state.lock().unwrap()
+    }
     pub fn new() -> Arc<Self> {
         let (status, _) = watch::channel(Status::Running);
         let (revocations, _) = watch::channel(());

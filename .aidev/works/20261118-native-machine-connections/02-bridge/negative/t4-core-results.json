@@ -1,0 +1,30 @@
+[
+  {
+    "guard": "reject-open-phase",
+    "test": "definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "52c4fe73c72aa6a2477eb9985e45233d974bb41224849d3207c2b2dd56c9d5cf"
+  },
+  {
+    "guard": "reject-real-settle",
+    "test": "definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "52c4fe73c72aa6a2477eb9985e45233d974bb41224849d3207c2b2dd56c9d5cf"
+  },
+  {
+    "guard": "reject-no-fake-ack",
+    "test": "definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "52c4fe73c72aa6a2477eb9985e45233d974bb41224849d3207c2b2dd56c9d5cf"
+  },
+  {
+    "guard": "reject-tombstone",
+    "test": "definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "52c4fe73c72aa6a2477eb9985e45233d974bb41224849d3207c2b2dd56c9d5cf"
+  }
+]

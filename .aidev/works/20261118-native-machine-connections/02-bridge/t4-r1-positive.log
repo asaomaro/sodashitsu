@@ -1,0 +1,16 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.31s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 8 tests
+test runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached ... ok
+test runtime::bridge::realm::tests::actual_table_lock_wait_cannot_admit_a_resume_after_its_grace_deadline ... ok
+test runtime::bridge::realm::tests::absolute_deadline_and_actual_auth_reset_close_actor_and_clients ... ok
+test runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running ... ok
+test runtime::bridge::realm::tests::actual_peer_factory_and_global_per_link_limits_are_independent_of_normal_sessions ... ok
+test runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request ... ok
+test runtime::bridge::realm::tests::resume_keeps_secret_and_capability_but_never_reanimates_old_actor_or_ws_lease ... ok
+test runtime::bridge::realm::tests::a_different_actual_server_instance_is_not_a_realm_factory ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 448 filtered out; finished in 0.49s
+

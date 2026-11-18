@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached ... FAILED
+
+failures:
+
+---- runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached stdout ----
+
+thread 'runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached' (1757522) panicked at crates/server/src/runtime/bridge/realm.rs:429:9:
+assertion failed: matches!(during, Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

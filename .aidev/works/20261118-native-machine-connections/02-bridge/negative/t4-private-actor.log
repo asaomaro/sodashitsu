@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie stdout ----
+
+thread 'runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie' (1723373) panicked at crates/server/src/runtime/bridge/service_tests.rs:242:5:
+HTTP/1.1 401 Unauthorized
+content-type: application/json
+cache-control: no-store
+connection: close
+content-length: 44
+date: Wed, 18 Nov 2026 05:47:30 GMT
+
+{"error":{"code":"authentication_required"}}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

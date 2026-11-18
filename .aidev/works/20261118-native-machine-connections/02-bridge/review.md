@@ -38,3 +38,15 @@ report1後、HalfClose開始/実完了を分離し、closing後も開始済みwr
 CHECK: ok
 FINDINGS: 0
 HalfCloseの開始/実完了分離とclosing中の実write保持を独立再点検し追加指摘なし。Core43、bridge26（endpoint9/IO2/mux15）passed、fmt成功。5guardを個別compile→指定named FAILED→exact bytes/SHA復元し、negative/t3-results.jsonと各生logへ保存。正常EOF/actual peer consume/cold reader/window fairnessの回帰を含む。Exit.physical_joinedはphysical IOだけで、virtual service/broker/permitの実joinはT4/T5で別途所有する。
+
+### T4 R1
+CHECK: findings
+FINDINGS: 2
+- [must] detachがDetachedを公開してから旧WS失効を通知し、その隙間にresumeした新leaseまで同secretの通知で失効する。 — 根拠: runtime/bridge/realm.rs::detach/resume [conv:-]
+- [must] resumeがtable lock前のInstantを期限判定に使い、lock待ちでgraceを越えても再接続を許す。 — 根拠: runtime/bridge/realm.rs::resume [conv:-]
+修正前report2。失効通知中はDetachingとしてresumeを拒否し、guard外通知完了後にのみDetachedを公開する。resumeの時刻はactual table guard取得後に採る。実失効通知をgateする回帰と、actual lock待ちを期限超過させる回帰を追加する。
+
+### T4 R2
+CHECK: ok
+FINDINGS: 0
+R1のactual Detaching/guard外失効完了/Detached公開と、table取得後の時刻・peer確認を独立再点検し追加指摘なし。復元後bridge42（endpoint9/IO2/mux15/realm8/service2/実service5/summary1）passed、Core44とnormal transport1成功、fmt/diffcheck成功。T4 successful guard23（初期server17/Core4＋R1回帰2）は各actual compile/named FAILED/exact SHA復元。T5のnormal起動/CLI入口/最終cleanup順序とdeadcodeallow除去は引き続き未受入。

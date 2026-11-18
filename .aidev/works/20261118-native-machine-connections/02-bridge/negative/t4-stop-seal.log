@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running ... FAILED
+
+failures:
+
+---- runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running stdout ----
+
+thread 'runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running' (1722949) panicked at crates/server/src/runtime/bridge/realm.rs:473:9:
+assertion failed: f.realms.open(&peer.proof, id(), Role::TerminalClient).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

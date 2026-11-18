@@ -72,6 +72,10 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
     true
 }
 pub(super) fn session(headers: &HeaderMap, shared: &Shared) -> Option<Secret> {
+    #[cfg(target_os = "linux")]
+    if let Some(actor) = &shared.actor {
+        return actor.secret();
+    }
     shared.auth.cookies().parse(single(headers, "cookie"))
 }
 fn authenticated(headers: &HeaderMap, shared: &Shared) -> bool {

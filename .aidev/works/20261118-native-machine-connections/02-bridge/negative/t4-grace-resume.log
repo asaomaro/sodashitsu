@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request ... FAILED
+
+failures:
+
+---- runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request stdout ----
+
+thread 'runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request' (1721026) panicked at crates/server/src/runtime/bridge/realm.rs:519:9:
+assertion failed: f.realms.resume(&peer.proof, id(), ready.realm_id, &ready.token).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

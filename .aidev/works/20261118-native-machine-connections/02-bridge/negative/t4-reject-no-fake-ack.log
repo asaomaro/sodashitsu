@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/flow.rs (target/debug/build/sodashitsu-machines/9e82859664380f47/out/flow-9e82859664380f47)
+
+running 1 test
+test definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack ... FAILED
+
+failures:
+
+---- definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack stdout ----
+
+thread 'definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack' (1729788) panicked at crates/machines/tests/flow.rs:24:22:
+called `Result::unwrap()` on an `Err` value: Changed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-machines --test flow`

@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service stdout ----
+
+thread 'runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service' (1724542) panicked at crates/server/src/runtime/bridge/service_tests.rs:294:9:
+assertion failed: response.starts_with(b"HTTP/1.1 404")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

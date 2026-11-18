@@ -18,7 +18,7 @@ use tokio::{
     task::JoinSet,
 };
 
-const CONNECTIONS: usize = 64;
+pub(super) const CONNECTIONS: usize = 64;
 const HANDSHAKES: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 struct SocketIo {
@@ -91,8 +91,17 @@ async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
 ) {
+    let router = super::http::router(shared.clone());
+    serve(socket, shared, router, true).await;
+}
+pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    socket: T,
+    shared: Arc<Shared>,
+    router: axum::Router,
+    keep_alive: bool,
+) {
     let mut status = shared.clients.subscribe();
-    let service = TowerToHyperService::new(super::http::router(shared.clone()));
+    let service = TowerToHyperService::new(router);
     let mut builder = hyper::server::conn::http1::Builder::new();
     builder
         .timer(TokioTimer::new())
@@ -100,7 +109,8 @@ async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         .max_header_size(16384)
         .max_headers(64)
         .max_buf_size(32768)
-        .keep_alive(true);
+        .half_close(!keep_alive)
+        .keep_alive(keep_alive);
     let connection = builder
         .serve_connection(TokioIo::new(socket), service)
         .with_upgrades();
@@ -137,7 +147,7 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     tls: Option<tokio_rustls::TlsAcceptor>,
 ) -> Result<StopReport> {
-    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let slots = shared.transport_slots.clone();
     let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
     let mut status = shared.clients.subscribe();
     let mut connections = JoinSet::new();

@@ -64,6 +64,7 @@ pub(super) struct PreparedTls {
     pub acceptor: TlsAcceptor,
     hosts: Vec<String>,
 }
+#[derive(Clone)]
 pub(super) struct Access {
     pub authorities: Vec<String>,
     pub origins: Vec<String>,

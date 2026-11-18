@@ -31,6 +31,7 @@ struct Channel {
     id: Uuid,
     opened: bool,
     closing: bool,
+    rejected: bool,
     outgoing: Direction,
     incoming: Direction,
     in_flight: Option<usize>,
@@ -49,6 +50,7 @@ impl Channel {
             id,
             opened: false,
             closing: false,
+            rejected: false,
             outgoing: Direction::new(),
             incoming: Direction::new(),
             in_flight: None,
@@ -74,7 +76,7 @@ impl Channel {
         self.closing
             && self.settled
             && !self.writing()
-            && (self.close_written || self.peer_close)
+            && (self.rejected || self.close_written || self.peer_close)
             && (!self.close_started || (self.close_written && self.peer_closed))
             && (!self.peer_close || self.closed_written)
     }
@@ -84,6 +86,7 @@ impl Channel {
 pub struct ChannelStatus {
     pub opened: bool,
     pub closing: bool,
+    pub rejected: bool,
     pub finish_send: bool,
     pub half_close_started: bool,
     pub outgoing_eof: bool,
@@ -158,6 +161,29 @@ impl Flow {
         self.channels.push(Channel::new(id));
         Ok(())
     }
+    /// A definitive Error for an Open that was never accepted. Keep its UUID
+    /// tombstone without allocating a byte stream or fabricating a Close ACK.
+    pub fn remember_rejected(&mut self, id: Uuid) -> Result<()> {
+        nonnil(id)?;
+        if self.used.contains(&id) {
+            return Err(Error::Conflict);
+        }
+        if self.used.len() >= limits::LIFETIME_CHANNELS {
+            return Err(Error::Limit);
+        }
+        self.used.push(id);
+        Ok(())
+    }
+    /// Host has correlated an actual Error response to this pending Open.
+    pub fn open_rejected(&mut self, id: Uuid) -> Result<()> {
+        let c = self.channel(id)?;
+        if c.opened || c.closing || c.writing() {
+            return Err(Error::Changed);
+        }
+        c.close();
+        c.rejected = true;
+        Ok(())
+    }
     pub fn opened(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
         if c.opened || c.closing {
@@ -171,6 +197,7 @@ impl Flow {
         Ok(ChannelStatus {
             opened: c.opened,
             closing: c.closing,
+            rejected: c.rejected,
             finish_send: c.finish_send,
             half_close_started: c.half_close_started,
             outgoing_eof: c.outgoing.eof,
@@ -431,7 +458,7 @@ impl Flow {
     }
     pub fn peer_close(&mut self, id: Uuid) -> Result<()> {
         let c = self.channel(id)?;
-        if c.peer_close {
+        if c.peer_close || c.rejected {
             return Err(Error::Changed);
         }
         c.close();

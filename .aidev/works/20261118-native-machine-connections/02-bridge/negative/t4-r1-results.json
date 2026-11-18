@@ -1,0 +1,16 @@
+[
+  {
+    "guard": "r1-detach-publish",
+    "test": "runtime::bridge::realm::tests::resume_waits_for_actual_old_ws_revocation_before_publishing_detached",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "8ab1b50abc5ffc6e84a714f6ffefe05d875cbf5df4e7a3ef2ebfedcafd089248"
+  },
+  {
+    "guard": "r1-lock-time",
+    "test": "runtime::bridge::realm::tests::actual_table_lock_wait_cannot_admit_a_resume_after_its_grace_deadline",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "8ab1b50abc5ffc6e84a714f6ffefe05d875cbf5df4e7a3ef2ebfedcafd089248"
+  }
+]

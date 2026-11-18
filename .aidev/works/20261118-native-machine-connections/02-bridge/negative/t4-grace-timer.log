@@ -1,0 +1,30 @@
+warning: unused variable: `now`
+   --> crates/server/src/runtime/bridge/realm.rs:292:17
+    |
+292 |             let now = Instant::now();
+    |                 ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+test runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request ... FAILED
+
+failures:
+
+---- runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request stdout ----
+
+thread 'runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request' (1721506) panicked at crates/server/src/runtime/bridge/realm.rs:532:9:
+assertion failed: !f.shared().auth.verify_session(Some(&secret))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

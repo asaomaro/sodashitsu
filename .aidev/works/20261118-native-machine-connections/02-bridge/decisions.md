@@ -59,3 +59,27 @@
 - 決定: Coreでstart_half_closeとactual completionを分け、開始済みHalfCloseの完了はclosing後も採用する。half in-flight中のsettlement/Closed ACK/slot releaseを拒否し、poll_shutdownは実完了まで待つ。旧呼出側へfallbackせず現在APIをすべて更新する。
 - 理由・代替案: peerの反応をactual write完了に読み替えず、正常な終了を全link faultへ変えない。
 - 影響: 実UnixへHalfClose bytesを書いた後だけwrite結果の通知をholdするfixtureを追加し、peer Closeを先行させてから解放する。Mux14からpure graceful-consume試験も追加し15へ、Coreは開始/完了の追加で43。Core READMEとconsumer/crossで同一契約を維持する。
+
+## D11: T4 realmの論理寿命とphysical actorを分離する
+- 背景: 同一realmのresumeでも旧stream/actorを新しいphysical接続へ昇格させてはならない。
+- 決定: realmのsecret/token/絶対期限は保持し、attachmentごとのactorと取消watchを発行する。detachで旧actorを閉じ、grace中のsecretを永続sessionへ移さず、actual同UID-peer検証済resumeでのみ新actorを作る。
+- 理由 / 代替案: Bool frameやrealm UUIDだけでの認証/旧streamの再使用を防ぎ、受理済みbroker jobのownerは同じsecretで保持する。失効通知はtable guard外から行う。
+- 影響: T4/T5のowned deadline loop/Shared view/actual transport permitを結線する。追加のsourceアンカー具体化（panesのmod.rs、ResumeTokenのtoken.rs、portsの実配置探索）3件を記録し、子のunplanned_lookups累計は4。
+
+## D12: T4の実サービス境界と拒否されたOpenを実体化する
+- 背景: B側がtransport/role/16channel上限でOpenを拒否する場合、未作成streamにClose ACKを偽装すると実所有が崩れる。またHTTP half-closeとWebSocket upgradeにはHyperの異なる接続設定が必要だった。
+- 決定: definitive Errorだけで未受付Openを終えるCore状態と有限UUID tombstoneを追加し、実stream dropまでA枠を保持する。virtual IOはnormalと同じShared transport64とphysical別16のpermitをupgrade後も持つ。B producer serviceでactual listener/Attach/Hello/physical8/realm timer/cleanupを所有し、T5が通常startupへ結線する。
+- 理由 / 代替案: 不正roleやbusyを他channelのfaultにせず、未受付Errorを既知の拒否として相関する。HTTPは一要求/half-close許可、WSは実upgradeを保持し、outer guardで同kind以外を拒否する。旧方式の互換分岐は加えない。
+- 影響: source/guard一次照合はinstalled Hyper1.12.0 http1::Builder::half_close/keep_alive。raw失敗t4-http-half-close-before-fix.log、upgrade/fixture初期結果t4-initial-service-fixtures.logを保持する。grace受付は正確なInstant期限で拒否し、timer cleanupの試験のみTokioの1ms分解能を考慮する。
+
+## D13: bridge owner終了時はrealm tableの新規受付を先に封鎖する
+- 背景: 通常serverが生存したままbridgeだけ停止すると、close_allと並行中の別threadが新realmを発行し、owner timerを失ったsecretを残す可能性がある。
+- 決定: table共通のsealed latchをclose_allの最初に立て、peer確認とactual table guard内の双方でopen/resumeを拒否する。attachment actorも同じlatchを参照する。
+- 理由 / 代替案: 認証の一時的な有効性だけを頼りにした終了後発行を防ぐ。既存normal sessionやB PTYをstopしない。
+- 影響: actual正常serverを保つ独立bridge終了試験、停止後のopen/resume拒否を追加。T4の17server guard＋4Core definitive rejection guardでcompile/named FAILED/exact bytes SHA復元を記録した。
+
+## D14: T4 R1 detach通知とresume入場を直列化する
+- 背景: Detached公開とguard外の旧Clients失効通知の間にresumeすると、新しい同secretのWS leaseまで取り消す。table待ちより前のInstantはgrace期限の入場判定に使えない。
+- 決定: detachは旧linkを保持したDetachingを立ててactorを閉じ、guard外のactual Clients通知が完了してからDetached（link=None）を公開する。resume/openはtable取得後にpeer/sealed/時刻を再確認する。
+- 理由 / 代替案: 通知をguard内へ移すとlock順序を壊すため、状態の二段階遷移でresumeだけを待たせる。grace期限はdetach開始からで、通知待ちで延ばさない。
+- 影響: actual Clients mutexを保持して通知を止める試験と、actual table lock待ち中に期限を越す試験を追加。cfg(test)の通知hookはlock前へ到達したことだけを知らせ、時刻や権限/結果を注入しない。旧遷移と旧時刻取得位置を各々再現した2変異がcompile成功/指定named FAILED/exact SHA復元した（negative/t4-r1-results.json）。T4累計successful guard23（server19/Core4）。

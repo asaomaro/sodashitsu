@@ -8,6 +8,28 @@ use uuid::Uuid;
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(0xa0000000000040008000000000000000 | n)
 }
+#[test]
+fn definitive_unopened_rejection_needs_actual_stream_drop_but_no_invented_close_ack() {
+    let mut a = Flow::new();
+    let mut b = Flow::new();
+    a.open(id(1)).unwrap();
+    b.remember_rejected(id(1)).unwrap();
+    assert!(b.is_empty());
+    assert!(b.open(id(1)).is_err());
+    a.open_rejected(id(1)).unwrap();
+    assert!(a.status(id(1)).unwrap().rejected);
+    assert!(a.release(id(1)).is_err());
+    assert!(a.peer_close(id(1)).is_err());
+    a.settled(id(1)).unwrap();
+    a.release(id(1)).unwrap();
+    assert!(a.open(id(1)).is_err());
+    let mut c = opened();
+    assert!(c.open_rejected(id(1)).is_err());
+    for n in 2..=4096 {
+        b.remember_rejected(id(n)).unwrap();
+    }
+    assert!(b.remember_rejected(id(4097)).is_err());
+}
 fn opened() -> Flow {
     let mut f = Flow::new();
     f.open(id(1)).unwrap();

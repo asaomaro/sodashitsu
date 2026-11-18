@@ -1,0 +1,121 @@
+[
+  {
+    "guard": "resume-token",
+    "test": "runtime::bridge::realm::tests::resume_keeps_secret_and_capability_but_never_reanimates_old_actor_or_ws_lease",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "live-resume",
+    "test": "runtime::bridge::realm::tests::resume_keeps_secret_and_capability_but_never_reanimates_old_actor_or_ws_lease",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "detached-ws-lease",
+    "test": "runtime::bridge::realm::tests::resume_keeps_secret_and_capability_but_never_reanimates_old_actor_or_ws_lease",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "grace-resume",
+    "test": "runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "grace-timer",
+    "test": "runtime::bridge::realm::tests::grace_owner_timer_revokes_without_polling_or_waiting_for_an_http_request",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "global-realms",
+    "test": "runtime::bridge::realm::tests::actual_peer_factory_and_global_per_link_limits_are_independent_of_normal_sessions",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "per-link-realms",
+    "test": "runtime::bridge::realm::tests::actual_peer_factory_and_global_per_link_limits_are_independent_of_normal_sessions",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "stop-seal",
+    "test": "runtime::bridge::realm::tests::stopping_bridge_seals_new_realms_and_resume_even_while_normal_server_is_running",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "f655ac7f33d1d34db55a821b47288cd47c07d09c80864eb1473c7a31ab60ecf7"
+  },
+  {
+    "guard": "private-actor",
+    "test": "runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "16955adbe8e78ca7d6977ebe7dcdf6ae21f32917a56c6b9db2b32afd240e0d62"
+  },
+  {
+    "guard": "private-headers",
+    "test": "runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fc5ba790869ea9119bd42d57fa98559efeac5658dd3128c13d79aa57e685de5e"
+  },
+  {
+    "guard": "provider-paths",
+    "test": "runtime::bridge::service_tests::unsupported_private_providers_and_role_crossing_are_closed_before_service",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fc5ba790869ea9119bd42d57fa98559efeac5658dd3128c13d79aa57e685de5e"
+  },
+  {
+    "guard": "known-host",
+    "test": "runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fc5ba790869ea9119bd42d57fa98559efeac5658dd3128c13d79aa57e685de5e"
+  },
+  {
+    "guard": "shared-transport",
+    "test": "runtime::bridge::service_tests::virtual_http_shares_actual_normal_transport_budget_and_busy_reject_keeps_other_channels_alive",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fc5ba790869ea9119bd42d57fa98559efeac5658dd3128c13d79aa57e685de5e"
+  },
+  {
+    "guard": "http-half-close",
+    "test": "runtime::bridge::service_tests::actual_private_service_uses_current_bridge_actor_and_never_general_cookie",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "5390184d8e2bec122556fa0f6332bab4490e60e1694d511d7d6eccf5bad7c8b5"
+  },
+  {
+    "guard": "ws-upgrade",
+    "test": "runtime::bridge::service_tests::actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "fc5ba790869ea9119bd42d57fa98559efeac5658dd3128c13d79aa57e685de5e"
+  },
+  {
+    "guard": "physical-eight",
+    "test": "runtime::bridge::service::tests::actual_eight_physical_links_gate_ninth_until_real_previous_link_join",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "8553fb8e5de378cd4f6a489c84f503c380dca9805b65cfa4c28fb2a82d8cd71a"
+  },
+  {
+    "guard": "summary-bytes",
+    "test": "runtime::bridge::summary::tests::summary_utf8_and_json_escaping_stay_inside_actual_32k_wire_bound",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "c8a71d0a7503516ead114c4941aa8192d468a16ea6a1bad1f33f746bdaccf78a"
+  }
+]

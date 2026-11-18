@@ -227,6 +227,30 @@ impl Handle {
         self.0.timer.notify_one();
         Ok(())
     }
+    /// Inbound Open was definitively rejected before allocating any stream.
+    /// Its correlated Error is sent by the service host, without a fake ACK.
+    pub fn reject_incoming(&self, id: Uuid) -> Result<()> {
+        let mut state = self.0.lock()?;
+        if state.closed.is_some() || id == self.0.nonce {
+            return Err(Error::Closed);
+        }
+        state
+            .flow
+            .remember_rejected(id)
+            .map_err(|_| Error::InvalidInput)
+    }
+    /// Called only for a host-correlated definitive Error of an outbound Open.
+    pub fn rejected(&self, id: Uuid) -> Result<()> {
+        let mut state = self.0.lock()?;
+        if state.closed.is_some() {
+            return Err(Error::Closed);
+        }
+        state.flow.open_rejected(id).map_err(|_| Error::Conflict)?;
+        drop(state);
+        self.0.wake();
+        self.0.timer.notify_one();
+        Ok(())
+    }
     pub fn abort_channel(&self, id: Uuid, reason: Reason) -> Result<()> {
         let mut state = self.0.lock()?;
         if state.closed.is_some() {
