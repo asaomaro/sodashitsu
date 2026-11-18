@@ -141,3 +141,9 @@ FINDINGS: 2
 
 - [must] 成功応答の通常JSONパースが重複キーを上書きし、矛盾する削除結果を成功にできる。 — 根拠: web/src/client.ts:240, web/src/client.ts:873, web/src/client.ts:888 [conv:-]
 - [should] 停止の成功応答が終了報告の型だけを検証し、リーダーや入出力を回収していない状態でも成功と表示する。 — 根拠: web/src/client.ts:906, web/src/protocol.ts:144, crates/server/src/runtime/panes/snapshot.rs:76 [conv:-]
+
+## 独立最終 R7
+CHECK: ok
+FINDINGS: 0
+
+`94cb695..be64163` の限定差分を確認。スコープ付き変更の重複キー拒否、停止終了の四条件、ローカル経路、実 B の停止と再起動、変更前の2件の失敗を照合した。
