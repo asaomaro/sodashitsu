@@ -20,7 +20,7 @@
   AC: AC1, AC2, AC4, AC5
   点検: 32/128KiBの条件、500msを維持、公式入力のメッセージやパスを渡さない。
   検証: 実プロセスへ公式の開始・終了、種類のコロン/UTF-8、不正なID、閉じないstdin、最大長の終了、32KiB超の開始・親報告・Codex入力、上限内の正規形をCodex指定で送ってもソケット接続せず無出力、128KiB超の終了を送り、接続・無出力と既存CLIの回帰を観測する。
-- [ ] T4: 設定例、恒久スモークと独立検証を完成させる。
+- [x] T4: 設定例、恒久スモークと独立検証を完成させる。
   対象: `docs/agent-reports.md`、`scripts/{smoke,smoke_pane_invocation.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6

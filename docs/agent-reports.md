@@ -1,6 +1,6 @@
-# Claude Code と Codex の会話報告
+# 会話とサブエージェントの報告
 
-Linux で操舵室のペインから起動した Claude Code と Codex は、公式の開始・終了フックを使って会話IDを操舵室へ報告できます。ペインが稼働している間、通常ログインの HTTP からその実行の報告を確認できます。
+Linux で操舵室のペインから起動した Claude Code と Codex は、公式の開始・終了フックを使って会話IDを操舵室へ報告できます。Claude Code は、現在報告されている会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間、通常ログインの HTTP からその実行の報告を確認できます。
 
 ## 設定
 
@@ -22,6 +22,20 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
       }
     ],
     "SessionEnd": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sodactl", "args": ["agent", "report-hook", "--engine", "claude"]}
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sodactl", "args": ["agent", "report-hook", "--engine", "claude"]}
+        ]
+      }
+    ],
+    "SubagentStop": [
       {
         "hooks": [
           {"type": "command", "command": "sodactl", "args": ["agent", "report-hook", "--engine", "claude"]}
@@ -70,8 +84,16 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
 
 `unreported` または `ended` のとき `agent` は `null` です。次の開始報告が届くと `reported` に戻ります。古いrunは409、未ログインは401です。ペインが停止・削除されたりサーバーが再起動したりすると、以前の認証と報告は失効します。
 
-フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。会話IDの参照には通常ログインが必要です。フックへの一般ログイン情報は不要です。
+### サブエージェントを確認する
+
+同じCookieと対象を `POST /api/v1/agents/subagents` に送ります。子の開始が届くまでは `status` が `unreported`、`count` が `null` です。開始が届くと `reported` になり、すべての子の終了が届けば `count` は `0` になります。`agents` は開始を受け付けた順の `agent_id` と `agent_type` の一覧です。会話本文とファイルパスは送信しません。
+
+最大256件を保持し、最初の64件を返します。65件以上を保持している間は `list_truncated` が `true` になります。上限に達した状態で新しい開始が届くと `count_incomplete` がその会話中 `true` のままになり、`count` は保持している件数を表します。同じrunの同じ会話を再開すると、報告を保持します。親会話が終了するか別の会話に切り替わると報告を初期化します。
+
+子報告はClaude Codeに対応しています。HTTPの報告参照には、同じサーバーへの通常ログインが必要です。親報告と子一覧は合わせて4件まで同時に処理し、5件目には429を返します。期限は2秒です。
+
+フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。入力は通常32KiBまで、Claude Codeの `SubagentStop` は128KiBまでです。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。フックへの一般ログイン情報は不要です。
 
 報告は現在のペインから届いた情報です。同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れるため、エンジンの身元、前面で動いているか、操作を受け付けられるかの判断には使いません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
 
-`./scripts/smoke --agent-reports` は公式形式を実CLIへ入力し、二つの実ペイン、実Rustサーバー、通常ログイン、実ブリッジ、再起動を検証します。Claude CodeとCodexの実アカウントや設定導入後の動作は、この検証の範囲外です。
+`./scripts/smoke --subagent-reports` は公式形式を実CLIへ入力し、親と子の報告、二つの実ペイン、実Rustサーバー、通常ログイン、実ブリッジ、再起動を検証します。Claude CodeとCodexの実アカウントを使ったフック発火や、画面上の表示は未検証です。

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-assert len(sys.argv) in (3, 4) and (len(sys.argv) == 3 or sys.argv[3] == '--agent-reports')
+assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'])
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
@@ -98,7 +98,7 @@ def raw_scope(info):
     return result
 
 
-def run(root, verify_reports=False):
+def run(root, verify_reports, verify_children):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -175,9 +175,31 @@ def run(root, verify_reports=False):
             event['source'] = source
         else:
             event['reason'] = 'other'
+        send_hook(ws, pane, run_id, directory, engine, event, env)
+
+    def send_hook(ws, pane, run_id, directory, engine, event, env=None):
         result = probe(ws, pane, run_id, directory,
                        {'hook': event, 'engine': engine, 'env': env or {}})
         assert result == {'code': 0, 'out': '', 'err': '', 'generic_auth_absent': True}
+
+    def child_hook(ws, pane, run_id, directory, parent, child, *, kind=None, env=None):
+        event = {'hook_event_name': 'SubagentStart' if kind else 'SubagentStop',
+                 'session_id': parent, 'agent_id': child, 'agent_type': kind or 'Explore',
+                 'cwd': str(directory), 'transcript_path': '/ignored-parent'}
+        if kind is None:
+            event.update(stop_hook_active=False, agent_transcript_path='/ignored-child',
+                         last_assistant_message='ignored child text')
+        send_hook(ws, pane, run_id, directory, 'claude', event, env)
+
+    def children(workspace, pane, run, expected=None):
+        value, headers = http('/api/v1/agents/subagents', 'POST',
+                              {'workspace_id': workspace, 'pane_id': pane, 'run_id': run})
+        assert headers['Cache-Control'] == 'no-store'
+        assert value == {'version': 1, 'workspace_id': workspace, 'pane_id': pane,
+                         'run_id': run, 'status': 'unreported' if expected is None else 'reported',
+                         'count': None if expected is None else len(expected),
+                         'agents': [{'agent_id': id, 'agent_type': kind} for id, kind in expected or []],
+                         'list_truncated': False, 'count_incomplete': False}
 
     def report_cycle(ws, directory, engine, ws_id, pane, run_id):
         first = engine + '_first'
@@ -233,6 +255,32 @@ def run(root, verify_reports=False):
                   'event': 'start'}, expected=400)
             http('/api/v1/agents/report', 'POST', {}, expected=404)
             reported(workspace_b, b, brun, 'ended')
+        if verify_children:
+            parent = 'a_legitimate'
+            child = 'child_a'
+            kind = 'fixture:調査'
+            child_hook(ws, a, arun, dirs[0], parent, 'unknown_child')
+            children(workspace_a, a, arun)
+            child_hook(ws, a, arun, dirs[0], parent, child, kind=kind)
+            children(workspace_a, a, arun, [(child, kind)])
+            hook(ws, a, arun, dirs[0], 'claude', parent, source='resume')
+            children(workspace_a, a, arun, [(child, kind)])
+            child_hook(ws, a, arun, dirs[0], parent, child)
+            children(workspace_a, a, arun, [])
+            child_hook(ws, a, arun, dirs[0], parent, child, kind=kind)
+            hook(ws, a, arun, dirs[0], 'claude', 'a_next', source='clear')
+            children(workspace_a, a, arun)
+            child_hook(ws, a, arun, dirs[0], 'a_next', child, kind=kind)
+            child_hook(ws, a, arun, dirs[0], parent, child)
+            children(workspace_a, a, arun, [(child, kind)])
+            hook(ws, a, arun, dirs[0], 'claude', 'a_next')
+            children(workspace_a, a, arun)
+            hook(ws, b, brun, dirs[1], 'claude', 'b_parent', source='startup')
+            child_hook(ws, a, arun, dirs[0], 'b_parent', 'wrong_pane', kind=kind,
+                       env={PANE: b, RUN: brun})
+            children(workspace_b, b, brun)
+            child_hook(ws, b, brun, dirs[1], 'b_parent', 'own_child', kind=kind)
+            children(workspace_b, b, brun, [('own_child', kind)])
         cross = probe(ws, a, arun, dirs[0], {'env': {PANE: b, RUN: brun}})
         assert cross['code'] == 1 and not cross['out']
         assert json.loads(cross['err'])['error']['message'] == 'unauthorized'
@@ -289,6 +337,13 @@ def run(root, verify_reports=False):
             hook(ws, a, fresh, dirs[0], 'claude', 'restart_fixture', source='fork')
             reported(workspace_a, a, fresh, 'reported',
                      {'engine': 'claude', 'session_id': 'restart_fixture', 'source': 'fork'})
+        if verify_children:
+            children(workspace_a, a, fresh)
+            child_hook(ws, a, fresh, dirs[0], 'restart_fixture', 'old_run_child',
+                       kind='Plan', env={RUN: arun})
+            children(workspace_a, a, fresh)
+            child_hook(ws, a, fresh, dirs[0], 'restart_fixture', 'restart_child', kind='Plan')
+            children(workspace_a, a, fresh, [('restart_child', 'Plan')])
 
         ws.close()
         with connect(a_scope[SOCKET]) as pending:
@@ -321,6 +376,9 @@ def run(root, verify_reports=False):
             else:
                 old.close()
                 raise AssertionError('previous server still accepts the old report socket')
+        if verify_children:
+            http('/api/v1/agents/subagents', 'POST',
+                 {'workspace_id': workspace_a, 'pane_id': a, 'run_id': fresh}, expected=409)
         (dirs[0] / 'ready').unlink()
         http(f'/api/v1/panes/{a}/start', 'POST')
         wait_for_result(dirs[0] / 'ready')
@@ -332,13 +390,18 @@ def run(root, verify_reports=False):
         positive(probe(ws, a, after['run_id'], dirs[0], {}), a, after['run_id'])
         if verify_reports:
             reported(workspace_a, a, after['run_id'], 'unreported')
+        if verify_children:
+            children(workspace_a, a, after['run_id'])
         ws.close()
         stop(restarted)
 
 
 verify_reports = len(sys.argv) == 4
+verify_children = sys.argv[3:] == ['--subagent-reports']
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary), verify_reports)
+    run(Path(temporary), verify_reports, verify_children)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
+if verify_children:
+    print('native subagent report smoke passed: official child hook input in real PTYs, local counts and parent scope, cross-pane and stale-run denial, restart')
