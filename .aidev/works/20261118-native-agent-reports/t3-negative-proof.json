@@ -1,0 +1,12 @@
+[
+  {
+    "test": "one_deadline_spans_slow_stdin_and_a_peer_that_keeps_its_reply_open",
+    "exit": 101,
+    "restored_sha256": "c14ee13e20440720b6fb1be388ff0d14107f7299995edcca94894eeb4f080a4e"
+  },
+  {
+    "test": "reopened_input_stays_nonblocking_after_a_shared_reader_drains_the_pipe",
+    "exit": 101,
+    "restored_sha256": "c14ee13e20440720b6fb1be388ff0d14107f7299995edcca94894eeb4f080a4e"
+  }
+]

@@ -25,3 +25,5 @@
 - 実runと制御受付は `runtime/panes/{hub,owner}.rs`、Unixの接続は `runtime/pane_invocation.rs`、通常HTTPの認証境界は `runtime/http/agents.rs`。観測の物理IOは使わず、既存の通常認証と対象の選択条件を参照する。
 - 現在のブリッジのルート表は `runtime/bridge/dispatch.rs`。HTTPの報告参照はローカル認証を明示し、別マシンの権限の追加は今回の条件に含めない。
 - 実CLIへの公式図の入力は再現する。Claude/Codexの本物のアカウント、管理者のフック導入、エージェント実行、報告元エンジンの真正性はこの実験で確認していない。
+
+T3点検ではpoll後に競合する読者がデータを取る場合を確認した。Linuxの `/proc/self/fd` から同じパイプの読取口を独立した状態フラグで開き、O_NONBLOCKが元stdinへ伝播しないことを実パイプの試験で確かめる。Codexのコマンド実行もパイプを使う。[Codex実装](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/command_runner.rs) [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)

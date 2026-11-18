@@ -21,21 +21,22 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub(super) mod linux {
     use super::Failure;
     use sodashitsu_protocol::pane_invocation::{
-        CAPABILITY_ENV, Capability, LINE_BYTES, PANE_ENV, RUN_ENV, Reply, Request, SOCKET_ENV,
-        Target, parse_id, valid_socket_name,
+        CAPABILITY_ENV, Capability, LINE_BYTES, Operation, PANE_ENV, RUN_ENV, Reply, Request,
+        SOCKET_ENV, Target, parse_id, valid_socket_name,
     };
     use std::{
         env,
         io::{self, Write},
         os::{linux::net::SocketAddrExt, unix::net::SocketAddr},
-        time::Duration,
+        time::{Duration, Instant},
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::UnixStream,
+        time::Instant as TokioInstant,
     };
 
     const DEADLINE: Duration = Duration::from_secs(3);
@@ -48,7 +49,7 @@ mod linux {
         }
     }
 
-    fn scope() -> Option<(tokio::net::unix::SocketAddr, Request)> {
+    pub(crate) fn scope() -> Option<(tokio::net::unix::SocketAddr, Request)> {
         let name = env::var(SOCKET_ENV).ok()?;
         if !valid_socket_name(&name) {
             return None;
@@ -66,8 +67,12 @@ mod linux {
         address: &tokio::net::unix::SocketAddr,
         request: &Request,
         uid: u32,
+        deadline: TokioInstant,
     ) -> Result<Reply, Failure> {
-        tokio::time::timeout(DEADLINE, async {
+        if TokioInstant::now() >= deadline {
+            return Err(error("current pane request timed out"));
+        }
+        tokio::time::timeout_at(deadline, async {
             let mut stream = UnixStream::connect_addr(address)
                 .await
                 .map_err(|_| error("current pane socket is unavailable"))?;
@@ -84,9 +89,14 @@ mod linux {
                 .read_to_end(&mut line)
                 .await
                 .map_err(|_| error("current pane reply could not be read"))?;
-            match Reply::parse(&line) {
-                Some(reply @ Reply::Running(target)) if target == request.target => Ok(reply),
-                Some(Reply::Rejected(failure)) => Err(error(failure.code())),
+            match (&request.operation, Reply::parse(&line)) {
+                (Operation::Status, Some(reply @ Reply::Running(target)))
+                | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
+                    if target == request.target =>
+                {
+                    Ok(reply)
+                }
+                (_, Some(Reply::Rejected(failure))) => Err(error(failure.code())),
                 _ => Err(error("current pane reply is invalid")),
             }
         })
@@ -94,15 +104,28 @@ mod linux {
         .map_err(|_| error("current pane request timed out"))?
     }
 
-    pub(super) fn run() -> Result<(), Failure> {
-        let (address, request) =
-            scope().ok_or_else(|| error("current pane environment is invalid"))?;
+    pub(crate) fn call(
+        address: &tokio::net::unix::SocketAddr,
+        request: &Request,
+        deadline: Instant,
+    ) -> Result<Reply, Failure> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| error("current pane client could not start"))?;
         let uid = nix::unistd::geteuid().as_raw();
-        let reply = runtime.block_on(exchange(&address, &request, uid))?;
+        runtime.block_on(exchange(
+            address,
+            request,
+            uid,
+            TokioInstant::from_std(deadline),
+        ))
+    }
+
+    pub(super) fn run() -> Result<(), Failure> {
+        let (address, request) =
+            scope().ok_or_else(|| error("current pane environment is invalid"))?;
+        let reply = call(&address, &request, Instant::now() + DEADLINE)?;
         let mut stdout = io::stdout().lock();
         stdout.write_all(&reply.encode()).map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)
@@ -111,7 +134,10 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use sodashitsu_protocol::pane_invocation::socket_name;
+        use sodashitsu_protocol::{
+            agent_report::{Engine, Event, SessionId},
+            pane_invocation::socket_name,
+        };
         use tokio::net::UnixListener;
 
         fn fixture() -> (UnixListener, Request) {
@@ -139,6 +165,7 @@ mod linux {
             for (line, expected) in [
                 (good.clone(), Some(Reply::Running(request.target))),
                 (Reply::Running(other).encode(), None),
+                (Reply::ReportAccepted(request.target).encode(), None),
                 (extra, None),
                 (vec![b'x'; LINE_BYTES + 1], None),
             ] {
@@ -149,7 +176,10 @@ mod linux {
                     assert!(sent == request.encode());
                     stream.write_all(&line).await.unwrap();
                 };
-                let (_, result) = tokio::join!(responder, exchange(&address, &request, uid));
+                let (_, result) = tokio::join!(
+                    responder,
+                    exchange(&address, &request, uid, TokioInstant::now() + DEADLINE)
+                );
                 assert_eq!(result.ok(), expected);
             }
             let responder = async {
@@ -158,12 +188,53 @@ mod linux {
                 stream.read_to_end(&mut sent).await.unwrap();
                 assert!(sent.is_empty(), "request must follow peer check");
             };
-            let (_, result) =
-                tokio::join!(responder, exchange(&address, &request, uid.wrapping_add(1)));
+            let (_, result) = tokio::join!(
+                responder,
+                exchange(
+                    &address,
+                    &request,
+                    uid.wrapping_add(1),
+                    TokioInstant::now() + DEADLINE
+                )
+            );
             assert_eq!(
                 result.unwrap_err().message,
                 "current pane socket owner does not match"
             );
+        }
+
+        #[tokio::test]
+        async fn agent_report_requires_the_acknowledgement_for_its_own_run() {
+            let uid = nix::unistd::geteuid().as_raw();
+            let (listener, mut request) = fixture();
+            let address = listener.local_addr().unwrap();
+            request.operation = Operation::AgentReport(Event::End {
+                engine: Engine::Claude,
+                session: SessionId::parse("ended_session").unwrap(),
+            });
+            let other = Target {
+                run_id: sodashitsu_domain::new_id().unwrap(),
+                ..request.target
+            };
+            let accepted = Reply::ReportAccepted(request.target);
+            for (reply, expected) in [
+                (Reply::Running(request.target), None),
+                (Reply::ReportAccepted(other), None),
+                (accepted, Some(accepted)),
+            ] {
+                let responder = async {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut sent = vec![0; request.encode().len()];
+                    stream.read_exact(&mut sent).await.unwrap();
+                    assert!(sent == request.encode());
+                    stream.write_all(&reply.encode()).await.unwrap();
+                };
+                let (_, result) = tokio::join!(
+                    responder,
+                    exchange(&address, &request, uid, TokioInstant::now() + DEADLINE)
+                );
+                assert_eq!(result.ok(), expected);
+            }
         }
 
         #[tokio::test(start_paused = true)]
@@ -182,7 +253,10 @@ mod linux {
                 tokio::time::sleep(DEADLINE.saturating_mul(2)).await;
                 drop(stream);
             };
-            let (_, result) = tokio::join!(responder, exchange(&address, &request, uid));
+            let (_, result) = tokio::join!(
+                responder,
+                exchange(&address, &request, uid, TokioInstant::now() + DEADLINE)
+            );
             assert_eq!(
                 result.unwrap_err().message,
                 "current pane request timed out"

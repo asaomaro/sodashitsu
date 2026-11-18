@@ -99,3 +99,18 @@ CHECK: ok
 FINDINGS: 0
 
 実ブリッジ資格の拒否、報告中の観測分離、照会入場後のログアウトと読取回収を再確認した。
+
+### T3 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] pollの後に別の読者がパイプを空にしてもreadを待たせない。 — 根拠: crates/sodactl/src/agent_hook.rs [conv:-]
+
+フックのstdinパイプをLinuxの `/proc/self/fd` から別のファイル記述で非ブロッキングとして開く。元のstdinのフラグに触れず、競合時のEAGAINから同じ期限で待ち直す。実パイプで元のフラグ、別の読者による排出後のEAGAIN、EOFを確認する。
+
+### T3 R2
+
+CHECK: ok
+FINDINGS: 0
+
+別の読者がstdinのデータを先に取った場合も期限付きで終了できることと、元のstdinを変更しないことを確認した。

@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+mod agent_hook;
 mod client;
 mod machines;
 mod operations;
@@ -28,7 +29,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl machine list --url URL [--ca-file ABS]\n       sodactl machine add --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine replace UUID --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine rename UUID --label LABEL --url URL\n       sodactl machine enable|disable|remove|reconnect UUID --url URL\n       sodactl machine status|cancel --runtime-id UUID --operation-id UUID --url URL\n       sodactl state --machine UUID --url URL\n       sodactl pane info|status UUID --machine UUID --url URL\n       sodactl pane status --current (Linux)\nMachine changes accept --runtime-id UUID --expected-revision UUID --operation-id UUID together. HTTP commands accept --ca-file ABS.\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin operations KEY (--pane|--tab|--workspace|--instance) PREFIX --url URL [--ca-file ABS]\n       sodactl plugin call KEY OP (--pane|--tab|--workspace|--instance) PREFIX --params JSON [--operation-id UUID] --url URL [--ca-file ABS]\n       sodactl plugin operation UUID --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nHTTP login reads SODA_TOKEN. Other HTTP commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl machine list --url URL [--ca-file ABS]\n       sodactl machine add --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine replace UUID --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine rename UUID --label LABEL --url URL\n       sodactl machine enable|disable|remove|reconnect UUID --url URL\n       sodactl machine status|cancel --runtime-id UUID --operation-id UUID --url URL\n       sodactl state --machine UUID --url URL\n       sodactl pane info|status UUID --machine UUID --url URL\n       sodactl pane status --current (Linux)\n       sodactl agent report-hook --engine claude|codex (Linux hooks)\nMachine changes accept --runtime-id UUID --expected-revision UUID --operation-id UUID together. HTTP commands accept --ca-file ABS.\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin operations KEY (--pane|--tab|--workspace|--instance) PREFIX --url URL [--ca-file ABS]\n       sodactl plugin call KEY OP (--pane|--tab|--workspace|--instance) PREFIX --params JSON [--operation-id UUID] --url URL [--ca-file ABS]\n       sodactl plugin operation UUID --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nHTTP login reads SODA_TOKEN. Other HTTP commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -164,6 +165,8 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let result = if pane_invocation::matches(&args) {
         pane_invocation::run(&args)
+    } else if agent_hook::matches(&args) {
+        agent_hook::run(&args)
     } else {
         if machines::matches(&args) {
             return machines::run(&args);

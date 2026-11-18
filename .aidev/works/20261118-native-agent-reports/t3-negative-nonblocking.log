@@ -1,0 +1,22 @@
+   Compiling sodactl v0.1.0 (/tmp/soda-agent-report-t3-pmcakgn3/worktree/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.87s
+     Running unittests src/main.rs (/tmp/soda-agent-report-t3-pmcakgn3/target/debug/build/sodactl/1aa0053e649a17e8/out/sodactl-1aa0053e649a17e8)
+
+running 1 test
+test agent_hook::linux::tests::reopened_input_stays_nonblocking_after_a_shared_reader_drains_the_pipe ... FAILED
+
+failures:
+
+---- agent_hook::linux::tests::reopened_input_stays_nonblocking_after_a_shared_reader_drains_the_pipe stdout ----
+
+thread 'agent_hook::linux::tests::reopened_input_stays_nonblocking_after_a_shared_reader_drains_the_pipe' (929791) panicked at crates/sodactl/src/agent_hook.rs:161:13:
+assertion failed: nonblocking(owned.as_fd())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    agent_hook::linux::tests::reopened_input_stays_nonblocking_after_a_shared_reader_drains_the_pipe
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
