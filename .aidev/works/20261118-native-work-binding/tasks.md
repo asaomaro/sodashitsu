@@ -26,7 +26,7 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 通常認証・実ブリッジ、HTTP入出力とエラー、同じ起動中の過去の許可や情報の漏れ。
   検証: 正常なCookie・実PTYと公式形式・実保存、二つのworkspace、bind/read/clear。未報告と終了、別runと別会話、物理実体差替え、認証失効、不正本文、実ブリッジ、競合を確認する。親報告、既存work照会、PTYを回帰確認する。
-- [ ] T5: 利用手順と外部worktreeの恒久起動確認を追加する。
+- [x] T5: 利用手順と外部worktreeの恒久起動確認を追加する。
   対象: `docs/work-binding.md`、`scripts/{smoke,smoke_pane_invocation.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、受け入れの記録。
   依存: T1、T2、T3、T4
   AC: AC1, AC2, AC3, AC4, AC5

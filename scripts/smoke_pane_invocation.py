@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'])
+assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'])
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
@@ -98,7 +98,7 @@ def raw_scope(info):
     return result
 
 
-def run(root, verify_reports, verify_children):
+def run(root, verify_reports, verify_children, verify_binding):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -133,7 +133,9 @@ def run(root, verify_reports, verify_children):
     def http(path, method='GET', body=None, expected=200, scope=None):
         headers = {'Cookie': cookie} if cookie else {}
         if scope:
-            headers.update({'Soda-Connection-Id': scope[0], 'Soda-Run-Id': scope[1]})
+            headers['Soda-Connection-Id'] = scope[0]
+            if scope[1] is not None:
+                headers['Soda-Run-Id'] = scope[1]
         if body is not None:
             headers['Content-Type'] = 'application/json'
         request = urllib.request.Request(url + path, data=None if body is None else json.dumps(body).encode(),
@@ -216,6 +218,44 @@ def run(root, verify_reports, verify_children):
         hook(ws, pane, run_id, directory, engine, fresh)
         reported(ws_id, pane, run_id, 'ended')
 
+    def configure_project(ws, workspace, project):
+        scope = (ws.connection, None)
+        current, _ = http('/api/v1/apps/catalog', 'POST', {'workspace_id': workspace}, scope=scope)
+        operation = str(uuid.uuid4())
+        http('/api/v1/apps/change', 'POST', {
+             'operation_id': operation, 'expected_revision': current['source_revision'],
+             'change': {'kind': 'set_project', 'workspace_id': workspace, 'project_dir': str(project)},
+             }, expected=202, scope=scope)
+        deadline = time.monotonic() + 4
+        while True:
+            result, _ = http('/api/v1/apps/operation', 'POST', {'operation_id': operation}, scope=scope)
+            if result['status'] in ('succeeded', 'rejected', 'uncertain'):
+                assert result['status'] == 'succeeded' and result['effect'] == 'applied'
+                return
+            assert time.monotonic() < deadline, 'test PJ setup did not settle'
+            time.sleep(.01)
+
+    def binding(workspace, pane, run_id, status, *, action='read', revision=None, target=None,
+                expected_revision=None, expected=200):
+        body = {'action': action, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id}
+        if action in ('set', 'clear'):
+            body['expected_revision'] = expected_revision
+        if action == 'set':
+            body['target_workspace_id'] = target
+        value, headers = http('/api/v1/work/binding', 'POST', body, expected=expected)
+        assert headers['Cache-Control'] == 'no-store'
+        if expected != 200:
+            return value
+        if action == 'set':
+            revision = value['revision']
+            assert str(uuid.UUID(revision)) == revision and uuid.UUID(revision).int != 0
+        reply = {'version': 1, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id,
+                 'status': status, 'revision': revision}
+        if status == 'bound':
+            reply['target_workspace_id'] = target
+        assert value == reply
+        return revision
+
     with ExitStack() as stack:
         server, url = start(stack)
         token = record(server.stderr)
@@ -255,6 +295,16 @@ def run(root, verify_reports, verify_children):
                   'event': 'start'}, expected=400)
             http('/api/v1/agents/report', 'POST', {}, expected=404)
             reported(workspace_b, b, brun, 'ended')
+        if verify_binding:
+            project = dirs[1] / 'project'
+            project.mkdir()
+            configure_project(ws, workspace_b, project)
+            binding(workspace_a, a, arun, 'unbound')
+            assert not (state / 'work-bindings.json').exists()
+            binding_revision = binding(workspace_a, a, arun, 'bound', action='set', target=workspace_b)
+            binding(workspace_a, a, arun, 'bound', revision=binding_revision, target=workspace_b)
+            assert binding(workspace_a, a, arun, None, action='set', target=workspace_b,
+                           expected=409) == {'error': {'code': 'work_changed'}}
         if verify_children:
             parent = 'a_legitimate'
             child = 'child_a'
@@ -379,6 +429,8 @@ def run(root, verify_reports, verify_children):
         if verify_children:
             http('/api/v1/agents/subagents', 'POST',
                  {'workspace_id': workspace_a, 'pane_id': a, 'run_id': fresh}, expected=409)
+        if verify_binding:
+            assert binding(workspace_a, a, fresh, None, expected=409) == {'error': {'code': 'work_changed'}}
         (dirs[0] / 'ready').unlink()
         http(f'/api/v1/panes/{a}/start', 'POST')
         wait_for_result(dirs[0] / 'ready')
@@ -392,16 +444,40 @@ def run(root, verify_reports, verify_children):
             reported(workspace_a, a, after['run_id'], 'unreported')
         if verify_children:
             children(workspace_a, a, after['run_id'])
+        if verify_binding:
+            recovered = after['run_id']
+            binding(workspace_a, a, recovered, 'awaiting_report', revision=binding_revision)
+            hook(ws, a, recovered, dirs[0], 'claude', 'a_legitimate', source='resume')
+            binding(workspace_a, a, recovered, 'bound', revision=binding_revision, target=workspace_b)
+            original_project = project.with_name('old-project')
+            project.rename(original_project)
+            project.mkdir()
+            binding(workspace_a, a, recovered, 'stale', revision=binding_revision)
+            # Clear may retire a record from an earlier conversation.
+            hook(ws, a, recovered, dirs[0], 'claude', 'new_parent', source='clear')
+            binding(workspace_a, a, recovered, 'unbound', action='clear', expected_revision=binding_revision)
         ws.close()
         stop(restarted)
+        if verify_binding:
+            after_clear, url = start(stack)
+            (dirs[0] / 'ready').unlink()
+            http(f'/api/v1/panes/{a}/start', 'POST')
+            wait_for_result(dirs[0] / 'ready')
+            cleared_run = info(a)['run_id']
+            assert cleared_run != recovered
+            binding(workspace_a, a, cleared_run, 'unbound')
+            stop(after_clear)
 
 
 verify_reports = len(sys.argv) == 4
 verify_children = sys.argv[3:] == ['--subagent-reports']
+verify_binding = sys.argv[3:] == ['--work-binding']
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary), verify_reports, verify_children)
+    run(Path(temporary), verify_reports, verify_children, verify_binding)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
 if verify_children:
     print('native subagent report smoke passed: official child hook input in real PTYs, local counts and parent scope, cross-pane and stale-run denial, restart')
+if verify_binding:
+    print('native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts')

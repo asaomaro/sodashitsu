@@ -37,6 +37,7 @@ smokeCommands:
   - ./scripts/smoke --pane-invocation
   - ./scripts/smoke --agent-reports
   - ./scripts/smoke --subagent-reports
+  - ./scripts/smoke --work-binding
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]
