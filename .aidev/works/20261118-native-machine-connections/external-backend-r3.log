@@ -1,0 +1,74 @@
+smoke: 20261118-native-machine-connections
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-bridge
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 20 tests
+....................
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 609 tests
+....................................................................................... 87/609
+....................................................................................... 174/609
+....................................................................................... 261/609
+....................................................................................... 348/609
+....................................................................................... 435/609
+....................................................................................... 522/609
+....................................................................................... 609/609
+
+test result: ok. 609 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 129.96s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.80s
+
+{"scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending", "server_processes": 2, "positive_bridge_processes": 3, "rejection_processes": 7, "binary_stdout_only": true, "private_home_cwd_path": true, "long_unicode_inert_state_path": true, "remote_eof_with_stdin_open": true, "bridge_at_most_two_threads": true, "bridge_disconnect_preserves_pty_run": true, "restart_preserves_entity_uuids": true, "new_boot_rejects_old_realm": true}
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-ssh
+{"cli_receipt_boundaries": 9, "cli_remote_scope_and_input_boundaries": 4, "cli_redirect_denied": true, "cli_no_post_replay": true}
+{"scope": "actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS", "a_server_processes": 4, "b_server_processes": 1, "native_bridge_processes": 6, "authenticated_links": 6, "actual_cli_management_and_scoped_reads": true, "hostkey_rejection_cases": 1, "actual_hello_and_ping_pong": true, "a_stop_joins_ssh_children": true, "native_restart_preserves_profile_ids": true, "b_pty_run_preserved": true, "private_home_config_keys_known_hosts": true, "actual_management_scope_open": true, "actual_scoped_http": true, "actual_stale_http_connection_rejected": true, "same_uuid_isolated": true, "actual_scoped_ws": true, "actual_unpinned_and_mismatched_ws_rejected": true, "actual_large_native_ws_state": true, "logout_other_owner_preserved": true, "foreign_b_realm_input_denied": true, "actual_summary_demand_and_changes": true, "actual_second_uid_process_tested": false}
+smoke: pass (exit 0, 2 本)

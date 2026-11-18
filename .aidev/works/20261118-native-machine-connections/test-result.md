@@ -70,3 +70,10 @@ smoke: fail (exit 101, 3 本)
 - Chromium は実 SSH 経由の A/B 管理・切替・端末・読み取り1件、ローカル端末3件、表示設定1件。A/B では再接続前の実物理 ID の拒否、現行回線での入力と resize、異なる B プロセスへの明示再選択、503・502・矛盾する409の表示と再送抑止、実 B の明示作成を確認した。
 - 配信 JS/CSS は分離した Vue ビルドと同じバイト。起動確認設定は34本、SHA-256 `fa00aa6429bfc46888c95301b6017b393ce4dd446b0d3849c14e2e52308692a0` へ復元し、独立 worktree の追跡ファイルに差分なし。全生出力と集計は `external-joint-r2.log`、`external-joint-r2.json`。
 - 統合の第一回で失敗した OpenSSH fixture の終結同期、親横断で見つけた HTTP の確定結果の範囲と WebSocket の接続世代は担当子で修正・再レビュー済み。Linux 同一 UID 内の検証という範囲は維持する。
+
+## 親最終 R1 修正後の統合再確認 R3
+
+- 停止時に対象変更が中継に入る前の応答を固定した。送信後に正規の成功を確認できない場合は結果不明を保持する。対象の終了条件、重複キー、成功のステータスと本文は子の回帰試験と修正前の負対照で照合した。
+- 独立環境の `--machine-bridge` と `--machine-ssh` は `94cb695` で通過した。この版には最終レビュー後の Rust 修正を含む。Rust は681件、ブリッジ・CLI・実OpenSSHの起動確認3本、失敗0。後続のVue修正の前後で Rust、Cargo のマニフェストとロック、両起動確認スクリプトと CLI 試験スクリプトに差分がないことを `git diff --quiet` で照合した。Rust の全体試験は重ねて実行せず、最新の配信資材で `--machine-web` を別実行する。生出力は `external-backend-r3.log` と `external-backend-r3.json`。
+- 最新コミット `dbc3aa8` の独立 `--machine-web` は対象Vue136件とChromium5件が通過。実Bの起動・入力・サイズ変更・停止の回収条件・明示再起動を確認し、201で本文が壊れた場合も結果不明を表示した。配信 JS/CSS とビルドは一致。全Vue509件は別に実行し、対象136件と重ねて加算しない。生出力は `external-joint-web-r3.log` と `external-joint-web-r3.json`。
+- R3 合計は Rust681、対象Vue136、Chromium5、起動確認3本で825件、失敗0。両実行の後で34本の起動設定の SHA-256 `fa00aa6429bfc46888c95301b6017b393ce4dd446b0d3849c14e2e52308692a0` を復元し、隔離 worktree の追跡ファイルは差分なし。
