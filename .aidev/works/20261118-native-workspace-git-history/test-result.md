@@ -33,3 +33,7 @@ Git関連のRustサーバー12件が通過した。通常ログインの実HTTP�
 ## T7 実行時の特定ファイルに限定
 
 隔離したデバッグビルドでGit履歴の15件が通過した。カーネルの実制限を掛けた子は、許可したファイルを読めるが隣接ファイルは読めない。個々のファイルに加えて親を許可する一時変異では、同じ試験が隣接ファイルを読んで失敗した。[負対照](t7-negative-runtime-neighbor.log) [検証情報](t7-negative-proof.json)
+
+## 隔離した配布用バイナリ R2
+
+コミット `d82ec9f` の外部worktree、専用HOME、独立ビルド先で `aidev smoke 20261118-native-workspace-git-history` が通過した。Rust774件と実起動2本が成功した。実Gitの境界、空コミット、参照、通常のGit子の停止と再起動を確認した。恒久設定39本は元のバイト列に戻し、外部worktreeは追跡ファイルに変更なし。[生出力](external-git-history-r2.log) [検証情報](external-git-history-r2.json)
