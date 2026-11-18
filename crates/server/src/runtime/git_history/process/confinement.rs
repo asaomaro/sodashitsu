@@ -1,8 +1,11 @@
 //! Restrict file access in the Git child before its executable starts.
+mod child;
+
 use super::{Failure, Result, SystemTool, collect_child, io_failure};
+use crate::runtime::git_history::repository::Worktree;
 use nix::{
     errno::Errno,
-    fcntl::{OFlag, open},
+    fcntl::{OFlag, open, openat},
     libc,
     sys::stat::{Mode, SFlag, fstat},
 };
@@ -204,6 +207,7 @@ pub(super) fn configure(
     command: &mut Command,
     directory: &ParentDir<'_>,
     tool: &SystemTool,
+    worktree: Option<&Worktree<'_, '_>>,
 ) -> Result<()> {
     let rules = Ruleset::new()?;
     rules.allow(directory.as_fd(), READ_FILE | READ_DIR)?;
@@ -232,10 +236,52 @@ pub(super) fn configure(
     rules.allow_system("/etc/ld.so.cache", READ_FILE)?;
     // Git reopens this exact device read/write when initializing standard IO.
     rules.allow_system("/dev/null", READ_FILE | WRITE_FILE)?;
+    let fence = if let Some(worktree) = worktree {
+        allow_worktree(context, &rules, worktree)?;
+        Some(child::Fence::new()?)
+    } else {
+        None
+    };
     // SAFETY: The ruleset exists before fork. The pre-exec closure only sets the
     // child process's flags and applies that prepared kernel ruleset.
     unsafe {
-        command.pre_exec(move || rules.enter());
+        command.pre_exec(move || {
+            rules.enter()?;
+            if let Some(fence) = &fence {
+                fence.enter()?;
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
+fn allow_worktree(context: &Context, rules: &Ruleset, worktree: &Worktree<'_, '_>) -> Result<()> {
+    rules.allow(worktree.project.as_fd(), READ_FILE | READ_DIR)?;
+    if worktree.ancestors.is_empty() {
+        return Ok(());
+    }
+    rules.allow(worktree.root.as_fd(), READ_DIR)?;
+    for ancestor in worktree.ancestors {
+        ancestor.verify_current(context).map_err(io_failure)?;
+        for name in [".gitignore", ".gitattributes"] {
+            let file = match openat(
+                ancestor.as_fd(),
+                name,
+                OFlag::O_PATH | OFlag::O_CLOEXEC | OFlag::O_NOFOLLOW,
+                Mode::empty(),
+            ) {
+                Ok(file) => file,
+                Err(Errno::ENOENT) => continue,
+                Err(_) => return Err(Failure::Unsupported),
+            };
+            let metadata = fstat(&file).map_err(|_| Failure::Unsupported)?;
+            let kind = SFlag::from_bits_truncate(metadata.st_mode) & SFlag::S_IFMT;
+            if kind != SFlag::S_IFREG || metadata.st_nlink != 1 {
+                return Err(Failure::Unsupported);
+            }
+            rules.allow(file.as_fd(), READ_FILE)?;
+        }
     }
     Ok(())
 }
@@ -277,7 +323,7 @@ mod tests {
                         .stdout(Stdio::piped())
                         .stderr(Stdio::null())
                         .process_group(0);
-                    configure(context, &mut command, &directory, &tool)?;
+                    configure(context, &mut command, &directory, &tool, None)?;
                     let child = directory
                         .spawn_in(context, &mut command)
                         .map_err(io_failure)?;

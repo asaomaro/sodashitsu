@@ -1,9 +1,9 @@
 mod confinement;
 
-use super::{Failure, Result, io_failure};
+use super::{Failure, Result, io_failure, repository::Worktree};
 use nix::{
     errno::Errno,
-    fcntl::{FcntlArg, OFlag, fcntl},
+    fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
     sys::{
         signal::{Signal, killpg},
@@ -14,8 +14,11 @@ use nix::{
 use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
 use std::{
-    io::{ErrorKind, Read},
-    os::{fd::AsFd, unix::process::CommandExt},
+    io::{self, ErrorKind, Read},
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, ExitStatus, Stdio},
     sync::OnceLock,
@@ -56,9 +59,12 @@ impl Tool {
         context: &Context,
         command: &mut Command,
         directory: &ParentDir<'_>,
+        worktree: Option<&Worktree<'_, '_>>,
     ) -> Result<()> {
         match self {
-            Self::System(tool) => confinement::configure(context, command, directory, tool),
+            Self::System(tool) => {
+                confinement::configure(context, command, directory, tool, worktree)
+            }
             #[cfg(test)]
             Self::Fixture(_) => Ok(()),
         }
@@ -194,6 +200,25 @@ pub(super) fn run(
     git: &Tool,
     configure: impl FnOnce(&mut Command),
 ) -> Result<Vec<u8>> {
+    run_git(context, directory, git, None, configure)
+}
+
+pub(super) fn worktree(
+    context: &Context,
+    worktree: &Worktree<'_, '_>,
+    git: &Tool,
+    configure: impl FnOnce(&mut Command),
+) -> Result<Vec<u8>> {
+    run_git(context, worktree.metadata, git, Some(worktree), configure)
+}
+
+fn run_git(
+    context: &Context,
+    directory: &ParentDir<'_>,
+    git: &Tool,
+    worktree: Option<&Worktree<'_, '_>>,
+    configure: impl FnOnce(&mut Command),
+) -> Result<Vec<u8>> {
     if !git.path().is_absolute() {
         return Err(Failure::MissingGit);
     }
@@ -211,8 +236,6 @@ pub(super) fn run(
             ("GIT_TERMINAL_PROMPT", "0"),
         ])
         .args([
-            "--git-dir=.",
-            "--bare",
             "--literal-pathspecs",
             "--no-pager",
             "--no-replace-objects",
@@ -220,16 +243,59 @@ pub(super) fn run(
             "core.fsmonitor=false",
         ])
         .stdin(Stdio::null());
+    let cwd = if let Some(worktree) = worktree {
+        configure_worktree(&mut command, worktree)?;
+        worktree.root
+    } else {
+        command.args(["--git-dir=.", "--bare"]);
+        directory
+    };
     configure(&mut command);
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
-    git.constrain(context, &mut command, directory)?;
-    let child = directory
-        .spawn_in(context, &mut command)
-        .map_err(io_failure)?;
+    git.constrain(context, &mut command, directory, worktree)?;
+    let child = cwd.spawn_in(context, &mut command).map_err(io_failure)?;
     collect_child(context, child)
+}
+
+fn configure_worktree(command: &mut Command, worktree: &Worktree<'_, '_>) -> Result<()> {
+    let metadata = worktree
+        .metadata
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| Failure::Failed)?;
+    let pinned = format!("/proc/self/fd/{}", metadata.as_raw_fd());
+    command
+        .env("GIT_COMMON_DIR", &pinned)
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .arg(format!("--git-dir={pinned}"))
+        .args([
+            "--work-tree=.",
+            "-c",
+            "core.bare=false",
+            "-c",
+            "core.preloadIndex=false",
+            "-c",
+            "core.attributesFile=/dev/null",
+            "-c",
+            "core.excludesFile=/dev/null",
+            "-c",
+            "core.untrackedCache=false",
+            "-c",
+            "index.threads=1",
+        ]);
+    // SAFETY: The child inherits only our duplicate for Git's /proc path.
+    // fcntl clears CLOEXEC in the forked descriptor table without allocations.
+    unsafe {
+        command.pre_exec(move || {
+            fcntl(&metadata, FcntlArg::F_SETFD(FdFlag::empty()))
+                .map(|_| ())
+                .map_err(io::Error::from)
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn log(

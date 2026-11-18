@@ -15,7 +15,7 @@
 ## コマンドとフォールバック
 
 - 変更一覧は `status --porcelain=v1 -z --untracked-files=all --no-renames --ignore-submodules=all -- <scope>`。部分ならGitルートからの固定prefix、全体なら `.`。正しいprefixを区切り文字まで比較し、変換したファイル名だけを返す。renameは追加と削除の別行とし、サブモジュールの作業内容は比較しない。同じファイルでステージ側の削除と作業ツリー側の未追跡が共存する場合は2行を保持する。埋め込みリポジトリを未追跡のディレクトリとして返す場合は、末尾のスラッシュでファイルと区別する。（AC1、AC3）
-- 差分は `diff --no-ext-diff --no-textconv --no-color --no-renames --ignore-submodules=all` に固定の表示設定を付け、stagedなら `--cached`、部分は `--relative=<prefix>/` を使う。引数に作業モードとリテラルpathspecを与える。新規repoのstagedは空から比較される。rawパッチの整形はコミット差分と同じ実装。単一パスでは同じGit呼び出しの `--raw -z --patch` が出す先頭のパスを解析し、指定と完全一致する行だけを受け付ける。ディレクトリのpathspecが複数または子ファイルに広がった場合は `409 git_path_not_file`。空の結果は差分なしとして扱う。（AC2、AC3）
+- 差分は `diff --no-ext-diff --no-textconv --no-color --no-renames --ignore-submodules=all` に固定の表示設定を付け、stagedなら `--cached`、部分は `--relative=<prefix>/` を使う。引数に作業モードとリテラルpathspecを与える。新規repoのstagedは空から比較される。未ステージの競合パッチは `--ours` により現在のブランチ側（index stage 2）と比較する。rawパッチの整形はコミット差分と同じ実装。単一パスでは同じGit呼び出しの `--raw -z --patch` が出す先頭のパスを解析し、指定と完全一致する行だけを受け付ける。ディレクトリのpathspecが複数または子ファイルに広がった場合は `409 git_path_not_file`。空の結果は差分なしとして扱う。（AC2、AC3）
 - `unstaged`・単一パスで空patchの場合だけ `ls-files --others --exclude-standard -z -- <exact>` を実行し、Gitの応答が完全に同じ名前の1件であるときだけ、既存の `read_bounded` で開く。物理ディレクトリ展開、対象のリンク、バイナリ、複数名、不一致、途中の変更は既存のファイルエラーかGitの定形エラーで終了する。別要求で一覧を取っている間に作業ツリーが変わることは許容する。（AC2、AC3、AC4）
 
 ## 依拠する事実

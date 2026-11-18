@@ -6,7 +6,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: NULとXY、現在PJのprefix、FilePath、rawの先頭、出力の限界。
   検証: 通常と競合、未追跡、不正UTF-8、重複、余分・欠けたJSON、モード、階層への展開、サイズと件数。
-- [ ] T2: 実Gitに物理作業ツリーを渡し、子の読取りと起動を制限する。
+- [x] T2: 実Gitに物理作業ツリーを渡し、子の読取りと起動を制限する。
   対象: `crates/server/src/runtime/git_history/{mod,repository,process,process/confinement,process/confinement/child,worktree,worktree/tests}.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4

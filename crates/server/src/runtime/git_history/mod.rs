@@ -3,6 +3,7 @@ mod broker;
 mod diff;
 mod process;
 mod repository;
+mod worktree;
 
 pub(super) use broker::{Broker, deadline};
 

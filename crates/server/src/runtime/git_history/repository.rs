@@ -19,6 +19,14 @@ pub(super) struct Repository<'op> {
     selected: Option<(ParentDir<'op>, Option<PathBuf>)>,
 }
 
+pub(super) struct Worktree<'repo, 'op> {
+    pub(super) metadata: &'repo ParentDir<'op>,
+    pub(super) root: &'repo ParentDir<'op>,
+    pub(super) project: &'repo ParentDir<'op>,
+    pub(super) ancestors: &'repo [ParentDir<'op>],
+    pub(super) prefix: Option<&'repo Path>,
+}
+
 fn entry(context: &Context, parent: &ParentDir<'_>, name: &str) -> Result<Option<Metadata>> {
     match parent.entry_metadata(context, Path::new(name)) {
         Ok(metadata) => Ok(Some(metadata)),
@@ -107,6 +115,17 @@ impl<'op> Repository<'op> {
         self.selected
             .as_ref()
             .map(|(directory, relative)| (directory, relative.as_deref()))
+    }
+
+    pub(super) fn worktree(&self) -> Option<Worktree<'_, 'op>> {
+        let (metadata, prefix) = self.target()?;
+        Some(Worktree {
+            metadata,
+            root: self.inspected.last().expect("repository root pinned"),
+            project: &self.inspected[0],
+            ancestors: &self.inspected[1..],
+            prefix,
+        })
     }
 
     pub(super) fn recheck(&self, context: &Context) -> Result<()> {
