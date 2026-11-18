@@ -1,6 +1,6 @@
 # 作業計画 — Git履歴を保持して返す
 
-- [ ] T1: NUL区切りのGit出力とJSON応答の型を定義する。
+- [x] T1: NUL区切りのGit出力とJSON応答の型を定義する。
   対象: `crates/protocol/src/{lib,git_history}.rs`。
   依存: なし
   AC: AC1, AC2, AC3, AC4
