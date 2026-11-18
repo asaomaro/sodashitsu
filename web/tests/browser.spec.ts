@@ -54,9 +54,25 @@ test('network reconnect gets a new connection and never replays an old input bat
 });
 
 test('malformed current frames stop input until explicit reconnect; logout revokes the other tab',async({page,context,soda})=>{
- let malformed=false;
- await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{const frame=JSON.parse(String(message));if(malformed&&frame.event==='terminal_begin'){malformed=false;route.send(JSON.stringify({...frame,cols:'bad'}));}else route.send(message);});});
- await login(page,soda);await create(page,soda);malformed=true;await input(page).press('a');await expect(page.getByRole('status')).toHaveText('更新エラー');await expect(page.getByRole('alert')).toContainText('画面の更新を検証できませんでした');
+ let armed=false,malformed=false,injected=0;
+ await page.routeWebSocket('**/api/v1/ws',route=>{
+  const server=route.connectToServer();
+  route.onMessage(message=>{
+   if(armed&&JSON.parse(String(message)).method==='pane_input'){armed=false;malformed=true;}
+   server.send(message);
+  });
+  server.onMessage(message=>{
+   const frame=JSON.parse(String(message));
+   if(malformed&&frame.event==='terminal_begin'){
+    malformed=false;injected++;route.send(JSON.stringify({...frame,cols:'bad'}));
+   }else route.send(message);
+  });
+ });
+ await login(page,soda);await create(page,soda);await expect(input(page)).toBeFocused();
+ armed=true;await page.keyboard.press('a');
+ await expect(page.getByRole('status')).toHaveText('更新エラー');
+ expect(injected).toBe(1);
+ await expect(page.getByRole('alert')).toContainText('画面の更新を検証できませんでした');
  await page.getByRole('button',{name:'再接続',exact:true}).click();await expect(page.getByRole('status')).toHaveText('接続済み');await expect(input(page)).toBeFocused();
  const other=await context.newPage();await other.goto(soda.url);await expect(other.getByRole('status')).toHaveText('接続済み');await page.getByRole('button',{name:'ログアウト',exact:true}).click();
  await expect(page.getByLabel('ログイントークン')).toBeFocused();await expect(other.getByLabel('ログイントークン')).toBeFocused();

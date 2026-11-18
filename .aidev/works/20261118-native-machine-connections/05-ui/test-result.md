@@ -84,3 +84,56 @@ smoke: fail (exit 1)
 ## 独立最終R2からの修正検証
 
 追跡を終了できる条件を、実際の送信と照会の終了、最後の記録の状態、残りの自動照会から判定する。最後が受付済みでサーバー側の記録を失った操作、終結済みの結果不明、結果が返らず照会を終えた操作を扱う。送信中・照会中・自動照会が残る受付済み・成功確定の記録では終了操作を提供しない。Appと表示の `not_found` を使った回帰に加え、以前の受付済みガードを戻した2変異で型検査通過・指定Vitest失敗・元SHA復元を確認した。Vue全体507件が通過。証跡は `negative/review-r2-unit/` と `review-r2-vue-units.log`。
+
+## R3再検証の差し戻し
+
+`f96cf09` の独立環境で関連135件と実A/Bブラウザーが通過した。通常ローカルの試験は、意図的に不正フレームを受信させるテストで入力欄が消え、キー入力の待機を続けた。実際にブラウザーが送った端末入力の後に不正応答を注入し、ブラウザーのエラー状態を観測するようテストを修正する。
+
+```text
+[1/1] tests/machine-workspace.spec.ts:30:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1 passed (32.2s)
+
+Running 3 tests using 1 worker
+
+(node:296832) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/browser.spec.ts:9:1 › login, cancel, shell, native Unicode/IME/clipboard, focus and narrow geometry
+[2/3] tests/browser.spec.ts:47:1 › network reconnect gets a new connection and never replays an old input batch
+[3/3] tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+  1) tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.press: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+        - locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+      - elementHandle.press("a")
+      - element was detached from the DOM, retrying
+
+
+      57 |  let malformed=false;
+      58 |  await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{const frame=JSON.parse(String(message));if(malformed&&frame.event==='terminal_begin'){malformed=false;route.send(JSON.stringify({...frame,cols:'bad'}));}else route.send(message);});});
+    > 59 |  await login(page,soda);await create(page,soda);malformed=true;await input(page).press('a');await expect(page.getByRole('status')).toHaveText('更新エラー');await expect(page.getByRole('alert')).toContainText('画面の更新を検証できませんでした');
+         |                                                                                  ^
+      60 |  await page.getByRole('button',{name:'再接続',exact:true}).click();await expect(page.getByRole('status')).toHaveText('接続済み');await expect(input(page)).toBeFocused();
+      61 |  const other=await context.newPage();await other.goto(soda.url);await expect(other.getByRole('status')).toHaveText('接続済み');await page.getByRole('button',{name:'ログアウト',exact:true}).click();
+      62 |  await expect(page.getByLabel('ログイントークン')).toBeFocused();await expect(other.getByLabel('ログイントークン')).toBeFocused();
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/browser.spec.ts:59:82
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/browser-malformed-current--dc76b-ogout-revokes-the-other-tab/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/browser-malformed-current--dc76b-ogout-revokes-the-other-tab/error-context.md
+
+
+  1 failed
+    tests/browser.spec.ts:56:1 › malformed current frames stop input until explicit reconnect; logout revokes the other tab
+  2 passed (38.8s)
+smoke: fail (exit 1)
+```
+
+再現した競合はテストの注入開始位置にあった。実際にブラウザーから送った `pane_input` を確認してから次の `terminal_begin` を 1 回だけ壊し、注入回数も明示的に検証するよう変更した。独立 worktree でビルドした f96cf09 の起動バイナリで、該当のブラウザーテストを 2 回繰り返し、両方通過した。
