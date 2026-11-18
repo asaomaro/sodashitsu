@@ -18,8 +18,8 @@
   AC: AC1, AC2, AC3, AC4
   点検: Root FD、各段の権限と名前、件数と一時領域、SHA-256、競合、確定・切断・停止の実効果。
   検証: 未作成のread/listが無変更、正常の保存と再読取、200/201件、256KiB、リンク・権限・特殊ファイル、inodeの再利用、固定切替と保存の相互排他、競合する版、別PTY、確定結果不明の再読み取りを実行する。
-- [ ] T4: 通常ログインのHTTPと本文の事前受付を接続する。
-  対象: `crates/server/src/runtime/{http,http/work,http/work/memory,http/work/memory/tests,bridge/service_tests}.rs`。
+- [x] T4: 通常ログインのHTTPと本文の事前受付を接続する。
+  対象: `crates/server/src/runtime/{mod,http,http/work,http/work/memory,http/work/memory_tests,panes/tests/agent_reports,bridge/service_tests}.rs`。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5
   点検: ブリッジと認証、受信前の4枠、2MiB、型と処理、no-storeと定形エラー、従来の固定HTTP。

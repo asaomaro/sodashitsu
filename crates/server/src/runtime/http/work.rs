@@ -9,19 +9,31 @@ use sodashitsu_protocol::work_binding as bindings;
 use sodashitsu_work_inspection::{self as core, limits};
 
 #[cfg(target_os = "linux")]
+mod memory;
+
+#[cfg(target_os = "linux")]
 const BINDING: &str = "/api/v1/work/binding";
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
     let router = Router::new()
         .route("/api/v1/work/inspect", post(inspect))
-        .route("/api/v1/work/read", post(read));
+        .route("/api/v1/work/read", post(read))
+        .layer(DefaultBodyLimit::max(limits::SMALL_BYTES));
     #[cfg(target_os = "linux")]
-    let router = router.route(BINDING, post(binding));
-    router.layer(DefaultBodyLimit::max(limits::SMALL_BYTES))
+    let router = router
+        .route(
+            BINDING,
+            post(binding).layer(DefaultBodyLimit::max(bindings::HTTP_BYTES)),
+        )
+        .route(
+            memory::PATH,
+            post(memory::execute).layer(DefaultBodyLimit::max(memory::BODY_BYTES)),
+        );
+    router
 }
 fn known(path: &str) -> bool {
     #[cfg(target_os = "linux")]
-    if path == BINDING {
+    if matches!(path, BINDING | memory::PATH) {
         return true;
     }
     matches!(path, "/api/v1/work/inspect" | "/api/v1/work/read")
@@ -39,7 +51,7 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
         return None;
     }
     #[cfg(target_os = "linux")]
-    if request.uri().path() == BINDING && shared.actor.is_some() {
+    if matches!(request.uri().path(), BINDING | memory::PATH) && shared.actor.is_some() {
         return Some(error(Failure::NotFound));
     }
     if let Err(failure) = caller(request.headers(), shared) {
@@ -55,12 +67,43 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
             .insert(header::ALLOW, "POST".parse().unwrap());
         return Some(response);
     }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == memory::PATH {
+        if let Err(reason) = input(request.headers(), shared).and_then(|caller| {
+            if caller.session().is_bridge() {
+                Err(Failure::Unauthorized)
+            } else {
+                Ok(caller)
+            }
+        }) {
+            return Some(error(reason));
+        }
+    }
     None
+}
+pub(super) fn reserve_body(
+    _request: &Request,
+    _shared: &Shared,
+) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Response> {
+    #[cfg(target_os = "linux")]
+    if _request.uri().path() == memory::PATH {
+        return _shared
+            .work_memory_body
+            .clone()
+            .try_acquire_owned()
+            .map(Some)
+            .map_err(|_| error(Failure::Busy));
+    }
+    Ok(None)
 }
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
     #[cfg(target_os = "linux")]
     if request.uri().path() == BINDING {
         return Some(bindings::HTTP_BYTES);
+    }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == memory::PATH {
+        return Some(memory::BODY_BYTES);
     }
     known(request.uri().path()).then_some(limits::SMALL_BYTES)
 }
@@ -85,6 +128,14 @@ fn response(result: Result<Response, Failure>) -> Response {
 #[derive(Clone, Copy)]
 struct WorkFailure(Failure);
 pub(super) fn sanitize(response: &Response) -> Option<Response> {
+    #[cfg(target_os = "linux")]
+    if response
+        .extensions()
+        .get::<memory::LimitResponse>()
+        .is_some()
+    {
+        return Some(memory::limit());
+    }
     #[cfg(target_os = "linux")]
     if response
         .extensions()

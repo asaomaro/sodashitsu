@@ -11,6 +11,8 @@ use sodashitsu_protocol::{
 mod binding_http;
 #[path = "../../work_binding/tests.rs"]
 mod binding_storage;
+#[path = "../../http/work/memory_tests.rs"]
+mod memory_http;
 #[path = "subagent_reports.rs"]
 mod subagents;
 #[path = "work_binding_scope.rs"]

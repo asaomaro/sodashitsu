@@ -164,7 +164,19 @@ async fn verified_bridge_session_cannot_submit_a_local_work_binding() {
         action: Action::Read,
     };
     assert!(matches!(
-        shared.work_binding.execute(caller, request).await,
+        shared.work_binding.execute(caller.clone(), request).await,
+        Err(crate::runtime::Error::Unauthorized)
+    ));
+    assert!(matches!(
+        shared
+            .work_binding
+            .execute_memory(
+                caller,
+                request.scope,
+                id(),
+                sodashitsu_protocol::work_memory::Action::List,
+            )
+            .await,
         Err(crate::runtime::Error::Unauthorized)
     ));
     f.realms.close(link, realm.realm_id).unwrap();
@@ -357,6 +369,7 @@ async fn unsupported_private_providers_and_role_crossing_are_closed_before_servi
         ("POST", "/api/v1/files/save"),
         ("POST", "/api/v1/files/git-history"),
         ("POST", "/api/v1/work/bind"),
+        ("POST", "/api/v1/work/memory"),
         ("GET", "/display-artifacts/abc"),
         ("GET", "/api/v1/machines"),
     ] {

@@ -155,36 +155,9 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
-        let limit = if artifacts::namespace(request.uri().path()) {
-            0
-        } else if let Some(bytes) = files::body_limit(&request) {
-            bytes
-        } else if let Some(bytes) = work::body_limit(&request) {
-            bytes
-        } else if let Some(bytes) = agents::body_limit(&request) {
-            bytes
-        } else if let Some(bytes) = machine_body_limit(&request) {
-            bytes
-        } else if let Some(bytes) = apps::body_limit(&request) {
-            bytes
-        } else if displays::large_action(&request) {
-            displays::ACTION_BYTES
-        } else if registrations::large_edit(&request) {
-            registrations::EDIT_BYTES
-        } else {
-            8192
-        };
-        let (parts, body) = request.into_parts();
-        match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
-            Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
-            Ok(Err(_)) => failure(StatusCode::PAYLOAD_TOO_LARGE),
-            Ok(Ok(bytes)) => {
-                let request = Request::from_parts(parts, Body::from(bytes));
-                match tokio::time::timeout(Duration::from_secs(10), next.run(request)).await {
-                    Ok(response) => response,
-                    Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
-                }
-            }
+        match work::reserve_body(&request, &shared) {
+            Ok(_slot) => receive_body(request, next).await,
+            Err(response) => response,
         }
     };
     let status = response.status();
@@ -222,6 +195,39 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         artifacts::secure_headers(&mut response);
     }
     response
+}
+async fn receive_body(request: Request, next: Next) -> Response {
+    let limit = if artifacts::namespace(request.uri().path()) {
+        0
+    } else if let Some(bytes) = files::body_limit(&request) {
+        bytes
+    } else if let Some(bytes) = work::body_limit(&request) {
+        bytes
+    } else if let Some(bytes) = agents::body_limit(&request) {
+        bytes
+    } else if let Some(bytes) = machine_body_limit(&request) {
+        bytes
+    } else if let Some(bytes) = apps::body_limit(&request) {
+        bytes
+    } else if displays::large_action(&request) {
+        displays::ACTION_BYTES
+    } else if registrations::large_edit(&request) {
+        registrations::EDIT_BYTES
+    } else {
+        8192
+    };
+    let (parts, body) = request.into_parts();
+    match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
+        Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
+        Ok(Err(_)) => failure(StatusCode::PAYLOAD_TOO_LARGE),
+        Ok(Ok(bytes)) => {
+            let request = Request::from_parts(parts, Body::from(bytes));
+            match tokio::time::timeout(Duration::from_secs(10), next.run(request)).await {
+                Ok(response) => response,
+                Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
+            }
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
