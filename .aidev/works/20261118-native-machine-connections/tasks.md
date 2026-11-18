@@ -18,7 +18,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
   AC: AC1, AC2, AC4, AC6, AC8, AC9
   点検: strict入力/状態/credit/seq/closingを子taskcheck、子cross/fresh final。
   検証: UUID/target/path/duplicate/version/予算、known reference/runtime、frame分割/不正/EOF/sequence/credit/半閉鎖/close/有限queue。OS/auth/実SSHを偽ってこの子で受入しない。
-- [ ] T2: B実endpoint/OS認証/realm/既存service中継を02-bridgeで子reviewまで完成する
+- [x] T2: B実endpoint/OS認証/realm/既存service中継を02-bridgeで子reviewまで完成する
   対象: research A2–A5/F13–F14、architecture B、02-bridge、auth/{secret,crypto,model,state,worker,cookies}.rs、runtime/bridge（新）、runtime/{storage,mod,transport,http,ws,lifecycle}.rs、bin/soda.rs
   依存: T1
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9

@@ -83,3 +83,8 @@ FINDINGS: 2
 CHECK: ok
 FINDINGS: 0
 summary実Close/HalfClose分離、namespace実失効、取消後とFS完了後の通知所有/有限8monitorを独立点検し追加指摘なし。復元後bridge54 passed、5guardはcompile/named FAILED/exactSHA復元。累計70logical/71variants。正式外部R3と前回2mustのfresh再reviewは後続で行う。
+
+## ラウンド 2（同独立context・前2mustと修正差分）
+CHECK: ok
+FINDINGS: 0
+summary実Close/HalfCloseとnamespace実失効・取消/FS完了後の通知所有により前2mustは解消。T9の仮想clock試験の実child事前終了も再点検し追加指摘なし。正式外部R4はcommitted9c63fe7、Rust540/0failed/0ignored＋actualprocess12=552成功、外部tracked clean/config32exact復元。coverage15/gap0、strict verify OK。通算review must2/should0/nit0は修正済みの履歴として残す。walkthroughを備え、A SSH/proxy/Vueとactual第二UID/他OS/正式性能は受入を広げず次へ進む。

@@ -486,3 +486,80 @@ test runtime::apps::journal::tests::session_rate_is_shared_across_runs_and_recov
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 460 filtered out; finished in 2.07s
 
 ```
+
+## 正式外部R4: GO（B側slice）
+
+product commit `9c63fe7e05b22bdd5b99c28b28d597ef0287cfe1`、独立worktree/target/privateHOME。Rust540/0failed/0ignored（persist3/Core46/serverlib468/args1/panes6/runtime7/terminal9）＋実process12（server2/positive bridge3/reject7）=552 outcomes。全32恒久smoke設定exact bytes復元、外部tracked clean。生log SHA256 `6b1639056304dfad8d378f3b6fec592732c35aaf438e93794436e6c1af181d1a`。T8の2mustをactual回帰5件/陰性5guardで確認し、T9の3clock試験も含む全current libを実行済み。過去R1/R3の失敗は履歴のまま保持する。A SSH/proxy/Vue、実第二UID process、他OS/正式性能はこの子では未検証であり親/後続へ残す。
+
+```text
+smoke: 20261118-native-machine-connections/02-bridge
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-bridge
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 20 tests
+....................
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 468 tests
+....................................................................................... 87/468
+....................................................................................... 174/468
+....................................................................................... 261/468
+....................................................................................... 348/468
+....................................................................................... 435/468
+.................................
+test result: ok. 468 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 97.32s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.70s
+
+{"scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY; SSH and A proxy pending", "server_processes": 2, "positive_bridge_processes": 3, "rejection_processes": 7, "binary_stdout_only": true, "private_home_cwd_path": true, "long_unicode_inert_state_path": true, "remote_eof_with_stdin_open": true, "bridge_at_most_two_threads": true, "bridge_disconnect_preserves_pty_run": true, "restart_preserves_entity_uuids": true, "new_boot_rejects_old_realm": true}
+smoke: pass (exit 0)
+```
