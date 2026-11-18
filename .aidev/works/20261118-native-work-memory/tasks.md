@@ -6,12 +6,12 @@
   AC: AC1, AC2, AC3, AC4
   点検: 厳密なJSON、必須欄、UUID、パスの持ち込み、文字数と予約名、出力項目と上限。
   検証: 3actionと空一覧、nullと更新版、未知・重複欄、不正な名前、256KiBの最悪エスケープ、最大200件、保存用絶対パスや会話IDが応答にないこと。
-- [ ] T2: 実runと固定revision、現在のPJを監督する所有者へ結ぶ。
-  対象: `crates/server/src/runtime/work_binding/{mod,transaction,memory,tests}.rs`。
+- [x] T2: 実runと固定revision、現在のPJを監督する所有者へ結ぶ。
+  対象: `crates/server/src/runtime/work_binding/{mod,transaction,tests}.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 既存の固定操作、実Callerとrun・報告、固定record、対象PJの両世代、メモと固定変更のwriter。
-  検証: 固定済みの別workspace、未固定、旧revision、異なるペインと資格、終了と次の会話、同じPJの再確認、設定の切替後の旧要求、4件と待機期限を検証する。
+  検証: 固定済みの別workspace、未固定、旧revision、異なるペインと資格、終了と次の会話、同じPJの再確認、設定と実体の切替後の旧要求を検証する。待機と件数は実ファイル処理を接続したT3で再確認する。
 - [ ] T3: 私用領域、一覧と読取り、原子的な版付きの保存を実装する。
   対象: `crates/server/src/runtime/work_binding/{memory,memory/directory,memory/tests,transaction,tests}.rs`、`crates/persist/src/atomic.rs::PreparedWrite`。
   依存: T1、T2

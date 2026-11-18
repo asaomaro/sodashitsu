@@ -139,6 +139,18 @@ impl Broker {
         caller: CallerGrant,
         request: Request,
     ) -> Result<Status> {
+        let (job, slot) = self.admit(caller, request).await?;
+        let _cancel = CancelOnDrop(job.disconnected.clone());
+        let (reply, receive) = oneshot::channel();
+        tokio::spawn(run(job, slot, reply));
+        receive.await.map_err(|_| Error::Unavailable)?
+    }
+
+    async fn admit(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+    ) -> Result<(Job, OwnedSemaphorePermit)> {
         let deadline = Instant::now() + DEADLINE;
         if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
             return Err(Error::Unauthorized);
@@ -165,19 +177,41 @@ impl Broker {
             .binding_scope(target)
             .await
             .map_err(scope_error)?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let _cancel = CancelOnDrop(disconnected.clone());
         let job = Job {
             broker: self.clone(),
             caller,
             proof,
             request,
             deadline,
-            disconnected,
+            disconnected: Arc::new(AtomicBool::new(false)),
         };
-        let (reply, receive) = oneshot::channel();
-        tokio::spawn(run(job, slot, reply));
-        receive.await.map_err(|_| Error::Unavailable)?
+        Ok((job, slot))
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn memory_project_for_test(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+        revision: uuid::Uuid,
+    ) -> Result<()> {
+        let (job, _slot) = self.admit(caller, request).await?;
+        let files = self.files.clone();
+        let operation = self
+            .files
+            .pool
+            .start(DEADLINE, move |context| {
+                let parent = storage::parent(&files, context)?;
+                let disk = storage::read(context, &parent)?;
+                Ok(job
+                    .memory_project(context, disk.as_ref(), revision)
+                    .map(|_| ()))
+            })
+            .map_err(|_| Error::Persistence)?;
+        match operation.wait().await {
+            Outcome::Finished(result) => result.map_err(|_| Error::Persistence)?,
+            _ => Err(Error::Unavailable),
+        }
     }
 }
 

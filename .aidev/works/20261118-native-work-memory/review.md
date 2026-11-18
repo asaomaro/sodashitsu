@@ -48,3 +48,10 @@ CHECK: ok
 FINDINGS: 0
 
 厳密な型、名前と本文の境界、版、応答と上限を確認した。
+
+### T2 R1
+
+CHECK: ok
+FINDINGS: 0
+
+固定記録と既存の実Caller・run・親会話・物理実体の再利用を確認した。試験からは専用のfixtureを通して所有者を呼ぶ。

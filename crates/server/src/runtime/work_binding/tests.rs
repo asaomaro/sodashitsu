@@ -609,3 +609,108 @@ async fn work_binding_shutdown_keeps_the_actual_state_lease_until_accepted_io_fi
     assert!(restart.shutdown().await.unwrap().complete);
     fs::remove_dir_all(f.root).unwrap();
 }
+
+async fn current_memory_project(
+    f: &AgentHttpFixture,
+    grant: CallerGrant,
+    request: WorkRequest,
+    revision: Uuid,
+) -> Result<()> {
+    f.server
+        .shared
+        .work_binding
+        .memory_project_for_test(grant, request, revision)
+        .await
+}
+
+#[tokio::test]
+async fn local_work_memory_requires_current_parent_revision_and_physical_project() {
+    let f = AgentHttpFixture::new().await;
+    let broker = &f.server.shared.work_binding;
+    let (target, project) = target_project(&f).await;
+    let read = input(&f, Action::Read);
+    let grant = caller(&f);
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    let random = sodashitsu_domain::new_id().unwrap();
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, random).await,
+        Err(Error::Conflict)
+    );
+    let first = revision(
+        broker
+            .execute(grant.clone(), set(&f, target, None))
+            .await
+            .unwrap(),
+        target,
+    );
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, random).await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, first).await,
+        Ok(())
+    );
+
+    let mut other = read;
+    other.scope.workspace_id = target;
+    assert!(
+        current_memory_project(&f, grant.clone(), other, first)
+            .await
+            .is_err()
+    );
+    let mut other = read;
+    other.scope.run_id = random;
+    assert!(
+        current_memory_project(&f, grant.clone(), other, first)
+            .await
+            .is_err()
+    );
+    report(&f, end(Engine::Claude, A_SESSION)).await;
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, first).await,
+        Err(Error::Conflict)
+    );
+
+    report(&f, start(Engine::Claude, B_SESSION)).await;
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, first).await,
+        Err(Error::Conflict)
+    );
+    let second = revision(
+        broker
+            .execute(grant.clone(), set(&f, target, Some(first)))
+            .await
+            .unwrap(),
+        target,
+    );
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, first).await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, second).await,
+        Ok(())
+    );
+
+    fs::rename(&project, f.root.join("previous-project")).unwrap();
+    fs::create_dir(&project).unwrap();
+    assert_eq!(
+        current_memory_project(&f, grant.clone(), read, second).await,
+        Err(Error::Conflict)
+    );
+    assert!(!project.join(".soda").exists());
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    assert_eq!(
+        current_memory_project(&f, grant, read, second).await,
+        Err(Error::Unauthorized)
+    );
+    f.finish().await;
+}

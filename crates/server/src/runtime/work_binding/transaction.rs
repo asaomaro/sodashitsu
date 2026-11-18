@@ -13,7 +13,7 @@ use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstanc
 use std::{path::Path, sync::atomic::Ordering, time::Instant};
 use uuid::Uuid;
 
-struct Project {
+pub(super) struct Project {
     workspace: Uuid,
     epoch: u64,
     directory: ProjectDirectory,
@@ -136,9 +136,9 @@ impl Job {
         })
     }
 
-    fn inspect(&self, context: &Context, record: Option<&Binding>) -> Result<Plan> {
+    fn inspect(&self, context: &Context, record: Option<&Binding>) -> Result<Completion> {
         let Some(record) = record else {
-            return Ok(Plan::Inspect(Completion::new(Status::Unbound, None)));
+            return Ok(Completion::new(Status::Unbound, None));
         };
         let revision = record.revision;
         let status = match self.proof.check_report().map_err(scope_error)? {
@@ -156,13 +156,13 @@ impl Job {
                             if project.directory == record.project
                                 && project.instance == record.instance =>
                         {
-                            return Ok(Plan::Inspect(Completion::new(
+                            return Ok(Completion::new(
                                 Status::Bound {
                                     revision,
                                     target_workspace_id: record.target,
                                 },
                                 Some(project),
-                            )));
+                            ));
                         }
                         Ok(_) | Err(Error::NotFound | Error::Conflict | Error::Unsupported) => {}
                         Err(error) => return Err(error),
@@ -171,14 +171,31 @@ impl Job {
                 Status::Stale { revision }
             }
         };
-        Ok(Plan::Inspect(Completion::new(status, None)))
+        Ok(Completion::new(status, None))
+    }
+
+    pub(super) fn memory_project(
+        &self,
+        context: &Context,
+        disk: Option<&storage::Disk>,
+        revision: Uuid,
+    ) -> Result<Project> {
+        self.check_trigger()?;
+        self.live(None)?;
+        let record = disk
+            .and_then(|disk| disk.document.0.get(&self.request.scope.pane_id))
+            .filter(|record| record.revision == revision)
+            .ok_or(Error::Conflict)?;
+        let completion = self.inspect(context, Some(record))?;
+        self.check_project(context, &completion)?;
+        completion.project.ok_or(Error::Conflict)
     }
 
     fn plan(&self, context: &Context, disk: Option<&storage::Disk>) -> Result<Plan> {
         let pane = self.request.scope.pane_id;
         let record = disk.and_then(|disk| disk.document.0.get(&pane));
         let (completion, binding) = match self.request.action {
-            Action::Read => return self.inspect(context, record),
+            Action::Read => return self.inspect(context, record).map(Plan::Inspect),
             Action::Clear { expected_revision } => {
                 if record.map(|record| record.revision) != Some(expected_revision) {
                     return Err(Error::Conflict);
