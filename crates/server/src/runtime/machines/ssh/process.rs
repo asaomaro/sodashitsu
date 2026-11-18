@@ -57,6 +57,8 @@ pub(in crate::runtime::machines) struct Reservation {
     tracking: watch::Sender<SpawnState>,
     #[cfg(test)]
     registration: Mutex<Option<RegistrationFault>>,
+    #[cfg(test)]
+    reap_pause: Mutex<Option<RegistrationFault>>,
 }
 impl Reservation {
     pub fn cleanup(&self) -> Cleanup {
@@ -65,6 +67,10 @@ impl Reservation {
     #[cfg(test)]
     pub fn fail_registration(&self, fault: RegistrationFault) {
         *self.registration.lock().unwrap() = Some(fault);
+    }
+    #[cfg(test)]
+    pub fn pause_reap(&self, pause: RegistrationFault) {
+        *self.reap_pause.lock().unwrap() = Some(pause);
     }
 }
 impl Pool {
@@ -100,6 +106,8 @@ impl Pool {
             tracking: watch::channel(SpawnState::Unstarted).0,
             #[cfg(test)]
             registration: Mutex::new(None),
+            #[cfg(test)]
+            reap_pause: Mutex::new(None),
         })
     }
     pub async fn drained(&self) -> bool {
@@ -124,6 +132,8 @@ impl Pool {
             tracking: watch::channel(SpawnState::Unstarted).0,
             #[cfg(test)]
             registration: Mutex::new(None),
+            #[cfg(test)]
+            reap_pause: Mutex::new(None),
         })
     }
 }
@@ -399,6 +409,14 @@ async fn run(
     let term = child.send(OsSignal::SIGTERM);
     sleep(Duration::from_millis(200)).await;
     let final_signal = child.final_signal();
+    #[cfg(test)]
+    {
+        let pause = child.reservation.reap_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            let _ = pause.entered.send(child.pid.as_raw() as u32);
+            let _ = pause.release.await;
+        }
+    }
     let reaped = child.reap().await;
     cancel_stderr.send_replace(true);
     // Even a failed/panicking reader is joined here; its FD is actually gone.

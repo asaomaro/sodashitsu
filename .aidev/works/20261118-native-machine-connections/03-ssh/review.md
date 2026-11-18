@@ -71,3 +71,19 @@ FINDINGS: 0
 CHECK: ok
 FINDINGS: 0
 actual instance共通化/Shared設置/normal shutdownとfailed startupの実資源回収/旧record非修復/partial retry/公開timeout後owner保持を独立点検し追加指摘なし。全module allowを除去し04待ちの限定expectだけをD17へ明示。復元後machines97/既存bridge54/通常runtime4/transport1の156関連outcomes、production check warnings0/fmt/diffcheck成功。重要guard4 compile/namedFAILED/exactSHA復元、子累計100有効実行（unique logical数ではない）。全体suiteの無理由二重実行を避け、正式全体はT8外部へ残す。T3/T4最後の最小差分はcross/fresh finalへ引き続き渡す。
+
+### Cross R1
+CHECK: findings
+FINDINGS: 6
+- [must] 採用されない Resume Ready を新規作成と同様に閉じると、再開に必要な既存 realm が失効する。 — 根拠: crates/server/src/runtime/machines/link.rs:75 [conv:-]
+- [must] Resume 応答後に detach 期限を上書きしてから検査するため、期限後にも Active を公開できる。 — 根拠: crates/server/src/runtime/machines/scope.rs:557 [conv:-]
+- [must] 旧接続の停止待ちの間に失効した変更要求でも新しい SSH を起動する。 — 根拠: crates/server/src/runtime/machines/operations.rs:371、crates/server/src/runtime/machines/manager.rs:500 [conv:-]
+- [must] 保存不明を実回収より前に確定し、後から判明した回収不明を receipt に反映できない。 — 根拠: crates/server/src/runtime/machines/operations.rs:485、crates/machines/src/operations/book.rs:376 [conv:-]
+- [must] 無効 profile の置換の保存が既知でも、probe 回収失敗で予約済み publication を省く。 — 根拠: crates/server/src/runtime/machines/operations.rs:452 [conv:-]
+- [must] 外部 smoke は leader の children だけを読み、SSH 子を観測しないまま成功し得る。 — 根拠: scripts/smoke_machine_ssh.py:77 [conv:-]
+
+### Cross R2
+CHECK: findings
+FINDINGS: 1
+- [must] 保存先の不整合で known=false でも実回収が成功し保存効果が None の場合、SaveUnknown が Failed になる。Unknown として保存効果と回収結果を保持する。 — 根拠: crates/server/src/runtime/machines/operations.rs:500、crates/machines/src/operations/book.rs:383 [conv:-]
+R1の6件は修正確認済み。R2の限定修正は回帰と元条件の負対照を追加し、上限2のため独立最終レビューで再点検する。

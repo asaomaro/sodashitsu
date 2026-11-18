@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::unsafe_catalog_receipt_waits_for_reap_and_includes_actual_cleanup_loss' (3104436) panicked at crates/server/src/runtime/machines/operations/tests.rs:1173:5:
+assertion failed: result.status() == Status::Unknown && result.cleanup_incomplete()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::unsafe_catalog_receipt_waits_for_reap_and_includes_actual_cleanup_loss ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::unsafe_catalog_receipt_waits_for_reap_and_includes_actual_cleanup_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 569 filtered out; finished in 0.93s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

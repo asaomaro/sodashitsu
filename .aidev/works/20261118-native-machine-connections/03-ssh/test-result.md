@@ -2893,3 +2893,12 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 T7復元後最終: t7-machines-positive.log97/bridge-regression54/runtime-regression4/transport-regression1、計156 non-overlap関連outcomes、0failed/0ignored。t7-check.log production warnings0/fmt/diffcheck成功。T7 R1追加指摘0。有効陰性4、子累計100実行。正式全体/actualRustB-SSH/外部targetはT8/親へ残す。
+
+## Cross R1 修正の検証
+- runtime::machines の102件が成功。修正後に実 B の realm を同じトークンで再開でき、元の猶予を過ぎた応答では Active を公開しない。
+- 取消の旧子プロセス回収待ち、保存不明と実 ECHILD の合成、無効 profile の既知保存の反映を回帰で確認。5個の個別 guard を戻すと指定テストがコンパイル成功後に失敗し、元の SHA/bytes を復元した。生出力は `negative/cross-r1/`。
+- SSH smoke は接続中の実 OpenSSH を2回観測し、その PID と開始時刻の組が A の終了時に消えたことを確認。leader のみにした独立コピーは子 PID を見つけられず指定の断言で失敗。正負の生出力は `t8-local-ssh-smoke.log` と `negative/cross-r1/ssh-leader-only.log`。
+- production cargo check（警告0）、cargo fmt、シェル/Pythonの構文検査、差分検査が成功。
+
+## Cross R2 修正の検証
+unsafe disk・保存効果 None・実 SSH 回収成功でも receipt は Unknown / SaveUnknown、cleanup_incomplete は false。有効な回帰1件と、旧判定に戻した compile成功→指定FAILED→SHA/bytes復元を確認した。生出力は `cross-r2-unsafe-catalog.log` と `negative/cross-r1/unsafe-catalog-clean-reap.log`。

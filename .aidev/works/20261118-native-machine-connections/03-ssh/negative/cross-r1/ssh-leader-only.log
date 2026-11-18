@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/tmp/soda-ssh-leader-only.py", line 319, in <module>
+    stop_a(a, connected=True)
+  File "/tmp/soda-ssh-leader-only.py", line 95, in stop_a
+    assert len(identities) == 1, 'expected one live SSH child before A shutdown'
+           ^^^^^^^^^^^^^^^^^^^^
+AssertionError: expected one live SSH child before A shutdown

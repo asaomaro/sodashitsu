@@ -1037,3 +1037,199 @@ async fn stopped_operation_admission_does_not_spawn_a_queued_probe_even_while_au
         "an accepted queued operation must check stop before starting any child"
     );
 }
+
+#[tokio::test]
+async fn cancellation_while_retiring_old_child_does_not_spawn_the_replacement_probe() {
+    let initial = profile();
+    let p = Profile::new(
+        initial.id(),
+        initial.label(),
+        initial.target().clone(),
+        initial.remote_state_dir().clone(),
+        true,
+    )
+    .unwrap();
+    let f = Fixture::new(vec![p.clone()]).await;
+    let retiring = SshFixture::new("hold").await;
+    let resumed = SshFixture::new("hold").await;
+    let (entered, pid) = tokio::sync::oneshot::channel();
+    let (release, gate) = tokio::sync::oneshot::channel();
+    f.manager.registration_fixture(
+        p.id(),
+        super::super::ssh::RegistrationFault {
+            entered,
+            release: gate,
+        },
+    );
+    f.manager.queue_fixture(p.id(), retiring.command(&p));
+    f.manager.queue_fixture(p.id(), resumed.command(&p));
+    let _retiring_pid = pid.await.unwrap();
+    let before = f.store.current().unwrap();
+    let accepted = f
+        .handle
+        .submit(
+            f.auth.grant.clone(),
+            f.request(Change::Replace {
+                machine_id: p.id(),
+                label: "replacement".into(),
+                target: p.target().clone(),
+                remote_state_dir: RemoteDirectory::parse("/different state").unwrap(),
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !matches!(
+            f.manager.snapshot(p.id()).unwrap().phase,
+            manager::Phase::Pausing
+        ) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    f.handle
+        .cancel(&f.auth.grant, accepted.reference())
+        .unwrap();
+    release.send(()).unwrap();
+    let result = f.settled(accepted.reference()).await;
+    let still_original = f.store.current().unwrap() == before;
+    let came_online = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            if matches!(
+                f.manager.snapshot(p.id()).unwrap().phase,
+                manager::Phase::Online { .. }
+            ) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    let original_directory =
+        resumed.connect_seen() && resumed.observed_directory() == p.remote_state_dir().as_str();
+    f.finish().await;
+    retiring.finish_if_used().await;
+    resumed.finish_if_used().await;
+    assert!(
+        result.status() == Status::Cancelled && still_original && came_online && original_directory
+    );
+}
+
+async fn replace_disabled_with_reap_loss(unsafe_disk: bool) {
+    let p = profile();
+    let f = Fixture::new(vec![p.clone()]).await;
+    let ssh = SshFixture::new("hold").await;
+    let (entered, pid) = tokio::sync::oneshot::channel();
+    let (release, gate) = tokio::sync::oneshot::channel();
+    f.manager.pause_reap_fixture(
+        p.id(),
+        super::super::ssh::RegistrationFault {
+            entered,
+            release: gate,
+        },
+    );
+    f.manager.queue_fixture(p.id(), ssh.command(&p));
+    let before = f.store.current().unwrap();
+    let save_gate = unsafe_disk.then(|| f.store.hold(catalog::Phase::BeforeRead));
+    let record = f
+        .handle
+        .submit(
+            f.auth.grant.clone(),
+            f.request(Change::Replace {
+                machine_id: p.id(),
+                label: "replacement".into(),
+                target: p.target().clone(),
+                remote_state_dir: RemoteDirectory::parse("/new private directory").unwrap(),
+            }),
+        )
+        .unwrap();
+    if let Some((entered, release)) = save_gate {
+        entered.await.unwrap();
+        std::fs::write(f.auth.path.join("machines.json"), b"{}").unwrap();
+        release.send(()).unwrap();
+    }
+    let pid = tokio::time::timeout(Duration::from_secs(5), pid)
+        .await
+        .unwrap()
+        .unwrap();
+    let in_progress = f
+        .handle
+        .observe(&f.auth.grant, record.reference())
+        .unwrap()
+        .status();
+    // The owned fixture pauses after its final signal, so only its own pinned
+    // leader can be reaped here and the owner subsequently observes real ECHILD.
+    nix::sys::wait::waitpid(nix::unistd::Pid::from_raw(pid as i32), None).unwrap();
+    release.send(()).unwrap();
+    let result = f.settled(record.reference()).await;
+    let manager_catalog = f.manager.catalog().unwrap();
+    let store_catalog = f.store.current();
+    assert!(!f.owner.wait().await);
+    assert!(!f.manager_owner.wait().await);
+    assert!(f.scopes.wait().await);
+    f.auth.finish(f.store).await;
+    ssh.finish_if_used().await;
+    assert!(result.status() == Status::Unknown && result.cleanup_incomplete());
+    assert_eq!(result.error(), Some(Failure::CleanupIncomplete));
+    if unsafe_disk {
+        assert_eq!(in_progress, Status::Saving);
+        assert_eq!(result.save_effect(), SaveEffect::None);
+        assert_eq!(store_catalog, Err(Error::OutcomeUnknown));
+        assert_eq!(manager_catalog, before);
+    } else {
+        assert_eq!(in_progress, Status::Publishing);
+        assert_eq!(result.save_effect(), SaveEffect::Replaced);
+        assert_eq!(manager_catalog, store_catalog.unwrap());
+        assert_ne!(manager_catalog.revision(), before.revision());
+        assert_eq!(manager_catalog.machines()[0].label(), "replacement");
+        assert!(!manager_catalog.machines()[0].enabled());
+    }
+}
+
+#[tokio::test]
+async fn unsafe_catalog_receipt_waits_for_reap_and_includes_actual_cleanup_loss() {
+    replace_disabled_with_reap_loss(true).await;
+}
+
+#[tokio::test]
+async fn known_disabled_replacement_publishes_despite_actual_cleanup_loss() {
+    replace_disabled_with_reap_loss(false).await;
+}
+
+#[tokio::test]
+async fn unsafe_catalog_without_a_rename_is_unknown_after_successful_probe_reap() {
+    let p = profile();
+    let f = Fixture::new(vec![p.clone()]).await;
+    let ssh = SshFixture::new("hold").await;
+    f.manager.queue_fixture(p.id(), ssh.command(&p));
+    let before = f.store.current().unwrap();
+    let (entered, release) = f.store.hold(catalog::Phase::BeforeRead);
+    let operation = f
+        .handle
+        .submit(
+            f.auth.grant.clone(),
+            f.request(Change::Replace {
+                machine_id: p.id(),
+                label: "replacement".into(),
+                target: p.target().clone(),
+                remote_state_dir: RemoteDirectory::parse("/new private directory").unwrap(),
+            }),
+        )
+        .unwrap();
+    entered.await.unwrap();
+    std::fs::write(f.auth.path.join("machines.json"), b"{}").unwrap();
+    release.send(()).unwrap();
+    let result = f.settled(operation.reference()).await;
+    let original = f.manager.catalog().unwrap() == before;
+    assert!(f.owner.wait().await);
+    assert!(!f.manager_owner.wait().await);
+    assert!(f.scopes.wait().await);
+    f.auth.finish(f.store).await;
+    ssh.finish().await;
+    assert!(original);
+    assert_eq!(result.save_effect(), SaveEffect::None);
+    assert_eq!(result.error(), Some(Failure::SaveUnknown));
+    assert!(!result.cleanup_incomplete());
+    assert_eq!(result.status(), Status::Unknown);
+}

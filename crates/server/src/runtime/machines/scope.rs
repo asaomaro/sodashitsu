@@ -560,7 +560,10 @@ async fn run(
                         Err(error) => {
                             if matches!(error, Error::OutcomeUnknown | Error::Closed) {
                                 command.link.stop();
-                                if !command.link.drained().await { inner.complete.store(false, Ordering::Release); }
+                                if !command.link.drained().await {
+                                    inner.complete.store(false, Ordering::Release);
+                                    return Err(Error::ShutdownIncomplete);
+                                }
                             }
                             return Err(error);
                         }
@@ -568,10 +571,11 @@ async fn run(
                     // Ownership moves before any subsequent await or caller notification.
                     ready = Some(adopted);
                     link = command.link;
+                    if !current(&inner, &entry) || link.is_closed() || Instant::now() >= expires { return Err(Error::Closed); }
                     lifetime = lifetime.min(ready.as_ref().unwrap().started + Duration::from_millis(ready.as_ref().unwrap().remaining_ms));
                     expires = lifetime;
-                    *entry.binding.lock().map_err(|_| Error::Internal)? = link.clone();
-                    if !current(&inner, &entry) || link.is_closed() || Instant::now() >= expires { return Err(Error::Closed); }
+                    if Instant::now() >= expires { return Err(Error::Closed); }
+                    entry.binding.lock().map_err(|_| Error::Internal)?.clone_from(&link);
                     detached = false;
                     entry.phase.send_replace(Phase::Active { connection: link.info().connection, realm: ready.as_ref().unwrap().realm, expires });
                     Ok(())

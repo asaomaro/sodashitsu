@@ -381,7 +381,12 @@ impl Job {
             let result = self
                 .inner
                 .manager
-                .probe(&profile, suspension.as_ref(), self.cancelled.clone())
+                .probe(
+                    &profile,
+                    suspension.as_ref(),
+                    self.cancelled.clone(),
+                    || self.check(),
+                )
                 .await;
             match result {
                 Ok(proof) => proven = Some(proof),
@@ -450,14 +455,14 @@ impl Job {
         *self.effect.lock().unwrap_or_else(|e| e.into_inner()) = actual_effect;
         match report.effect {
             TargetEffect::Replaced if report.known => {
-                if let Err(error) = self.book(|b, o, r| b.publish(o, r, SaveEffect::Replaced)) {
+                let recorded = self.book(|b, o, r| b.publish(o, r, SaveEffect::Replaced));
+                let cleanup = if proven.as_ref().is_some_and(|p| !p.profile.enabled()) {
+                    close_proven(&mut proven).await
+                } else {
+                    Ok(())
+                };
+                if cleanup.is_err() || report.cleanup_incomplete || recorded.is_err() {
                     self.inner.manager.seal();
-                    close_proven(&mut proven).await?;
-                    drop(suspension);
-                    return Err(error);
-                }
-                if proven.as_ref().is_some_and(|p| !p.profile.enabled()) {
-                    close_proven(&mut proven).await?;
                 }
                 if let Some(s) = suspension {
                     s.for_publication();
@@ -466,6 +471,8 @@ impl Job {
                     .publish(before.revision(), report.catalog, proven)
                     .wait()
                     .await?;
+                cleanup?;
+                recorded?;
                 if report.cleanup_incomplete {
                     return Err(Error::ShutdownIncomplete);
                 }
@@ -483,18 +490,14 @@ impl Job {
                 });
             }
             _ => {
-                self.book(|b, o, r| {
-                    b.fail(
-                        o,
-                        r,
-                        Failure::SaveUnknown,
-                        actual_effect,
-                        report.cleanup_incomplete,
-                    )
-                })?;
                 self.inner.manager.seal();
-                close_proven(&mut proven).await?;
+                let cleanup = close_proven(&mut proven).await;
                 drop(suspension);
+                cleanup?;
+                if report.cleanup_incomplete {
+                    return Err(Error::ShutdownIncomplete);
+                }
+                self.book(|b, o, r| b.fail(o, r, Failure::SaveUnknown, actual_effect, false))?;
             }
         }
         drop(serial);

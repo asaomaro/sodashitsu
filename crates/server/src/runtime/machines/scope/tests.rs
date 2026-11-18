@@ -812,3 +812,60 @@ async fn lost_resume_ack_retains_same_scope_and_fixed_capability_without_recreat
     assert!(current_wire.wait().await.complete);
     a.finish().await;
 }
+
+#[tokio::test]
+async fn resume_ack_after_original_grace_closes_adopted_realm_without_reactivating_scope() {
+    use sodashitsu_machines::control::Control;
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let peer = id();
+    let (first, mut owner, mut peer_io) = raw(peer);
+    let (registry, scopes) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, realm) = tokio::join!(
+        registry.open(&grant, &epoch, first.clone()),
+        peer_io.ready(120_000)
+    );
+    let pin = pin.unwrap();
+    let mut phase = pin.changed();
+    first.stop();
+    drop(peer_io);
+    assert!(owner.wait().await.complete);
+    phase
+        .wait_for(|phase| matches!(phase, Phase::Detached))
+        .await
+        .unwrap();
+
+    tokio::time::pause();
+    tokio::time::advance(DETACHED_GRACE - Duration::from_secs(1)).await;
+    let (next, mut next_owner, mut peer_io) = raw(peer);
+    let (resumed, ()) = tokio::join!(registry.resume(pin.id(), next.clone()), async {
+        let Control::RealmResume {
+            request_id,
+            realm_id,
+            resume_token,
+        } = peer_io.read().await.control().unwrap()
+        else {
+            panic!("existing realm must be resumed");
+        };
+        assert_eq!(realm_id, realm);
+        tokio::time::advance(Duration::from_secs(2)).await;
+        peer_io
+            .send(Control::RealmReady {
+                request_id,
+                realm_id,
+                resume_token,
+                role: Role::TerminalClient,
+                remaining_ms: 55_000,
+            })
+            .await;
+    });
+    tokio::time::resume();
+    let refused = matches!(resumed, Err(Error::Closed)) && registry.pin(&grant, pin.id()).is_err();
+    let (complete, ()) = tokio::join!(scopes.wait(), peer_io.acknowledge_close(realm));
+    next.stop();
+    drop(peer_io);
+    assert!(next_owner.wait().await.complete);
+    a.finish().await;
+    assert!(refused && complete);
+}

@@ -1,0 +1,32 @@
+{
+  "resume-delivery": {
+    "named_failure": "late_buffered_resume_detaches_actual_b_without_revoking_the_original_realm",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "eedc415b8a964871e4618fa206cdee2343fc738cdce90592256a765015cf9c4a"
+  },
+  "resume-grace": {
+    "named_failure": "resume_ack_after_original_grace_closes_adopted_realm_without_reactivating_scope",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "1276dfbbd6809791d394f190d054e37e134b5e93d9f0c6c9f85d5dc342a40d8b"
+  },
+  "pre-probe-current": {
+    "named_failure": "cancellation_while_retiring_old_child_does_not_spawn_the_replacement_probe",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "5511e7310e6573b0931435826d093d600b95e70534ef6ef77a273f0f1ae6d0da"
+  },
+  "receipt-settlement": {
+    "named_failure": "unsafe_catalog_receipt_waits_for_reap_and_includes_actual_cleanup_loss",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "2bfbf87928fa4b17f5b82b688f80473266ea4f24bcd7c6527b1e4fc8b155da84"
+  },
+  "known-publication": {
+    "named_failure": "known_disabled_replacement_publishes_despite_actual_cleanup_loss",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "2bfbf87928fa4b17f5b82b688f80473266ea4f24bcd7c6527b1e4fc8b155da84"
+  }
+}

@@ -1,0 +1,351 @@
+"""Private actual A -> system OpenSSH -> soda bridge -> actual B acceptance.
+
+The SSH server is a test-only authenticated relay. It never fabricates Hello,
+OS peer credentials, realms, HTTP replies, or process completion.
+"""
+from pathlib import Path
+import http.client as http_client
+import contextlib, json, os, selectors, signal, socket, struct
+import subprocess, sys, tempfile, threading, time, uuid
+if os.environ.get('SODA_TEST_PYTHONPATH'):
+    sys.path.insert(0, os.environ['SODA_TEST_PYTHONPATH'])
+import paramiko
+binary = str(Path(sys.argv[1]).resolve(strict=True))
+
+def line(stream):
+    result = bytearray()
+    with selectors.DefaultSelector() as wait:
+        wait.register(stream, selectors.EVENT_READ)
+        deadline = time.monotonic() + 10
+        while len(result) < 4096:
+            assert wait.select(max(0, deadline - time.monotonic())), 'private ready deadline'
+            byte = os.read(stream.fileno(), 1)
+            assert byte, 'private ready EOF'
+            result.extend(byte)
+            if byte == b'\n':
+                return json.loads(result)
+    raise AssertionError('private ready limit')
+
+def until(predicate, timeout=8):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline, 'private fixture deadline'
+        time.sleep(.01)
+
+def http(url, method, path, body=None, cookie=None):
+    from urllib.parse import urlsplit
+    target = urlsplit(url)
+    connection = http_client.HTTPConnection(target.hostname, target.port, timeout=5)
+    headers = {'Content-Type': 'application/json'} if body is not None else {}
+    if cookie:
+        headers['Cookie'] = cookie
+    try:
+        connection.request(method, path, json.dumps(body) if body is not None else None, headers)
+        reply = connection.getresponse()
+        raw = reply.read(4 * 1024 * 1024 + 1)
+        assert len(raw) <= 4 * 1024 * 1024
+        return reply.status, dict(reply.getheaders()), json.loads(raw)
+    finally:
+        connection.close()
+
+@contextlib.contextmanager
+def server(state, env, cwd):
+    had_auth = (state / 'auth.json').exists()
+    process = subprocess.Popen([binary, 'serve', '--state-dir', str(state)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        bufsize=0, env=env, cwd=cwd)
+    try:
+        ready = line(process.stdout)
+        assert ready['event'] == 'ready'
+        token = None
+        if not had_auth:
+            issued = line(process.stderr)
+            assert issued['event'] == 'token_created'
+            token = issued['token']
+        yield process, ready['url'], token
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        for stream in (process.stdout, process.stderr):
+            stream.close()
+
+def process_start(pid):
+    try:
+        value = Path(f'/proc/{pid}/stat').read_text()
+    except FileNotFoundError:
+        return None
+    return value.rsplit(')', 1)[1].split()[19]
+
+def stop_a(process, connected=False):
+    children = set()
+    for task in Path(f'/proc/{process.pid}/task').iterdir():
+        with contextlib.suppress(FileNotFoundError):
+            children.update((task / 'children').read_text().split())
+    identities = {}
+    for pid in children:
+        start = process_start(pid)
+        if start is not None:
+            identities[pid] = start
+    if connected:
+        assert len(identities) == 1, 'expected one live SSH child before A shutdown'
+        pid, start = next(iter(identities.items()))
+        assert os.path.samefile(f'/proc/{pid}/exe', '/usr/bin/ssh')
+        assert process_start(pid) == start, 'SSH process identity changed before A shutdown'
+    process.send_signal(signal.SIGTERM)
+    assert process.wait(timeout=15) == 0, 'actual A graceful stop'
+    assert process.stderr.read() == b'', 'A fixed diagnostics only'
+    assert all(process_start(pid) != start for pid, start in identities.items()), 'A returned before child reap'
+
+class Trace:
+    def __init__(self, peer):
+        self.peer = peer
+        self.buffers = {'a': bytearray(), 'b': bytearray()}
+        self.nonce = None
+        self.pending = set()
+        self.hello = False
+        self.roundtrip = False
+    def add(self, direction, data):
+        buffer = self.buffers[direction]
+        buffer.extend(data)
+        assert len(buffer) <= 65536, 'passive trace budget'
+        while len(buffer) >= 36:
+            header = buffer[:36]
+            assert header[:4] == b'SDB1' and header[5:8] == bytes(3)
+            length = struct.unpack('>I', header[8:12])[0]
+            assert length <= 16384
+            if len(buffer) < 36 + length:
+                return
+            payload = bytes(buffer[36:36 + length])
+            del buffer[:36 + length]
+            kind, channel = header[4], bytes(header[12:28])
+            if direction == 'a' and kind == 1:
+                value = json.loads(payload)
+                assert value == {'version': 1, 'state_dir': str(self.peer.state)}
+                self.nonce = channel
+            elif direction == 'b' and kind == 3:
+                value = json.loads(payload)
+                assert channel == self.nonce
+                assert value['server_instance_id'] == self.peer.instance
+                assert value['version'] == value['api_version'] == 1
+                assert value['capabilities'][:2] == ['workspace-v1', 'terminal-v1']
+                self.hello = True
+            elif direction == 'b' and kind == 16:
+                self.pending.add(json.loads(payload)['id'])
+                assert len(self.pending) <= 16
+            elif direction == 'a' and kind == 17:
+                value = json.loads(payload)
+                assert channel == self.nonce
+                if value['id'] in self.pending:
+                    self.pending.remove(value['id'])
+                    self.roundtrip = True
+
+class Peer:
+    def __init__(self, root, state, instance):
+        self.root, self.state, self.instance = root, state, instance
+        self.identity = paramiko.RSAKey.generate(2048)
+        self.host = paramiko.RSAKey.generate(2048)
+        self.identity_path = root / 'identity'
+        self.identity.write_private_key_file(str(self.identity_path))
+        os.chmod(self.identity_path, 0o600)
+        self.listener = socket.socket()
+        self.listener.bind(('127.0.0.1', 0))
+        self.listener.listen(4)
+        self.listener.settimeout(.2)
+        self.port = self.listener.getsockname()[1]
+        self.known = root / 'known_hosts'
+        self.config = root / 'ssh_config'
+        self.known.write_text(f'[127.0.0.1]:{self.port} {self.host.get_name()} {self.host.get_base64()}\n')
+        self.config.write_text(f'Host fixture\n HostName 127.0.0.1\n Port {self.port}\n User fixture\n IdentityFile {self.identity_path}\n IdentitiesOnly yes\n IdentityAgent none\n UserKnownHostsFile {self.known}\n GlobalKnownHostsFile /dev/null\n ProxyCommand none\n BatchMode yes\n')
+        for path in (self.known, self.config):
+            os.chmod(path, 0o600)
+        self.stop = threading.Event()
+        self.executions, self.rejected, self.done = 0, 0, 0
+        self.traces, self.errors, self.transports, self.processes, self.jobs = [], [], [], [], []
+        self.thread = threading.Thread(target=self.accept, daemon=True)
+        self.thread.start()
+    def accept(self):
+        while not self.stop.is_set():
+            try:
+                sock, _ = self.listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            job = threading.Thread(target=self.serve, args=(sock,), daemon=True)
+            self.jobs.append(job)
+            job.start()
+    def serve(self, sock):
+        peer, ready = self, threading.Event()
+        class Authentication(paramiko.ServerInterface):
+            def get_allowed_auths(self, user):
+                return 'publickey'
+            def check_auth_publickey(self, user, key):
+                return paramiko.AUTH_SUCCESSFUL if user == 'fixture' and key == peer.identity else paramiko.AUTH_FAILED
+            def check_channel_request(self, kind, channel):
+                return paramiko.OPEN_SUCCEEDED if kind == 'session' else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+            def check_channel_exec_request(self, channel, command):
+                if command != b'soda bridge':
+                    return False
+                peer.executions += 1
+                ready.set()
+                return True
+        transport = paramiko.Transport(sock)
+        self.transports.append(transport)
+        transport.add_server_key(self.host)
+        cli = None
+        try:
+            try:
+                transport.start_server(server=Authentication())
+                channel = transport.accept(5)
+            except (EOFError, paramiko.SSHException):
+                self.rejected += 1
+                return
+            if channel is None:
+                self.rejected += 1
+                return
+            assert ready.wait(5), 'fixed remote command deadline'
+            env = {'HOME': str(self.root), 'TMPDIR': str(self.root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+            cli = subprocess.Popen([binary, 'bridge'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, bufsize=0, cwd=self.root, env=env)
+            self.processes.append(cli)
+            trace = Trace(self)
+            self.traces.append(trace)
+            def incoming():
+                try:
+                    while True:
+                        data = channel.recv(16384)
+                        if not data:
+                            break
+                        trace.add('a', data)
+                        remaining = memoryview(data)
+                        while remaining:
+                            remaining = remaining[os.write(cli.stdin.fileno(), remaining):]
+                except (BrokenPipeError, OSError, EOFError):
+                    pass
+                except BaseException:
+                    self.errors.append('private input relay failed')
+                finally:
+                    with contextlib.suppress(OSError):
+                        cli.stdin.close()
+            writer = threading.Thread(target=incoming, daemon=True)
+            writer.start()
+            while True:
+                data = os.read(cli.stdout.fileno(), 16384)
+                if not data:
+                    break
+                trace.add('b', data)
+                channel.sendall(data)
+            assert cli.wait(timeout=8) == 0, 'actual native bridge CLI exit'
+            assert cli.stderr.read() == b'', 'bridge fixed diagnostics only'
+            channel.shutdown_write()
+            transport.close()
+            writer.join(timeout=5)
+            assert not writer.is_alive(), 'actual input relay join'
+            self.done += 1
+        except BaseException:
+            if not self.stop.is_set():
+                self.errors.append('private native SSH relay failed')
+        finally:
+            transport.close()
+            if cli:
+                if cli.poll() is None:
+                    cli.terminate()
+                try:
+                    cli.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    cli.kill()
+                    cli.wait(timeout=5)
+                for stream in (cli.stdin, cli.stdout, cli.stderr):
+                    if not stream.closed:
+                        stream.close()
+    def close(self):
+        self.stop.set()
+        self.listener.close()
+        for transport in self.transports:
+            transport.close()
+        self.thread.join(timeout=3)
+        for job in self.jobs:
+            job.join(timeout=10)
+        assert not self.thread.is_alive() and all(not job.is_alive() for job in self.jobs), 'private SSH fixture join'
+        assert all(p.poll() is not None for p in self.processes), 'private bridge CLI cleanup'
+
+def catalog(state, remote):
+    state.mkdir(mode=0o700)
+    value = {'version': 1, 'revision': str(uuid.uuid4()), 'machines': [{
+        'id': str(uuid.uuid4()), 'label': 'private native B', 'target': 'fixture',
+        'remote_state_dir': str(remote), 'enabled': True}]}
+    path = state / 'machines.json'
+    path.write_text(json.dumps(value, ensure_ascii=False))
+    os.chmod(path, 0o600)
+    return path.read_bytes()
+
+with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary:
+    root = Path(temporary)
+    os.chmod(root, 0o700)
+    env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+    bstate = root / ('B 状態 ' + 'あ' * 40 + ' $(inert)')
+    with server(bstate, env, root) as (b, burl, token):
+        status, headers, _ = http(burl, 'POST', '/api/v1/login', {'token': token})
+        assert status == 200
+        cookie = headers['set-cookie'].split(';')[0]
+        status, _, workspace = http(burl, 'POST', '/api/v1/workspaces', {'cwd': str(root), 'shell': '/bin/cat'}, cookie)
+        assert status == 201
+        pane = workspace['pane_id']
+        status, _, previous = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
+        assert status == 200 and previous['run_id']
+        instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
+        peer = Peer(root, bstate, instance)
+        try:
+            bindir = root / 'bin'
+            bindir.mkdir(mode=0o700)
+            wrapper = bindir / 'ssh'
+            # OpenSSH does not use HOME to choose its default config. The private
+            # wrapper adds -F and then execs the actual system OpenSSH unchanged.
+            wrapper.write_text('#!/bin/sh\nexec /usr/bin/ssh -F "$SODA_TEST_SSH_CONFIG" "$@"\n')
+            os.chmod(wrapper, 0o700)
+            aenv = dict(env, PATH=str(bindir) + ':/usr/bin:/bin', SODA_TEST_SSH_CONFIG=str(peer.config))
+            astate = root / 'A'
+            saved = catalog(astate, bstate)
+            with server(astate, aenv, root) as (a, _, _):
+                aboot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
+                until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
+                assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
+                assert peer.executions == 1
+                stop_a(a, connected=True)
+            until(lambda: peer.done == 1 or peer.errors)
+            assert not peer.errors
+            assert not (astate / 'bridge.json').exists() and (astate / 'machines.json').read_bytes() == saved
+            with server(astate, aenv, root) as (a, _, _):
+                assert json.loads((astate / 'bridge.json').read_text())['server_instance_id'] != aboot
+                until(lambda: len(peer.traces) == 2 and peer.traces[1].hello or peer.errors)
+                assert not peer.errors and peer.traces[1].hello
+                stop_a(a, connected=True)
+            until(lambda: peer.done == 2 or peer.errors)
+            assert not peer.errors and peer.executions == 2
+            assert (astate / 'machines.json').read_bytes() == saved
+            # A host-key rejection must never execute even the fixed bridge command.
+            peer.known.write_text('')
+            reject_state = root / 'A-reject'
+            catalog(reject_state, bstate)
+            with server(reject_state, aenv, root) as (a, _, _):
+                until(lambda: peer.rejected >= 1 or peer.errors)
+                assert not peer.errors and peer.executions == 2 and len(peer.processes) == 2
+                stop_a(a)
+            status, _, after = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
+            assert status == 200 and after['run_id'] == previous['run_id'], 'A disconnect must preserve actual B PTY'
+            assert not (root / 'MUST_NOT_RUN').exists()
+        finally:
+            peer.close()
+        b.send_signal(signal.SIGTERM)
+        assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
+    assert not (bstate / 'bridge.json').exists()
+    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; public A proxy/CLI/Vue pending',
+        'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
+        'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
+        'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
+        'actual_second_uid_process_tested': False}))

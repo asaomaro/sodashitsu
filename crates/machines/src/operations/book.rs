@@ -380,11 +380,12 @@ impl Book {
         if e.record.save_effect != SaveEffect::None && effect != e.record.save_effect {
             return Err(Error::Invalid);
         }
-        e.record.status = if effect != SaveEffect::None || cleanup_incomplete {
-            Status::Unknown
-        } else {
-            Status::Failed
-        };
+        e.record.status =
+            if error == Failure::SaveUnknown || effect != SaveEffect::None || cleanup_incomplete {
+                Status::Unknown
+            } else {
+                Status::Failed
+            };
         e.record.error = Some(error);
         e.record.save_effect = effect;
         e.record.cleanup_incomplete = cleanup_incomplete;

@@ -1,0 +1,22 @@
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.24s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::unsafe_catalog_without_a_rename_is_unknown_after_successful_probe_reap' (3115736) panicked at crates/server/src/runtime/machines/operations/tests.rs:1234:5:
+assertion `left == right` failed
+  left: Failed
+ right: Unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::unsafe_catalog_without_a_rename_is_unknown_after_successful_probe_reap ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::unsafe_catalog_without_a_rename_is_unknown_after_successful_probe_reap
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 570 filtered out; finished in 0.53s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

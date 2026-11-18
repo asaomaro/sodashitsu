@@ -1,0 +1,21 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::operations::tests::known_disabled_replacement_publishes_despite_actual_cleanup_loss' (3105802) panicked at crates/server/src/runtime/machines/operations/tests.rs:1183:9:
+assertion `left == right` failed
+  left: Catalog { version: 1, revision: da6d51ae-57db-4ccd-b586-e76055cb046c, machines: [Profile { id: ce7e4d5c-b50c-4f3c-9518-238fa668d42c, label: "private", target: Target("fixture"), remote_state_dir: RemoteDirectory("/private state"), enabled: false }] }
+ right: Catalog { version: 1, revision: 4689f23d-7bde-421a-8129-2c92ff18d1a1, machines: [Profile { id: ce7e4d5c-b50c-4f3c-9518-238fa668d42c, label: "replacement", target: Target("fixture"), remote_state_dir: RemoteDirectory("/new private directory"), enabled: false }] }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::operations::tests::known_disabled_replacement_publishes_despite_actual_cleanup_loss ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::operations::tests::known_disabled_replacement_publishes_despite_actual_cleanup_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 569 filtered out; finished in 0.64s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

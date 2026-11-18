@@ -150,6 +150,8 @@ struct Inner {
     commands: Option<Mutex<BTreeMap<Uuid, std::collections::VecDeque<std::process::Command>>>>,
     #[cfg(test)]
     registration: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
+    #[cfg(test)]
+    reap_pauses: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct Handle(Arc<Inner>);
@@ -307,6 +309,10 @@ impl Handle {
         self.0.registration.lock().unwrap().insert(machine, fault);
     }
     #[cfg(test)]
+    pub(super) fn pause_reap_fixture(&self, machine: Uuid, pause: ssh::RegistrationFault) {
+        self.0.reap_pauses.lock().unwrap().insert(machine, pause);
+    }
+    #[cfg(test)]
     pub(super) fn queue_fixture(&self, machine: Uuid, command: std::process::Command) {
         self.0
             .commands
@@ -358,6 +364,8 @@ impl Handle {
             commands: commands.map(Mutex::new),
             #[cfg(test)]
             registration: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            reap_pauses: Mutex::new(BTreeMap::new()),
         });
         let handle = Self(inner.clone());
         let mut starting = vec![];
@@ -478,6 +486,7 @@ impl Handle {
         profile: &Profile,
         suspended: Option<&Suspension>,
         mut cancelled: watch::Receiver<bool>,
+        check: impl FnOnce() -> Result<()>,
     ) -> Result<Proven> {
         {
             let table = self.0.table.lock().map_err(|_| Error::Internal)?;
@@ -498,9 +507,13 @@ impl Handle {
             }
         }
         let reservation = self.reserve_probe()?;
-        let mut attempt = attempt(&self.0, profile, reservation).await?;
         let mut stop = self.0.stop.subscribe();
         let mut status = self.0.clients.subscribe();
+        if *stop.borrow() {
+            return Err(Error::Closed);
+        }
+        check()?;
+        let mut attempt = attempt(&self.0, profile, reservation).await?;
         if *stop.borrow() || *cancelled.borrow() || self.0.clients.status() != Status::Running {
             return if attempt.close().await {
                 Err(Error::Closed)
@@ -792,6 +805,10 @@ async fn attempt(
     #[cfg(test)]
     if let Some(fault) = _inner.registration.lock().unwrap().remove(&profile.id()) {
         reservation.fail_registration(fault);
+    }
+    #[cfg(test)]
+    if let Some(pause) = _inner.reap_pauses.lock().unwrap().remove(&profile.id()) {
+        reservation.pause_reap(pause);
     }
     let cleanup = reservation.cleanup();
     let result = {

@@ -104,3 +104,9 @@ D6件数注記: 上の「SSH10接続」は集計前の誤記でありprocess件�
 - 理由 / 代替案: nodeの初回移行や旧形式回収は不要。missing catalogは通常新規初期化、既存native catalogのUUID/revisionは通常restartで復元するがreceipt/resume memoryは復元しない。破損したcatalog/bridge fileは上書き修復せず拒否し、起動に失敗した部分資源を回収してprivate rootの再起動を可能にする。
 - 影響: 旧machines module全体のallow(dead_code)を削除。HTTP/CLI公開は凍結した04の担当なので、この子で公開入口を先取りせず、未使用の公開入口/DTO fieldだけにcfg(not(test))のexpect(dead_code, reason="04-proxy …")を明記する。04でactual consumerを接続したら各expectを削除する（未履行expectはwarningになる）。既に使うowner/lifecycle全体を隠さない。runtime内consumerに必要な型visibilityをruntimeまで広げ、外部crateへは公開しない。正式OS/性能/配布は上位T11へ残す。
 - 検証: 実server boot/bridge identity一致、native restartのID/revision保持とoldboot receipt拒否、malformed file拒否前の無接続、bridge後のpartial failure/retry、known commit中のshutdown保持、実SSH childを持つfacadeのactual joinを追加。private contract peerとactualRust B共同受入の範囲を混同せず、T8/親統合へ渡す。
+
+## D18: 採用されない再開と、子プロセス回収までの結果を区別する
+- 背景: cross R1で、未採用の再開による既存 realm の失効、切断期限を過ぎた応答、旧回線の終了待ち中に失効した操作、保存結果と回収結果の食い違い、SSH の PID 観測漏れを検出。
+- 決定: 新規 realm の未採用は Close、既存 realm の再開が未採用なら回線を停止して detach。元の猶予を採用まで維持し、期限後の応答は所有して Close。再開中の終結不明は上位へ伝える。probe の開始直前に現在の caller / 取消 / 期限とサーバの停止を確認する。
+- 保存: 不明な保存の receipt は実回収後に確定する。安全な catalog の既知 Replaced は回収失敗時にも予約済み publication で反映し、機能を閉鎖して回収不明を記録する。
+- 検証: 5件の回帰で実 B、固定トークン、元の期限、旧子プロセスの回収待ち、実 ECHILD を観測。SSH 運用試験は全スレッドから実 PID を発見し、実行ファイルと開始時刻で同一性を確認する。leader だけに絞ったコピーは期待した断言で失敗した。

@@ -799,3 +799,62 @@ async fn rejected_explicit_revocation_keeps_known_error_but_seals_unconfirmed_re
         "failed owned revocation must not leave a live unowned realm"
     );
 }
+
+#[tokio::test]
+async fn late_buffered_resume_detaches_actual_b_without_revoking_the_original_realm() {
+    let f = AgentHttpFixture::new().await;
+    let (first, mut first_owner) = attach(&f).await;
+    let original = first.realm(Role::TerminalClient).await.unwrap();
+    first.stop();
+    assert!(first_owner.wait().await.complete);
+    test_client::detached(&f.server, original.realm).await;
+
+    let (next, mut next_owner) = attach(&f).await;
+    let reply = next
+        .submit(Wanted::Resume {
+            realm: original.realm,
+            role: original.role,
+            token: original.token.clone(),
+        })
+        .unwrap()
+        .await
+        .unwrap()
+        .unwrap();
+    let Reply::Ready(delivery) = reply else {
+        panic!("actual resume must reach the buffered delivery");
+    };
+    tokio::time::pause();
+    tokio::time::advance(DEADLINE).await;
+    let expired = matches!(delivery.adopt(), Err(Error::OutcomeUnknown));
+    tokio::time::resume();
+    let detached_by_delivery = next.is_closed();
+    // Always clean up the physical connection, including on regression.
+    if !detached_by_delivery {
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while next.available_requests() != REQUESTS {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .ok();
+        next.stop();
+    }
+    assert!(next_owner.wait().await.complete);
+
+    if detached_by_delivery {
+        test_client::detached(&f.server, original.realm).await;
+    }
+    let (retry, mut retry_owner) = attach(&f).await;
+    let resumed = retry.resume(&original).await;
+    let preserved = if let Ok(ready) = resumed {
+        let same = ready.realm == original.realm && ready.token.matches(&original.token);
+        retry.close_realm(ready.realm).await.unwrap();
+        same
+    } else {
+        false
+    };
+    retry.stop();
+    assert!(retry_owner.wait().await.complete);
+    f.finish().await;
+    assert!(expired && detached_by_delivery && preserved);
+}

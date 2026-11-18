@@ -63,24 +63,31 @@ struct DeliveryContext {
     stop: watch::Sender<bool>,
     closed: watch::Receiver<bool>,
 }
+enum Unadopted {
+    Close(Job),
+    Detach(tokio::sync::OwnedSemaphorePermit),
+}
 /// An unreceived value retains the realm's cleanup and its original request slot.
 /// Only a typed API poll disarms it: oneshot send success is not adoption.
 struct Delivery {
     ready: Option<Ready>,
-    cleanup: Option<Job>,
+    cleanup: Option<Unadopted>,
     context: DeliveryContext,
     deadline: Instant,
 }
 impl Delivery {
     fn new(ready: Ready, job: Job, context: DeliveryContext) -> Result<Self> {
         let deadline = job.started + DEADLINE;
-        let request = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-        let cleanup = Job {
-            request,
-            wanted: Wanted::Close(ready.realm),
-            reply: None,
-            started: Instant::now(),
-            _permit: job._permit,
+        let cleanup = match job.wanted {
+            Wanted::Create(_) => Unadopted::Close(Job {
+                request: sodashitsu_domain::new_id().map_err(|_| Error::Internal)?,
+                wanted: Wanted::Close(ready.realm),
+                reply: None,
+                started: Instant::now(),
+                _permit: job._permit,
+            }),
+            Wanted::Resume { .. } => Unadopted::Detach(job._permit),
+            _ => return Err(Error::Internal),
         };
         Ok(Self {
             ready: Some(ready),
@@ -103,13 +110,21 @@ impl Delivery {
 }
 impl Drop for Delivery {
     fn drop(&mut self) {
-        if let Some(mut job) = self.cleanup.take() {
-            job.started = Instant::now();
-            // This slot leaves at most 31 other jobs in the 32-entry queue.
-            // An unavailable receiver seals the link instead of losing intent.
-            if self.context.queue.try_send(job).is_err() {
-                self.context.stop.send_replace(true);
+        match self.cleanup.take() {
+            Some(Unadopted::Close(mut job)) => {
+                job.started = Instant::now();
+                // This slot leaves at most 31 other jobs in the 32-entry queue.
+                if self.context.queue.try_send(job).is_err() {
+                    self.context.stop.send_replace(true);
+                }
             }
+            Some(Unadopted::Detach(permit)) => {
+                // Resume attached an existing realm. End the physical link so it
+                // can detach without invalidating the retained resume capability.
+                self.context.stop.send_replace(true);
+                drop(permit);
+            }
+            None => (),
         }
     }
 }
