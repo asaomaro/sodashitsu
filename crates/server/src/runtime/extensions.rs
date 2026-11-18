@@ -677,7 +677,7 @@ mod tests {
         .await
         .unwrap();
         let auth_observer = server.shared.auth.clone();
-        server
+        let owner = server
             .shared
             .extensions
             .join
@@ -685,7 +685,17 @@ mod tests {
             .await
             .as_ref()
             .unwrap()
-            .abort();
+            .abort_handle();
+        owner.abort();
+        // An abort request can race with ordinary shutdown. Observe the injected
+        // task cancellation before asking the runtime to shut down normally.
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !owner.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
         assert_eq!(server.shutdown().await, Err(Error::ShutdownIncomplete));
         assert_eq!(auth_observer.health(), auth::Health::Stopped);
         let (files, _) = tokio::time::timeout(Duration::from_secs(2), async {

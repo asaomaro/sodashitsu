@@ -97,3 +97,9 @@ CHECK: ok
 FINDINGS: 0
 
 ヘルプを再確認した。
+
+### cross R1
+CHECK: ok
+FINDINGS: 0
+
+wire、実行ごとの認証、CLIの呼び分け・応答相関、起動と終了の所有、および実端末の検証が同じ制約を保つことを確認した。

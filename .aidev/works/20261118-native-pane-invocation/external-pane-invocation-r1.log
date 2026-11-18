@@ -1,0 +1,85 @@
+smoke: 20261118-native-pane-invocation
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --pane-invocation
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 14 tests
+..............
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 611 tests
+....................................................................................... 87/611
+....................................................................................... 174/611
+....................................................................................... 261/611
+.................... 281/611
+runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease --- FAILED
+....................................................................................... 369/611
+....................................................................................... 456/611
+....................................................................................... 543/611
+....................................................................
+failures:
+
+---- runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease stdout ----
+
+thread 'runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease' (822690) panicked at crates/server/src/runtime/extensions.rs:689:9:
+assertion `left == right` failed
+  left: Ok(StopReport { complete: true })
+ right: Err(ShutdownIncomplete)
+
+
+failures:
+    runtime::extensions::tests::extension_owner_failure_still_finishes_auth_and_releases_server_lease
+
+test result: FAILED. 610 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 114.90s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)
