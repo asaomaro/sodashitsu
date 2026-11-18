@@ -16,7 +16,8 @@ case "${1:-}" in
   --machine-web)
     (
       cd web
-      pnpm exec vitest run tests/machine.test.ts tests/machine-leave.test.ts tests/machine-operations.test.ts tests/machine-scope.test.ts tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts
+      pnpm exec vitest run tests/machine.test.ts tests/machine-leave.test.ts tests/machine-operations.test.ts tests/machine-scope.test.ts \
+        tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts tests/app-operations.test.ts tests/display-operations.test.ts
       pnpm build
     )
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
@@ -24,6 +25,7 @@ case "${1:-}" in
       cd web
       SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.machine.config.ts
       SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.config.ts browser.spec.ts --grep 'login, cancel|network reconnect|malformed current frames'
+      SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.config.ts display-ui.spec.ts --grep 'actual saved preference'
     )
     exit 0
     ;;

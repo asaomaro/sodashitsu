@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import type { DisplayOperations,DisplayOperationView } from '../display-operations';
+import EndOperationTracking from './EndOperationTracking.vue';
 const props=defineProps<{operation:DisplayOperationView;owner:DisplayOperations;disabled:boolean}>();
 const message=ref('');
 const kinds={settings:'表示設定',action:'表示からの操作',dismiss:'表示を閉じる',report:'異常な表示の閉鎖'};
@@ -20,5 +21,6 @@ async function read(){message.value='';try{await props.owner.read(props.operatio
   <p v-if="message" role="alert">{{message}}</p>
   <div>自動照会 {{operation.polls}} / 30回<span v-if="!operation.automatic"> · 自動照会は停止しました</span></div>
   <button type="button" class="quiet" :disabled="disabled||operation.sending||operation.reading" @click="read">{{operation.reading?'確認中…':'結果を確認'}}</button>
+  <EndOperationTracking v-if="operation.forgetAllowed" :disabled="disabled" :forget="()=>owner.forget(operation.id)" />
  </section>
 </template>

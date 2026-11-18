@@ -1,0 +1,14 @@
+{
+  "app-release-record": {
+    "test": "keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "87e06c34da94b8b4c35519aee16f562911b734a1ac5b50895f53c3ba26b4e0a3"
+  },
+  "display-release-record": {
+    "test": "refuses a new display write when capacity only contains completed uncertain results",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "0c5bbe88abfe80eac31dca7c36ffb04d70ebdf44c99947a070e92fa02951bb0a"
+  }
+}

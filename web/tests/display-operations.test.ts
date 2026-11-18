@@ -53,6 +53,7 @@ describe('known operation ownership independent of a dialog', () => {
     f.store.submit(id, intent()); await tick(); expect(f.store.get(id)?.error).toBe('outcome_unknown');
     f.setRead(async () => { throw new OperationError('not_found'); }); await vi.advanceTimersByTimeAsync(2000);
     expect(f.store.get(id)?.needsTracking).toBe(true);
+    expect(f.store.get(id)?.forgetAllowed).toBe(true);
     f.setRead(async id => saved(id)); await f.store.read(id);
     expect(f.store.get(id)?.record?.effect).toBe('applied'); expect(f.sends).toHaveLength(1);
     expect(f.store.get(id)?.needsTracking).toBe(false);
@@ -99,6 +100,19 @@ describe('known operation ownership independent of a dialog', () => {
     expect(() => f.store.submit(crypto.randomUUID(), intent())).toThrow('busy');
     expect(f.store.views.map(entry => entry.id)).toEqual(ids);
     expect(f.sends).toHaveLength(32);
+    const id = ids[0]!;
+    const pending = deferred<ReturnType<typeof queued>>();
+    f.setRead(() => pending.promise);
+    const reading = f.store.read(id);
+    expect(() => f.store.forget(id)).toThrow('busy');
+    pending.resolve(f.store.get(id)!.record!);
+    await reading;
+    expect(f.store.get(id)?.forgetAllowed).toBe(true);
+    f.store.forget(id);
+    expect(f.store.get(id)).toBeNull();
+    expect(f.sends).toHaveLength(32);
+    expect(f.reads).toEqual([id]);
+    expect(f.store.submit(crypto.randomUUID(), intent()).sending).toBe(true);
   });
   it('coalesces manual observation and survives a synchronous transport read error without a stuck reading flag', async () => {
     const f = fixture(), id = crypto.randomUUID(), pending = deferred<ReturnType<typeof queued>>();

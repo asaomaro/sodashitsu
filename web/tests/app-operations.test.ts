@@ -54,6 +54,8 @@ describe('application-scoped app intents and read-only results',()=>{
   f.setRead(async()=>{throw new OperationError('not_found');});await vi.advanceTimersByTimeAsync(2000);expect(f.reads).toHaveLength(ids.length);
   for(const id of ids){expect(f.store.get(id)?.id).toBe(id);expect(f.store.get(id)?.uncertain).toBe(true);expect(f.store.get(id)?.automatic).toBe(false);}
   await vi.advanceTimersByTimeAsync(100000);expect(f.reads).toHaveLength(ids.length);expect(f.sends).toHaveLength(ids.length);
+  expect(f.store.get(ids[1]!)?.forgetAllowed).toBe(true);
+  f.store.forget(ids[1]!);expect(f.store.get(ids[1]!)).toBeNull();expect(f.sends).toHaveLength(ids.length);
   f.setRead(async id=>saved(id));await f.store.read(ids[0]!);expect(f.store.get(ids[0]!)?.record?.status).toBe('succeeded');expect(f.store.get(ids[0]!)?.uncertain).toBe(false);
  });
  it('checks result domain/ID/configuration outcome and recovers by reading without resubmission',async()=>{
@@ -95,6 +97,14 @@ describe('application-scoped app intents and read-only results',()=>{
   await tick();
   expect(()=>f.store.submit(crypto.randomUUID(),intent())).toThrow('busy');
   expect(f.store.get(id)?.record?.status).toBe('uncertain');
+  expect(f.store.get(id)?.forgetAllowed).toBe(true);
+  const running=f.store.views.find(entry=>entry.id!==id)!;
+  expect(()=>f.store.forget(running.id)).toThrow('busy');
+  const sends=f.sends.length,reads=f.reads.length;
+  f.store.forget(id);
+  expect(f.sends).toHaveLength(sends);expect(f.reads).toHaveLength(reads);
+  expect(f.store.get(id)).toBeNull();
+  expect(f.store.submit(crypto.randomUUID(),intent()).sending).toBe(true);
  });
  it('does not start a mutation queued before a disconnect and never replays it after reconnect',async()=>{
   const f=fixture(),id=crypto.randomUUID();f.store.submit(id,intent());f.store.setConnected(false);await tick();expect(f.sends).toHaveLength(0);expect(f.store.get(id)?.attempted).toBe(false);expect(f.store.get(id)?.uncertain).toBe(false);

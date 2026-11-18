@@ -18,6 +18,15 @@ interface Ready {
   otherWorkspace: string;
 }
 
+interface DelayState {
+  hold: boolean;
+  digestCount: number;
+  releaseDigest?: () => void;
+  digestFinished: boolean;
+  delayedSockets: (() => void)[];
+}
+type FixturePage = typeof globalThis & { fixtureDelay: DelayState };
+
 test('the served Vue workspace sends terminal input through the selected machine scope', async ({ page }) => {
   const child = spawn('/usr/bin/python3', [join(root, 'scripts/machine_web_fixture.py'), binary], {
     cwd: root,
@@ -62,10 +71,51 @@ test('the served Vue workspace sends terminal input through the selected machine
       expect(Buffer.from(await response.arrayBuffer()).equals(expected)).toBe(true);
     }
     const sockets: { path: string; input: Buffer[] }[] = [];
+    await page.addInitScript(() => {
+      const delay: DelayState = {
+        hold: false, digestCount: 0, digestFinished: false, delayedSockets: [],
+      };
+      (globalThis as FixturePage).fixtureDelay = delay;
+      const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+      Object.defineProperty(crypto.subtle, 'digest', {
+        value: async (algorithm: AlgorithmIdentifier, input: BufferSource) => {
+          const isHeld = delay.hold && new TextDecoder().decode(input).includes('Content from server B.') &&
+            ++delay.digestCount === 2;
+          if (isHeld) await new Promise<void>(resolve => { delay.releaseDigest = resolve; });
+          const result = await originalDigest(algorithm, input);
+          if (isHeld) delay.digestFinished = true;
+          return result;
+        },
+      });
+      for (const name of ['onclose', 'onerror']) {
+        const property = Object.getOwnPropertyDescriptor(WebSocket.prototype, name)!;
+        Object.defineProperty(WebSocket.prototype, name, {
+          ...property,
+          set(this: WebSocket, listener: ((event: Event) => void) | null) {
+            if (!listener || !this.url.includes('/api/v1/machine-channels/')) {
+              property.set!.call(this, listener);
+              return;
+            }
+            property.set!.call(this, (event: Event) => {
+              if (delay.hold) delay.delayedSockets.push(() => listener.call(this, event));
+              else listener.call(this, event);
+            });
+          },
+        });
+      }
+    });
     let localWire: WebSocketRoute | undefined;
+    let connections = 0, machineSubscriptions = 0;
     await page.routeWebSocket('**/api/v1/ws', route => {
       localWire = route;
-      route.connectToServer();
+      connections++;
+      const server = route.connectToServer();
+      route.onMessage(message => {
+        const packet = JSON.parse(String(message));
+        if (packet.method === 'machines_subscribe' && ++machineSubscriptions === 1) {
+          route.send(JSON.stringify({ id: packet.id, error: { code: 'busy' } }));
+        } else server.send(message);
+      });
     });
     const requests: { path: string; connection: string | undefined }[] = [];
     page.on('request', request => {
@@ -95,6 +145,10 @@ test('the served Vue workspace sends terminal input through the selected machine
     const apply = picker.getByRole('button', { name: '切り替える', exact: true });
     await pickerOpener.press('Space');
     await expect(machines).toBeFocused();
+    await expect(picker.getByText('接続先の一覧を取得できませんでした。')).toBeVisible();
+    await expect(machines.getByRole('option', { name: 'private native B' })).toBeEnabled();
+    expect(machineSubscriptions).toBe(2);
+    expect(connections).toBe(1);
     await page.keyboard.press('Shift+Tab');
     await expect(apply).toBeFocused();
     await page.keyboard.press('Tab');
@@ -117,11 +171,14 @@ test('the served Vue workspace sends terminal input through the selected machine
       await fromFiles.click();
       await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
       await machines.selectOption(ready.machine);
-      await expect(workspaces.locator(`option[value="${ready.workspace}"]`)).toHaveCount(1);
+      const workspaceOption = workspaces.locator(`option[value="${ready.workspace}"]`);
+      await expect(workspaceOption).toHaveCount(1);
+      const target = (await workspaceOption.textContent())!.trim();
       await workspaces.selectOption(ready.workspace);
       await apply.press('Enter');
       await expect(picker.getByRole('button', { name: '戻る', exact: true })).toBeFocused();
       await expect(picker.getByText('現在の画面の未保存の変更を破棄します。')).toBeVisible();
+      await expect(picker.getByText(`移動先 private native B · ${target}`)).toBeVisible();
     };
     await chooseB();
     await page.keyboard.press('Enter');
@@ -216,7 +273,32 @@ test('the served Vue workspace sends terminal input through the selected machine
 
     const host = await page.locator('.terminal-host').elementHandle();
     expect(host).not.toBeNull();
-    child.stdin.write('disconnect\n');
+    let releaseOpening!: () => void;
+    const holdOpening = new Promise<void>(resolve => { releaseOpening = resolve; });
+    const openScope = ready.url + '/api/v1/machines/open';
+    await page.route(openScope, async route => { await holdOpening; await route.continue().catch(() => {}); });
+    try {
+      await page.evaluate(() => { (globalThis as FixturePage).fixtureDelay.hold = true; });
+      await page.getByRole('button', { name: '規約・スキル', exact: true }).click();
+      await work.getByRole('button', { name: /remote-bridge/ }).click();
+      await expect.poll(() => page.evaluate(() => typeof (globalThis as FixturePage).fixtureDelay.releaseDigest)).toBe('function');
+      child.stdin.write('disconnect\n');
+      await expect(page.locator('button').filter({ hasText: /^このPCへ戻る$/ })).toBeVisible({ timeout: 18000 });
+      await page.evaluate(() => (globalThis as FixturePage).fixtureDelay.releaseDigest?.());
+      await expect.poll(() => page.evaluate(() => (globalThis as FixturePage).fixtureDelay.digestFinished)).toBe(true);
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+      await expect(work.getByLabel('参照本文')).toHaveCount(0);
+      await work.getByRole('button', { name: '閉じる', exact: true }).click();
+    } finally {
+      releaseOpening();
+      await page.unroute(openScope);
+      await page.evaluate(() => {
+        const state = (globalThis as FixturePage).fixtureDelay;
+        state.releaseDigest?.();
+        state.hold = false;
+        for (const socketEvent of state.delayedSockets.splice(0)) socketEvent();
+      });
+    }
     await expect.poll(() => sockets.filter(socket => socket.path === scoped[0]!.path).length,
       { timeout: 18_000 }).toBeGreaterThan(1);
     await expect(page.locator('.connection')).toHaveText('接続済み');
@@ -264,6 +346,8 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect.poll(() => page.evaluate(element => document.querySelector('.workspace-main') === element, oldPeer)).toBe(true);
     await pickerOpener.click();
     await expect(machines.locator(`option[value="${ready.machine}"]`)).toBeEnabled({ timeout: 24000 });
+    await expect(workspaces).toHaveValue('');
+    await expect(workspaces.locator(`option[value="${ready.workspace}"]`)).toHaveCount(0);
     await expect(apply).toBeEnabled();
     expect(sockets.filter(socket => socket.path === scoped[0]!.path)).toHaveLength(beforePeerLoss);
     await apply.press('Enter');
@@ -271,6 +355,7 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect.poll(() => sockets.some(socket => socket.path !== scoped[0]!.path && socket.path.startsWith('/api/v1/machine-channels/'))).toBe(true);
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toHaveCount(0);
     expect(await page.evaluate(element => document.querySelector('.workspace-main') === element, oldPeer)).toBe(false);
+    await createdGroup.getByRole('button').click();
     await expect(page.getByRole('button', { name: 'タブを閉じる', exact: true })).toBeEnabled();
     await page.locator('.workspace-group button').filter({ hasText: ready.otherPane.slice(0, 8) }).click();
     await expect(page.getByText('アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。')).toBeVisible();

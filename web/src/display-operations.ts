@@ -13,6 +13,7 @@ export interface DisplayOperationView {
   readonly automatic: boolean;
   readonly target: DisplayTarget | null;
   readonly needsTracking: boolean;
+  readonly forgetAllowed: boolean;
 }
 interface Entry {
   id: UUID; intent: DisplayIntent; sending: boolean; polls: number; record: DisplayOperation | null; error: string | null;
@@ -40,10 +41,23 @@ export class DisplayOperations {
       polls: entry.polls, record: entry.record ? displayOperation(entry.record, entry.intent.kind) : null,
       error: entry.error, automatic: entry.automatic && entry.polls < AUTO_READ_LIMIT,
       needsTracking: this.#needsTracking(entry),
+      forgetAllowed: this.#forgettable(entry),
       target: entry.intent.kind === 'settings' ? null : displayTarget(entry.intent.target) };
   }
   #current(entry: Entry): boolean { return !this.#disposed && this.#entries.get(entry.id) === entry; }
   #settled(entry: Entry): boolean { return entry.record !== null && displayOperationSettled(entry.record); }
+  #forgettable(entry: Entry): boolean {
+    return !entry.sending && !entry.read && (entry.record
+      ? entry.record.status === 'uncertain' && this.#settled(entry)
+      : entry.sendUncertain && (!entry.automatic || entry.polls >= AUTO_READ_LIMIT));
+  }
+  forget(input: UUID): void {
+    const id = uuid(input), entry = this.#entries.get(id);
+    if (!entry || !this.#current(entry) || !this.#forgettable(entry)) throw new OperationError('busy');
+    if (entry.timer) clearTimeout(entry.timer);
+    this.#entries.delete(id);
+    this.changed();
+  }
   #error(error: unknown): string { return error instanceof ProtocolError ? 'protocol_error' : error instanceof OperationError ? error.code : 'unavailable'; }
   submit(inputId: UUID, input: DisplayIntent): DisplayOperationView {
     const id = uuid(inputId), intent = displayIntent(input);

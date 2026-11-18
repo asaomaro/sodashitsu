@@ -1,0 +1,58 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/app-operations.test.ts (13 tests | 1 failed | 12 skipped) 17ms
+   ❯ application-scoped app intents and read-only results (12)
+     × keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes 16ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/app-operations.test.ts > application-scoped app intents and read-only results > keeps real configuration IO uncertainty pending and preserves applied cleanup errors as settled outcomes
+AssertionError: expected { …(13) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "action": "create",
+  "attempted": true,
+  "automatic": true,
+  "domain": "config",
+  "error": null,
+  "forgetAllowed": true,
+  "id": "a5e6c804-9ed5-4a8a-9c5d-b2574d26841f",
+  "kind": "config",
+  "polls": 2,
+  "reading": false,
+  "record": {
+    "author_error": null,
+    "cleanup_incomplete": true,
+    "delivery": "unknown",
+    "domain": "config",
+    "effect": "applied",
+    "error": "persistence_failed",
+    "operation_id": "a5e6c804-9ed5-4a8a-9c5d-b2574d26841f",
+    "result_json": "{\"outcome\":null,\"published\":true,\"source_revision\":2}",
+    "status": "uncertain",
+  },
+  "sending": false,
+  "uncertain": true,
+}
+
+ ❯ tests/app-operations.test.ts:106:27
+    104|   f.store.forget(id);
+    105|   expect(f.sends).toHaveLength(sends);expect(f.reads).toHaveLength(rea…
+    106|   expect(f.store.get(id)).toBeNull();
+       |                           ^
+    107|   expect(f.store.submit(crypto.randomUUID(),intent()).sending).toBe(tr…
+    108|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  02:45:27
+   Duration  326ms (transform 79%, import 12%, tests 7%, worker 1%)
+

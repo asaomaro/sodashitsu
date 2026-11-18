@@ -41,6 +41,7 @@ const emit = defineEmits<{
   phase: [phase: Phase];
   machines: [packet: MachinePacket];
   machinesReset: [];
+  machinesUnavailable: [];
   logout: [];
   reconnect: [];
   chooseMachine: [];
@@ -84,6 +85,7 @@ const client: Client = new Client({
     displayReset: () => displays?.reset(),
     machines: packet => emit('machines', packet),
     machinesReset: () => emit('machinesReset'),
+    machinesUnavailable: () => emit('machinesUnavailable'),
   }),
   phase: value => {
     phase.value = value;
@@ -284,9 +286,12 @@ watch(items,(values,before)=>{
  const next=values.find(i=>i.pane.id===focus)?.pane.id??values[0]?.pane.id??null;
  void choose(next,!preserveFocus,false).then(()=>{if(!next&&!preserveFocus)focusUI();});
 });
+function rememberTerminalFocus(): void {
+ if(selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
+}
 watch(phase,value=>{
  if(value==='auth_required'){workOpen.value=false;filesOpen.value=false;appOpen.value=false;extensionOpen.value=false;registrationOpen.value=false;displaySettingsOpen.value=false;reconnectFocus=null;if(modal.value)closeModal(false);}
- if(value==='reconnecting'&&selected.value&&(document.activeElement as HTMLElement)?.closest('.terminal-host'))reconnectFocus={pane:selected.value,revision:focusRevision};
+ if(value==='reconnecting')rememberTerminalFocus();
  if(value==='ready'&&reconnectFocus){const intent=reconnectFocus;reconnectFocus=null;if(selected.value===intent.pane&&focusRevision===intent.revision)void choose(intent.pane,true,false);}
 });
 function reconnect(){
@@ -421,8 +426,16 @@ function retire(): Promise<void> {
 function resume(): void {
   if (!retiring.value) void client.start();
 }
+function suspend(): void {
+  if (!remote || retiring.value) return;
+  rememberTerminalFocus();
+  client.dispose();
+}
 function setMachineOverview(enabled: boolean): void {
   if (!retiring.value) client.setMachineOverview(enabled);
+}
+function retryMachineOverview(): void {
+  if (!remote && !retiring.value) client.retryMachineOverview();
 }
 function canLeave(): boolean {
   return !retiring.value && !pending.value && modal.value === null && !localDialogOpen.value && !fileOps?.busy;
@@ -479,7 +492,7 @@ function chooseMachineFromFiles(): void {
   filesOpen.value = false;
   emit('chooseMachine');
 }
-defineExpose({ protection, retire, resume, selectWorkspace, setMachineOverview, workspaceChoices,
+defineExpose({ protection, retire, resume, suspend, selectWorkspace, setMachineOverview, retryMachineOverview, workspaceChoices,
   activeWorkspace: () => current.value?.workspace.id ?? null,
   reopenFiles: () => { if (!retiring.value && filesSupported) filesOpen.value = true; } });
 onMounted(()=>{

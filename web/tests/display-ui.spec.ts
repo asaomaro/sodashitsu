@@ -165,6 +165,13 @@ test('a lost settings response is observed by its known ID without resending the
 test('actual saved preference and incomplete cleanup remain visible together for an uncertain settings result',async({page,soda})=>{
  await prepare(page,soda);await call(page,'outcome','uncertain');await openSettings(page);const dialog=await confirmSetting(page);await dialog.getByRole('button',{name:'確認した設定を保存'}).click();
  await expect(dialog).toContainText('結果に未確認の部分があります');await expect(dialog).toContainText('処理の反映: 反映済み');await expect(dialog).toContainText('保存したスクリプト表示: 許可');await expect(dialog).toContainText('処理後の回収を確認できませんでした。');
+ const finish=dialog.getByRole('button',{name:'結果の追跡を終了',exact:true});
+ await finish.click();await expect(dialog.getByRole('button',{name:'追跡を続ける'})).toBeFocused();
+ await page.keyboard.press('Enter');await expect(finish).toBeFocused();
+ await expect(dialog.locator('[data-display-operation]')).toHaveCount(1);
+ await finish.click();await dialog.getByRole('button',{name:'追跡の終了を確定'}).click();
+ await expect(dialog.locator('[data-display-operation]')).toHaveCount(0);
+ await expect(dialog.getByRole('heading',{name:'表示設定'})).toBeFocused();
  expect(await tape(page,'mutations')).toHaveLength(1);expect(await tape(page,'operationReads')).toEqual([]);
 });
 test('late settings reads cannot overwrite a newer dialog lifetime',async({page,soda})=>{

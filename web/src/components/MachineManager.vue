@@ -10,12 +10,14 @@ const props = defineProps<{
   catalog: MachineCatalog | null;
   active: UUID | null;
   operations: readonly MachineOperation[];
+  overviewUnavailable: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   change: [intent: MachineIntent, label: string, returnToLocal: boolean, report: (error: string) => void];
   status: [id: UUID];
   cancel: [id: UUID];
+  retry: [];
 }>();
 
 const actions: Record<MachineChange['kind'], string> = {
@@ -195,7 +197,11 @@ defineExpose({ canReturn: () => props.open && !draft.value });
       <h2 id="machine-manager-title" ref="heading" tabindex="-1">接続先の管理</h2>
       <button type="button" class="quiet" :disabled="composing" @click="emit('close')">閉じる</button>
     </div>
-    <p v-if="!ready || !catalog" role="status">接続元の一覧を確認しています。</p>
+    <div v-if="overviewUnavailable">
+      <p role="status">接続先の一覧を取得できませんでした。</p>
+      <button type="button" class="quiet" @click="emit('retry')">一覧を再試行</button>
+    </div>
+    <p v-else-if="!ready || !catalog" role="status">接続元の一覧を確認しています。</p>
     <p v-if="draft && catalog && !available" role="status">一覧が更新されました。変更する接続先を選び直してください。</p>
     <p v-if="message" class="error" role="alert">{{ message }}</p>
     <template v-if="!draft">

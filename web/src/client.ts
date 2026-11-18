@@ -44,6 +44,7 @@ export interface Hooks {
   displayReset?: () => void;
   machines?: (packet: MachinePacket) => void;
   machinesReset?: () => void;
+  machinesUnavailable?: () => void;
   machineMonitor?: boolean;
 }
 interface Pending {
@@ -97,6 +98,8 @@ export class Client {
   private machineOverview = false;
   private machineSubscribed = false;
   private machinePending = false;
+  private machineRetry: ReturnType<typeof setTimeout> | null = null;
+  private machineRetries = 0;
   private readonly env: Environment;
   constructor(private readonly hooks: Hooks, env?: Environment) { this.env = env ?? defaultEnvironment(); }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
@@ -132,6 +135,7 @@ export class Client {
     const hadMachineSubscription = this.machineSubscribed || this.hooks.machineMonitor && this.machinePending;
     this.machineSubscribed = false;
     this.machinePending = false;
+    this.clearMachineRetry();
     if (hadMachineSubscription) this.hooks.machinesReset?.();
   }
   dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
@@ -244,10 +248,22 @@ export class Client {
   setMachineOverview(enabled: boolean): void {
     if (!this.hooks.machines || this.machineOverview === enabled) return;
     this.machineOverview = enabled;
+    this.clearMachineRetry();
     this.syncMachineOverview();
   }
+  retryMachineOverview(): void {
+    if (!this.machineOverview) return;
+    this.clearMachineRetry();
+    this.syncMachineOverview();
+  }
+  private clearMachineRetry(): void {
+    if (this.machineRetry !== null) clearTimeout(this.machineRetry);
+    this.machineRetry = null;
+    this.machineRetries = 0;
+  }
   private syncMachineOverview(): void {
-    if (this.phase !== 'ready' || this.machinePending || this.machineOverview === this.machineSubscribed) return;
+    if (this.phase !== 'ready' || this.machinePending || this.machineRetry !== null ||
+      this.machineOverview === this.machineSubscribed) return;
     const enabled = this.machineOverview, epoch = this.epoch;
     this.machinePending = true;
     const method = enabled ? 'machines_subscribe' : 'machines_unsubscribe';
@@ -258,6 +274,7 @@ export class Client {
     }).then(() => {
       if (epoch !== this.epoch) return;
       this.machinePending = false;
+      this.clearMachineRetry();
       this.syncMachineOverview();
     }).catch(error => {
       if (epoch !== this.epoch) return;
@@ -266,7 +283,14 @@ export class Client {
         return;
       }
       this.machinePending = false;
-      this.report(error);
+      if (!enabled || !this.machineOverview) { this.report(error); return; }
+      this.hooks.machinesUnavailable?.();
+      if (++this.machineRetries <= 6) {
+        this.machineRetry = setTimeout(() => {
+          this.machineRetry = null;
+          if (epoch === this.epoch && this.machineOverview) this.syncMachineOverview();
+        }, Math.min(250 * 2 ** (this.machineRetries - 1), 5000));
+      }
     });
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {

@@ -1,0 +1,12 @@
+{
+  "synchronous-scope-invalidation": {
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "4a353368bca6e7b3f49a3d5c47a256ddd6f06502c83ed1ffbecb4c9e4b714765"
+  },
+  "local-metadata-subscribe-retry": {
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "2879c74377a319c20c95a3ae4f2682167a8224d45df3a2a091bcc7c228685c73"
+  }
+}

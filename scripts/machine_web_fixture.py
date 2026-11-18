@@ -121,6 +121,11 @@ def main():
                             b_session.close()
                             state_file = bstate / 'session.json'
                             native = json.loads(state_file.read_text())
+                            snapshot = native['snapshot']
+                            snapshot['workspaces'] = [entry for entry in snapshot['workspaces']
+                                                      if entry['id'] != workspace]
+                            if snapshot['focus'] and snapshot['focus']['workspace_id'] == workspace:
+                                snapshot['focus'] = None
                             protected = next(w for w in native['snapshot']['workspaces'] if w['id'] == second['workspace_id'])
                             protected['tabs'][0]['views'].append({
                                 'id': str(uuid.uuid4()), 'extension_key': 'user:fixture-uninstalled',

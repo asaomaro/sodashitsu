@@ -1,8 +1,8 @@
 schema: 11
 slug: 05-ui
 parent: 20261118-native-machine-connections
-current: test
-approved: [tasks, coding, test]
+current: coding
+approved: [tasks, coding]
 mode: autonomous
 profile: full
 humanGates: []

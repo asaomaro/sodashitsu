@@ -99,3 +99,12 @@ CHECK: findings
 FINDINGS: 1
 - [must] 切替失敗時にドラフトを保つが、仮の宛先選択が残り、元のファイル編集を違うプロジェクトの文脈で表示する。 — 根拠: web/src/components/WorkspaceSession.vue:229、web/src/components/WorkspaceSession.vue:468 [conv:-]
 新しい選択を上書きしない範囲で、失敗した切替の前のペインを復元する。実ブラウザーで切断後の元ペイン・プロジェクト・ドラフトを確かめ、R2限定差分を新規コンテキストの最終レビューに渡す。
+
+## 独立最終 R1
+CHECK: findings
+FINDINGS: 5
+- [must] B scopeが切れてからWebSocket closeが届くまで、ハッシュ確認中だった旧規約本文を採用できる。 — 根拠: web/src/work-client.ts:129、web/src/App.vue:89、web/src/machine-scope.ts:105 [conv:-]
+- [must] 編集破棄・結果保留の最終確認で、選んだ接続先とワークスペース名が消える。 — 根拠: web/src/components/MachinePicker.vue:102、web/src/components/MachinePicker.vue:123 [conv:-]
+- [should] このPCの一覧購読が一時拒否されても通常Clientは同じダイアログ中に回復しない。 — 根拠: web/src/client.ts:262、web/src/components/MachineManager.vue:198 [conv:-]
+- [should] 終結済みの結果不明操作で表示・アプリの記録枠が埋まると、利用者が追跡を終了できず次の操作を開始できない。 — 根拠: web/src/app-operations.ts:55、web/src/display-operations.ts:34、web/src/display-operations.ts:52 [conv:-]
+- [should] 別peerになり旧IDのワークスペースが消えた場合、現在の選択を戻す欄が隠れると同じ接続先を選び直せない。 — 根拠: web/src/App.vue:74、web/src/App.vue:366、web/src/components/MachinePicker.vue:112 [conv:-]

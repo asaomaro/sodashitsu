@@ -1,0 +1,60 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-operations.test.ts (13 tests | 1 failed | 12 skipped) 16ms
+   ❯ known operation ownership independent of a dialog (13)
+     × refuses a new display write when capacity only contains completed uncertain results 13ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-operations.test.ts > known operation ownership independent of a dialog > refuses a new display write when capacity only contains completed uncertain results
+AssertionError: expected { …(11) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "automatic": true,
+  "error": null,
+  "forgetAllowed": true,
+  "id": "bbab14c7-0e46-45de-9743-1991a162b2c8",
+  "kind": "settings",
+  "needsTracking": true,
+  "polls": 0,
+  "reading": false,
+  "record": {
+    "cleanup_incomplete": false,
+    "effect": "unknown",
+    "error": "persistence_failed",
+    "operation_id": "bbab14c7-0e46-45de-9743-1991a162b2c8",
+    "result": {
+      "changed": false,
+      "preferences": {
+        "schema_version": 1,
+        "script_html_enabled": false,
+        "version": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      },
+    },
+    "status": "uncertain",
+  },
+  "sending": false,
+  "target": null,
+}
+
+ ❯ tests/display-operations.test.ts:112:29
+    110|     expect(f.store.get(id)?.forgetAllowed).toBe(true);
+    111|     f.store.forget(id);
+    112|     expect(f.store.get(id)).toBeNull();
+       |                             ^
+    113|     expect(f.sends).toHaveLength(32);
+    114|     expect(f.reads).toEqual([id]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  02:45:33
+   Duration  383ms (transform 81%, import 11%, tests 6%, worker 1%)
+

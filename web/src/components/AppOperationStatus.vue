@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {ref} from 'vue';
 import type {AppOperationView,AppOperations} from '../app-operations';
+import EndOperationTracking from './EndOperationTracking.vue';
 const props=defineProps<{operation:AppOperationView;owner:AppOperations;disabled:boolean}>();
 const message=ref('');
 const statuses={queued:'受付済み',running:'処理中',succeeded:'完了',rejected:'拒否',uncertain:'結果に未確認の部分があります'};
@@ -36,4 +37,5 @@ async function read(){try{message.value='';await props.owner.read(props.operatio
  <p v-if="message" role="alert">{{message}}</p>
  <div>自動照会 {{operation.polls}} / 30回<span v-if="!operation.automatic"> · 自動照会は停止しました</span></div>
  <button type="button" :disabled="disabled||operation.sending||operation.reading" @click="read">結果を確認</button>
+ <EndOperationTracking v-if="operation.forgetAllowed" :disabled="disabled" :forget="()=>owner.forget(operation.id)" />
 </section></template>

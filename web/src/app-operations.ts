@@ -9,7 +9,7 @@ export interface AppOperationTransport {
 export interface AppOperationView {
  readonly id:UUID;readonly domain:AppDomain;readonly kind:AppIntent['kind'];readonly action:string;
  readonly sending:boolean;readonly attempted:boolean;readonly reading:boolean;readonly polls:number;
- readonly automatic:boolean;readonly record:AppOperation|null;readonly error:string|null;readonly uncertain:boolean;
+ readonly automatic:boolean;readonly record:AppOperation|null;readonly error:string|null;readonly uncertain:boolean;readonly forgetAllowed:boolean;
 }
 interface Entry {
  id:UUID;intent:AppIntent;sending:boolean;attempted:boolean;polls:number;record:AppOperation|null;error:string|null;automatic:boolean;
@@ -26,14 +26,26 @@ export class AppOperations {
  #connectedNow(){return !this.#disposed&&this.#connected&&this.#epoch===this.transport.appGeneration;}
  #current(entry:Entry){return !this.#disposed&&this.#entries.get(entry.id)===entry;}
  #settled(entry:Entry){return entry.record!==null&&appOperationSettled(entry.record);}
+ #forgettable(entry:Entry){
+  return !entry.sending&&!entry.read&&(entry.record
+   ? entry.record.status==='uncertain'&&this.#settled(entry)
+   : entry.attempted&&(!entry.automatic||entry.polls>=AUTO_READS));
+ }
  #view(entry:Entry):AppOperationView {
   return {id:entry.id,domain:domainOf(entry.intent),kind:entry.intent.kind,action:entry.intent.kind==='config'?entry.intent.change.kind:entry.intent.operation,
    sending:entry.sending,attempted:entry.attempted,reading:entry.read!==null,polls:entry.polls,automatic:entry.automatic&&entry.polls<AUTO_READS,
    record:entry.record?{...entry.record}:null,error:entry.error,
+   forgetAllowed:this.#forgettable(entry),
    uncertain:entry.record?.status==='uncertain'||!this.#settled(entry)&&(entry.attempted&&entry.record===null||entry.error!==null&&entry.attempted||!this.#connectedNow()&&entry.attempted)};
  }
  get views():readonly AppOperationView[]{return [...this.#entries.values()].map(entry=>this.#view(entry));}
  get(input:UUID):AppOperationView|null{const entry=this.#entries.get(uuid(input));return entry?this.#view(entry):null;}
+ forget(input:UUID):void {
+  const id=uuid(input),entry=this.#entries.get(id);
+  if(!entry||!this.#current(entry)||!this.#forgettable(entry))throw new OperationError('busy');
+  if(entry.timer!==null)clearTimeout(entry.timer);
+  this.#entries.delete(id);this.changed();
+ }
  #error(error:unknown):string {
   if(error instanceof ProtocolError)return 'protocol_error';
   return error instanceof OperationError&&['invalid_input','unauthorized','forbidden','not_found','conflict','busy','observation_limit','stale_connection','outcome_unknown'].includes(error.code)?error.code:'unavailable';

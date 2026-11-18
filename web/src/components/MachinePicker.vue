@@ -14,7 +14,9 @@ const props = defineProps<{
   busy: boolean;
   error: string;
   confirmation: 'draft' | 'operations' | 'both' | null;
+  confirmationLabel: string;
   confirmationRevision: number;
+  overviewUnavailable: boolean;
   records: readonly DeferredOperation[];
 }>();
 const emit = defineEmits<{
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   workspace: [id: string];
   confirm: [];
   cancel: [];
+  retry: [];
 }>();
 
 const dialog = ref<HTMLDialogElement>();
@@ -109,11 +112,14 @@ onBeforeUnmount(() => { revision++; dialog.value?.close(); });
             {{ row.label }}{{ row.status === 'online' ? '' : ` · ${reasons[row.status]}` }}
           </option>
         </select>
-        <template v-if="workspaces.length">
+        <template v-if="workspaces.length || workspace">
           <label for="machine-workspace">ワークスペース</label>
           <select id="machine-workspace" :value="workspace" :disabled="busy"
             @change="emit('workspace', ($event.target as HTMLSelectElement).value)">
             <option value="">接続先の選択を使用</option>
+            <option v-if="workspace && !workspaces.some(entry => entry.workspace_id === workspace)" :value="workspace" disabled>
+              選択したワークスペースを利用できません
+            </option>
             <option v-for="entry in workspaces" :key="entry.workspace_id" :value="entry.workspace_id">
               {{ entry.label || entry.workspace_id.slice(0, 8) }}{{ entry.label_truncated ? '…' : '' }}
             </option>
@@ -121,6 +127,7 @@ onBeforeUnmount(() => { revision++; dialog.value?.close(); });
         </template>
       </template>
       <template v-else>
+        <p>移動先 {{ confirmationLabel }}</p>
         <p v-if="confirmation === 'draft' || confirmation === 'both'">現在の画面の未保存の変更を破棄します。</p>
         <p v-if="confirmation === 'operations' || confirmation === 'both'">確認できていない操作は、元の接続先と操作IDを保持します。</p>
       </template>
@@ -128,6 +135,10 @@ onBeforeUnmount(() => { revision++; dialog.value?.close(); });
         選択した接続先の復旧を待っています。
       </p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <div v-if="overviewUnavailable">
+        <p role="status">接続先の一覧を取得できませんでした。</p>
+        <button type="button" class="quiet" :disabled="busy" @click="emit('retry')">一覧を再試行</button>
+      </div>
       <details v-if="records.length">
         <summary>確認を保留した操作</summary>
         <ul>

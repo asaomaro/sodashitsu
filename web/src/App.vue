@@ -18,7 +18,7 @@ interface RemoteView {
 }
 
 interface Destination { machine: UUID | null; workspace: UUID | null; pane: UUID | null; authority: string | null }
-interface Confirmation { destination: Destination; origin: string; protection: WorkspaceProtection }
+interface Confirmation { destination: Destination; origin: string; protection: WorkspaceProtection; label: string }
 type SummaryPacket = Extract<MachinePacket, { kind: 'summary' }>;
 
 const workspace = ref<InstanceType<typeof WorkspaceSession>>();
@@ -39,6 +39,7 @@ const records = shallowRef<readonly DeferredOperation[]>([]);
 const switching = ref(false);
 const disconnected = ref(false);
 const problem = ref('');
+const overviewUnavailable = ref(false);
 const management = new MachineClient();
 const operationRows = shallowRef<readonly MachineOperation[]>([]);
 const operations = new MachineOperations(management, () => { operationRows.value = operations.records; });
@@ -89,7 +90,9 @@ function describe(error: unknown): string {
 function suspend(): void {
   const current = remote.value;
   if (!current) return;
+  const wasBound = current.transport.connection !== null;
   current.transport.suspend();
+  if (wasBound) workspace.value?.suspend();
   disconnected.value = true;
 }
 
@@ -106,6 +109,7 @@ function receiveMachines(packet: MachinePacket): void {
   }
   if (packet.catalog?.runtime_id !== catalog.value?.runtime_id) summaries.value = new Map();
   catalog.value = packet.catalog;
+  if (packet.catalog) overviewUnavailable.value = false;
   summaries.value = new Map([...summaries.value].filter(([, value]) => matchesSummary(value)));
   checkCurrentScope();
 }
@@ -230,7 +234,12 @@ function confirmProtection(destination: Destination, approved?: WorkspaceProtect
     return null;
   }
   if ((protection.draft || protection.operations.length) && (!approved || !coversProtection(approved, protection))) {
-    confirmation.value = { destination, origin: viewKey.value, protection };
+    const target = destination.machine ? row(destination.machine)?.label ?? destination.machine.slice(0, 8) : 'このPC';
+    const entry = workspaceChoices.value.find(value => value.workspace_id === destination.workspace);
+    const selected = entry
+      ? (entry.label || entry.workspace_id.slice(0, 8)) + (entry.label_truncated ? '…' : '')
+      : destination.workspace?.slice(0, 8) ?? '接続先で選択中のワークスペース';
+    confirmation.value = { destination, origin: viewKey.value, protection, label: `${target} · ${selected}` };
     confirmationRevision.value++;
     problem.value = '';
     return null;
@@ -345,6 +354,7 @@ function clearLedger(): void {
 
 function clearLogin(): void {
   clearLedger();
+  overviewUnavailable.value = false;
   operations.clear();
   moveAfter.clear();
   managerEpoch++;
@@ -364,11 +374,12 @@ function showPicker(fromFiles = false): void {
   if (open.value || manageOpen.value || switching.value) return;
   filesOrigin = fromFiles ? workspace.value : undefined;
   chosen.value = remote.value?.transport.identity.machine_id ?? '';
-  chosenWorkspace.value = workspace.value?.activeWorkspace() ?? '';
+  chosenWorkspace.value = disconnected.value ? '' : workspace.value?.activeWorkspace() ?? '';
   chosenPane = null;
   if (!remote.value) {
     catalog.value = null;
     summaries.value = new Map();
+    overviewUnavailable.value = false;
   }
   refreshLedger();
   open.value = true;
@@ -376,9 +387,15 @@ function showPicker(fromFiles = false): void {
 
 function showManager(): void {
   if (open.value || manageOpen.value || switching.value) return;
-  if (!remote.value) catalog.value = null;
+  if (!remote.value) { catalog.value = null; overviewUnavailable.value = false; }
   managerEpoch++;
   manageOpen.value = true;
+}
+
+function retryOverview(): void {
+  if (remote.value || !open.value && !manageOpen.value) return;
+  overviewUnavailable.value = false;
+  workspace.value?.retryMachineOverview();
 }
 
 function closeManager(): void {
@@ -555,6 +572,7 @@ onBeforeUnmount(() => {
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"
     @machines-reset="() => { if (!remote && !switching) resetMachines(); }"
+    @machines-unavailable="overviewUnavailable = true"
     @logout="logout"
     @reconnect="restore"
     @choose-machine="showPicker(true)"
@@ -576,10 +594,11 @@ onBeforeUnmount(() => {
   </WorkspaceSession>
   <MachinePicker :open="open" :machines="catalog?.machines ?? []" :workspaces="workspaceChoices"
     :machine="chosen" :workspace="chosenWorkspace" :current-label="machineName" :ready="canChoose"
-    :busy="switching" :error="problem" :confirmation="confirmationKind" :confirmation-revision="confirmationRevision" :records="records"
-    @machine="chooseMachine" @workspace="chooseWorkspace" @confirm="select" @cancel="cancelPicker" />
+    :busy="switching" :error="problem" :confirmation="confirmationKind" :confirmation-label="confirmation?.label ?? ''"
+    :confirmation-revision="confirmationRevision" :records="records" :overview-unavailable="overviewUnavailable"
+    @machine="chooseMachine" @workspace="chooseWorkspace" @confirm="select" @cancel="cancelPicker" @retry="retryOverview" />
   <MachineManager ref="managerDialog" :open="manageOpen" :catalog="catalog" :ready="managementReady"
-    :active="remote?.transport.identity.machine_id ?? null" :operations="operationRows"
+    :active="remote?.transport.identity.machine_id ?? null" :operations="operationRows" :overview-unavailable="overviewUnavailable" @retry="retryOverview"
     @close="closeManager" @change="changeMachine" @status="id => observeMachine(id, false)"
     @cancel="id => observeMachine(id, true)" />
 </template>
