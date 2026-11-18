@@ -42,23 +42,23 @@ Rootが外部/一次source・依存の意味と実装を担当。重要状態/�
 原repo/固定参照/実HOME/SSH設定/key/known_hosts/資格情報/稼働server・PTYは不変更。試験はprivate HOME/cwd/PATH/state/config/SSH key/known_hosts/port/browser/専用peerだけ。既存Node sourceは機能調査のread-onlyで、build/install/runや互換oracleにしない。Node JS拡張・Rust backend/desktop処理・Python音声・Vue/native簡易UI方針を保持する。未検証OSや正式PSS/CPUを受入済みにしない。
 
 ## 完了条件（受け入れ基準）
-- [ ] AC1: current native registryのstrict入力/UUID/通常保存と再開/変更・無効・削除を検証し、秘密や旧形式readerを含めない。
-- [ ] AC2: private actual SSHとremote Rust serverの実応答で接続状態を証明し、不正peer/未起動/unknown version/EOF/失効/再接続を区別する。
-- [ ] AC3: actual bridge認証/OS境界/local session/Host-Origin/logoutを検証し、secretや自由なSSH例外/remote内容を不用意に公開せず未認証接続を拒否する。
-- [ ] AC4: current machine/connectionとremote pane/run/input所有へ要求を結び、同じID/旧世代/切替/登録変更/late結果を誤適用しない。
-- [ ] AC5: 登録/接続/選択からremote workspace/端末の通常閲覧・入力/resizeと必要なcurrent操作までactual server pair→served Vue/追加CLIで確認し、local操作も維持する。
-- [ ] AC6: 件数/bytes/channels/queue/時間/再接続/未選択観測が有限で、backpressure/悪いpeer/遅いIO/取消でもaccepted資源と結果をactual終結まで保持する。
-- [ ] AC7: local stop/disable/remove/disconnectで接続を回収しremote PTYを勝手に止めず、remote restart時の旧current/grant拒否と通常state継続を実processで検証する。
-- [ ] AC8: 後続operator/work bindingへ渡すactual machine/channel契約と未実装providerの非告知を検証し、権限や準備完了を推測で捏造しない。
+- [x] AC1: current native registryのstrict入力/UUID/通常保存と再開/変更・無効・削除を検証し、秘密や旧形式readerを含めない。
+- [x] AC2: private actual SSHとremote Rust serverの実応答で接続状態を証明し、不正peer/未起動/unknown version/EOF/失効/再接続を区別する。
+- [x] AC3: actual bridge認証/OS境界/local session/Host-Origin/logoutを検証し、secretや自由なSSH例外/remote内容を不用意に公開せず未認証接続を拒否する。
+- [x] AC4: current machine/connectionとremote pane/run/input所有へ要求を結び、同じID/旧世代/切替/登録変更/late結果を誤適用しない。
+- [x] AC5: 登録/接続/選択からremote workspace/端末の通常閲覧・入力/resizeと必要なcurrent操作までactual server pair→served Vue/追加CLIで確認し、local操作も維持する。
+- [x] AC6: 件数/bytes/channels/queue/時間/再接続/未選択観測が有限で、backpressure/悪いpeer/遅いIO/取消でもaccepted資源と結果をactual終結まで保持する。
+- [x] AC7: local stop/disable/remove/disconnectで接続を回収しremote PTYを勝手に止めず、remote restart時の旧current/grant拒否と通常state継続を実processで検証する。
+- [x] AC8: 後続operator/work bindingへ渡すactual machine/channel契約と未実装providerの非告知を検証し、権限や準備完了を推測で捏造しない。
 - [ ] AC9: 重要guardの実build/指定FAILED/exact復元、関連回帰、重要taskcheck/cross/fresh final/修正再点検、committed独立target恒久smokeが通る。
-- [ ] AC10: native操作/依存/安全境界/未検証OS・正式性能と上位残機能を文書化し、全移行完了と混同しない。
+- [x] AC10: native操作/依存/安全境界/未検証OS・正式性能と上位残機能を文書化し、全移行完了と混同しない。
 
 ## 相互作用の受け入れ基準
-- [ ] AC-I1 開く/閉じる: machine管理と接続先選択へ明示操作で入り、close/Escapeで現在の起点へ戻る。未登録/失敗/無効の理由が分かる。
-- [ ] AC-I2 確定/取消: 登録・有効/無効・削除・machine切替の対象を確認でき、取消/失敗/結果不明を成功としない。接続先を暗黙に変えず、副作用を自動再送しない。
-- [ ] AC-I3 キーボード: Tab/ShiftTab/Enter/Space/EscapeとIMEで登録/選択/確認/退出を完結し、必要な情報を通常コピーできる。
-- [ ] AC-I4 フォーカス: 開閉/現在選択のfocus先を明確にし、remote publication/late/切断・再接続で利用者の別の入力欄からfocusを奪わない。起点消失時は現存UIへ戻す。
-- [ ] AC-I5 既存操作: 管理中のキー/貼付/wheelをlocal/remote PTYへ漏らさず、接続更新だけで現在の端末widgetや入力先を不用意に再生成しない。
+- [x] AC-I1 開く/閉じる: machine管理と接続先選択へ明示操作で入り、close/Escapeで現在の起点へ戻る。未登録/失敗/無効の理由が分かる。
+- [x] AC-I2 確定/取消: 登録・有効/無効・削除・machine切替の対象を確認でき、取消/失敗/結果不明を成功としない。接続先を暗黙に変えず、副作用を自動再送しない。
+- [x] AC-I3 キーボード: Tab/ShiftTab/Enter/Space/EscapeとIMEで登録/選択/確認/退出を完結し、必要な情報を通常コピーできる。
+- [x] AC-I4 フォーカス: 開閉/現在選択のfocus先を明確にし、remote publication/late/切断・再接続で利用者の別の入力欄からfocusを奪わない。起点消失時は現存UIへ戻す。
+- [x] AC-I5 既存操作: 管理中のキー/貼付/wheelをlocal/remote PTYへ漏らさず、接続更新だけで現在の端末widgetや入力先を不用意に再生成しない。
 
 ## 未確定事項 / researchへ
 現在Rust HTTP/WS/CallerGrant/StateFiles/PTY/CLI/Vueのscopeとremote中継の適合範囲、SSH/OS socketの実認証と安全なremote command構築、native bridgeのframe/多重化/入場/逆圧/actual終了、保存の所有とprobe結果/同時変更、private actual SSH fixtureの実行可能性、machine切替・remote artifact等のURL/同一origin/current HTTP連携、数値予算と分割点をRootの一次調査で確定する。利用者の製品方針判断が必要な事項は現時点でない。
