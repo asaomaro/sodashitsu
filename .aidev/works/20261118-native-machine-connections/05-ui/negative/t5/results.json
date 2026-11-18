@@ -1,0 +1,26 @@
+{
+  "remote-read-metadata": {
+    "test": "projects remote reads as read-only and never grants write or receipt operations",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "4f6a6593e62daa684b24c67d1ce6b6156d12e1b98f4e7111f1926a4ba9245ea2"
+  },
+  "remote-edit-gate": {
+    "test": "projects remote reads as read-only and never grants write or receipt operations",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "4f6a6593e62daa684b24c67d1ce6b6156d12e1b98f4e7111f1926a4ba9245ea2"
+  },
+  "remote-agent-clock": {
+    "test": "uses elapsed time for a remote observation made by a peer with an earlier clock",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "85bb36440b5f31c2aa9b3e42742ce4589df020faadd4c8549d85d5dcfa0ffa70"
+  },
+  "remote-work-clock": {
+    "test": "uses the requested remote catalogue lifetime despite an earlier or later peer clock",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "11daaace9777d9c23e23f3c189ebb187c433fdab6dc91b5dcb14b4bea30dd666"
+  }
+}

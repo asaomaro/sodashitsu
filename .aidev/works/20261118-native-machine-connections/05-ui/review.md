@@ -72,3 +72,17 @@ FINDINGS: 3
 - [must] 遅い完了応答で別の管理フォームの編集中にもダイアログを閉じ、入力とフォーカスを失わせる。 — 根拠: web/src/App.vue:431、web/src/components/MachineManager.vue:174 [conv:-]
 - [should] 照会が期限後に応答した際に一時的に結果を公開し、別に作った期限で復帰を判定する。 — 根拠: web/src/machine-operations.ts:109、web/src/App.vue:403 [conv:-]
 「状態確認で完了を確認したらこのPCへ戻る」と明示し、画面の閉開を越えて同じID・元scopeの選択を保持する。手動照会の成功だけを使い、別の編集中の管理フォームを閉じない。記録を所有する単一の期限で遅い応答を棄却する。R2上限後の差分はcross・最終独立レビューへ渡す。
+
+### T5 R1
+CHECK: findings
+FINDINGS: 4
+- [must] Bの有効期限をブラウザーの壁時計と比較し、時計差で有効な担当情報・規約一覧を拒否する。 — 根拠: web/src/agent-client.ts:93、web/src/work-client.ts:94 [conv:-]
+- [must] B再起動後の新peerの正常なHelloを、旧peerの期待値で試験の中継が拒否する。 — 根拠: scripts/machine_web_fixture.py:113、scripts/smoke_machine_ssh.py:476 [conv:-]
+- [should] 拡張に依存するタブ・ペインの閉鎖を、確認段階まで利用者に提示している。 — 根拠: web/src/components/WorkspaceSession.vue:329、web/src/components/WorkspaceSession.vue:497 [conv:-]
+- [should] capabilityが提供されない接続先で観測ownerを生成している。 — 根拠: web/src/components/WorkspaceSession.vue:138、web/src/components/WorkspaceSession.vue:147 [conv:-]
+
+### T5 R2
+CHECK: findings
+FINDINGS: 1
+- [should] 保護されたリモートタブの閉じる操作を無効にした理由が画面に出ず、削除の案内も現画面での作業を促す。 — 根拠: web/src/components/WorkspaceSession.vue:502、web/src/components/WorkspaceSession.vue:505 [conv:-]
+接続先の操舵室で行う案内を追加し、保護タブと通常の端末タブの実ブラウザー検証を追加。R2上限後の修正はcrossと最終独立レビューへ渡す。

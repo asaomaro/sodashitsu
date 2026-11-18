@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/file-operations.test.ts (22 tests | 1 failed | 21 skipped) 9ms
+   ❯ one current draft and one known save observation (19)
+     × projects remote reads as read-only and never grants write or receipt operations 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/file-operations.test.ts > one current draft and one known save observation > projects remote reads as read-only and never grants write or receipt operations
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/file-operations.test.ts:28:43
+     26|  it('projects remote reads as read-only and never grants write or rece…
+     27|   const f=fixture(true);
+     28|   expect(f.owner.document?.read.writable).toBe(false);
+       |                                           ^
+     29|   expect(f.owner.canRead).toBe(true);
+     30|   expect(f.owner.canSave).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  02:08:19
+   Duration  334ms (transform 81%, import 14%, tests 4%, worker 1%)
+

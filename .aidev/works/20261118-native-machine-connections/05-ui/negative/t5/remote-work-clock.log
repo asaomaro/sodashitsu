@@ -1,0 +1,23 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/work-client.test.ts (23 tests | 1 failed | 22 skipped) 12ms
+   ❯ one owned current readonly work inspection (23)
+     × uses the requested remote catalogue lifetime despite an earlier or later peer clock 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/work-client.test.ts > one owned current readonly work inspection > uses the requested remote catalogue lifetime despite an earlier or later peer clock
+AssertionError: expected null not to be null
+ ❯ Object.open tests/work-client.test.ts:22:339
+
+ ❯ tests/work-client.test.ts:28:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 22 skipped (23)
+   Start at  02:08:43
+   Duration  419ms (transform 83%, import 12%, tests 4%, worker 1%)
+

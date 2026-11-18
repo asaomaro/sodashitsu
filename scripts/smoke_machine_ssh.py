@@ -476,7 +476,7 @@ class Trace:
             elif direction == 'b' and kind == 3:
                 value = json.loads(payload)
                 assert channel == self.nonce
-                assert value['server_instance_id'] == self.peer.instance
+                assert value['server_instance_id'] == self.peer.expected_instance()
                 assert value['version'] == value['api_version'] == 1
                 assert value['capabilities'][:2] == ['workspace-v1', 'terminal-v1']
                 self.hello = True
@@ -540,6 +540,8 @@ class Peer:
         self.traces, self.errors, self.transports, self.processes, self.jobs = [], [], [], [], []
         self.thread = threading.Thread(target=self.accept, daemon=True)
         self.thread.start()
+    def expected_instance(self):
+        return self.instance
     def accept(self):
         while not self.stop.is_set():
             try:

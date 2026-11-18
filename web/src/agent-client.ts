@@ -31,7 +31,8 @@ export class AgentClient {
   #snapshot:AgentSnapshot|null=null;#problem:string|null=null;#stale=false;#intent=false;#reading:Reading|null=null;
   #timer:ReturnType<typeof setTimeout>|null=null;#started=0;#deadline=0;
   readonly #jobs=new Set<Promise<void>>();#disposal:Promise<void>|null=null;
-  constructor(readonly transport:AgentTransport,readonly changed:()=>void=()=>{},readonly now:()=>number=Date.now){}
+  constructor(readonly transport:AgentTransport,readonly changed:()=>void=()=>{},readonly now:()=>number=Date.now,
+    readonly remoteClock=false){}
   get context():AgentContext|null{return this.#context;}
   get visible():boolean{return this.#visible;}
   get snapshot():AgentSnapshot|null{return this.#snapshot;}
@@ -93,7 +94,9 @@ export class AgentClient {
         const started=this.now();if(!Number.isSafeInteger(started)||started<0||started>Number.MAX_SAFE_INTEGER-AGENT_FRESH_MS)throw new ProtocolError();
         const raw=await this.transport.agentObserve(target,read.cancelled);
         if(!this.#current(read))return;
-        const value=correlatedAgent(raw,target),now=this.now(),deadline=Math.min(value.expires_at,started+AGENT_FRESH_MS);
+        const value=correlatedAgent(raw,target),now=this.now();
+        const localDeadline=started+AGENT_FRESH_MS;
+        const deadline=this.remoteClock?localDeadline:Math.min(value.expires_at,localDeadline);
         if(!Number.isSafeInteger(now)||now<started||now>=deadline){this.#stale=true;return;}
         if(value.status==='stale'){this.#stale=true;return;}
         this.#snapshot=value;this.#problem=null;this.#stale=false;this.#started=started;this.#deadline=deadline;this.#expire();

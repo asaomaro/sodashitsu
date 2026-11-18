@@ -41,12 +41,12 @@ function refresh(){if(!props.explorer.available||locked.value||props.explorer.wa
 function list(file:string){if(!readable.value||file===path.value)return;attempt(()=>{resetRead();props.explorer.list(file);});}
 function search(){if(!readable.value||composing.value||query.value==='')return;attempt(()=>{resetRead();props.explorer.search(path.value,query.value,mode.value,caseSensitive.value);});}
 function edit(event:Event){const input=event.target as HTMLTextAreaElement;try{props.owner.edit(input.value);message.value='';}catch{input.value=doc.value?.draft??'';message.value='本文はUTF-8で512KiB以内、NULなしで入力してください。';}}
-function save(){if(props.owner.canSave&&!composing.value){message.value='';void props.owner.save().catch(()=>{message.value='保存要求を開始できませんでした。';});}}
+function save(){if(!props.owner.readOnly&&props.owner.canSave&&!composing.value){message.value='';void props.owner.save().catch(()=>{message.value='保存要求を開始できませんでした。';});}}
 function check(){if(props.owner.canCheck)void props.owner.check().catch(()=>{message.value='保存結果を確認できませんでした。';});}
 function forget(){void ask('結果の追跡を終了しますか？ サーバの保存は取り消されません。次の保存には明示的な再読込が必要です。',()=>attempt(()=>props.owner.forgetResult()),true);}
 function keyboard(event:KeyboardEvent){
  if(event.isComposing||composing.value||event.keyCode===229){if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s')event.preventDefault();return;}
- if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!confirm.value)save();return;}
+ if(!props.owner.readOnly&&(event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!confirm.value)save();return;}
  if(event.key!=='Tab'||!dialog.value?.open)return;
  const stops=[...dialog.value.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]')].filter(e=>e.tabIndex>=0&&usable(e)),index=stops.indexOf(document.activeElement as HTMLElement);
  if(!stops.length){event.preventDefault();heading.value?.focus();}else if(event.shiftKey&&index<=0){event.preventDefault();stops.at(-1)!.focus();}else if(!event.shiftKey&&(index<0||index===stops.length-1)){event.preventDefault();stops[0]!.focus();}
@@ -76,8 +76,8 @@ const stateNames:Record<string,string>={idle:'未受付',queued:'待機中',writ
  <div v-show="!confirm" :inert="!!confirm">
   <p>ワークスペース: {{workspace?.label??'未選択'}} · プロジェクト: {{workspace?.project_dir??'未設定'}}</p>
   <button v-if="doc?.dirty || result" type="button" :disabled="owner.busy || composing" @click="chooseMachine">接続先を切り替える</button>
-  <p v-if="!workspace?.project_dir">「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。</p>
-  <p v-if="phase!=='ready'" role="status">接続の復旧を待っています。入力と既知の保存結果を保持しています。</p>
+  <p v-if="!workspace?.project_dir">{{owner.readOnly ? '接続先のワークスペースにプロジェクトフォルダが設定されていません。' : '「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。'}}</p>
+  <p v-if="phase!=='ready'" role="status">接続の復旧を待っています。<span v-if="!owner.readOnly">入力と既知の保存結果を保持しています。</span></p>
   <p v-if="message" role="alert">{{message}}</p><p v-if="explorer.problem" role="alert">ファイル操作を完了できませんでした（{{explorer.problem}}）。自動再試行はしません。</p>
   <button type="button" :aria-disabled="!explorer.available||locked||explorer.waiting" @click="refresh">一覧を更新</button>
   <p v-if="explorer.waiting" role="status">現在のファイルを確認しています。</p>
@@ -85,9 +85,10 @@ const stateNames:Record<string,string>={idle:'未受付',queued:'待機中',writ
   <form @submit.prevent="search"><label>検索語<input v-model="query" maxlength="256"></label><label for="files-mode">検索方法</label><select id="files-mode" v-model="mode"><option value="name">ファイル名</option><option value="text">本文（文字列）</option></select><label><input v-model="caseSensitive" type="checkbox">大文字・小文字を区別</label><button type="submit" :aria-disabled="!readable||query===''">検索</button></form>
   <section aria-label="ファイル一覧"><ul><li v-for="entry in listing?.entries??[]" :key="entry.name"><button type="button" :aria-disabled="!readable" @click="entry.kind==='directory'?list(path?path+'/'+entry.name:entry.name):openFile(path?path+'/'+entry.name:entry.name)">{{entry.kind==='directory'?'フォルダ: ':'ファイル: '}}{{entry.name}}</button></li></ul><p v-if="listing?.limited">一覧は上限で打ち切りました。</p><p v-if="listing?.skipped">一覧で読み取れなかった項目があります。</p></section>
   <section v-if="results" aria-label="検索結果"><h3>「{{results.query}}」の検索結果</h3><ul><li v-for="(match,index) in results.matches" :key="index"><button type="button" :aria-disabled="!readable" @click="openFile(match.path,match.line)">{{match.path}}{{match.line===null?'':':'+match.line}}</button><pre v-if="match.snippet!==null">{{match.snippet}}</pre></li></ul><p v-if="results.limited">検索は上限で打ち切りました。</p><p v-if="results.skipped">検索で読み取れなかった項目があります。</p><p v-if="!results.matches.length">一致するファイルはありません。</p></section>
-  <section v-if="doc" aria-label="ファイルの編集"><h3>{{doc.read.path}}</h3><p>読込元: {{doc.scope.project_dir}}</p><p v-if="doc.stale" role="status">読込時の対象は現在の対象と異なります。入力を保持しています。保存には明示的な再読込が必要です。</p><p v-if="!doc.read.writable">このファイルは読取専用です。</p><p v-if="doc.dirty">未保存の入力があります。</p><p v-if="doc.external" role="alert">保存後に外部更新を検出しました。入力を保持しています。</p>
-   <label>ファイル本文<textarea ref="editor" :value="doc.draft" :readonly="locked||!doc.read.writable" rows="14" spellcheck="false" @input="edit" /></label>
-   <button type="button" :disabled="!owner.canSave||composing" @click="save">保存</button><button type="button" :aria-disabled="!readable" @click="openFile(doc.read.path)">ファイルを再読込</button>
+  <section v-if="doc" :aria-label="owner.readOnly?'ファイルの閲覧':'ファイルの編集'"><h3>{{doc.read.path}}</h3><p>読込元: {{doc.scope.project_dir}}</p><p v-if="doc.stale" role="status">{{owner.readOnly?'最新の内容を確認するには再読込してください。':'読込時の対象は現在の対象と異なります。入力を保持しています。保存には明示的な再読込が必要です。'}}</p><p v-if="!doc.read.writable">このファイルは読取専用です。</p><p v-if="doc.dirty">未保存の入力があります。</p><p v-if="doc.external" role="alert">保存後に外部更新を検出しました。入力を保持しています。</p>
+   <label v-if="owner.readOnly">ファイル本文<textarea ref="editor" :value="doc.read.text" readonly rows="14" spellcheck="false" /></label>
+   <label v-else>ファイル本文<textarea ref="editor" :value="doc.draft" :readonly="locked||!doc.read.writable" rows="14" spellcheck="false" @input="edit" /></label>
+   <button v-if="!owner.readOnly" type="button" :disabled="!owner.canSave||composing" @click="save">保存</button><button type="button" :aria-disabled="!readable" @click="openFile(doc.read.path)">ファイルを再読込</button>
    <template v-if="doc.external"><button type="button" :disabled="locked" @click="owner.keepDraft()">入力を保持して編集を続ける</button><button type="button" :disabled="locked" @click="ask('未保存の入力を破棄し、読み取った外部更新を採用しますか？',()=>owner.discardDraft(),true)">外部更新を採用</button></template>
   </section>
   <section v-if="result" aria-label="ファイル保存の結果"><h3>保存結果: {{result.path}}</h3><p>保存ID: <code>{{result.document_id}}</code></p><p>{{result.project}}</p><p role="status">{{phaseNames[result.phase]}}{{result.receipt?' · '+stateNames[result.receipt.state]:''}}</p><p v-if="result.receipt">処理の反映: {{result.receipt.effect}} · 後片付け未完了: {{result.receipt.cleanup_incomplete?'あり':'なし'}}</p><p v-if="result.receipt?.error">{{result.receipt.error}}</p><p v-if="result.problem">{{result.problem}}</p><p>保存要求は自動再送しません。「結果を確認」は元の保存結果だけを確認します。</p><button type="button" :disabled="!owner.canCheck" @click="check">結果を確認</button><button type="button" :disabled="owner.busy||(owner.locked&&result.phase!=='unknown')" @click="forget">結果の追跡を終了</button></section>

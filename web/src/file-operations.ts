@@ -24,7 +24,7 @@ function rank(value:FileWriteStatus):number {return ({idle:0,queued:1,writing:2,
 export class FileOperations {
  #lease:FileLease|null=null;#document:Document|null=null;#save:Save|null=null;#revision=0;#reading:FileReadStamp|null=null;
  #cancelRead:(()=>void)|null=null;#job:Promise<void>|null=null;#kind:'save'|'status'|'readback'|null=null;#disposed=false;#disposal:Promise<void>|null=null;
- constructor(readonly transport:FileWriteTransport,readonly changed:()=>void=()=>{}){}
+ constructor(readonly transport:FileWriteTransport,readonly changed:()=>void=()=>{},readonly readOnly=false){}
  get document():FileDocumentView|null {const d=this.#document;return d?Object.freeze({read:d.read,draft:d.draft,scope:d.lease.scope,dirty:dirty(d),stale:!this.#current(d),attempted:d.attempted,external:d.external}):null;}
  get result():FileSaveView|null {const s=this.#save;return s?Object.freeze({document_id:s.document_id,path:s.path,project:s.project,phase:s.phase,receipt:s.receipt,problem:s.problem}):null;}
  get busy():boolean{return this.#job!==null;}
@@ -32,8 +32,8 @@ export class FileOperations {
  get locked():boolean{return this.busy||pending(this.#save);}
  get opening():boolean{return this.#reading!==null;}
  get canRead():boolean{return !this.#disposed&&!this.locked&&this.#lease!==null&&this.#ready();}
- get canSave():boolean {const d=this.#document;return !!d&&!this.#disposed&&!this.locked&&!this.opening&&this.#current(d)&&d.read.writable&&!d.attempted&&!d.external&&dirty(d);}
- get canCheck():boolean{return !this.#disposed&&!this.busy&&!!this.#save?.sent&&this.#ready();}
+ get canSave():boolean {const d=this.#document;return !this.readOnly&&!!d&&!this.#disposed&&!this.locked&&!this.opening&&this.#current(d)&&d.read.writable&&!d.attempted&&!d.external&&dirty(d);}
+ get canCheck():boolean{return !this.readOnly&&!this.#disposed&&!this.busy&&!!this.#save?.sent&&this.#ready();}
  #ready():boolean{return this.transport.phase==='ready';}
  #current(document:Document):boolean{return this.#ready()&&document.lease.epoch===this.transport.filesGeneration&&same(document.lease,this.#lease);}
  sync(scope:Readonly<FileScope>|null,generation:number):void {
@@ -48,10 +48,12 @@ export class FileOperations {
  completeRead(stamp:FileReadStamp,input:FileRead):boolean {
   if(this.#disposed||this.#reading!==stamp||stamp.revision!==this.#revision||!same(stamp.lease,this.#lease)||stamp.lease.epoch!==this.transport.filesGeneration||!this.#ready())return false;
   const read=fileRead(input);if(read.path!==stamp.path||read.document_id===this.#save?.document_id&&this.#save.phase!=='not_sent')throw new ProtocolError();
+  if (this.readOnly) read.writable = false;
   this.#document={read:Object.freeze(read),draft:read.text,lease:stamp.lease,attempted:false,external:false,savedText:null};this.#reading=null;this.#revision++;this.changed();return true;
  }
  cancelRead():void {this.#reading=null;if(!this.#disposed)this.changed();}
  edit(input:string):void {
+  if(this.readOnly)throw new OperationError('unsupported');
   if(!this.#document||this.locked||this.#disposed)throw new OperationError('busy');
   this.#document.draft=fileText(input);this.#revision++;this.#reading=null;this.changed();
  }
@@ -72,6 +74,7 @@ export class FileOperations {
   this.#job=job;this.#kind=kind;this.changed();return job;
  }
  save():Promise<void> {
+  if(this.readOnly)throw new OperationError('unsupported');
   if(!this.canSave)throw new OperationError('busy');
   const document=this.#document!,text=fileText(document.draft);document.attempted=true;this.#reading=null;
   const save:Save={document_id:document.read.document_id,path:document.read.path,project:document.lease.scope.project_dir,lease:document.lease,phase:'preparing',receipt:null,problem:null,version:null,sent:false,readback:false,revision:this.#revision};this.#save=save;
@@ -98,6 +101,7 @@ export class FileOperations {
   if(value.state==='idle'&&save.phase!=='rejected'){save.phase='unknown';save.problem='outcome_unknown';}else if(value.state!=='idle'){save.phase='known';}
  }
  check():Promise<void> {
+  if(this.readOnly)throw new OperationError('unsupported');
   if(!this.canCheck)throw new OperationError('busy');const save=this.#save!;
   return this.#run('status',async()=>{
    if(this.#disposed)return;

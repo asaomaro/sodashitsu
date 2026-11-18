@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/file-operations.test.ts (22 tests | 1 failed | 21 skipped) 11ms
+   ❯ one current draft and one known save observation (19)
+     × projects remote reads as read-only and never grants write or receipt operations 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/file-operations.test.ts > one current draft and one known save observation > projects remote reads as read-only and never grants write or receipt operations
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/file-operations.test.ts:32:44
+     30|   expect(f.owner.canSave).toBe(false);
+     31|   expect(f.owner.canCheck).toBe(false);
+     32|   expect(()=>f.owner.edit('remote draft')).toThrow(new OperationError(…
+       |                                            ^
+     33|   expect(()=>f.owner.save()).toThrow(new OperationError('unsupported')…
+     34|   expect(()=>f.owner.check()).toThrow(new OperationError('unsupported'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 skipped (22)
+   Start at  02:08:27
+   Duration  578ms (transform 78%, import 18%, tests 3%, worker 1%)
+

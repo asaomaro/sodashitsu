@@ -14,6 +14,7 @@ type Item = WorkRule | WorkSkill;
 type Intent = {kind: 'inspect'} | {kind: 'read'; catalogue: WorkCatalogue; item: Item; path: string | null};
 interface Reading { generation: number; revision: number; epoch: number; context: WorkContext; kind: WorkKind; intent: Intent; cancel: () => void; cancelled: Promise<void> }
 const codes = new Set(['work_invalid','work_not_found','work_unsupported','work_changed','work_stale','work_busy','work_cancelled','work_io','work_internal','work_timeout','unauthorized','forbidden','observation_limit','unavailable','stale_connection','method_not_allowed','deadline']);
+const CATALOGUE_TTL_MS = 15 * 60 * 1000; // crates/work-inspection/src/limits.rs
 function safe(error: unknown): string {
   return error instanceof ProtocolError ? 'protocol_error' : error instanceof OperationError && codes.has(error.code) ? error.code : 'unavailable';
 }
@@ -23,8 +24,10 @@ export class WorkClient {
   #catalogue: WorkCatalogue | null = null; #item: Item | null = null; #document: WorkRead | null = null; #problem: string | null = null;
   #intent: Intent | null = null; #reading: Reading | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  #started = 0; #deadline = 0;
   readonly #jobs = new Set<Promise<void>>(); #disposal: Promise<void> | null = null;
-  constructor(readonly transport: WorkTransport, readonly changed: () => void = () => {}, readonly now: () => number = Date.now) {}
+  constructor(readonly transport: WorkTransport, readonly changed: () => void = () => {}, readonly now: () => number = Date.now,
+    readonly remoteClock = false) {}
   get context(): WorkContext | null { return this.#context; }
   get kind(): WorkKind { return this.#kind; }
   get catalogue(): WorkCatalogue | null { return this.#catalogue; }
@@ -35,13 +38,18 @@ export class WorkClient {
   get generation(): number { return this.#generation; }
   get available(): boolean { return !this.#disposed && this.#visible && this.#ready && this.transport.phase === 'ready' && this.transport.workGeneration === this.#epoch && this.#context?.project != null; }
   get waiting(): boolean { return this.available && (this.#intent !== null || this.#reading !== null && this.#current(this.#reading)); }
-  get canRead(): boolean { return this.available && !this.#stale && this.#catalogue !== null && this.#catalogue.expires_at > this.now(); }
+  get canRead(): boolean { return this.available && !this.#stale && this.#catalogue !== null && this.#remaining() > 0; }
+  #remaining(): number {
+    const now = this.now();
+    return Number.isSafeInteger(now) && (!this.remoteClock || now >= this.#started) ? this.#deadline - now : 0;
+  }
   #current(read: Reading): boolean {
     return this.available && this.#reading === read && read.generation === this.#generation && read.revision === this.#revision
       && read.epoch === this.transport.workGeneration && read.context === this.#context && read.kind === this.#kind;
   }
   #clear(): void {
     this.#catalogue = null; this.#item = null; this.#document = null; this.#problem = null;
+    this.#started = 0; this.#deadline = 0;
     if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null;
   }
   #invalidate(stale: boolean): void {
@@ -93,7 +101,7 @@ export class WorkClient {
   }
   #expire(): void {
     if (!this.#catalogue || this.#disposed) return;
-    const remaining = this.#catalogue.expires_at - this.now();
+    const remaining = this.#remaining();
     if (remaining <= 0) { this.#invalidate(true); this.#problem = 'work_not_found'; this.changed(); return; }
     this.#timer = setTimeout(() => { this.#timer = null; this.#expire(); }, Math.min(remaining, 2147483647));
   }
@@ -106,11 +114,15 @@ export class WorkClient {
       try {
         if (!this.#current(read)) return;
         if (read.intent.kind === 'inspect') {
+          const started = this.now();
+          if (!Number.isSafeInteger(started) || started < 0 || started > Number.MAX_SAFE_INTEGER - CATALOGUE_TTL_MS) throw new ProtocolError();
           const raw = await this.transport.workInspect(read.context.workspace, read.kind, read.cancelled);
           if (!this.#current(read)) return;
           const catalogue = workCatalogue(raw);
           if (catalogue.workspace_id !== read.context.workspace || catalogue.kind !== read.kind) throw new ProtocolError();
-          if (catalogue.expires_at <= this.now()) throw new OperationError('work_not_found');
+          this.#started = started;
+          this.#deadline = this.remoteClock ? started + CATALOGUE_TTL_MS : catalogue.expires_at;
+          if (this.#remaining() <= 0) throw new OperationError('work_not_found');
           this.#catalogue = catalogue; this.#stale = false; this.#expire();
         } else {
           const intent = read.intent;
@@ -118,7 +130,7 @@ export class WorkClient {
           if (!this.#current(read)) return;
           const result = await verifiedWorkRead(raw);
           if (!this.#current(read)) return;
-          if (intent.catalogue !== this.#catalogue || intent.catalogue.expires_at <= this.now()) throw new OperationError('work_not_found');
+          if (intent.catalogue !== this.#catalogue || this.#remaining() <= 0) throw new OperationError('work_not_found');
           if (result.catalogue_id !== intent.catalogue.catalogue_id || result.item_id !== intent.item.id || result.path !== intent.path
             || intent.path === null && result.version !== intent.item.version) throw new ProtocolError();
           this.#document = result;

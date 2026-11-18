@@ -12,6 +12,8 @@ interface Ready {
   pane: string;
   workspace: string;
   stateDir: string;
+  remoteProject: string;
+  otherPane: string;
 }
 
 test('the served Vue workspace sends terminal input through the selected machine scope', async ({ page }) => {
@@ -20,13 +22,23 @@ test('the served Vue workspace sends terminal input through the selected machine
     env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_TEST_PYTHONPATH: process.env.SODA_TEST_PYTHONPATH ?? '' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  child.stderr.resume();
+  const diagnostics: Buffer[] = [];
+  let diagnosticBytes = 0;
+  child.stderr.on('data', (chunk: Buffer) => {
+    const available = 16_384 - diagnosticBytes;
+    if (available > 0) {
+      const part = chunk.subarray(0, available);
+      diagnostics.push(part);
+      diagnosticBytes += part.length;
+    }
+  });
   child.stdin.on('error', () => {});
   const reader = createInterface({ input: child.stdout });
   const exited = new Promise<number | null>(resolve => {
     child.once('exit', resolve);
     child.once('error', () => resolve(null));
   });
+  let failed = false;
   try {
     const ready = await new Promise<Ready>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('private A/B browser fixture did not start')), 30_000);
@@ -48,6 +60,11 @@ test('the served Vue workspace sends terminal input through the selected machine
       expect(Buffer.from(await response.arrayBuffer()).equals(expected)).toBe(true);
     }
     const sockets: { path: string; input: Buffer[] }[] = [];
+    const requests: { path: string; connection: string | undefined }[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST') requests.push({ path, connection: request.headers()['soda-machine-connection-id'] });
+    });
     page.on('websocket', websocket => {
       const entry = { path: new URL(websocket.url()).pathname, input: [] as Buffer[] };
       sockets.push(entry);
@@ -120,6 +137,45 @@ test('the served Vue workspace sends terminal input through the selected machine
     const scoped = sockets.filter(socket => /^\/api\/v1\/machine-channels\/[a-f0-9-]+\/ws$/.test(socket.path));
     expect(scoped).toHaveLength(1);
     expect(Buffer.concat(scoped[0]!.input).toString()).toContain('REMOTE_%s');
+    const prefix = scoped[0]!.path.slice(0, -3);
+    const mark = requests.length;
+    await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+    await files.getByRole('button', { name: 'ファイル: draft.txt' }).click();
+    await expect(editor).toHaveAttribute('readonly', '');
+    await expect(editor).toHaveValue('shared-name file from B\nremote comparison text\n');
+    await expect(files.getByText('このファイルは読取専用です。')).toBeVisible();
+    await expect(files.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
+    await editor.press('Control+s');
+    await editor.pressSequentially('cannot change B');
+    await expect(editor).toHaveValue('shared-name file from B\nremote comparison text\n');
+    await files.getByLabel('検索方法').selectOption('text');
+    await files.getByLabel('検索語').fill('remote comparison');
+    await files.getByRole('button', { name: '検索', exact: true }).press('Enter');
+    await expect(files.getByRole('button', { name: 'draft.txt:2' })).toBeVisible();
+    await files.getByRole('button', { name: 'draft.txt:2' }).click();
+    await expect.poll(() => editor.evaluate(element => (element as HTMLTextAreaElement).selectionStart)).toBe(24);
+    await files.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(page.locator('[data-files-opener]')).toBeFocused();
+
+    await page.getByRole('button', { name: '規約・スキル', exact: true }).click();
+    const work = page.getByRole('dialog', { name: '規約・スキルの参照' });
+    await work.getByRole('button', { name: /remote-bridge/ }).click();
+    await expect(work.getByLabel('参照本文')).toHaveValue(/Content from server B/);
+    await work.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(page.locator('[data-work-opener]')).toBeFocused();
+    await page.getByRole('button', { name: '担当情報', exact: true }).click();
+    const agent = page.getByRole('dialog', { name: '担当情報' });
+    await expect(agent.getByLabel('確認結果')).toBeVisible();
+    await expect(agent.getByLabel('確認結果')).toHaveAttribute('readonly', '');
+    await expect(agent.getByText(new RegExp(ready.pane))).toBeVisible();
+    await agent.getByRole('button', { name: '閉じる', exact: true }).click();
+
+    const toolRequests = requests.slice(mark).filter(request => /\/api\/v1\/(files|work|agents)\//.test(request.path));
+    expect(new Set(toolRequests.map(request => request.path.slice(prefix.length)))).toEqual(new Set([
+      '/api/v1/files/scope', '/api/v1/files/list', '/api/v1/files/read', '/api/v1/files/search',
+      '/api/v1/work/inspect', '/api/v1/work/read', '/api/v1/agents/observe',
+    ]));
+    expect(toolRequests.every(request => request.path.startsWith(prefix) && !!request.connection)).toBe(true);
 
     const host = await page.locator('.terminal-host').elementHandle();
     expect(host).not.toBeNull();
@@ -133,6 +189,57 @@ test('the served Vue workspace sends terminal input through the selected machine
     await input(page).pressSequentially("printf 'RESUMED_%s\\n' 'TERMINAL'", { delay: 5 });
     await input(page).press('Enter');
     await expect(output(page)).toContainText('RESUMED_TERMINAL');
+
+    const resizeMark = requests.length;
+    const resized = page.waitForResponse(response =>
+      new URL(response.url()).pathname === prefix + `/api/v1/panes/${ready.pane}/resize`);
+    await page.setViewportSize({ width: 1080, height: 720 });
+    await expect.poll(() => requests.slice(resizeMark).some(request =>
+      request.path === prefix + `/api/v1/panes/${ready.pane}/resize` && !!request.connection)).toBe(true);
+    expect(await (await resized).json()).toEqual({ resized: true });
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();
+    const create = page.getByRole('dialog', { name: 'ワークスペースを作成' });
+    await create.getByLabel('作業フォルダ（絶対パス）').fill(ready.remoteProject);
+    const created = page.waitForResponse(response => new URL(response.url()).pathname === prefix + '/api/v1/workspaces');
+    await create.getByRole('button', { name: '作成して起動' }).click();
+    const createdResponse = await created;
+    expect(createdResponse.status()).toBe(201);
+    const newPane = (await createdResponse.json()).pane_id;
+    await expect(page.locator(`.pane-surface[data-pane-id="${newPane}"]`)).toBeVisible();
+    const createdGroup = page.locator('.workspace-group').filter({ has: page.getByRole('heading', { name: ready.remoteProject }) });
+    await expect(createdGroup.getByRole('button')).toHaveAttribute('aria-current', 'true');
+    await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+    await expect(files.getByText('接続先のワークスペースにプロジェクトフォルダが設定されていません。')).toBeVisible();
+    await expect(files.getByText(/「アプリ\/ビュー」/)).toHaveCount(0);
+    await files.getByRole('button', { name: '閉じる', exact: true }).click();
+    await page.locator('.workspace-group button').filter({ hasText: ready.pane.slice(0, 8) }).click();
+    await expect(page.locator(`.pane-surface[data-pane-id="${ready.pane}"]`)).toBeVisible();
+
+    const oldPeer = await page.locator('.terminal-host').elementHandle();
+    expect(oldPeer).not.toBeNull();
+    const beforePeerLoss = sockets.filter(socket => socket.path === scoped[0]!.path).length;
+    child.stdin.write('restart-peer\n');
+    const returnA = page.getByRole('button', { name: 'このPCへ戻る', exact: true });
+    await expect(returnA).toBeVisible({ timeout: 18000 });
+    await expect(pickerOpener).toHaveText(/private native B/);
+    await expect(input(page)).toHaveAttribute('tabindex', '-1');
+    await expect.poll(() => page.evaluate(element => document.querySelector('.terminal-host') === element, oldPeer)).toBe(true);
+    await pickerOpener.click();
+    await expect(machines.locator(`option[value="${ready.machine}"]`)).toBeEnabled({ timeout: 24000 });
+    await expect(apply).toBeEnabled();
+    expect(sockets.filter(socket => socket.path === scoped[0]!.path)).toHaveLength(beforePeerLoss);
+    await apply.press('Enter');
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+    await expect.poll(() => sockets.some(socket => socket.path !== scoped[0]!.path && socket.path.startsWith('/api/v1/machine-channels/'))).toBe(true);
+    await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toHaveCount(0);
+    expect(await page.evaluate(element => document.querySelector('.terminal-host') === element, oldPeer)).toBe(false);
+    await expect(page.getByRole('button', { name: 'タブを閉じる', exact: true })).toBeEnabled();
+    await page.locator('.workspace-group button').filter({ hasText: ready.otherPane.slice(0, 8) }).click();
+    await expect(page.getByText('アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'タブを閉じる', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'ペインを閉じる', exact: true })).toBeDisabled();
+    await expect(page.locator('.app-view-host')).toHaveCount(0);
 
     await page.locator('[data-machine-picker]').click();
     await page.getByLabel('接続先', { exact: true }).selectOption('');
@@ -280,7 +387,10 @@ test('the served Vue workspace sends terminal input through the selected machine
     await machines.selectOption(managed.id);
     await apply.press('Enter');
     await expect(pickerOpener).toHaveText(/private managed B updated/);
+    await expect(picker).toHaveCount(0);
+    await expect(managementOpener).toBeEnabled();
     await managementOpener.press('Space');
+    await expect(manager).toBeVisible();
     const managedActions = manager.getByRole('group', { name: 'private managed B updated の操作' });
     await managedActions.getByRole('button', { name: '無効化' }).click();
     await expect(back).toBeFocused();
@@ -320,12 +430,17 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(pickerOpener).toHaveText(/このPC/);
     await expect(page.getByRole('heading', { name: 'local duplicate UUID fixture' })).toBeVisible();
     expect(commands.map(entry => entry.change.kind)).toEqual(['add', 'disable', 'disable']);
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     reader.close();
     child.stdin.end('stop\n');
     const timeout = setTimeout(() => child.kill('SIGTERM'), 15_000);
     const status = await exited;
     clearTimeout(timeout);
-    expect(status, 'private A/B browser fixture stopped cleanly').toBe(0);
+    const detail = Buffer.concat(diagnostics).toString();
+    if (status !== 0 && detail) await test.info().attach('private-fixture-diagnostics', { body: detail, contentType: 'text/plain' });
+    if (!failed) expect(status, 'private A/B browser fixture stopped cleanly').toBe(0);
   }
 });

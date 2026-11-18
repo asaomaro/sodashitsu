@@ -17,11 +17,20 @@ class Transport implements AgentTransport {
 }
 const ctx=(change:Partial<AgentContext>={}):AgentContext=>({workspace:target().workspace_id,pane:target().pane_id,run:target().run_id,project:null,running:true,...change});
 const owners:{owner:AgentClient;transport:Transport}[]=[];
-function fixture(){const transport=new Transport();let changes=0;const owner=new AgentClient(transport,()=>{changes++;});owners.push({owner,transport});owner.update(ctx());return {owner,transport,changes:()=>changes};}
+function fixture(remoteClock=false){const transport=new Transport();let changes=0;const owner=new AgentClient(transport,()=>{changes++;},Date.now,remoteClock);owners.push({owner,transport});owner.update(ctx());return {owner,transport,changes:()=>changes};}
 async function complete(f:ReturnType<typeof fixture>,index=0,value:AgentSnapshot=snapshot(Date.now())){f.transport.calls[index]!.resolve(value);await tick();}
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(1000);});
 afterEach(async()=>{for(const f of owners.splice(0)){const disposed=f.owner.dispose();for(const call of f.transport.calls)call.resolve(snapshot(Date.now()));await disposed;}vi.useRealTimers();});
 describe('one actual promise and current readonly agent view',()=>{
+ it('uses elapsed time for a remote observation made by a peer with an earlier clock',async()=>{
+  vi.setSystemTime(1_000_000);
+  const f=fixture(true);f.owner.open();await tick();await vi.advanceTimersByTimeAsync(500);
+  await complete(f,0,snapshot(1000));
+  expect(f.owner.snapshot?.observed_at).toBe(1000);expect(f.owner.stale).toBe(false);
+  await vi.advanceTimersByTimeAsync(4499);expect(f.owner.snapshot).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(1);expect(f.owner.snapshot).toBeNull();expect(f.owner.stale).toBe(true);
+  expect(f.transport.calls).toHaveLength(1);
+ });
  it('does not poll without explicit open or refresh and never treats a result as a grant',async()=>{
   const f=fixture();await tick();expect(f.transport.calls).toHaveLength(0);f.owner.update(ctx());await vi.advanceTimersByTimeAsync(1000);expect(f.transport.calls).toHaveLength(0);
   f.owner.open();await tick();expect(f.owner.visible).toBe(true);expect(f.owner.waiting).toBe(true);expect(f.transport.calls[0]!.target).toEqual(target());

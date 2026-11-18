@@ -19,9 +19,19 @@ class Transport implements WorkTransport {
  workRead(catalogue:UUID,item:UUID,path:string|null,cancelled?:Promise<void>){this.call({kind:'read',target:catalogue,item,path,cancelled:false},cancelled);return this.read(catalogue,item,path);}
 }
 const owners:WorkClient[]=[];
-function fixture(){const transport=new Transport();let now=1000,changes=0;const owner=new WorkClient(transport,()=>{changes++;},()=>now);owners.push(owner);return {transport,owner,setNow:(v:number)=>{now=v;},changes:()=>changes,async open(){owner.view(context(),true);await tick();expect(owner.catalogue).not.toBeNull();}};}
+function fixture(remoteClock=false){const transport=new Transport();let now=1000,changes=0;const owner=new WorkClient(transport,()=>{changes++;},()=>now,remoteClock);owners.push(owner);return {transport,owner,setNow:(v:number)=>{now=v;},changes:()=>changes,async open(){owner.view(context(),true);await tick();expect(owner.catalogue).not.toBeNull();}};}
 afterEach(async()=>{const closing=owners.splice(0).map(o=>o.dispose());for(const release of barriers)release();barriers.clear();await Promise.all(closing);vi.useRealTimers();});
 describe('one owned current readonly work inspection',()=>{
+ it('uses the requested remote catalogue lifetime despite an earlier or later peer clock',async()=>{
+  vi.useFakeTimers();
+  const f=fixture(true);f.transport.inspect=async()=>({...workCatalogueFixture(),expires_at:50});
+  await f.open();expect(f.owner.canRead).toBe(true);expect(f.owner.catalogue?.expires_at).toBe(50);
+  f.transport.inspect=async()=>({...workCatalogueFixture(),expires_at:4_000_000_000_000});
+  f.owner.refresh();await tick();
+  f.setNow(900_999);vi.advanceTimersByTime(899_999);expect(f.owner.canRead).toBe(true);
+  f.setNow(901_000);vi.advanceTimersByTime(1);expect(f.owner.canRead).toBe(false);
+  expect(f.owner.catalogue).toBeNull();expect(f.owner.stale).toBe(true);expect(f.transport.calls).toHaveLength(2);
+ });
  it('loads only on explicit opening with a project and keeps unrelated publications',async()=>{
   const f=fixture();f.owner.view(context(),false);f.owner.view({...context(),project_dir:null},true);await tick();expect(f.transport.calls).toHaveLength(0);expect(f.owner.available).toBe(false);
   f.owner.view(context(),true);await tick();expect(f.transport.calls).toHaveLength(0);expect(f.owner.stale).toBe(true);f.owner.refresh();await tick();expect(f.transport.calls).toHaveLength(1);

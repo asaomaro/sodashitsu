@@ -4,7 +4,7 @@ import type {Phase} from '../client';
 import type {Workspace,UUID} from '../protocol';
 import type {WorkClient} from '../work-client';
 import {workKind,workResource,type WorkSource,type WorkRule,type WorkSkill} from '../work-inspection';
-const props=defineProps<{open:boolean;phase:Phase;revision:number;owner:WorkClient;workspace:Workspace|null}>();
+const props=defineProps<{open:boolean;phase:Phase;revision:number;owner:WorkClient;workspace:Workspace|null;remote?:boolean}>();
 const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>();
 const query=ref(''),resource=ref(''),message=ref(''),composing=ref(false);
@@ -52,7 +52,7 @@ onBeforeUnmount(()=>{disposed=true;generation++;dialog.value?.close();});
 <template><dialog ref="dialog" class="extension-manager work-inspection" aria-labelledby="work-inspection-title" @cancel.prevent="close" @close="closed" @keydown="keyboard" @keydown.stop @keyup.stop @compositionstart="composing=true" @compositionend="composing=false" @paste.stop @copy.stop @cut.stop @wheel.stop>
  <div class="extension-header"><h2 id="work-inspection-title" ref="heading" tabindex="-1">規約・スキルの参照</h2><button type="button" class="quiet" @click="close">閉じる</button></div>
  <p>ワークスペース: {{workspace?.label??'未選択'}} · プロジェクト: {{workspace?.project_dir??'未設定'}}</p>
- <p v-if="!workspace?.project_dir">「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。</p>
+ <p v-if="!workspace?.project_dir">{{remote ? '接続先のワークスペースにプロジェクトフォルダが設定されていません。' : '「アプリ/ビュー」でプロジェクトフォルダを設定してください。端末の作業フォルダからは推測しません。'}}</p>
  <template v-else>
   <p>ここに表示するものは参照候補です。エージェントでの有効化や実行許可を示すものではありません。スクリプトやインポートは実行しません。</p>
   <p v-if="phase!=='ready'" role="status">接続の復旧を待っています。再接続後は一覧を明示的に更新してください。</p>

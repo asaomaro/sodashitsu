@@ -20,9 +20,22 @@ class Transport implements FileWriteTransport {
  fileRead(scope:UUID,path:string,cancelled?:Promise<void>){this.reads.push({scope,path});return this.read(scope,path,cancelled);}
 }
 const owners:FileOperations[]=[];
-function fixture(){const transport=new Transport();let changes=0;const owner=new FileOperations(transport,()=>{changes++;});owners.push(owner);owner.sync(fileScopeFixture(),1);const stamp=owner.beginRead('notes.txt');expect(owner.completeRead(stamp,fileReadFixture())).toBe(true);return {owner,transport,changes:()=>changes};}
+function fixture(readOnly=false){const transport=new Transport();let changes=0;const owner=new FileOperations(transport,()=>{changes++;},readOnly);owners.push(owner);owner.sync(fileScopeFixture(),1);const stamp=owner.beginRead('notes.txt');expect(owner.completeRead(stamp,fileReadFixture())).toBe(true);return {owner,transport,changes:()=>changes};}
 afterEach(async()=>{const jobs=owners.splice(0).map(o=>o.dispose());for(const release of barriers)release();barriers.clear();await Promise.all(jobs);vi.restoreAllMocks();});
 describe('one current draft and one known save observation',()=>{
+ it('projects remote reads as read-only and never grants write or receipt operations',()=>{
+  const f=fixture(true);
+  expect(f.owner.document?.read.writable).toBe(false);
+  expect(f.owner.canRead).toBe(true);
+  expect(f.owner.canSave).toBe(false);
+  expect(f.owner.canCheck).toBe(false);
+  expect(()=>f.owner.edit('remote draft')).toThrow(new OperationError('unsupported'));
+  expect(()=>f.owner.save()).toThrow(new OperationError('unsupported'));
+  expect(()=>f.owner.check()).toThrow(new OperationError('unsupported'));
+  expect(f.owner.document?.dirty).toBe(false);
+  expect(f.transport.saves).toEqual([]);
+  expect(f.transport.statuses).toEqual([]);
+ });
  it('allows only dirty writable current documents and preserves exact plaintext edits',()=>{
   const f=fixture();expect(f.owner.canSave).toBe(false);expect(()=>f.owner.save()).toThrow(new OperationError('busy'));
   f.owner.edit('\ufeff日本語\r\n');expect(f.owner.document?.draft).toBe('\ufeff日本語\r\n');expect(f.owner.canSave).toBe(true);expect(()=>f.owner.edit('a\0b')).toThrow(ProtocolError);expect(f.transport.saves).toHaveLength(0);

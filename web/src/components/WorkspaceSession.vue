@@ -47,6 +47,7 @@ const emit = defineEmits<{
   navigateWorkspace: [workspace: UUID, pane: UUID];
 }>();
 const remote = props.environment !== undefined;
+const observationClock = remote ? () => Math.floor(performance.now()) : Date.now;
 const filesSupported = !remote || props.capabilities?.includes('files-read-v1') === true;
 const workSupported = !remote || props.capabilities?.includes('work-read-v1') === true;
 const agentsSupported = !remote || props.capabilities?.includes('agent-observe-v1') === true;
@@ -58,7 +59,7 @@ const retiring = ref(false);
 const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
 const filesOpen=ref(false),filesRevision=ref(0);
 const workOpen=ref(false),workRevision=ref(0),agentRevision=ref(0);
-const agentOpen=computed(()=>{void agentRevision.value;return agents.visible;});
+const agentOpen=computed(()=>{void agentRevision.value;return agents?.visible??false;});
 const localDialogOpen = computed(() => extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
   || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -79,8 +80,8 @@ function show(code:string){notice.value=messages[code]??`操作を完了でき�
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
   ...(remote ? {} : {
-    displays: packet => displays.receive(packet),
-    displayReset: () => displays.reset(),
+    displays: packet => displays?.receive(packet) ?? false,
+    displayReset: () => displays?.reset(),
     machines: packet => emit('machines', packet),
     machinesReset: () => emit('machinesReset'),
   }),
@@ -99,13 +100,13 @@ const client: Client = new Client({
         if (!panes.has(pane)) { retainedRuns.delete(pane); titles.delete(pane); }
       }
     }
-    if (filesSupported) files.observe(value.snapshot.workspaces);
-    if (workSupported) work.observe(value.snapshot.workspaces);
+    files?.observe(value.snapshot.workspaces);
+    work?.observe(value.snapshot.workspaces);
     syncAgent(value);
     state.value = value;
     syncFiles();
     syncWork();
-    if (!remote) apps.refresh();
+    apps?.refresh();
   },
   status: (pane, value) => {
     if (value) {
@@ -130,31 +131,35 @@ const client: Client = new Client({
 }, props.environment);
 const displayFocus = remote ? null : new DisplayFocus(document);
 if (displayFocus) provide(displayFocusKey, displayFocus);
-const displays:DisplayClient=new DisplayClient(client,()=>{displayProblem.value=displays.problem;displayRows.value=displays.views;displayOperations.value=displays.operations.views;});
-const apps=new AppClient(client,()=>{appRevision.value++;appCatalog.value=apps.catalog;});
-const appOps=new AppOperations(client,()=>{appRecords.value=appOps.views;});
-const fileOps=new FileOperations(client,()=>{filesRevision.value++;});
-const files=new FileClient(client,()=>{fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;});
-function syncFiles(){if(!filesSupported)return;const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;files.view(workspace,filesOpen.value&&pageVisible.value);fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;}
+const displays:DisplayClient|null=remote?null:new DisplayClient(client,()=>{
+ if(displays){displayProblem.value=displays.problem;displayRows.value=displays.views;displayOperations.value=displays.operations.views;}
+});
+const apps:AppClient|null=remote?null:new AppClient(client,()=>{appRevision.value++;appCatalog.value=apps?.catalog??null;});
+const appOps:AppOperations|null=remote?null:new AppOperations(client,()=>{appRecords.value=appOps?.views??[];});
+const fileOps=filesSupported?new FileOperations(client,()=>{filesRevision.value++;},remote):null;
+const files:FileClient|null=fileOps?new FileClient(client,()=>{
+ if(files){fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;}
+}):null;
+function syncFiles(){if(!files||!fileOps)return;const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;files.view(workspace,filesOpen.value&&pageVisible.value);fileOps.sync(files.available?files.scope:null,files.generation);filesRevision.value++;}
 watch(()=>[selected.value,filesOpen.value,pageVisible.value],syncFiles,{flush:'sync'});
-const work=new WorkClient(client,()=>{workRevision.value++;});
+const work=workSupported?new WorkClient(client,()=>{workRevision.value++;},observationClock,remote):null;
 // Logical modal visibility is independent of a browser tab being backgrounded:
 // returning to a tab is not an explicit new inspect request.
-function syncWork(){if(!workSupported)return;const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;work.view(workspace,workOpen.value);workRevision.value++;}
+function syncWork(){if(!work)return;const workspace=state.value?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)))??null;work.view(workspace,workOpen.value);workRevision.value++;}
 watch(()=>[selected.value,workOpen.value],syncWork,{flush:'sync'});
-const agents=new AgentClient(client,()=>{agentRevision.value++;});
+const agents=agentsSupported?new AgentClient(client,()=>{agentRevision.value++;},observationClock,remote):null;
 // Use each raw publication, before Vue can coalesce a project/status ABA.
 function syncAgent(document:Document|null=state.value){
- if(!agentsSupported)return;
+ if(!agents)return;
  const workspace=document?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===selected.value)));
  const pane=workspace?.tabs.flatMap(t=>t.panes).find(p=>p.id===selected.value),status=pane?statuses.get(pane.id):null;
  agents.update(workspace&&pane?.content.kind==='terminal'?{workspace:workspace.id,pane:pane.id,run:status?.run_id??null,project:workspace.project_dir,running:status?status.status==='running':null}:null,pageVisible.value);
 }
 watch(()=>[selected.value,pageVisible.value],()=>syncAgent(),{flush:'sync'});
-watch(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value||appOpen.value||filesOpen.value||workOpen.value||modal.value!==null,open=>{if(open)agents.close();},{flush:'sync'});
-function openAgent(){if(!ready.value||pending.value||modal.value||managementOpen.value||current.value?.pane.content.kind!=='terminal')return;try{syncAgent();agents.open();}catch(error){client.report(error);}}
+watch(()=>extensionOpen.value||registrationOpen.value||displaySettingsOpen.value||appOpen.value||filesOpen.value||workOpen.value||modal.value!==null,open=>{if(open)agents?.close();},{flush:'sync'});
+function openAgent(){if(!agents||!ready.value||pending.value||modal.value||managementOpen.value||current.value?.pane.content.kind!=='terminal')return;try{syncAgent();agents.open();}catch(error){client.report(error);}}
 
-function beforeUnload(event:BeforeUnloadEvent){if(fileOps.document?.dirty){event.preventDefault();event.returnValue='';}}
+function beforeUnload(event:BeforeUnloadEvent){if(fileOps?.document?.dirty){event.preventDefault();event.returnValue='';}}
 const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
@@ -167,10 +172,13 @@ const terminalVisibleKey=computed(()=>terminalVisible.value.join(','));
 const tabViews=computed(()=>remote ? [] : current.value?.tab.views.filter(v=>v.target==='tab')??[]);
 const displayAnchors=computed(()=>[...new Set([...visible.value,...tabViews.value.map(v=>v.pane_id)])]);
 const catalogVisible=computed(()=>appOpen.value||visible.value.some(id=>paneOf(id)?.content.kind==='app')||!!current.value?.tab.views.some(v=>v.target==='tab'||visible.value.includes(v.pane_id))||!!modal.value&&['close_tab','close_pane'].includes(modal.value)&&protectedTab(target.value?.tab??null));
-if (!remote) watch(()=>[displayAnchors.value.join(','),phase.value],()=>displays.view(displayAnchors.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
-if (!remote) watch(()=>[current.value?.workspace.id??null,catalogVisible.value,pageVisible.value,phase.value] as const,([workspace,visible,page])=>apps.view(workspace,visible&&page),{immediate:true});
-if (!remote) watch(()=>[phase.value,client.appGeneration] as const,([phase])=>{if(phase==='auth_required'){apps.reset();appOps.reset();appCatalog.value=null;}else appOps.setConnected(phase==='ready');},{immediate:true});
+if (displays) watch(()=>[displayAnchors.value.join(','),phase.value],()=>displays.view(displayAnchors.value,{panel:true,band:true,actions:true,script_html:exactJSONSupported(),collapse:true}),{immediate:true});
+if (apps && appOps) {
+ watch(()=>[current.value?.workspace.id??null,catalogVisible.value,pageVisible.value,phase.value] as const,([workspace,visible,page])=>apps.view(workspace,visible&&page),{immediate:true});
+ watch(()=>[phase.value,client.appGeneration] as const,([phase])=>{if(phase==='auth_required'){apps.reset();appOps.reset();appCatalog.value=null;}else appOps.setConnected(phase==='ready');},{immediate:true});
+}
 function protectedTab(id:UUID|null){const tab=items.value.find(i=>i.tab.id===id)?.tab;return !!tab&&(tab.views.length>0||tab.panes.some(p=>p.content.kind==='app'));}
+const closeNeedsAppOwner=computed(()=>remote&&protectedTab(current.value?.tab.id??null));
 const protectedWorkspace=computed(()=>!!current.value?.workspace.tabs.some(t=>t.views.length||t.panes.some(p=>p.content.kind==='app')));
 const pendingViewClose=shallowRef<{id:UUID;workspace:UUID;tab:UUID;epoch:number}|null>(null);let closeRequest=0;
 function closeView(id:UUID){if(remote)return;const c=current.value;if(!c||!c.tab.views.some(v=>v.id===id))return;pendingViewClose.value={id,workspace:c.workspace.id,tab:c.tab.id,epoch:client.appGeneration};appOpen.value=true;}
@@ -178,7 +186,7 @@ watch(()=>[pendingViewClose.value,appRevision.value,appOpen.value,current.value?
  const request=pendingViewClose.value;
  if(!request)return;
  if(!appOpen.value||phase.value!=='ready'||request.epoch!==client.appGeneration||request.workspace!==current.value?.workspace.id||request.tab!==current.value?.tab.id){pendingViewClose.value=null;closeRequest++;return;}
- const catalog=apps.catalog;if(!catalog)return;
+ const catalog=apps?.catalog;if(!catalog)return;
  pendingViewClose.value=null;const token=++closeRequest;
  if(!catalog.instances.some(i=>i.instance_id===request.id&&i.kind==='view')){notice.value='ビューがなくなりました。現在の一覧を確認してください。';return;}
  await nextTick();if(token===closeRequest&&appOpen.value&&request.epoch===client.appGeneration&&request.workspace===current.value?.workspace.id&&request.tab===current.value?.tab.id)appManager.value?.requestChange({kind:'remove_view',instance_id:request.id});
@@ -290,6 +298,7 @@ async function logout(){
 function openModal(kind:Modal,paneId:UUID|null=null){
  const c=paneId?items.value.find(i=>i.pane.id===paneId):current.value;
  if(!ready.value||pending.value||managementOpen.value||kind!=='create'&&!c)return;
+ if(remote&&(kind==='close_tab'||kind==='close_pane')&&protectedTab(c?.tab.id??null))return;
  if(kind==='delete'&&c?.workspace.tabs.some(t=>t.views.length||t.panes.some(p=>p.content.kind==='app'))){notice.value='アプリと追加ビューを先に閉じてから削除してください。';return;}
  opener=document.activeElement as HTMLElement;notice.value='';modal.value=kind;
  target.value=c?{workspace:c.workspace.id,tab:c.tab.id,pane:c.pane.id,name:kind.includes('tab')?(c.tab.label||`タブ ${tabIndex.value+1}`):(paneCaption(c.pane)),count:c.tab.panes.length,paneIds:c.tab.panes.map(p=>p.id),lastTab:c.workspace.tabs.length===1,appRevision:appCatalog.value?.workspace_id===c.workspace.id?appCatalog.value.source_revision:null,appEpoch:client.appGeneration}:null;
@@ -323,7 +332,7 @@ async function confirm(){
   if(kind==='close_tab'&&!updateCloseTarget(t!))throw new OperationError('target_changed');
   let pane:UUID|null=null;
   if((kind==='close_tab'||kind==='close_pane')&&t&&guardedTarget(t)){
-   if(remote)throw new OperationError('unsupported');
+   if(!apps||!appOps)throw new OperationError('unsupported');
    const catalog=apps.catalog;if(!catalog||catalog.workspace_id!==t.workspace||t.appRevision!==catalog.source_revision||t.appEpoch!==client.appGeneration){if(catalog)target.value={...t,appRevision:catalog.source_revision,appEpoch:client.appGeneration};throw new OperationError('target_changed');}
    appOps.submit(crypto.randomUUID(),{kind:'config',expected_revision:catalog.source_revision,change:kind==='close_tab'?{kind:'close_tab',tab_id:t.tab}:{kind:'close_pane',pane_id:t.pane}});notice.value='閉じる操作を一度送信しました。アプリ/ビューで結果を確認できます。';
   }
@@ -400,8 +409,8 @@ function retire(): Promise<void> {
   views.clear();
   retainedRuns.clear();
   retirement = Promise.allSettled([
-    agents.dispose(), work.dispose(), files.dispose(), fileOps.dispose(), apps.dispose(),
-    appOps.dispose(), appManager.value?.dispose(), displays.dispose(),
+    agents?.dispose(), work?.dispose(), files?.dispose(), fileOps?.dispose(), apps?.dispose(),
+    appOps?.dispose(), appManager.value?.dispose(), displays?.dispose(),
   ]).then(() => {});
   return retirement;
 }
@@ -412,11 +421,11 @@ function setMachineOverview(enabled: boolean): void {
   if (!retiring.value) client.setMachineOverview(enabled);
 }
 function canLeave(): boolean {
-  return !retiring.value && !pending.value && modal.value === null && !localDialogOpen.value && !fileOps.busy;
+  return !retiring.value && !pending.value && modal.value === null && !localDialogOpen.value && !fileOps?.busy;
 }
 function protection(): WorkspaceProtection {
   const operations: PendingOperation[] = [];
-  const file = fileOps.result;
+  const file = fileOps?.result;
   if (file && (file.phase === 'sent' || file.phase === 'unknown' ||
     file.phase === 'known' && file.receipt && (!fileTerminal(file.receipt.state) || file.receipt.state === 'unknown'))) {
     operations.push({ kind: 'file', id: file.document_id });
@@ -429,7 +438,7 @@ function protection(): WorkspaceProtection {
   for (const value of displayOperations.value) {
     if (value.needsTracking) operations.push({ kind: 'display', id: value.id });
   }
-  return { canSwitch: canLeave(), draft: fileOps.document?.dirty ?? false, operations };
+  return { canSwitch: canLeave(), draft: fileOps?.document?.dirty ?? false, operations };
 }
 function workspaceChoices() {
   return workspaces.value.map(workspace => {
@@ -454,7 +463,7 @@ async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | 
   workspaceUnavailable.value = false;
   await choose(pane, focus, explicitPane !== null, false);
   const selectedWorkspace = current.value?.workspace.id === id;
-  if (selectedWorkspace && discard) fileOps.clearDocument();
+  if (selectedWorkspace && discard) fileOps?.clearDocument();
   return selectedWorkspace;
 }
 function chooseMachineFromFiles(): void {
@@ -490,23 +499,24 @@ onBeforeUnmount(() => { void retire(); });
           <button :disabled="!ready||pending" @click="openModal('add_tab')">＋ タブ追加</button><button class="quiet" :disabled="!ready||pending" @click="openModal('split_right')">右に分割</button><button class="quiet" :disabled="!ready||pending" @click="openModal('split_down')">下に分割</button>
           <button class="quiet" :disabled="!ready||pending" @click="openModal('rename_tab')">タブ名を変更</button><button class="quiet" :disabled="!ready||pending" @click="openModal('rename_pane')">ペイン名を変更</button>
           <button class="quiet" :disabled="!ready||pending||tabIndex<1" @click="moveTab(-1)">タブを前へ</button><button class="quiet" :disabled="!ready||pending||tabIndex===current.workspace.tabs.length-1" @click="moveTab(1)">タブを後へ</button>
-          <button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_pane')">ペインを閉じる</button><button class="danger quiet" :disabled="!ready||pending" @click="openModal('close_tab')">タブを閉じる</button>
+          <button class="danger quiet" :disabled="!ready||pending||closeNeedsAppOwner" @click="openModal('close_pane')">ペインを閉じる</button><button class="danger quiet" :disabled="!ready||pending||closeNeedsAppOwner" @click="openModal('close_tab')">タブを閉じる</button>
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
+          <p v-if="closeNeedsAppOwner" class="workspace-action-reason">アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。</p>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?'アプリと追加ビューを先に閉じてください':undefined" @click="openModal('delete')">削除</button></div>
-        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="remote?undefined:displays" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
+        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
         <div v-else-if="workspaceUnavailable" class="empty" role="alert">選択したワークスペースを利用できません。一覧から選び直してください。</div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>
         </section>
       </main>
     </div>
-    <AgentObservation v-if="agentsSupported" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
-    <WorkInspection v-if="workSupported" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" @close="workOpen=false" />
-    <WorkspaceFiles v-if="filesSupported" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
-    <AppManager v-if="!remote" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
+    <AgentObservation v-if="agents" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
+    <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
+    <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
+    <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
     <ExtensionManager v-if="!remote" :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
-    <DisplaySettings v-if="!remote" :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" @close="displaySettingsOpen=false" />
+    <DisplaySettings v-if="displays" :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" @close="displaySettingsOpen=false" />
     <RegistrationEditor v-if="!remote" :client="client" :phase="phase" :open="registrationOpen" :workspaces="workspaces" @close="registrationOpen=false" />
     <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="dialogClosed">
       <form @submit.prevent="confirm">

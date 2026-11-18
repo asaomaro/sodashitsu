@@ -1,0 +1,7 @@
+
+Running 1 test using 1 worker
+
+
+
+[1/1] tests/machine-workspace.spec.ts:19:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1 passed (31.4s)

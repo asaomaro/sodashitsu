@@ -26,7 +26,7 @@
   AC: AC1, AC2, AC6, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   点検: taskcheck（管理の確認/receipt、重複防止、IME/focus/input境界）。
   検証: native入力・選択・決定・取消、失敗の理由、保持中の同一intent、元のfocusと他modal、Tab/ShiftTab・Enter/Space・IME・Clipboard・Wheel、inactive terminalに送らない。
-- [ ] T5: 接続先の通常ワークスペースと読取ツールを検証
+- [x] T5: 接続先の通常ワークスペースと読取ツールを検証
   対象: research A6、web/src/{components/WorkspaceSession.vue,components/WorkspaceFiles.vue,file-client.ts,work-client.ts,agent-client.ts}
   依存: T2, T3, T4
   AC: AC3, AC4, AC5, AC6, AC7, AC9, AC-I1, AC-I4, AC-I5
