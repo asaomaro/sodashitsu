@@ -50,7 +50,7 @@ Rootが外部/一次source・依存の意味と実装を担当。重要状態/�
 - [x] AC6: 件数/bytes/channels/queue/時間/再接続/未選択観測が有限で、backpressure/悪いpeer/遅いIO/取消でもaccepted資源と結果をactual終結まで保持する。
 - [x] AC7: local stop/disable/remove/disconnectで接続を回収しremote PTYを勝手に止めず、remote restart時の旧current/grant拒否と通常state継続を実processで検証する。
 - [x] AC8: 後続operator/work bindingへ渡すactual machine/channel契約と未実装providerの非告知を検証し、権限や準備完了を推測で捏造しない。
-- [ ] AC9: 重要guardの実build/指定FAILED/exact復元、関連回帰、重要taskcheck/cross/fresh final/修正再点検、committed独立target恒久smokeが通る。
+- [x] AC9: 重要guardの実build/指定FAILED/exact復元、関連回帰、重要taskcheck/cross/fresh final/修正再点検、committed独立target恒久smokeが通る。
 - [x] AC10: native操作/依存/安全境界/未検証OS・正式性能と上位残機能を文書化し、全移行完了と混同しない。
 
 ## 相互作用の受け入れ基準

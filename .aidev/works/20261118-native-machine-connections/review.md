@@ -54,3 +54,9 @@ FINDINGS: 2
 - [should] B の成功ステータスに正規スキーマを満たさない JSON が付くと、Vue のエンドポイントの応答検査が結果不明の変換の外にあり、変更を照合する案内にならない。 — 根拠: crates/server/src/runtime/machines/proxy.rs:311, web/src/client.ts:850, web/src/components/WorkspaceSession.vue:79 [conv:-]
 
 独立レビューは `f14ed14` を対象に行った。親横断 R1/R2 の修正と子の負対照、全15基準への接続、独立環境の824件、ログSHA、同一UIDの検証範囲を確認した。
+
+## 親の独立最終 R2
+CHECK: ok
+FINDINGS: 0
+
+`f14ed14..3b7e6a9` の限定差分で、停止中のAが中継前に定型の503を返し、送信後の不正な成功が結果不明になることを確認した。メディア型・重複キー・操作別応答と停止の四条件、子の負対照、独立環境の825件の再確認を照合した。

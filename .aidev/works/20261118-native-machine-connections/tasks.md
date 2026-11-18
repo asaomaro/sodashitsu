@@ -42,7 +42,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   点検: strict DTO/actual intent/current owner/退出/非漏洩入力を子taskcheck、見た目/docs/test-onlyはcross、子fresh final。
   検証: root accountとimmutable workspace owner分離、dirty/known unknown/runtime restart/同UUID/new peer/late、same realm reconnectでDOM保持、unsupported readonly owner/view、native dialog/Tab/IME/clipboard/wheel/focus/他modal、恒久served smoke/JS-CSS一致。全SSH経路共同受入はT6。
-- [ ] T6: 親全15ACの実結線/独立review/local deliverと上位台帳同期を行う
+- [x] T6: 親全15ACの実結線/独立review/local deliverと上位台帳同期を行う
   対象: 全15AC、actual OpenSSH→Rust bridge→B server/remote PTY＋A served Vue/CLI、scripts/smoke、private fixture、docs/machine-bridge.md、docs/migration/progress.md/上位tasks
   依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
