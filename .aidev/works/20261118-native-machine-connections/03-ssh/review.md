@@ -101,3 +101,9 @@ CHECK: findings
 FINDINGS: 1
 - [must] 表示状態が Waiting/Pausing になると接続確立中または退役中の実 SSH 子を待たず Reconnect を期限切れにでき、後続の実回収不明が receipt に残らない。 — 根拠: crates/server/src/runtime/machines/manager.rs:105、crates/server/src/runtime/machines/manager.rs:247、crates/server/src/runtime/machines/manager.rs:536、crates/server/src/runtime/machines/manager.rs:939 [conv:-]
 R1の3件は修正確認済み。R2の指摘を coding へ差し戻す。
+
+## 最終レビュー R3
+CHECK: findings
+FINDINGS: 1
+- [must] worker 初回実行前に再接続/置換が入ると、引継ぎ済み SSH を古い意図のまま保持し、Reconnect が終わらず、置換は旧 SSH が生きたまま Paused を公開できる。 — 根拠: crates/server/src/runtime/machines/manager.rs:788、crates/server/src/runtime/machines/manager.rs:970 [conv:-]
+接続中と Pausing 中の実回収追跡、111件と2件の成立した負対照、外部起動確認を照合済み。引継ぎから最初の worker poll までの競合は別途差し戻す。

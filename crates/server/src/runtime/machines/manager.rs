@@ -88,6 +88,7 @@ impl Cell {
         }))
     }
     fn stop(&self) {
+        let _transition = self.flight.lock().unwrap_or_else(|e| e.into_inner());
         self.set_intent_phase(if self.done.borrow().is_some() {
             Phase::Stopped
         } else {
@@ -105,6 +106,7 @@ impl Cell {
         }
     }
     fn pause(&self) {
+        let _transition = self.flight.lock().unwrap_or_else(|e| e.into_inner());
         if self.done.borrow().is_none() {
             self.set_intent_phase(Phase::Pausing);
         }
@@ -130,11 +132,13 @@ impl Cell {
         });
     }
     fn resume(&self) {
+        let _transition = self.flight.lock().unwrap_or_else(|e| e.into_inner());
         self.desired.send_modify(|d| d.paused = false);
     }
     fn begin_flight(self: &Arc<Self>, intent: Option<Desired>) -> Option<Flight> {
         let mut slot = self.flight.lock().unwrap_or_else(|e| e.into_inner());
-        if intent.is_some_and(|intent| *self.desired.borrow() != intent) {
+        let baseline = *self.desired.borrow();
+        if intent.is_some_and(|intent| baseline != intent) {
             return None;
         }
         debug_assert!(slot.is_none());
@@ -142,6 +146,7 @@ impl Cell {
         *slot = Some(observer);
         Some(Flight {
             cell: self.clone(),
+            baseline,
             result,
             complete: false,
         })
@@ -180,6 +185,8 @@ struct Inner {
     registration: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
     #[cfg(test)]
     reap_pauses: Mutex<BTreeMap<Uuid, ssh::RegistrationFault>>,
+    #[cfg(test)]
+    proof_start: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct Handle(Arc<Inner>);
@@ -245,6 +252,7 @@ impl Ticket {
 /// cleanup, independent of the worker's user-visible phase.
 struct Flight {
     cell: Arc<Cell>,
+    baseline: Desired,
     result: watch::Sender<Option<bool>>,
     complete: bool,
 }
@@ -261,6 +269,21 @@ impl Drop for Flight {
             slot.take();
         }
         // Keep a failed result available until the worker publishes Stopped.
+    }
+}
+struct PendingProof {
+    proof: Proven,
+    flight: Flight,
+}
+impl PendingProof {
+    async fn retire(mut self) -> bool {
+        self.proof.handle.stop();
+        if !self.proof.owner.wait().await.complete {
+            return false;
+        }
+        drop(self.proof);
+        self.flight.finish();
+        true
     }
 }
 pub(in crate::runtime) struct Reconnect {
@@ -470,6 +493,8 @@ impl Handle {
             registration: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             reap_pauses: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            proof_start: Mutex::new(None),
         });
         let handle = Self(inner.clone());
         let mut starting = vec![];
@@ -781,19 +806,28 @@ fn spawn(
     inner: &Arc<Inner>,
     profile: Profile,
     cell: Arc<Cell>,
-    proven: Option<Proven>,
+    proven: Option<PendingProof>,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let inner = inner.clone();
-    let proof_flight = proven.as_ref().map(|_| cell.begin_flight(None).unwrap());
+    let monitor = Monitor {
+        inner: inner.clone(),
+        permit: Some(permit),
+        completed: false,
+        cell: Some(cell.clone()),
+    };
+    #[cfg(test)]
+    let start_gate = proven
+        .as_ref()
+        .and_then(|_| inner.proof_start.lock().unwrap().take());
     tokio::spawn(async move {
-        let mut monitor = Monitor {
-            inner: inner.clone(),
-            permit: Some(permit),
-            completed: false,
-            cell: Some(cell.clone()),
-        };
-        let complete = run(&inner, &profile, &cell, proven, proof_flight).await;
+        let mut monitor = monitor;
+        #[cfg(test)]
+        if let Some((entered, gate)) = start_gate {
+            let _ = entered.send(());
+            let _ = gate.await;
+        }
+        let complete = run(&inner, &profile, &cell, proven).await;
         if !complete {
             inner.failed();
         }
@@ -853,21 +887,46 @@ async fn apply(
             let cell = Cell::new(profile)?;
             cells.insert(profile.id(), cell.clone());
             if profile.enabled() {
-                starting.push((profile.clone(), cell));
+                let permit = inner
+                    .workers
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| Error::Closed)?;
+                starting.push((profile.clone(), cell, permit, None));
             } else {
                 cell.done.send_replace(Some(true));
             }
         }
     }
+    // Establish the proof's baseline and observer before publishing the cell.
+    // No await occurs between proof registration and manager publication.
     {
         let mut table = inner.table.lock().map_err(|_| Error::Internal)?;
+        for (profile, cell, _, pending) in &mut starting {
+            if proven
+                .as_ref()
+                .is_some_and(|proof| &proof.profile == profile)
+            {
+                *pending = Some(PendingProof {
+                    proof: proven.take().unwrap(),
+                    flight: cell.begin_flight(None).unwrap(),
+                });
+            }
+        }
         table.catalog = catalog;
         table.cells = cells;
     }
     if *inner.stop.borrow() {
-        for (_, cell) in starting {
+        for (_, cell, _, pending) in starting {
             cell.stop();
-            cell.done.send_replace(Some(true));
+            let complete = match pending {
+                Some(pending) => pending.retire().await,
+                None => true,
+            };
+            cell.phase.send_replace(Phase::Stopped);
+            cell.done.send_replace(Some(complete));
+            retired &= complete;
         }
         return if retired {
             Ok(())
@@ -875,19 +934,8 @@ async fn apply(
             Err(Error::ShutdownIncomplete)
         };
     }
-    for (profile, cell) in starting {
-        let permit = inner
-            .workers
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| Error::Closed)?;
-        let proof = if proven.as_ref().is_some_and(|p| p.profile == profile) {
-            proven.take()
-        } else {
-            None
-        };
-        spawn(inner, profile, cell, proof, permit);
+    for (profile, cell, permit, pending) in starting {
+        spawn(inner, profile, cell, pending, permit);
     }
     Ok(())
 }
@@ -957,8 +1005,7 @@ async fn run(
     inner: &Arc<Inner>,
     profile: &Profile,
     cell: &Arc<Cell>,
-    mut proven: Option<Proven>,
-    mut proven_flight: Option<Flight>,
+    mut proven: Option<PendingProof>,
 ) -> bool {
     let mut desired = cell.desired.subscribe();
     let mut stop = inner.stop.subscribe();
@@ -969,15 +1016,24 @@ async fn run(
             break;
         }
         let intent = *desired.borrow_and_update();
+        if proven
+            .as_ref()
+            .is_some_and(|proof| proof.flight.baseline != intent || intent.paused)
+        {
+            if !proven.take().unwrap().retire().await {
+                return false;
+            }
+            continue;
+        }
         if intent.paused {
             cell.phase.send_replace(Phase::Paused);
             tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>() }
             continue;
         }
         let flight;
-        let connection = if let Some(proven) = proven.take() {
-            flight = proven_flight.take().unwrap();
-            Ok((proven.handle, proven.owner))
+        let connection = if let Some(pending) = proven.take() {
+            flight = pending.flight;
+            Ok((pending.proof.handle, pending.proof.owner))
         } else {
             cell.phase.send_replace(Phase::Waiting);
             let reservation = tokio::select! { biased;
@@ -1033,15 +1089,21 @@ async fn run(
                     _=desired.changed()=>Err(Error::Closed), _=stop.changed()=>Err(Error::Closed), _=status.changed()=>Err(Error::Closed),
                     binding=inner.scopes.rebind_epoch(&cell.epoch, handle.clone())=>binding,
                 };
-                if binding.is_ok()
-                    && !interrupted(inner, cell)
-                    && !handle.is_closed()
-                    && *desired.borrow() == intent
-                {
-                    cell.phase.send_replace(Phase::Online {
-                        peer: handle.info().peer,
-                        connection: handle.info().connection,
-                    });
+                let online = {
+                    let _transition = cell.flight.lock().unwrap_or_else(|e| e.into_inner());
+                    let current = binding.is_ok()
+                        && !interrupted(inner, cell)
+                        && !handle.is_closed()
+                        && *desired.borrow() == intent;
+                    if current {
+                        cell.phase.send_replace(Phase::Online {
+                            peer: handle.info().peer,
+                            connection: handle.info().connection,
+                        });
+                    }
+                    current
+                };
+                if online {
                     let mut closed = handle.closed();
                     tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=closed.changed()=>() }
                 }
@@ -1083,14 +1145,10 @@ async fn run(
         };
         tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>(), _=tokio::time::sleep_until(until)=>() }
     }
-    if let Some(mut proof) = proven {
-        proof.handle.stop();
-        if !proof.owner.wait().await.complete {
-            return false;
-        }
-        proven_flight.take().unwrap().finish();
+    match proven {
+        Some(pending) => pending.retire().await,
+        None => true,
     }
-    true
 }
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

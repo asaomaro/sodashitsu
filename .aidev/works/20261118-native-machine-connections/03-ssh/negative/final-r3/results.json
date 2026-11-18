@@ -1,0 +1,14 @@
+{
+  "handoff-reconnect": {
+    "named_failure": "reconnect_before_first_worker_poll_retires_the_handed_off_actual_ssh",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "79f618114df832bf57e45909e1160d0e6c8443d3726d868d3e7f67a51600c3c8"
+  },
+  "handoff-suspend": {
+    "named_failure": "suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "79f618114df832bf57e45909e1160d0e6c8443d3726d868d3e7f67a51600c3c8"
+  }
+}

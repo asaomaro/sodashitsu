@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.97s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::manager::tests::suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh' (3233630) panicked at crates/server/src/runtime/machines/manager/tests.rs:761:5:
+assertion failed: visible_with_proof && correct
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::manager::tests::suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::manager::tests::suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 580 filtered out; finished in 2.55s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -2922,3 +2922,8 @@ Rust 643件（保存3、機械契約46、サーバ571、統合23）が成功、�
 ## 最終レビュー R2 の差し戻し修正
 - 実 SSH 子が接続確立中、または別操作で Pausing に切り替わった場合に、前の実回収を deadline 後まで待ち ECHILD を ShutdownIncomplete と返す2件を追加。restore 後の関連111件、production check（警告0）、整形/差分検査が成功した。
 - 前の実回収の待機を外すと2件ともコンパイル成功後に指定FAILED。SHA/bytes復元あり。最初の時刻未経過の実行は陰性として不成立で、件数に入れない。証拠は `negative/final-r2/`。
+- 最終修正コミット `56d14c583ee281c12bc6cd4bfa2f5954b5451444` の独立 worktree / target で `--machine-ssh` を再実行し、`smoke: pass (exit 0)`。最終コミットの production 実 SSH、host key拒否、子回収と再開を確認。生ログと復元証跡は `external-final-r2-smoke.log` と `external-final-r2-env.json`。
+
+## 最終レビュー R3 の差し戻し修正
+- 独立デバッグの D1 を受け、実証済み SSH の取得時の意図と回収通知を cell の公開前に結び付けた。旧回線の回収を実プロセスで止める2件により、worker初回poll前の Reconnect/Suspend が旧回線の回収前に終わらず、次のSSHを始めないこと、回収後の新しい接続と Paused のみを確認した。
+- 関連113件、production check（警告0）、整形と差分検査が成功。古い意図を無視した2つの負対照がコンパイル成功後に指定FAILED、全bytes/SHA復元。証拠は `negative/final-r3/`。

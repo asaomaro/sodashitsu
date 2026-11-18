@@ -667,3 +667,122 @@ async fn reconnect_deadline_cannot_hide_actual_reap_loss_during_connect() {
 async fn reconnect_keeps_prior_child_when_another_operation_pauses_the_worker() {
     reconnect_waits_for_connecting_child_ownership(true).await;
 }
+
+async fn proof_handoff_retires_stale_transport(initially_pause: bool) {
+    use std::{future::Future, task::Poll};
+
+    let f = AgentHttpFixture::new().await;
+    let prior = SshFixture::new("hold").await;
+    let next = SshFixture::new("hold").await;
+    let p = profile(true);
+    let catalog = Catalog::new(id(), vec![]).unwrap();
+    let commands = BTreeMap::from([(
+        p.id(),
+        VecDeque::from([prior.command(&p), next.command(&p)]),
+    )]);
+    let (h, owner, scopes) = start(&f, catalog.clone(), commands);
+    let (at_reap, mut actual_child) = oneshot::channel();
+    let (reap_now, reap_gate) = oneshot::channel();
+    h.pause_reap_fixture(
+        p.id(),
+        ssh::RegistrationFault {
+            entered: at_reap,
+            release: reap_gate,
+        },
+    );
+    let (_cancel, cancel) = watch::channel(false);
+    let proof = h.probe(&p, None, cancel, || Ok(())).await.unwrap();
+    let old = proof.handle.clone();
+    let (entered, wait) = oneshot::channel();
+    let (release, gate) = oneshot::channel();
+    *h.0.proof_start.lock().unwrap() = Some((entered, gate));
+    let updated = Catalog::new(id(), vec![p.clone()]).unwrap();
+    h.publish(catalog.revision(), updated, Some(proof))
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    wait.await.unwrap();
+    let visible_with_proof = h.0.table.lock().unwrap().cells[&p.id()]
+        .flight
+        .lock()
+        .unwrap()
+        .is_some();
+    let generation = h.snapshot(p.id()).unwrap().epoch.generation();
+    let correct = if initially_pause {
+        let mut suspended = Box::pin(h.suspend(p.id(), generation));
+        let paused_pending =
+            std::future::poll_fn(|cx| Poll::Ready(suspended.as_mut().poll(cx).is_pending())).await;
+        release.send(()).unwrap();
+        let reached_reap = await_handoff_reap(&mut actual_child, &owner).await;
+        let held = h.0.pool.used().0 == 1 && !next.connect_seen();
+        let observed = tokio::time::timeout(Duration::from_millis(80), &mut suspended).await;
+        let waited = observed.is_err();
+        reap_now.send(()).unwrap();
+        let outcome = match observed {
+            Err(_) => suspended.await,
+            Ok(result) => result,
+        };
+        let settled = match outcome {
+            Ok(suspension) => {
+                let settled = old.is_closed() && h.0.pool.used().0 == 0;
+                suspension.abort();
+                settled
+            }
+            Err(_) => false,
+        };
+        paused_pending && reached_reap && held && waited && settled
+    } else {
+        let ticket = h.reconnect(p.id(), generation).unwrap();
+        release.send(()).unwrap();
+        let reached_reap = await_handoff_reap(&mut actual_child, &owner).await;
+        let held = h.0.pool.used().0 == 1 && !next.connect_seen();
+        let mut waiting = Box::pin(ticket.wait(Instant::now() + Duration::from_secs(4)));
+        let observed = tokio::time::timeout(Duration::from_millis(80), &mut waiting).await;
+        let waited = observed.is_err();
+        reap_now.send(()).unwrap();
+        let acknowledged = match observed {
+            Err(_) => waiting.await,
+            Ok(result) => result,
+        };
+        reached_reap
+            && held
+            && waited
+            && acknowledged.is_ok()
+            && old.is_closed()
+            && h.online(p.id(), generation)
+                .is_ok_and(|(_, link)| link.info().connection != old.info().connection)
+    };
+    assert!(owner.wait().await);
+    assert!(scopes.wait().await);
+    prior.finish_if_used().await;
+    next.finish_if_used().await;
+    f.finish().await;
+    assert!(visible_with_proof && correct);
+}
+
+async fn await_handoff_reap(actual_child: &mut oneshot::Receiver<u32>, owner: &Owner) -> bool {
+    if tokio::time::timeout(Duration::from_millis(1200), &mut *actual_child)
+        .await
+        .is_ok()
+    {
+        return true;
+    }
+    // Ensure a negative variant also terminates the real child before returning.
+    owner.stop();
+    tokio::time::timeout(Duration::from_secs(3), actual_child)
+        .await
+        .unwrap()
+        .unwrap();
+    false
+}
+
+#[tokio::test]
+async fn reconnect_before_first_worker_poll_retires_the_handed_off_actual_ssh() {
+    proof_handoff_retires_stale_transport(false).await;
+}
+
+#[tokio::test]
+async fn suspend_before_first_worker_poll_waits_for_the_handed_off_actual_ssh() {
+    proof_handoff_retires_stale_transport(true).await;
+}
