@@ -104,3 +104,34 @@ CHECK: ok
 FINDINGS: 0
 
 ディレクトリFDのファイルハンドルと、同じinodeでの再作成、例外時の公開情報、対応する一時領域と実HTTPの両状態を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+保存するハンドルと現在の実体の照合を追跡した。非対応時のHTTP応答と既存ファイル操作の境界を確認した。
+
+## 最終独立レビュー R1
+
+CHECK: findings
+FINDINGS: 2
+- [should] 保存を実際に止めている間に、別PTYの入出力を観測する。 — 根拠: architecture.md:18、runtime/work_binding/tests.rs [conv:-]
+- [should] 非対応の保存済み読取を、独立してstaleになる比較条件から分けて観測する。 — 根拠: runtime/http/work/binding_tests.rs [conv:-]
+
+製品コードの追加不具合は観測されなかった。切断と終了時の実処理回収、実作業先の保存失敗も受け入れ条件に沿って補強する。
+
+### T7 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] Shutdownの試験者自身がleaseを所有しない状態で、回収中の停止が完了しないことを観測する。 — 根拠: runtime/work_binding/tests.rs [conv:-]
+
+停止試験はテスト側に強参照を保持せず、gateを閉じたまま停止要求が待機する実時間と、別サーバー起動の実lease拒否を確認する。
+
+### T7 R2
+
+CHECK: ok
+FINDINGS: 0
+
+強参照を保持しない停止試験、別PTYの実入力と描画、TCP切断、rename競合、非対応領域の保存済み照会を確認した。横断点検は規定の2巡を完了しているため、追加検証の受け入れは最終独立レビューR2でも照合する。

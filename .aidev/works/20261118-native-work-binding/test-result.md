@@ -50,4 +50,17 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 631 filtered out
 
 ## T6 物理PJの再作成
 
-ファイルハンドルを同じFDから照合する修正後、実PTYを用いる親報告・作業固定関連19件が通過した。開発時の対象試験を個別に実行した際は、実際に同じdevice/inodeが再利用され、staleになった。隔離worktreeの旧実装では、自然に再利用が起きなかったため置換先の実device/inodeを私用状態に入れて再現し、期待どおり失敗した。ファイル保存とプロジェクトファイルの既存試験99件も通過した。通常のファイル追加では同じプロジェクトとして固定を保つ。/procを指定した通常HTTPのset拒否・readのstale、対応領域の実ハンドル判定を確認した。[旧実装の隔離再現](t6-negative-real-inode.log) [復元情報](t6-negative-real-inode.json)
+ファイルハンドルを同じFDから照合する修正後、実PTYを用いる親報告・作業固定関連19件が通過した。開発時の対象試験を個別に実行した際は、実際に同じdevice/inodeが再利用され、staleになった。隔離worktreeの旧実装では、自然に再利用が起きなかったため置換先の実device/inodeを私用状態に入れて再現し、期待どおり失敗した。ファイル保存とプロジェクトファイルの既存試験100件も通過した。通常のファイル追加では同じプロジェクトとして固定を保つ。/procを指定した通常HTTPのset拒否・readのstale、対応領域の実ハンドル判定を確認した。[旧実装の隔離再現](t6-negative-real-inode.log) [復元情報](t6-negative-real-inode.json)
+
+## 修正後の配布用起動確認
+
+コミット `0a23ef4` を独立worktree、独立ビルド先、専用HOMEで `aidev smoke 20261118-native-work-binding` に通した。Rust745件（protocol27、CLI62、server656）と実起動2本がすべて成功した。38本の恒久起動設定をバイト単位で戻し、外部ツリーの追跡ファイルに変更がないことを確認した。別のファイルシステムや別OSでの実機検証は上位作業に残る。[生出力](external-work-binding-r2.log) [検証情報](external-work-binding-r2.json)
+
+```text
+native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
+smoke: pass (exit 0)
+```
+
+## T7 実際の入出力と終了
+
+隔離worktreeで対象22件が通過した。保存が保留中でも別の実PTYへ送った入力が画面に出ることを観測した。実TCP切断は公開前に取り消し、実renameの競合では先に存在したファイルを保持した。書込みを確定後に止め、停止待ちの間は新しいサーバーが状態を取得できず、回収が終わると確定した記録で再起動できることを観測した。非対応試験は保存済みパスと現在のdevice/inodeを一致させた。非対応の照会判定と切断の検出を個別に無効にした隔離ビルドで、それぞれが期待どおり失敗した。[照会の負対照](t7-negative-unsupported-read.log) [切断の負対照](t7-negative-disconnect.log) [復元記録](t7-negative-proof.json)

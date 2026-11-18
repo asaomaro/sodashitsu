@@ -34,7 +34,13 @@
   検証: 状態ディレクトリを保持した正常再起動で旧run拒否、再報告前、同じプロジェクトの回答、解除後の再起動、実CLI・認証HTTP・PTYを検証する。正式な負対照、隔離した配布バイナリ、独立最終レビュー、ローカル着地まで行う。
 - [x] T6: 通常のstat情報が再利用されても別のプロジェクトへ固定が流用されないようにする。
   対象: `crates/persist/src/{file,file/handle}.rs`、`crates/workspace-files/src/{fs,lib,ticket}.rs`、`crates/server/src/runtime/{http/work,http/work/binding_tests,work_binding/document,work_binding/transaction,work_binding/tests}.rs`、`docs/work-binding.md`。
-  依存: T1〜T5
+  依存: T1、T2、T3、T4、T5
   AC: AC2, AC3, AC4, AC5
   点検: FDに結び付くカーネルの識別データ、その上限・保存・非公開、既存機能への影響と非対応ファイルシステム。
   検証: 同一inodeを再利用した再作成と同じプロジェクトの変更・通常再起動を区別する。非対応条件を拒否する。固定先の公開と保存前後の実体確認で同じ値を照合し、負対照と外部配布用バイナリを検証する。
+- [x] T7: 最終レビューで指摘された物理I/Oの検証を補強する。
+  対象: `crates/server/src/runtime/{work_binding/tests,http/work/binding_tests}.rs`、検証記録。
+  依存: T2、T3、T4、T5、T6
+  AC: AC2, AC4, AC5
+  点検: 保留した仕事と実PTY・実HTTP・サーバーleaseの因果、非対応の判定の独立性。
+  検証: 書込みの保留中に別PTYへ入力し描画を観測する。接続を切断し、枠と予定の効果を照合する。実renameの競合、停止中の確定済みI/Oの保持、保存済みパスが一致する非対応条件を検証する。独立再レビューと隔離した配布用起動を再確認する。

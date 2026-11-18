@@ -140,6 +140,62 @@ async fn until_in_flight(broker: &Broker, expected: usize) {
     .unwrap();
 }
 
+async fn exercise_other_pane(f: &AgentHttpFixture, workspace: Uuid) {
+    let shared = &f.server.shared;
+    let document = shared.panes.source().current().unwrap();
+    let pane = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|value| value.id == workspace)
+        .unwrap()
+        .tabs[0]
+        .panes[0]
+        .id;
+    assert_ne!(pane, f.pane);
+    let secret = f.secret();
+    let status = shared
+        .panes
+        .call(secret.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    let run = serde_json::from_value(status["run_id"].clone()).unwrap();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    let marker = "interleaved-other-pty";
+    shared
+        .panes
+        .call(
+            secret.clone(),
+            Operation::Input(pane, run, grant, format!("{marker}\r").into_bytes()),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let info = shared
+                .panes
+                .call(secret.clone(), Operation::Info(pane))
+                .await
+                .unwrap();
+            if info["terminal"]["screen"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|line| line.as_str().unwrap().contains(marker))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn work_binding_store_pins_project_and_allows_explicit_revision_checked_rebinding() {
     let f = AgentHttpFixture::new().await;
@@ -309,6 +365,7 @@ async fn work_binding_rechecks_authority_and_physical_project_at_actual_commit()
     let (wait, resume) = broker.pause_commit_for_test(false);
     let worker = submit(broker, grant.clone(), set(&f, target, None));
     entered(wait).await;
+    exercise_other_pane(&f, target).await;
     fs::rename(&project, f.root.join("before-commit")).unwrap();
     fs::create_dir(&project).unwrap();
     resume.send(()).unwrap();
@@ -481,4 +538,74 @@ async fn work_binding_rejects_a_filesystem_without_durable_directory_handles() {
     );
     assert!(!f.config.state_dir.join("work-bindings.json").exists());
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn work_binding_actual_rename_failure_preserves_the_competing_entry() {
+    let f = AgentHttpFixture::new().await;
+    let (target, _) = target_project(&f).await;
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    let broker = &f.server.shared.work_binding;
+    let file = f.config.state_dir.join("work-bindings.json");
+    let (wait, resume) = broker.pause_commit_for_test(false);
+    let save = submit(broker, caller(&f), set(&f, target, None));
+    entered(wait).await;
+    fs::create_dir(&file).unwrap();
+    fs::write(file.join("competing"), "keep me").unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(save.await.unwrap(), Err(Error::Persistence));
+    assert_eq!(
+        fs::read_to_string(file.join("competing")).unwrap(),
+        "keep me"
+    );
+    until_in_flight(broker, 0).await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn work_binding_shutdown_keeps_the_actual_state_lease_until_accepted_io_finishes() {
+    use crate::runtime::{Server, lifecycle::Status as RuntimeStatus};
+
+    let f = AgentHttpFixture::new().await;
+    let (target, _) = target_project(&f).await;
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    let broker = &f.server.shared.work_binding;
+    let (wait, resume) = broker.pause_commit_for_test(true);
+    let save = submit(broker, caller(&f), set(&f, target, None));
+    let broker = Arc::downgrade(broker);
+    entered(wait).await;
+    assert_eq!(broker.upgrade().unwrap().in_flight_for_test(), 1);
+    let config = f.config.clone();
+    let saved = config.state_dir.join("work-bindings.json");
+    let committed = fs::read(&saved).unwrap();
+    let mut status = f.server.shared.clients.subscribe();
+    let mut stop = tokio::spawn(f.server.shutdown());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while *status.borrow_and_update() == RuntimeStatus::Running {
+            status.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    // Beyond the Stopping notification, the server must stay pending. The
+    // test holds only a Weak, so it cannot keep the StateFiles lease alive.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut stop)
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        Server::start(config.clone()).await,
+        Err(Error::StateInUse)
+    ));
+    resume.send(()).unwrap();
+    assert!(matches!(
+        save.await.unwrap(),
+        Err(Error::Unauthorized | Error::Closed)
+    ));
+    assert!(stop.await.unwrap().unwrap().complete);
+    let restart = Server::start(config).await.unwrap();
+    assert_eq!(fs::read(saved).unwrap(), committed);
+    assert!(restart.shutdown().await.unwrap().complete);
+    fs::remove_dir_all(f.root).unwrap();
 }

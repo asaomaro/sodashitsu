@@ -1,7 +1,7 @@
 schema: 11
 slug: native-work-binding
 current: coding
-approved: [requirements, research, design, architecture, tasks]
+approved: [requirements, research, design, architecture, tasks, coding]
 mode: autonomous
 profile: full
 humanGates: []

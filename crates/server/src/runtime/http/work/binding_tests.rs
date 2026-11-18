@@ -1,6 +1,6 @@
 use super::binding_storage::{assign_project, report, target_project};
 use super::*;
-use std::path::Path;
+use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 const PATH: &str = "/api/v1/work/binding";
 
@@ -93,7 +93,18 @@ async fn actual_http_work_binding_accepts_current_cookie_scope_and_expected_revi
     stale["status"] = json!("stale");
     stale["revision"] = bound["revision"].clone();
     assign_project(&f, target, Some(Path::new("/proc")));
+    // Make the private record's path and ordinary stat fields match. This
+    // leaves the kernel handle probe as the failing condition under test.
+    let saved = f.config.state_dir.join("work-bindings.json");
+    let original = fs::read(&saved).unwrap();
+    let mut stored: Value = serde_json::from_slice(&original).unwrap();
+    let data = fs::metadata("/proc").unwrap();
+    stored["bindings"][0]["project_dir"] = json!("/proc");
+    stored["bindings"][0]["device"] = json!(data.dev());
+    stored["bindings"][0]["inode"] = json!(data.ino());
+    fs::write(&saved, serde_json::to_vec(&stored).unwrap()).unwrap();
     assert_eq!(query(&f, &read, StatusCode::OK).await, stale);
+    fs::write(saved, original).unwrap();
     assign_project(&f, target, Some(&project));
     report(&f, start(Engine::Codex, B_SESSION)).await;
     assert_eq!(query(&f, &read, StatusCode::OK).await, stale);
@@ -129,5 +140,59 @@ async fn actual_http_work_binding_preserves_unknown_effect_code_for_owned_commit
     release.send(()).unwrap();
     let read = query(&f, &self::request(&f, "read"), StatusCode::OK).await;
     assert_eq!(read["target_workspace_id"], json!(target));
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn actual_http_disconnect_cancels_before_work_binding_publishes() {
+    use tokio::{io::AsyncWriteExt, net::TcpStream};
+
+    let f = AgentHttpFixture::new().await;
+    let (target, _) = target_project(&f).await;
+    report(&f, start(Engine::Claude, A_SESSION)).await;
+    let broker = &f.server.shared.work_binding;
+    let file = f.config.state_dir.join("work-bindings.json");
+    let mut set = request(&f, "set");
+    set["target_workspace_id"] = json!(target);
+    set["expected_revision"] = Value::Null;
+    let body = serde_json::to_string(&set).unwrap();
+    let headers = format!(
+        "POST {PATH} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        f.server.address(),
+        f.cookie,
+        body.len()
+    );
+    let (entered, release) = broker.pause_commit_for_test(false);
+    let mut socket = TcpStream::connect(f.server.address()).await.unwrap();
+    socket.write_all(headers.as_bytes()).await.unwrap();
+    socket.write_all(body.as_bytes()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    let transport = &f.server.shared.transport_slots;
+    let while_connected = transport.available_permits();
+    drop(socket);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while transport.available_permits() <= while_connected {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(broker.in_flight_for_test(), 1);
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while broker.in_flight_for_test() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!file.exists());
+    assert_eq!(
+        query(&f, &request(&f, "read"), StatusCode::OK).await["status"],
+        "unbound"
+    );
     f.finish().await;
 }

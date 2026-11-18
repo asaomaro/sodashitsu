@@ -1,0 +1,14 @@
+[
+  {
+    "case": "unsupported-read",
+    "test": "actual_http_work_binding_accepts_current_cookie_scope_and_expected_revision",
+    "exit": 101,
+    "restored_sha256": "b2bb01f15cf29256f5961e5a4d8692305de43a230a9cc1c90f2672ab3e6b35d2"
+  },
+  {
+    "case": "disconnect",
+    "test": "actual_http_disconnect_cancels_before_work_binding_publishes",
+    "exit": 101,
+    "restored_sha256": "b2bb01f15cf29256f5961e5a4d8692305de43a230a9cc1c90f2672ab3e6b35d2"
+  }
+]
