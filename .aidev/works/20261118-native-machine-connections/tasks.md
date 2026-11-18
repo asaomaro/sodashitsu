@@ -30,7 +30,7 @@ SSHログインだけでonline/操作可能としない。actual OS peer→Bridg
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: 保存effect/current/caller/SSH/queue/失効/再接続/終了を子taskcheck、子cross/fresh final。
   検証: single writer/actual save/publication/none-unknown/cancel/oldboot/TTL、private owned SSH handshake、fair/backpressure/slow/EOF/bad peer、slot/child drain、same realm resumeとnew instance、remote PTYへstopを送らない。no active profileの無pollも確認。
-- [ ] T4: local認証proxy/metadata購読/最小CLIを04-proxyで子reviewまで完成する
+- [x] T4: local認証proxy/metadata購読/最小CLIを04-proxyで子reviewまで完成する
   対象: research A3–A5、architecture proxy/summary、04-proxy、runtime/machines/proxy.rs（新）、runtime/http/machines.rs（新）、HTTP/WS/lifecycle、sodactl/src/{main,client,machines}.rs
   依存: T3
   AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10

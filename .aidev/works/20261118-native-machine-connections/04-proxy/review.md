@@ -80,3 +80,8 @@ FINDINGS: 0
 ## ラウンド 1 独立レビュー
 - [must] 現行Bからの1 MiB超の状態応答・通知を転送が切断する。現行状態文書と端末の個別予算を両方維持する。 — 根拠: crates/server/src/runtime/ws.rs:542、crates/server/src/runtime/machines/proxy/websocket.rs:188 [conv:-]
 - [must] 副作用を伴うB操作の「結果不明」が汎用503に変換されたとき、Aが確認済み扱いで中継する。区別できない送信後の5xxは不明として扱う。 — 根拠: crates/server/src/runtime/http.rs:439、crates/server/src/runtime/machines/proxy.rs:325 [conv:-]
+
+## ラウンド 2 独立レビュー
+CHECK: ok
+FINDINGS: 0
+R1の2件と、再試験で検出した共有回線の取消を限定再レビューした。大きな現行状態、変更の汎用5xxと読み取り結果の区別、0/途中/完全書込の番号と回線の所有を確認。親の15基準は引き続き設計・タスクに対応し、Vue・実別UID・全体性能の検証は別工程にある。

@@ -104,3 +104,18 @@ smoke: fail (exit 1)
 ### 共有回線の取消を修正
 - スコープの関連25件で、実先頭pollを止めた状態から0バイトの要求のみを閉じ、同じ回線で途切れないsequenceとPing/Pongを確認した。1バイト途中で取り消した場合は物理回収と結果不明を確認した。
 - 0バイトのとき回線を閉じる変異と、未送信フレームの番号を誤って消費する変異を別々に加え、build・指定FAILED・元bytes/SHA復元を確認した。記録は `negative/review-r2-writer/`。
+
+### 共有回線の修正後の正式試験
+- 製品コミット `17fbc44a0fe733e8ba19f17d5c744ccd73d436ee` を独立作業ツリーでrelease起動した。コア46、bridge 56、machine 132の関連234件を別途確認済み。以前の広い676件は最初の正式試験の記録。
+- 実OpenSSHで大きな状態の取得と更新、同じ回線にいる別利用者のWebSocket継続、CLIを確認。初回の失敗と今回の通過は `external-ssh-proxy-r2.log` と `external-ssh-proxy-r3.log` に残した。
+
+```text
+smoke: 20261118-native-machine-connections/04-proxy
+note: 起動確認は work 全体の性質なので、記録は親 20261118-native-machine-connections に刻みます
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-ssh
+{"cli_receipt_boundaries": 9, "cli_remote_scope_and_input_boundaries": 4, "cli_redirect_denied": true, "cli_no_post_replay": true}
+{"scope": "actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS", "a_server_processes": 4, "b_server_processes": 1, "native_bridge_processes": 6, "authenticated_links": 6, "actual_cli_management_and_scoped_reads": true, "hostkey_rejection_cases": 1, "actual_hello_and_ping_pong": true, "a_stop_joins_ssh_children": true, "native_restart_preserves_profile_ids": true, "b_pty_run_preserved": true, "private_home_config_keys_known_hosts": true, "actual_management_scope_open": true, "actual_scoped_http": true, "same_uuid_isolated": true, "actual_scoped_ws": true, "actual_large_native_ws_state": true, "logout_other_owner_preserved": true, "foreign_b_realm_input_denied": true, "actual_summary_demand_and_changes": true, "actual_second_uid_process_tested": false}
+smoke: pass (exit 0)
+```
+
+- 同じrelease成果物から隔離した実SSH試験をさらに2回実行し、どちらも別利用者の継続と大きな状態の配信が成功した。生ログは `review-r2-repeat-ssh.log`。
