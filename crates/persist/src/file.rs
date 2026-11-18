@@ -1,5 +1,6 @@
 //! Same-descriptor validation and bounded reads. Linux local-filesystem backend.
 use crate::{Error, Kind, Result, Stage, operation::Context};
+mod cleanup;
 mod directory;
 pub use directory::{DirectoryNames, DirectoryPolicy};
 use std::{

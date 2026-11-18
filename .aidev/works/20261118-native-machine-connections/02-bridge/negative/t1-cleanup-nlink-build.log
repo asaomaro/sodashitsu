@@ -1,0 +1,3 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-persist/ccabfa52dd2cceee/out/sodashitsu_persist-ccabfa52dd2cceee)

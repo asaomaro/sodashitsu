@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address ... FAILED
+
+failures:
+
+---- runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address stdout ----
+
+thread 'runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address' (1324456) panicked at crates/server/src/runtime/bridge/endpoint/tests.rs:127:9:
+{"address":"arbitrary-a0000000-0000-4000-8000-000000000004","server_instance_id":"a0000000-0000-4000-8000-000000000004","version":1}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

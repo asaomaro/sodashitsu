@@ -1,0 +1,11 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.60s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ccabfa52dd2cceee/out/sodashitsu_persist-ccabfa52dd2cceee)
+
+running 3 tests
+test file::cleanup::tests::cleanup_rejects_cancel_before_commit_without_unlink ... ok
+test file::cleanup::tests::cleanup_removes_only_exact_private_regular_identity ... ok
+test file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+

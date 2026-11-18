@@ -2,7 +2,7 @@ schema: 11
 slug: 02-bridge
 parent: 20261118-native-machine-connections
 current: tasks
-approved: []
+approved: [tasks]
 mode: autonomous
 profile: full
 humanGates: []

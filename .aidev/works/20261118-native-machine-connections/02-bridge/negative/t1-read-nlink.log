@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+test runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected ... FAILED
+
+failures:
+
+---- runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected stdout ----
+
+thread 'runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected' (1326300) panicked at crates/server/src/runtime/bridge/endpoint/tests.rs:178:9:
+assertion failed: Located::read(f.0.clone()).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

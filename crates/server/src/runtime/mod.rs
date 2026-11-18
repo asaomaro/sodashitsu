@@ -3,6 +3,8 @@ mod agents;
 mod apps;
 mod artifacts;
 mod assets;
+#[cfg(target_os = "linux")]
+mod bridge;
 mod caller;
 mod displays;
 mod extensions;

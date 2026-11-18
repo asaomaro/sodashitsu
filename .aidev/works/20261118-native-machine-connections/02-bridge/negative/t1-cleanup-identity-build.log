@@ -1,0 +1,12 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+warning: unused variable: `expected`
+  --> crates/persist/src/file/cleanup.rs:12:9
+   |
+12 |         expected: Identity,
+   |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_expected`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-persist` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-persist --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.68s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-persist/ccabfa52dd2cceee/out/sodashitsu_persist-ccabfa52dd2cceee)

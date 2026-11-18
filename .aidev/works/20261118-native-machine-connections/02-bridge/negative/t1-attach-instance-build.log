@@ -1,0 +1,12 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `attach_instance`
+  --> crates/server/src/runtime/bridge/peer.rs:48:5
+   |
+48 |     attach_instance: Uuid,
+   |     ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_attach_instance`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.39s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)

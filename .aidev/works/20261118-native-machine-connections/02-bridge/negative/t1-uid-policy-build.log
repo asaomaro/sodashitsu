@@ -1,0 +1,18 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `root`
+  --> crates/server/src/runtime/bridge/peer.rs:46:5
+   |
+46 |     root: &RootSnapshot,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_root`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `current`
+  --> crates/server/src/runtime/bridge/peer.rs:51:9
+   |
+51 |     let current = sodashitsu_persist::file::current_uid().map_err(|_| Error::Unsupported)?;
+   |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_current`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.57s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)

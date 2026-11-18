@@ -1,0 +1,22 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.05s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 9 tests
+test runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address ... ok
+test runtime::bridge::endpoint::tests::root_replacement_invalidates_endpoint_current_and_cleanup ... ok
+test runtime::bridge::endpoint::tests::cancelled_io_waiter_retains_actual_statefiles_until_worker_settles ... ok
+test runtime::bridge::endpoint::tests::long_state_path_does_not_expand_abstract_socket_name ... ok
+test runtime::bridge::endpoint::tests::private_endpoint_actual_abstract_socket_kernel_peer_and_lifetime ... ok
+test runtime::bridge::endpoint::tests::kernel_uid_mismatch_and_wrong_attach_instance_do_not_create_proof ... ok
+test runtime::bridge::endpoint::tests::unknown_endpoint_is_not_repaired_and_stale_native_requires_actual_lock ... ok
+test runtime::bridge::endpoint::tests::cleanup_preserves_a_replaced_endpoint_and_an_inplace_other_instance ... ok
+test runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 397 filtered out; finished in 0.01s
+

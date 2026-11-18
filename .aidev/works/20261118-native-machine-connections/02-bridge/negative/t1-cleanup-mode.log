@@ -1,0 +1,25 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/ccabfa52dd2cceee/out/sodashitsu_persist-ccabfa52dd2cceee)
+
+running 1 test
+test file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape ... FAILED
+
+failures:
+
+---- file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape stdout ----
+
+thread 'tokio-rt-worker' (1327463) panicked at crates/persist/src/file/cleanup.rs:139:21:
+assertion failed: parent.cleanup_private_file(ctx, name, identity).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape' (1327462) panicked at crates/persist/src/file/cleanup.rs:149:17:
+assertion failed: matches!(outcome, Outcome::Finished(Err(e)) if e.kind ==
+    Kind::CleanupIncomplete)
+
+
+failures:
+    file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

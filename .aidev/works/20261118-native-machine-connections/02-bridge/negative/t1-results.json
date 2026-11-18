@@ -1,0 +1,72 @@
+[
+  {
+    "guard": "version",
+    "test": "runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "127ead3e95f503c7fc4f95d3d8168bf7e37cbf5d213ae04f755a7956cce0631f"
+  },
+  {
+    "guard": "address",
+    "test": "runtime::bridge::endpoint::tests::endpoint_schema_rejects_aliases_unknown_version_duplicates_and_forged_address",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "127ead3e95f503c7fc4f95d3d8168bf7e37cbf5d213ae04f755a7956cce0631f"
+  },
+  {
+    "guard": "uid-policy",
+    "test": "runtime::bridge::endpoint::tests::kernel_uid_mismatch_and_wrong_attach_instance_do_not_create_proof",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "a896db732de749332b1203887e2acaf1d6d1363c2846b5632a1e54d0aab2c686"
+  },
+  {
+    "guard": "attach-instance",
+    "test": "runtime::bridge::endpoint::tests::kernel_uid_mismatch_and_wrong_attach_instance_do_not_create_proof",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "a896db732de749332b1203887e2acaf1d6d1363c2846b5632a1e54d0aab2c686"
+  },
+  {
+    "guard": "peer-live",
+    "test": "runtime::bridge::endpoint::tests::private_endpoint_actual_abstract_socket_kernel_peer_and_lifetime",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "a896db732de749332b1203887e2acaf1d6d1363c2846b5632a1e54d0aab2c686"
+  },
+  {
+    "guard": "read-nlink",
+    "test": "runtime::bridge::endpoint::tests::endpoint_and_root_links_permissions_and_hardlinks_are_rejected",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "127ead3e95f503c7fc4f95d3d8168bf7e37cbf5d213ae04f755a7956cce0631f"
+  },
+  {
+    "guard": "cleanup-instance",
+    "test": "runtime::bridge::endpoint::tests::cleanup_preserves_a_replaced_endpoint_and_an_inplace_other_instance",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "127ead3e95f503c7fc4f95d3d8168bf7e37cbf5d213ae04f755a7956cce0631f"
+  },
+  {
+    "guard": "cleanup-identity",
+    "test": "file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "65d5eeda6dda607f2210cf2a4790de8a3d277b1fd463ea749b9c19eb33685611"
+  },
+  {
+    "guard": "cleanup-mode",
+    "test": "file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "65d5eeda6dda607f2210cf2a4790de8a3d277b1fd463ea749b9c19eb33685611"
+  },
+  {
+    "guard": "cleanup-nlink",
+    "test": "file::cleanup::tests::cleanup_rejects_replacement_symlink_hardlink_mode_and_escape",
+    "build": 0,
+    "test_exit": 101,
+    "restored_sha256": "65d5eeda6dda607f2210cf2a4790de8a3d277b1fd463ea749b9c19eb33685611"
+  }
+]

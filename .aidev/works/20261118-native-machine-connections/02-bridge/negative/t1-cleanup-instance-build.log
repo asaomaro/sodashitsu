@@ -1,0 +1,18 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `current`
+   --> crates/server/src/runtime/bridge/endpoint.rs:186:23
+    |
+186 |             let Some((current, identity)) = read(ctx, &parent, actual.uid)? else {
+    |                       ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_current`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `record`
+   --> crates/server/src/runtime/bridge/endpoint.rs:177:13
+    |
+177 |         let record = self.record.clone();
+    |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_record`
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.94s
+  Executable unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
