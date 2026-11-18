@@ -30,6 +30,7 @@ smokeCommands:
   - ./scripts/smoke --agent-observation-core
   - ./scripts/smoke --agent-observation-runtime
   - ./scripts/smoke --agent-observation-ui
+  - ./scripts/smoke --machine-core
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

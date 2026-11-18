@@ -30,4 +30,4 @@
   依存: T1, T2, T3
   AC: AC1, AC2, AC4, AC6, AC8, AC9
   点検: docs/test/smokeだけのため単独taskcheck無し、cross/fresh finalで点検。
-  検証: scoped cargo fmt/check/test、全guard陰性と復元、committed外部worktree独立target smoke、strict coverage/verify。親接続未結線/OS未受入を明示する。
+  検証: scoped cargo fmt/check/testと全guard陰性/復元はcoding、committed外部worktree独立target smoke/strict coverage/verifyはtest工程で消化する（D6）。親接続未結線/OS未受入を明示する。

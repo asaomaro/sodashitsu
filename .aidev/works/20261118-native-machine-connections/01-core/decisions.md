@@ -29,3 +29,9 @@
 - 決定: close_started/pending peer_closed/close_writtenを分離し、開始したCloseは実write完了とACKの両方までslotを保持する。
 - 理由・代替案: ACK到着を実writer完了へ読み替えず、peer起点ACKだけでlocal未完了writeを消さない。
 - 影響: 両修正は旧判定だけへ戻した実build/named FAILED/bytes復元で回帰検出を確認。taskcheck2巡上限なのでR3は行わず、修正再点検はcrossとfresh finalで行う。最初のT3 fixtureのcontrol bytes上限試験は128まで投入して件数とbytes両方を確認するよう訂正（製品不具合ではない）。
+
+## D6: Core恒久smokeの受入範囲
+- 背景: T4はpure crateの起動/codecを恒久検証し、actual SSH/authを先取りして受入してはならない。
+- 決定: --machine-coreでrelease契約40件とprivate actual codec process（正常1/拒否5）を実行し、明示的にcodec-onlyと報告する。T4のcommitted外部target正式検証/strict verifyはtest工程で消化するため、coding承認時はT4だけ未チェックを許容する。
+- 理由・代替案: mock接続や架空onlineをserver完成の証拠にしない。root configには全体smoke入口を追加し、formalは別committed source/targetへ限定する。
+- 影響: docsはhost actual認証/送信開始/実settlement/credit/receipt期限契約を明記する。crossはT3 R2修正とT4 code/docs境界を点検し、外部結果後にfresh finalで全差分を独立再点検する。

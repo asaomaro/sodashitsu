@@ -29,3 +29,8 @@ FINDINGS: 1
 report1後、開始済みCloseの実write完了＋対応ACKをrelease条件へ追加する。taskcheck上限2巡のため第3巡は作らず、修正の再点検をcross/fresh finalへ引き継ぐ。
 
 T3修正後: normal40 tests成功、guard14件のactual compile/named failure/exact復元（内2件は点検指摘の回帰修正）を確認。R2修正の独立再点検はcross/fresh finalへ継続。
+
+## Cross R1
+CHECK: ok
+FINDINGS: 0
+T1 schema→T2 wire→T3 flow/record→T4 codec-only smoke/docsの横断契約と、T3 R2同時Close修正を別contextで再点検し追加指摘なし。実SSH/Auth/remote操作は未結線の後続子/親担当。
