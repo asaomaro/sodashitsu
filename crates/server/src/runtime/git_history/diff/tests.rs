@@ -201,3 +201,79 @@ async fn git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects(
         Err(Failure::NotFile)
     );
 }
+
+#[tokio::test]
+async fn git_commit_diff_requires_the_real_parent_in_a_shallow_clone() {
+    let base = TestDir::new();
+    let source = base.0.join("source");
+    let shallow = base.0.join("shallow");
+    fs::create_dir(&source).unwrap();
+    fixture_git(&source, &["init", "-b", "main"]);
+    commit(&source, "file", b"before\n", "first");
+    let current = commit(&source, "file", b"after\n", "second");
+    fixture_git(
+        &base.0,
+        &[
+            "clone",
+            "--depth=1",
+            "--no-local",
+            source.to_str().unwrap(),
+            shallow.to_str().unwrap(),
+        ],
+    );
+    assert!(shallow.join(".git/shallow").is_file());
+    for path in [None, Some("file"), Some("absent")] {
+        assert_eq!(diff(&shallow, &current, path).await, Err(Failure::Failed));
+    }
+}
+
+#[tokio::test]
+async fn git_commit_diff_uses_the_recorded_parent_despite_local_grafts() {
+    let base = TestDir::new();
+    let root = &base.0;
+    fixture_git(root, &["init", "-b", "main"]);
+    let older = commit(root, "file", b"older\n", "oldest");
+    commit(root, "file", b"before\n", "true parent");
+    let current = commit(root, "file", b"after\n", "current");
+    fs::write(
+        root.join(".git/info/grafts"),
+        format!("{current} {older}\n"),
+    )
+    .unwrap();
+    for path in [None, Some("file")] {
+        let result = diff(root, &current, path).await.unwrap();
+        let patch = result["patch"].as_str().unwrap();
+        assert!(patch.contains("-before\n+after\n"), "{patch}");
+        assert!(!patch.contains("-older\n"));
+    }
+}
+
+#[tokio::test]
+async fn git_commit_diff_does_not_hide_committed_gitlinks_under_local_diff_settings() {
+    let base = TestDir::new();
+    let root = &base.0;
+    fixture_git(root, &["init", "-b", "main"]);
+    let old = "1".repeat(40);
+    let new = "2".repeat(40);
+    for object in [&old, &new] {
+        let cache = format!("160000,{object},module");
+        fixture_git(root, &["update-index", "--add", "--cacheinfo", &cache]);
+        fixture_git(root, &["commit", "-m", "record the gitlink"]);
+    }
+    fixture_git(root, &["config", "diff.ignoreSubmodules", "all"]);
+    let head = fixture_git(root, &["rev-parse", "HEAD"]);
+    let result = diff(root, &head, None).await.unwrap();
+    let patch = result["patch"].as_str().unwrap();
+    assert!(
+        patch.contains(&format!("-Subproject commit {old}\n")),
+        "{patch}"
+    );
+    assert!(
+        patch.contains(&format!("+Subproject commit {new}\n")),
+        "{patch}"
+    );
+    assert_eq!(
+        diff(root, &head, Some("module")).await,
+        Err(Failure::NotFile)
+    );
+}

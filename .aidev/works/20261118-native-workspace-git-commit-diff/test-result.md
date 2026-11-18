@@ -19,3 +19,11 @@ Git関連のRust23件が通過した。通常のCookieと実Gitで全体と部�
 ## T5 実起動と負対照
 
 デバッグ用の実sodaから、通常ログイン、PJ切替、第一親の差分、空とルート、個別のファイル、作業ツリーの未コミット内容が入らないことを観測した。取得前後で作業ツリーとGitの内容が一致し、Gitが停止までに回収された。実ブリッジは差分に404を返した。負対照では、オブジェクトのないgitlinkを見逃すと空の差分になり、全体要求で部分PJの相対設定とpathspecを両方外すと外側の内容が現れて失敗した。検証用worktreeは復元済み。[gitlink](negative-gitlink.log) [範囲](negative-scope.log) [実行情報](negative-diff.json)
+
+## 隔離した配布用バイナリ
+
+コミット `2a29b8f` の外部worktree、専用HOME、専用ビルド先で `aidev smoke 20261118-native-workspace-git-commit-diff` が終了コード0だった。Rust796件と実起動2本を確認した。実サーバーとGitでは履歴・コミット差分を確認し、別プロセスのstdio CLIとUnix接続では通常ログイン専用の差分APIが404だった。恒久の41件の起動設定を元のバイト列に戻し、外部worktreeの追跡ファイルに変更なし。[生出力](external-git-commit-diff.log) [検証情報](external-git-commit-diff.json)
+
+## T6 記録された第一親とgitlink
+
+通常の浅いclone、grafts、ignoreSubmodulesを実Gitで作る回帰を3件追加した。修正前は新規追加を返す、異なる比較元を使う、全体パッチが空になるという3件の失敗を観測した。修正後はGit関連のRust26件が通過した。浅いcloneでは存在するパス、存在しないパス、全体のすべてで定形エラーになり、通常のリポジトリでは実第一親と記録されたgitlinkを返した。[修正前ログ](r1-negative-committed-ancestry.log) [検証情報](r1-negative-committed-ancestry.json)

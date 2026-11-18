@@ -24,6 +24,13 @@ use std::{
     process::Stdio,
 };
 
+// Compare the parent recorded in the commit, independent of local history
+// rewrites. Git must report failure if the recorded parent is unavailable.
+const ANCESTRY_ENV: [(&str, &str); 2] = [
+    ("GIT_SHALLOW_FILE", "/dev/null"),
+    ("GIT_GRAFT_FILE", "/dev/null"),
+];
+
 fn stdin(context: &Context, queries: &[Vec<u8>]) -> Result<Stdio> {
     context.ensure_live().map_err(io_failure)?;
     if queries
@@ -70,7 +77,10 @@ fn inspect_commit(
     }
     let input = stdin(context, &queries)?;
     let output = process::run(context, directory, git, |command| {
-        command.args(["cat-file", OBJECT_FORMAT]).stdin(input);
+        command
+            .envs(ANCESTRY_ENV)
+            .args(["cat-file", OBJECT_FORMAT])
+            .stdin(input);
     })?;
     if output.len() > PROBE_BYTES {
         return Err(Failure::Limit);
@@ -108,13 +118,13 @@ fn inspect_commit(
     Ok((kind, parent))
 }
 
-fn contains_file(
+fn check_file_kind(
     context: &Context,
     directory: &ParentDir<'_>,
     git: &Tool,
     commit: &str,
     file: &Path,
-) -> Result<bool> {
+) -> Result<()> {
     let output = process::run(context, directory, git, |command| {
         command
             .args(["ls-tree", "--full-tree", "-z"])
@@ -123,7 +133,7 @@ fn contains_file(
             .arg(file);
     })?;
     if output.is_empty() {
-        return Ok(false);
+        return Ok(());
     }
     let record = output.strip_suffix(&[0]).ok_or(Failure::Failed)?;
     if record.contains(&0) {
@@ -146,7 +156,7 @@ fn contains_file(
         return Err(Failure::Failed);
     }
     match (mode, kind) {
-        (b"100644" | b"100755" | b"120000", b"blob") => Ok(true),
+        (b"100644" | b"100755" | b"120000", b"blob") => Ok(()),
         (b"040000", b"tree") | (b"160000", b"commit") => Err(Failure::NotFile),
         _ => Err(Failure::Failed),
     }
@@ -178,20 +188,14 @@ fn patch(
         Some(_) => return Ok(CommitDiff::NotCommit),
     }
     if let Some(file) = &file {
-        let present = contains_file(context, directory, git, commit, file)?;
-        let present_before = match &parent {
-            Some(parent) => contains_file(context, directory, git, parent, file)?,
-            None => false,
-        };
-        if !present && !present_before {
-            return Ok(CommitDiff::Diff(
-                Patch::parse(b"").map_err(protocol_failure)?,
-            ));
+        check_file_kind(context, directory, git, commit, file)?;
+        if let Some(parent) = &parent {
+            check_file_kind(context, directory, git, parent, file)?;
         }
     }
     repository.recheck(context)?;
     let bytes = process::run(context, directory, git, |command| {
-        command.args([
+        command.envs(ANCESTRY_ENV).args([
             "-c",
             "core.quotePath=true",
             "-c",
@@ -211,6 +215,7 @@ fn patch(
             "--no-renames",
             "--src-prefix=a/",
             "--dst-prefix=b/",
+            "--ignore-submodules=none",
             "--submodule=short",
             "--unified=3",
         ]);

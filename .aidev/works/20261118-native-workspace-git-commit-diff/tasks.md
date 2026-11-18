@@ -30,3 +30,10 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 実サーバーとGit、私用リポジトリ、既存回帰と着地の検証。
   検証: 本番用バイナリから通常の履歴とコミット差分、別PJ/第一親/単一ファイル、Git不変、停止/範囲/入力の負対照、隔離ビルド、最終独立レビュー。
+
+- [x] T6: 記録された第一親の比較とgitlinkの全体表示を修正する。
+  対象: `crates/server/src/runtime/git_history/{diff,diff/tests}.rs`、`docs/workspace-git.md`、設計と負対照の記録。
+  依存: T1、T2、T3、T4、T5
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 浅いクローンとgraftsの影響、第一親の実体、欠損時の定形エラー、gitlinkの全体表示と単一対象の拒否。
+  検証: 実Gitで浅いclone、grafts、ローカルignoreSubmodulesを用意し、旧実装で失敗して修正後に通ることを確認する。配布用と独立最終レビューを再実行する。

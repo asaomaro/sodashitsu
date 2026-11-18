@@ -1,0 +1,7 @@
+{
+  "product_before_fix": "67a54e9",
+  "commit_diff_verified_r1": "2a29b8f",
+  "fixture_sha256": "1973a0936b9e99b0855cf9337551d43bc48c329306fea81c7f3c529e43fdd3d0",
+  "log_sha256": "f3babf88dac1013ab4c4d2d43d0ac452a1ca8147306a6e66d1217e1fbf57a30b",
+  "expected_failures": 3
+}

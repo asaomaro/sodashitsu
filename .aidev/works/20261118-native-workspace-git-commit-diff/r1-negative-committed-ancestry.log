@@ -1,0 +1,64 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 42.44s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/da75c4934c1704e5/out/sodashitsu_server-da75c4934c1704e5)
+
+running 11 tests
+test runtime::git_history::diff::tests::git_commit_diff_object_probe_input_rejects_excess_and_record_injection ... ok
+test runtime::git_history::diff::tests::git_commit_diff_does_not_hide_committed_gitlinks_under_local_diff_settings ... FAILED
+test runtime::git_history::diff::tests::git_commit_diff_treats_committed_symlinks_as_content_and_disables_local_diff_programs ... ok
+test runtime::git_history::diff::tests::git_commit_diff_uses_the_recorded_parent_despite_local_grafts ... FAILED
+test runtime::git_history::diff::tests::git_commit_diff_requires_the_real_parent_in_a_shallow_clone ... FAILED
+test runtime::git_history::diff::tests::git_commit_diff_rejects_gitlinks_even_without_their_referenced_objects ... ok
+test runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope ... ok
+test runtime::git_history::diff::tests::git_commit_diff_distinguishes_empty_absent_wrong_type_and_object_format ... ok
+test runtime::http::files::git::tests::actual_git_commit_diff_http_rejects_untrusted_input_and_session ... ok
+test runtime::http::files::git::tests::actual_git_commit_diff_http_uses_current_scope_and_returns_safe_patch ... ok
+test runtime::git_history::broker::tests::git_commit_diff_and_history_share_capacity_and_deadline_across_actual_children ... ok
+
+failures:
+
+---- runtime::git_history::diff::tests::git_commit_diff_does_not_hide_committed_gitlinks_under_local_diff_settings stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_does_not_hide_committed_gitlinks_under_local_diff_settings' (1802921) panicked at crates/server/src/runtime/git_history/diff/tests.rs:267:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::git_history::diff::tests::git_commit_diff_uses_the_recorded_parent_despite_local_grafts stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_uses_the_recorded_parent_despite_local_grafts' (1802927) panicked at crates/server/src/runtime/git_history/diff/tests.rs:246:9:
+diff --git a/file b/file
+index b074d10..294186e 100644
+--- a/file
++++ b/file
+@@ -1 +1 @@
+-older
++after
+
+
+---- runtime::git_history::diff::tests::git_commit_diff_requires_the_real_parent_in_a_shallow_clone stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_requires_the_real_parent_in_a_shallow_clone' (1802924) panicked at crates/server/src/runtime/git_history/diff/tests.rs:226:9:
+assertion `left == right` failed
+  left: Ok(Object {"commit_id": String("dfd3483d4ae0fa0f42dec4fc6a8816f5490f8851"), "patch": String("diff --git a/file b/file\nnew file mode 100644\nindex 0000000..294186e\n--- /dev/null\n+++ b/file\n@@ -0,0 +1 @@\n+after\n"), "status": String("diff"), "version": Number(1), "workspace_id": String("8f6e25d9-7956-45ca-b6e4-f9bce98ed36e")})
+ right: Err(Failed)
+
+
+failures:
+    runtime::git_history::diff::tests::git_commit_diff_does_not_hide_committed_gitlinks_under_local_diff_settings
+    runtime::git_history::diff::tests::git_commit_diff_requires_the_real_parent_in_a_shallow_clone
+    runtime::git_history::diff::tests::git_commit_diff_uses_the_recorded_parent_despite_local_grafts
+
+test result: FAILED. 8 passed; 3 failed; 0 ignored; 0 measured; 663 filtered out; finished in 2.29s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

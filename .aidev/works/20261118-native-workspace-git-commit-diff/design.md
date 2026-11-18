@@ -9,8 +9,8 @@
 ## 実コマンド
 
 - 既存のGitコマンド用の固定環境と `--git-dir=. --bare --literal-pathspecs --no-pager --no-replace-objects` を使う。子のcwdは検証した.gitに固定する。最初に `cat-file --batch-check=%(objectname) %(objecttype)` で完全なcommit IDを照合する。返された完全IDと入力を比較してSHA-256に対する短縮解決を拒否する。型はcommitだけを採用する。（AC2、AC3）
-- pathがある場合は同じ型照会に `<oid>^1` を加え、実第一親のIDも確認する。入力には改行のない有界な照会だけを用意し、メモリFDを初期化して有限の標準入力を渡す。返答の行数、型と完全ID、Gitのmissing行がその照会に対応することを検証する。PJの固定prefixにつないだ単一パスを、選択コミットと存在する第一親の `ls-tree --full-tree -z` のリテラルpathspecに渡し、パスとモード、型、完全IDを照合する。treeとgitlinkは参照先のobjectの有無に関係なく拒否する。両方に存在しなければ空patch。git symlinkは管理されたblobの内容として表示し、リンク先を辿らない。（AC2、AC3、AC4）
-- 検証後、 `show --format= --root --patch --diff-merges=first-parent --no-show-signature --no-notes --no-color --no-ext-diff --no-textconv --no-renames` とGit用の固定表示引数、完全OID、 `--` の順で渡す。プロジェクト以下に絞るリテラルpathspecと、部分PJでは `--relative=<prefix>/` を使う。リポジトリ直下全体はpathspecを付けない。ルートは空からの差分、マージは第一親からの差分とする。renameは削除と追加として表現し、バイナリは通常のGitの差分表示だけを使用する。（AC1、AC2、AC3）
+- pathがある場合は同じ型照会に `<oid>^1` を加え、実第一親のIDも確認する。入力には改行のない有界な照会だけを用意し、メモリFDを初期化して有限の標準入力を渡す。返答の行数、型と完全ID、Gitのmissing行がその照会に対応することを検証する。PJの固定prefixにつないだ単一パスを、選択コミットと存在する第一親の `ls-tree --full-tree -z` のリテラルpathspecに渡し、パスとモード、型、完全IDを照合する。treeとgitlinkは参照先のobjectの有無に関係なく拒否する。表示は空も含めて実Gitで確定する。浅い境界やローカルgraftsで親の判定が変わらない環境を照会と表示の両方に使い、必要な親がない場合はGitの定形エラーとする。git symlinkは管理されたblobの内容として表示し、リンク先を辿らない。（AC2、AC3、AC4）
+- 検証後、 `show --format= --root --patch --diff-merges=first-parent --no-show-signature --no-notes --no-color --no-ext-diff --no-textconv --no-renames` とGit用の固定表示引数、完全OID、 `--` の順で渡す。プロジェクト以下に絞るリテラルpathspecと、部分PJでは `--relative=<prefix>/` を使う。リポジトリ直下全体はpathspecを付けない。ルートは空からの差分、マージは第一親からの差分とする。コミットに記録されたgitlinkはローカルの無視設定にかかわらず全体の短い形式に含める。renameは削除と追加として表現し、バイナリは通常のGitの差分表示だけを使用する。（AC1、AC2、AC3）
 - raw stdoutの最大1MiBと、整形後のJSON最大3MiBを個別に検証する。差分のLFとTabを保持し、それ以外の端末制御文字と不正UTF-8を置換する。一要求のGitコマンドは最大4本とし、履歴と同じ専用2枠、同じ8秒の絶対期限とContextで順に実行する。一つずつ実プロセスを止め回収してから次へ進む。処理全体の物理PJと認証の再確認まで枠を保持し、切断とshutdownで実回収する。（AC3、AC4、AC5）
 
 ## 依拠する事実と検証
