@@ -124,6 +124,23 @@ def configure(url, cookie, connection, workspace, path):
         time.sleep(.01)
 
 
+def running_git(server_pid):
+    executable = Path(GIT).resolve()
+    for children in Path(f'/proc/{server_pid}/task').glob('*/children'):
+        try:
+            pids = children.read_text().split()
+        except FileNotFoundError:
+            continue
+        for pid in pids:
+            base = Path(f'/proc/{pid}')
+            try:
+                if (base / 'exe').resolve(strict=True) == executable:
+                    return base / 'stat'
+            except FileNotFoundError:
+                pass
+    return None
+
+
 def exercise(root):
     project = root / 'repository'
     nested = project / 'subset'
@@ -136,6 +153,11 @@ def exercise(root):
     outer = commit(project, 'outside', 'outside', 'unrelated')
     git(project, 'merge', '--no-ff', '-m', 'join', 'topic')
     merge = git(project, 'rev-parse', 'HEAD')
+    git(project, 'commit', '--allow-empty', '-m', 'empty tip')
+    empty_tip = git(project, 'rev-parse', 'HEAD')
+    git(project, 'config', 'log.excludeDecoration', 'refs/*')
+    shared = root / 'shared'
+    git(root, 'clone', '--shared', str(project), str(shared))
     empty = root / 'empty'
     empty.mkdir()
     git(empty, 'init', '-b', 'main')
@@ -186,8 +208,10 @@ def exercise(root):
             configure(url, cookie, ws.connection, workspace, project)
             whole, _ = http(url, HISTORY, target, cookie)
             assert whole['status'] == 'history' and not whole['truncated']
-            assert whole['commits'][0]['id'] == merge
-            assert whole['commits'][0]['parents'] == [outer, topic]
+            assert whole['commits'][0]['id'] == empty_tip
+            assert whole['commits'][0]['parents'] == [merge]
+            assert whole['commits'][1]['id'] == merge
+            assert whole['commits'][1]['parents'] == [outer, topic]
             assert 'refs/heads/main' in whole['commits'][0]['decorations']
             assert whole['commits'][-1]['id'] == first
             assert 'PARENT_ENV_SENTINEL' not in json.dumps(whole)
@@ -205,6 +229,9 @@ def exercise(root):
             configure(url, cookie, ws.connection, workspace, incomplete / 'subset')
             denied, _ = http(url, HISTORY, target, cookie, 503)
             assert denied == {'error': {'code': 'git_failed'}} and not remote_marker.exists()
+            configure(url, cookie, ws.connection, workspace, shared)
+            denied, _ = http(url, HISTORY, target, cookie, 409)
+            assert denied == {'error': {'code': 'git_unsupported'}}
             configure(url, cookie, ws.connection, workspace, nested)
             invalid, _ = http(url, HISTORY, dict(target, path='/'), cookie, 400)
             assert invalid == {'error': {'code': 'file_invalid'}}
@@ -225,34 +252,39 @@ def exercise(root):
     with server(root, dict(env, PATH=str(tools))) as (_, url):
         absent, _ = http(url, HISTORY, target, cookie, 503)
         assert absent == {'error': {'code': 'git_unavailable'}}
-    fake = tools / 'git'
-    marker = root / 'git-child'
-    fake.write_text(f'#!/bin/sh\nprintf "%s" "$$" > {shlex.quote(str(marker))}\nexec /bin/sleep 15\n')
-    fake.chmod(0o700)
-    with server(root, dict(env, PATH=f'{tools}:{env["PATH"]}')) as (process, url):
-        def outstanding():
-            try:
-                OPENER.open(urllib.request.Request(
-                    url + HISTORY, json.dumps(target).encode(),
-                    {'Content-Type': 'application/json', 'Cookie': cookie}, method='POST',
-                ), timeout=10).close()
-            except (OSError, urllib.error.URLError):
-                pass
+    # System Git blocks opening this fixture's config until the server cancels
+    # and reaps it. The same executable and confinement used above stay active.
+    config = project / '.git' / 'config'
+    original = config.read_bytes()
+    config.unlink()
+    os.mkfifo(config, 0o600)
+    try:
+        with server(root, env) as (process, url):
+            def outstanding():
+                try:
+                    OPENER.open(urllib.request.Request(
+                        url + HISTORY, json.dumps(target).encode(),
+                        {'Content-Type': 'application/json', 'Cookie': cookie}, method='POST',
+                    ), timeout=10).close()
+                except (OSError, urllib.error.URLError):
+                    pass
 
-        with ThreadPoolExecutor(max_workers=1) as worker:
-            job = worker.submit(outstanding)
-            deadline = time.monotonic() + 5
-            while not marker.exists() or not marker.stat().st_size:
-                assert time.monotonic() < deadline, 'owned Git did not start'
-                time.sleep(.01)
-            pid = marker.read_text()
-            assert pid.isascii() and pid.isdigit()
-            running = Path(f'/proc/{pid}/stat')
-            assert running.exists()
-            process.terminate()
-            assert process.wait(timeout=12) == 0
-            job.result(timeout=1)
-            assert not running.exists(), 'shutdown did not reap owned Git process'
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                job = worker.submit(outstanding)
+                deadline = time.monotonic() + 5
+                running = running_git(process.pid)
+                while running is None:
+                    assert time.monotonic() < deadline, 'owned Git did not start'
+                    time.sleep(.01)
+                    running = running_git(process.pid)
+                assert running.exists() and not job.done()
+                process.terminate()
+                assert process.wait(timeout=12) == 0
+                job.result(timeout=1)
+                assert not running.exists(), 'shutdown did not reap owned Git process'
+    finally:
+        config.unlink()
+        config.write_bytes(original)
 
 
 with tempfile.TemporaryDirectory(prefix='soda-git-history-process-') as directory:

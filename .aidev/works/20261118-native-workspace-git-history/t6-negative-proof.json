@@ -1,0 +1,23 @@
+[
+  {
+    "case": "outside-object",
+    "test": "git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit",
+    "exit": 101,
+    "log_sha256": "aa43d8cc813976c374f5dd996dade7359aa6bd67b644b6a2fe792613a31bfa4d",
+    "positive_source_sha256": "fad6982bae260c96c6fbc77c3eb7484298185b7d801d8dd8e85731a18d1b3003"
+  },
+  {
+    "case": "empty-root",
+    "test": "git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences",
+    "exit": 101,
+    "log_sha256": "92c74d51897785f33badb9b26d8f2f1c3a7a8155fea46adaee055fc76db2a4c3",
+    "positive_source_sha256": "fad6982bae260c96c6fbc77c3eb7484298185b7d801d8dd8e85731a18d1b3003"
+  },
+  {
+    "case": "ignored-refs",
+    "test": "git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences",
+    "exit": 101,
+    "log_sha256": "2bfcfd01dcac1be1f6b0d9f06216fadc07f4aa6c3815bf7dd3bc23d3bcbba972",
+    "positive_source_sha256": "fad6982bae260c96c6fbc77c3eb7484298185b7d801d8dd8e85731a18d1b3003"
+  }
+]

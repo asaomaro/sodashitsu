@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.31s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::git_history::tests::git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences ... FAILED
+
+failures:
+
+---- runtime::git_history::tests::git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences stdout ----
+
+thread 'runtime::git_history::tests::git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences' (1485335) panicked at crates/server/src/runtime/git_history/tests.rs:254:5:
+assertion `left == right` failed
+  left: Null
+ right: "b1568bf78768fdcae7d0d9b97ef359e60d90bb5b"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::tests::git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 650 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

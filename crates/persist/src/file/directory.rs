@@ -35,6 +35,14 @@ pub struct DirectoryNames {
     pub names: Vec<OsString>,
     pub limited: bool,
 }
+
+#[cfg(target_os = "linux")]
+impl std::os::fd::AsFd for ParentDir<'_> {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.file.as_fd()
+    }
+}
+
 impl<'op> ParentDir<'op> {
     /// Start a caller-configured process in this exact directory. The caller
     /// owns the returned child, including if its deadline elapsed in spawn.

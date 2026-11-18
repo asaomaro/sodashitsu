@@ -30,3 +30,10 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 実バイナリと本物のGit、対象外条件、独立した最終レビュー。
   検証: 変更のないworktree、作業先の変更、枝とマージ、APIの認証と再起動、負対照と外部配布ビルド、最終独立レビュー、ローカル着地。
+
+- [x] T6: Gitの物理メタデータ境界とルートのコミット・参照表示を修正する。
+  対象: `crates/server/src/runtime/git_history/{broker,broker/tests,mod,repository,process,process/confinement,tests}.rs`、`crates/persist/src/file/directory.rs`、実起動スクリプトと利用手順。
+  依存: T1、T2、T3、T4、T5
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 実Gitと子にのみ適用するファイルアクセス制限、共有オブジェクトの拒否、ルートと部分pathspec、Git参照の決定性。
+  検証: 空コミットと枝のtip、フィルタに影響されない参照、通常の合成リポジトリ、共有オブジェクトとリンクの向こうにある実データ、孤立起動と通常停止の回収、負対照と最終再レビュー。

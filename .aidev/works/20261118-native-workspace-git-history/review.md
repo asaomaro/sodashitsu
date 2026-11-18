@@ -80,3 +80,27 @@ CHECK: ok
 FINDINGS: 0
 
 失敗時にも通常停止を試すことと、時間で終了する検証用プロセスを確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+HTTPと実Caller、PJの設定・物理Git、実プロセスの実行・上限・回収、配布用の検証の間で条件が維持されることを確認した。
+
+## 最終独立レビュー R1
+
+CHECK: findings
+FINDINGS: 3
+- [must] `git clone --shared` の代替オブジェクト先から別の物理リポジトリを参照できる。 — 根拠: runtime/git_history/repository.rs [conv:-]
+- [should] リポジトリ直下の「.」pathspecで空コミットと枝の先端が欠落する。 — 根拠: runtime/git_history/process.rs [conv:-]
+- [should] `log.excludeDecoration` が枝名を消せる。 — 根拠: runtime/git_history/process.rs [conv:-]
+
+隔離Gitで3件を再現した。ローカル実体に制限する子プロセスを使い、直下のpathspecと参照の指定を修正する。
+
+### T6 R1
+
+CHECK: ok
+FINDINGS: 0
+
+子にだけ掛かるファイル制限、別ストレージの拒否、root履歴、参照名の設定と実回収を確認した。

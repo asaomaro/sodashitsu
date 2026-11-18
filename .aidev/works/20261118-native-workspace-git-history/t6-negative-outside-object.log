@@ -1,0 +1,146 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/display)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/machines)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: unused variable: `command`
+  --> crates/server/src/runtime/git_history/process.rs:39:25
+   |
+39 |     fn constrain(&self, command: &mut Command, directory: &ParentDir<'_>) -> Result<()> {
+   |                         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_command`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `directory`
+  --> crates/server/src/runtime/git_history/process.rs:39:48
+   |
+39 |     fn constrain(&self, command: &mut Command, directory: &ParentDir<'_>) -> Result<()> {
+   |                                                ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_directory`
+
+warning: constant `EXECUTE` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:20:7
+   |
+20 | const EXECUTE: u64 = 1 << 0;
+   |       ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `WRITE_FILE` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:21:7
+   |
+21 | const WRITE_FILE: u64 = 1 << 1;
+   |       ^^^^^^^^^^
+
+warning: constant `READ_FILE` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:22:7
+   |
+22 | const READ_FILE: u64 = 1 << 2;
+   |       ^^^^^^^^^
+
+warning: constant `READ_DIR` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:23:7
+   |
+23 | const READ_DIR: u64 = 1 << 3;
+   |       ^^^^^^^^
+
+warning: constant `HANDLED_FS` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:25:7
+   |
+25 | const HANDLED_FS: u64 = (1 << 15) - 1;
+   |       ^^^^^^^^^^
+
+warning: constant `ABI_VERSION` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:26:7
+   |
+26 | const ABI_VERSION: u32 = 1;
+   |       ^^^^^^^^^^^
+
+warning: constant `PATH_BENEATH` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:27:7
+   |
+27 | const PATH_BENEATH: u32 = 1;
+   |       ^^^^^^^^^^^^
+
+warning: constant `SYSTEM_LIBRARIES` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:29:7
+   |
+29 | const SYSTEM_LIBRARIES: &[&str] = &["/lib", "/lib64", "/usr/lib", "/usr/lib64"];
+   |       ^^^^^^^^^^^^^^^^
+
+warning: constant `SYSTEM_LOADERS` is never used
+  --> crates/server/src/runtime/git_history/process/confinement.rs:30:7
+   |
+30 | const SYSTEM_LOADERS: &[&str] = &[
+   |       ^^^^^^^^^^^^^^
+
+warning: struct `RulesetAttr` is never constructed
+  --> crates/server/src/runtime/git_history/process/confinement.rs:41:8
+   |
+41 | struct RulesetAttr {
+   |        ^^^^^^^^^^^
+
+warning: struct `PathAttr` is never constructed
+  --> crates/server/src/runtime/git_history/process/confinement.rs:46:8
+   |
+46 | struct PathAttr {
+   |        ^^^^^^^^
+
+warning: struct `Ruleset` is never constructed
+  --> crates/server/src/runtime/git_history/process/confinement.rs:51:8
+   |
+51 | struct Ruleset(OwnedFd);
+   |        ^^^^^^^
+
+warning: associated items `new`, `allow`, `allow_system`, and `enter` are never used
+   --> crates/server/src/runtime/git_history/process/confinement.rs:54:8
+    |
+ 53 | impl Ruleset {
+    | ------------ associated items in this implementation
+ 54 |     fn new() -> Result<Self> {
+    |        ^^^
+...
+ 86 |     fn allow(&self, path: BorrowedFd<'_>, rights: u64) -> Result<()> {
+    |        ^^^^^
+...
+108 |     fn allow_system(&self, path: &str, rights: u64) -> Result<()> {
+    |        ^^^^^^^^^^^^
+...
+116 |     fn enter(&self) -> io::Result<()> {
+    |        ^^^^^
+
+warning: function `configure` is never used
+   --> crates/server/src/runtime/git_history/process/confinement.rs:135:15
+    |
+135 | pub(super) fn configure(
+    |               ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 16 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.46s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::git_history::tests::git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit ... FAILED
+
+failures:
+
+---- runtime::git_history::tests::git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit stdout ----
+
+thread 'runtime::git_history::tests::git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit' (1484593) panicked at crates/server/src/runtime/git_history/tests.rs:312:14:
+Git should not read a commit through a link to another repository
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::tests::git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 650 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -16,7 +16,7 @@ const GIT_DIR: &str = ".git";
 pub(super) struct Repository<'op> {
     // In order from the project root to the closest physical .git parent.
     inspected: Vec<ParentDir<'op>>,
-    selected: Option<(ParentDir<'op>, PathBuf)>,
+    selected: Option<(ParentDir<'op>, Option<PathBuf>)>,
 }
 
 fn entry(context: &Context, parent: &ParentDir<'_>, name: &str) -> Result<Option<Metadata>> {
@@ -25,6 +25,37 @@ fn entry(context: &Context, parent: &ParentDir<'_>, name: &str) -> Result<Option
         Err(error) if error.kind == Kind::Io(ErrorKind::NotFound) => Ok(None),
         Err(error) => Err(io_failure(error)),
     }
+}
+
+fn repository_child<'op>(
+    context: &'op Context,
+    parent: &ParentDir<'op>,
+    name: &str,
+) -> Result<Option<ParentDir<'op>>> {
+    let Some(expected) = entry(context, parent, name)? else {
+        return Ok(None);
+    };
+    if expected.file_type != FileType::Directory {
+        return Err(Failure::Unsupported);
+    }
+    let child = ParentDir::open_child(context, parent, Path::new(name)).map_err(io_failure)?;
+    if child.identity() != expected.identity {
+        return Err(Failure::Changed);
+    }
+    Ok(Some(child))
+}
+
+fn verify_metadata<'op>(context: &'op Context, metadata: &ParentDir<'op>) -> Result<()> {
+    if entry(context, metadata, "commondir")?.is_some() {
+        return Err(Failure::Unsupported);
+    }
+    if let Some(objects) = repository_child(context, metadata, "objects")?
+        && let Some(info) = repository_child(context, &objects, "info")?
+        && entry(context, &info, "alternates")?.is_some()
+    {
+        return Err(Failure::Unsupported);
+    }
+    Ok(())
 }
 
 impl<'op> Repository<'op> {
@@ -41,27 +72,13 @@ impl<'op> Repository<'op> {
         let mut inspected = vec![project];
         for _ in 0..MAX_ANCESTORS {
             let parent = inspected.last().expect("project root pinned");
-            if let Some(expected) = entry(context, parent, GIT_DIR)? {
-                if expected.file_type != FileType::Directory {
-                    return Err(Failure::Unsupported);
-                }
-                let metadata = ParentDir::open_child(context, parent, Path::new(GIT_DIR))
-                    .map_err(io_failure)?;
-                if metadata.identity() != expected.identity {
-                    return Err(Failure::Changed);
-                }
-                if entry(context, &metadata, "commondir")?.is_some() {
-                    return Err(Failure::Unsupported);
-                }
+            if let Some(metadata) = repository_child(context, parent, GIT_DIR)? {
+                verify_metadata(context, &metadata)?;
                 let relative = inspected[0]
                     .path()
                     .strip_prefix(parent.path())
                     .map_err(|_| Failure::Changed)?;
-                let path = if relative.as_os_str().is_empty() {
-                    PathBuf::from(".")
-                } else {
-                    relative.to_owned()
-                };
+                let path = (!relative.as_os_str().is_empty()).then(|| relative.to_owned());
                 let repository = Self {
                     inspected,
                     selected: Some((metadata, path)),
@@ -86,10 +103,10 @@ impl<'op> Repository<'op> {
         Err(Failure::Limit)
     }
 
-    pub(super) fn target(&self) -> Option<(&ParentDir<'op>, &Path)> {
+    pub(super) fn target(&self) -> Option<(&ParentDir<'op>, Option<&Path>)> {
         self.selected
             .as_ref()
-            .map(|(directory, relative)| (directory, relative.as_path()))
+            .map(|(directory, relative)| (directory, relative.as_deref()))
     }
 
     pub(super) fn recheck(&self, context: &Context) -> Result<()> {
@@ -103,10 +120,10 @@ impl<'op> Repository<'op> {
                 selected.verify_current(context).map_err(io_failure)?;
                 if current.is_none_or(|data| {
                     data.file_type != FileType::Directory || data.identity != selected.identity()
-                }) || entry(context, selected, "commondir")?.is_some()
-                {
+                }) {
                     return Err(Failure::Changed);
                 }
+                verify_metadata(context, selected)?;
             } else if current.is_some() {
                 return Err(Failure::Changed);
             }

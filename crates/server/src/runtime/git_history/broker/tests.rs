@@ -107,7 +107,7 @@ impl Fixture {
         Broker::with_git(
             shared.clients.clone(),
             shared.workspace_files.clone(),
-            Some(tool),
+            Some(Tool::Fixture(tool)),
         )
     }
 

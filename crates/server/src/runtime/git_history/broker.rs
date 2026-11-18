@@ -1,4 +1,4 @@
-use super::{Failure, Result, io_failure, query};
+use super::{Failure, Result, io_failure, process::Tool, query};
 use crate::runtime::{
     caller::CallerGrant,
     files,
@@ -24,7 +24,7 @@ const DEADLINE: Duration = Duration::from_secs(8);
 pub(in crate::runtime) struct Broker {
     clients: Arc<Clients>,
     files: Arc<files::Broker>,
-    git: Option<PathBuf>,
+    git: Option<Tool>,
     pool: OperationPool,
     slots: Arc<Semaphore>,
 }
@@ -41,14 +41,11 @@ fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 
 impl Broker {
     pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
-        Self::with_git(clients, files, find_git(env::var_os("PATH").as_deref()))
+        let git = find_git(env::var_os("PATH").as_deref()).map(Tool::System);
+        Self::with_git(clients, files, git)
     }
 
-    fn with_git(
-        clients: Arc<Clients>,
-        files: Arc<files::Broker>,
-        git: Option<PathBuf>,
-    ) -> Arc<Self> {
+    fn with_git(clients: Arc<Clients>, files: Arc<files::Broker>, git: Option<Tool>) -> Arc<Self> {
         Arc::new(Self {
             clients,
             files,
@@ -121,7 +118,7 @@ impl Broker {
             let result = query(
                 context,
                 Path::new(target.project()),
-                owner.git.as_deref(),
+                owner.git.as_ref(),
                 |history| {
                     history
                         .encode(target.workspace())

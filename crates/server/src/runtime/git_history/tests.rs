@@ -1,4 +1,4 @@
-use super::{Failure, Result, query, repository::Repository};
+use super::{Failure, Result, process::Tool, query, repository::Repository};
 use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_protocol::git_history::History;
 use std::{
@@ -74,10 +74,13 @@ async fn worker<T: Send + 'static>(work: impl FnOnce(&Context) -> T + Send + 'st
     }
 }
 
-async fn history(project: &Path, tool: Option<&Path>) -> Result<History> {
+async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {
     let project = project.to_owned();
-    let tool = tool.map(Path::to_owned);
-    worker(move |ctx| query(ctx, &project, tool.as_deref(), Ok)).await
+    worker(move |ctx| query(ctx, &project, tool.as_ref(), Ok)).await
+}
+
+fn system_git() -> Tool {
+    Tool::System(PathBuf::from(GIT))
 }
 
 fn json(history: History) -> serde_json::Value {
@@ -106,7 +109,7 @@ async fn git_history_reads_real_parents_and_limits_a_literal_project_subdirector
     fixture_git(root, &["merge", "--no-ff", "-m", "joined", "topic"]);
     let merged = fixture_git(root, &["rev-parse", "HEAD"]);
 
-    let full = json(history(root, Some(Path::new(GIT))).await.unwrap());
+    let full = json(history(root, Some(system_git())).await.unwrap());
     assert_eq!(full["truncated"], false);
     let commits = full["commits"].as_array().unwrap();
     assert_eq!(commits.len(), 4);
@@ -120,7 +123,7 @@ async fn git_history_reads_real_parents_and_limits_a_literal_project_subdirector
     );
     assert_eq!(commits.last().unwrap()["id"], first);
 
-    let narrowed = json(history(&project, Some(Path::new(GIT))).await.unwrap());
+    let narrowed = json(history(&project, Some(system_git())).await.unwrap());
     let commits = narrowed["commits"].as_array().unwrap();
     assert!(commits.iter().any(|commit| commit["id"] == topic));
     assert!(!commits.iter().any(|commit| commit["id"] == outside));
@@ -136,30 +139,30 @@ async fn git_history_distinguishes_empty_unsupported_missing_tool_and_no_reposit
     ));
     fixture_git(root, &["init", "-b", "main"]);
     assert_eq!(history(root, None).await.err(), Some(Failure::MissingGit));
-    assert_empty(history(root, Some(Path::new(GIT))).await.unwrap());
+    assert_empty(history(root, Some(system_git())).await.unwrap());
 
     let nested = root.join("nested");
     fs::create_dir(&nested).unwrap();
     let marker = nested.join(".git");
     symlink(root.join(".git"), &marker).unwrap();
     assert_eq!(
-        history(&nested, Some(Path::new(GIT))).await.err(),
+        history(&nested, Some(system_git())).await.err(),
         Some(Failure::Unsupported)
     );
     fs::remove_file(&marker).unwrap();
     fs::write(&marker, "gitdir: ../.git\n").unwrap();
     assert_eq!(
-        history(&nested, Some(Path::new(GIT))).await.err(),
+        history(&nested, Some(system_git())).await.err(),
         Some(Failure::Unsupported)
     );
     fs::remove_file(&marker).unwrap();
     fixture_git(&nested, &["init", "-b", "main"]);
     let commit = commit(&nested, "nearest", "nearest");
-    let nearest = json(history(&nested, Some(Path::new(GIT))).await.unwrap());
+    let nearest = json(history(&nested, Some(system_git())).await.unwrap());
     assert_eq!(nearest["commits"][0]["id"], commit);
     fs::write(marker.join("commondir"), "../../.git\n").unwrap();
     assert_eq!(
-        history(&nested, Some(Path::new(GIT))).await.err(),
+        history(&nested, Some(system_git())).await.err(),
         Some(Failure::Unsupported)
     );
 }
@@ -199,7 +202,7 @@ async fn git_history_kills_group_after_a_leader_exits_with_stdout_held_open() {
         root,
         "#!/bin/sh\n/bin/sleep 30 &\nprintf '%s %s' \"$$\" \"$!\" > test-pids\n",
     );
-    assert_empty(history(root, Some(&tool)).await.unwrap());
+    assert_empty(history(root, Some(Tool::Fixture(tool))).await.unwrap());
     let pids = fs::read_to_string(root.join(".git/test-pids")).unwrap();
     let mut ids = pids.split_ascii_whitespace();
     let leader = format!("/proc/{}/stat", ids.next().unwrap());
@@ -229,10 +232,87 @@ async fn git_history_stops_and_reaps_a_live_process_at_the_output_limit() {
         root,
         "#!/bin/sh\nprintf '%s' \"$$\" > test-pid\nexec /usr/bin/yes oversized\n",
     );
-    assert_eq!(history(root, Some(&tool)).await.err(), Some(Failure::Limit));
+    assert_eq!(
+        history(root, Some(Tool::Fixture(tool))).await.err(),
+        Some(Failure::Limit)
+    );
     let pid = fs::read_to_string(root.join(".git/test-pid")).unwrap();
     assert!(
         fs::read_to_string(format!("/proc/{pid}/stat")).is_err(),
         "leader must be reaped"
     );
+}
+
+#[tokio::test]
+async fn git_history_keeps_empty_commits_and_restores_refs_ignored_by_local_preferences() {
+    let dir = TestDir::new();
+    let root = &dir.0;
+    fixture_git(root, &["init", "-b", "main"]);
+    fixture_git(root, &["commit", "--allow-empty", "-m", "initial empty"]);
+    let initial = fixture_git(root, &["rev-parse", "HEAD"]);
+    let first = json(history(root, Some(system_git())).await.unwrap());
+    assert_eq!(first["commits"][0]["id"], initial);
+    let changed = commit(root, "file", "changed");
+    fixture_git(root, &["commit", "--allow-empty", "-m", "empty tip"]);
+    let tip = fixture_git(root, &["rev-parse", "HEAD"]);
+    fixture_git(root, &["tag", "checked"]);
+    fixture_git(root, &["config", "log.excludeDecoration", "refs/*"]);
+    let view = json(history(root, Some(system_git())).await.unwrap());
+    let rows = view["commits"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["id"], tip);
+    assert_eq!(rows[0]["parents"], serde_json::json!([changed]));
+    let decorations = rows[0]["decorations"].as_str().unwrap();
+    assert!(decorations.contains("HEAD -> refs/heads/main"));
+    assert!(decorations.contains("refs/tags/checked"));
+    assert_eq!(rows[2]["id"], initial);
+}
+
+#[tokio::test]
+async fn git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external_commit() {
+    let dir = TestDir::new();
+    let source = dir.0.join("source");
+    let shared = dir.0.join("shared");
+    let normal = dir.0.join("normal");
+    fs::create_dir(&source).unwrap();
+    fixture_git(&source, &["init", "-b", "main"]);
+    let id = commit(&source, "file", "external object");
+    fixture_git(
+        &dir.0,
+        &[
+            "clone",
+            "--shared",
+            source.to_str().unwrap(),
+            shared.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        history(&shared, Some(system_git())).await.err(),
+        Some(Failure::Unsupported)
+    );
+    fixture_git(
+        &dir.0,
+        &[
+            "clone",
+            "--local",
+            source.to_str().unwrap(),
+            normal.to_str().unwrap(),
+        ],
+    );
+    let object = Path::new(".git/objects").join(&id[..2]).join(&id[2..]);
+    let committed = source.join(&object);
+    let candidate = normal.join(object);
+    let view = json(history(&normal, Some(system_git())).await.unwrap());
+    assert_eq!(view["commits"][0]["id"], id);
+    fs::remove_file(&candidate).unwrap();
+    symlink(&committed, &candidate).unwrap();
+    match history(&normal, Some(system_git())).await {
+        Err(Failure::Failed) => {}
+        Ok(History::Log { commits, .. }) if commits.is_empty() => {}
+        _ => panic!("Git should not read a commit through a link to another repository"),
+    }
+    fs::remove_file(&candidate).unwrap();
+    fs::copy(&committed, &candidate).unwrap();
+    let restored = json(history(&normal, Some(system_git())).await.unwrap());
+    assert_eq!(restored["commits"][0]["id"], id);
 }

@@ -14,12 +14,36 @@ use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
 use std::{
     io::{ErrorKind, Read},
     os::{fd::AsFd, unix::process::CommandExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, ExitStatus, Stdio},
     time::Duration,
 };
 
 const WAIT: Duration = Duration::from_millis(20);
+
+pub(super) enum Tool {
+    System(PathBuf),
+    #[cfg(test)]
+    Fixture(PathBuf),
+}
+
+impl Tool {
+    fn path(&self) -> &Path {
+        match self {
+            Self::System(path) => path,
+            #[cfg(test)]
+            Self::Fixture(path) => path,
+        }
+    }
+
+    fn constrain(&self, command: &mut Command, directory: &ParentDir<'_>) -> Result<()> {
+        match self {
+            Self::System(path) => confinement::configure(command, directory, path),
+            #[cfg(test)]
+            Self::Fixture(_) => Ok(()),
+        }
+    }
+}
 
 struct Group {
     child: Option<Child>,
@@ -129,13 +153,13 @@ fn receive(context: &Context, group: &mut Group, stdout: &mut ChildStdout) -> Re
 pub(super) fn log(
     context: &Context,
     directory: &ParentDir<'_>,
-    pathspec: &Path,
-    git: &Path,
+    pathspec: Option<&Path>,
+    git: &Tool,
 ) -> Result<Vec<u8>> {
-    if !git.is_absolute() {
+    if !git.path().is_absolute() {
         return Err(Failure::MissingGit);
     }
-    let mut command = Command::new(git);
+    let mut command = Command::new(git.path());
     command
         .env_clear()
         .envs([
@@ -162,6 +186,8 @@ pub(super) fn log(
             "--topo-order",
             "--all",
             "--decorate=full",
+            "--decorate-refs=refs/*",
+            "--decorate-refs=HEAD",
             "--no-color",
             "--no-show-signature",
             "--no-notes",
@@ -177,11 +203,14 @@ pub(super) fn log(
         ])
         .arg(GIT_RECORDS.to_string())
         .arg("--")
-        .arg(pathspec)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
+    if let Some(pathspec) = pathspec {
+        command.arg(pathspec);
+    }
+    git.constrain(&mut command, directory)?;
     let child = directory
         .spawn_in(context, &mut command)
         .map_err(io_failure)?;
@@ -201,3 +230,4 @@ pub(super) fn log(
     }
     Ok(bytes)
 }
+mod confinement;

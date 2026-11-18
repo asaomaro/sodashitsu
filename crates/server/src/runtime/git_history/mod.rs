@@ -46,7 +46,7 @@ fn protocol_failure(error: sodashitsu_protocol::git_history::Error) -> Failure {
 fn query<T>(
     context: &Context,
     project: &Path,
-    git: Option<&Path>,
+    git: Option<&process::Tool>,
     prepare: impl FnOnce(History) -> Result<T>,
 ) -> Result<T> {
     let repository = repository::Repository::find(context, project)?;
