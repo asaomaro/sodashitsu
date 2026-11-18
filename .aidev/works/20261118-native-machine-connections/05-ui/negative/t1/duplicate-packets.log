@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (6 tests | 1 failed | 5 skipped) 10ms
+   ❯ current machine contract (3)
+     × rejects duplicated machine packet members and malformed summary rows 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > current machine contract > rejects duplicated machine packet members and malformed summary rows
+AssertionError: expected [Function] to throw an error
+ ❯ tests/machine.test.ts:45:67
+     43|     expect(machinePacket(frame, JSON.stringify(frame))).toEqual(frame);
+     44|     const duplicate = JSON.stringify(frame).replace('"catalog":{', '"c…
+     45|     expect(() => machinePacket(JSON.parse(duplicate), duplicate)).toTh…
+       |                                                                   ^
+     46|     const empty = { event: 'machines_changed', kind: 'summary', machin…
+     47|       connection_id: connection, peer_instance_id: peer, summary: { ve…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  00:37:04
+   Duration  213ms (transform 76%, import 13%, tests 8%, worker 3%)
+

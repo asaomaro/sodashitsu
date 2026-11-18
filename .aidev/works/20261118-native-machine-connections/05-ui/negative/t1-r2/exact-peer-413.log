@@ -1,0 +1,42 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (9 tests | 1 failed | 8 skipped) 34ms
+   ❯ root management transport (5)
+     × rejects escape expansion before sending and treats a native 413 as a confirmed rejection 33ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > root management transport > rejects escape expansion before sending and treats a native 413 as a confirmed rejection
+AssertionError: expected Error: machine_outcome_unknown { …(2) } to match object { Object (code, reference) }
+
+- Expected
++ Received
+
+- {
+-   "code": "input_limit",
+-   "reference": null,
++ MachineRequestError {
++   "code": "machine_outcome_unknown",
++   "reference": {
++     "operation_id": "70000000-7000-4000-8000-000000000008",
++     "runtime_id": "70000000-7000-4000-8000-000000000001",
++   },
+  }
+
+ ❯ tests/machine.test.ts:111:42
+    109|     await expect(client.change(expanded)).rejects.toMatchObject({ code…
+    110|     expect(fetcher).not.toHaveBeenCalled();
+    111|     await expect(client.change(intent())).rejects.toMatchObject({ code…
+       |                                          ^
+    112|     expect(fetcher).toHaveBeenCalledTimes(1);
+    113|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  00:41:13
+   Duration  286ms (transform 66%, tests 20%, import 12%, worker 2%)
+

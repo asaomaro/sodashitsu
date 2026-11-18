@@ -2,7 +2,7 @@
 
 親の設計・受け入れ基準を画面の担当範囲に適用する。通常のVueワークスペースを再利用し、rootアカウントと選択中のワークスペースの所有を分ける。実SSHとserved Vueの共同受入は親T6に集約する。
 
-- [ ] T1: 現在の一覧・概要・操作記録・scopeを検証するクライアントを追加
+- [x] T1: 現在の一覧・概要・操作記録・scopeを検証するクライアントを追加
   対象: research A6、web/src/{machine-model,machine-client,protocol}.ts、runtime/http/machines.rs、runtime/machines/metadata.rs
   依存: なし
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9

@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (9 tests | 1 failed | 8 skipped) 7ms
+   ❯ current machine contract (4)
+     × rejects impossible catalog identities and invalid native SSH addresses 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > current machine contract > rejects impossible catalog identities and invalid native SSH addresses
+AssertionError: expected [Function] to throw an error
+ ❯ tests/machine.test.ts:37:84
+     35|     expect(() => machineCatalog({ ...catalog, machines: [row, { ...row…
+     36|     for (const target of ['-host', 'host?query', 'ssh://example:65536'…
+     37|       expect(() => machineCatalog({ ...catalog, machines: [{ ...row, t…
+       |                                                                                    ^
+     38|     }
+     39|     for (const target of ['dev_host', 'u@host', '2001:db8::1', 'ssh://…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  00:41:25
+   Duration  228ms (transform 81%, import 12%, tests 5%, worker 2%)
+

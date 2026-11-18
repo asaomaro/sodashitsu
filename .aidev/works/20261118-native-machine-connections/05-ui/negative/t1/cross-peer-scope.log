@@ -1,0 +1,46 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (6 tests | 1 failed | 5 skipped) 31ms
+   ❯ root management transport (3)
+     × only accepts the expected peer, generation, runtime and physical connection when opening a scope 30ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > root management transport > only accepts the expected peer, generation, runtime and physical connection when opening a scope
+AssertionError: promise resolved "{ …(7) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "capabilities": [
++     "workspace-v1",
++     "terminal-v1",
++   ],
++   "connection_id": "70000000-7000-4000-8000-000000000005",
++   "machine_id": "70000000-7000-4000-8000-000000000003",
++   "peer_instance_id": "70000000-7000-4000-8000-000000000091",
++   "profile_generation": "70000000-7000-4000-8000-000000000004",
++   "runtime_id": "70000000-7000-4000-8000-000000000001",
++   "scope_id": "70000000-7000-4000-8000-000000000007",
+  }
+
+ ❯ tests/machine.test.ts:66:51
+     64|     await expect(client.open(runtime, selected)).resolves.toEqual(gran…
+     65|     for (let index = 0; index < 3; index++) {
+     66|       await expect(client.open(runtime, selected)).rejects.toMatchObje…
+       |                                                   ^
+     67|     }
+     68|     const [url, request] = fetcher.mock.calls[0]!;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  00:37:10
+   Duration  242ms (transform 68%, tests 20%, import 10%, worker 2%)
+

@@ -1,0 +1,44 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (9 tests | 1 failed | 8 skipped) 28ms
+   ❯ root management transport (5)
+     × correlates a known machine ID on both operation observation and cancellation 27ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > root management transport > correlates a known machine ID on both operation observation and cancellation
+AssertionError: promise resolved "{ …(8) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "cancel_allowed": true,
++   "cleanup_incomplete": false,
++   "error": null,
++   "machine_id": "70000000-7000-4000-8000-000000000092",
++   "operation_id": "70000000-7000-4000-8000-000000000008",
++   "runtime_id": "70000000-7000-4000-8000-000000000001",
++   "save_effect": "none",
++   "status": "accepted",
+  }
+
+ ❯ tests/machine.test.ts:121:54
+    119|       .mockResolvedValueOnce(response(receipt));
+    120|     const client = new MachineClient(fetcher);
+    121|     await expect(client.status(receipt, { machine })).rejects.toMatchO…
+       |                                                      ^
+    122|     await expect(client.cancel(receipt, { machine })).rejects.toMatchO…
+    123|     await expect(client.status(reference)).resolves.toEqual(receipt);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  00:41:31
+   Duration  270ms (transform 70%, tests 17%, import 10%, worker 2%)
+

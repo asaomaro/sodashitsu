@@ -1,0 +1,32 @@
+{
+  "request-byte-budget": {
+    "test": "rejects escape expansion before sending and treats a native 413 as a confirmed rejection",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "58d0883e9a4c5d3091b13681c103090defa5c4f1c76cca1ad0d8adfab2384fc2"
+  },
+  "exact-peer-413": {
+    "test": "rejects escape expansion before sending and treats a native 413 as a confirmed rejection",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "58d0883e9a4c5d3091b13681c103090defa5c4f1c76cca1ad0d8adfab2384fc2"
+  },
+  "catalog-native-collisions": {
+    "test": "rejects impossible catalog identities and invalid native SSH addresses",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "44ba8c1b46b9fe5654f8e5169c9514fd49f8d62e1eb1645b1d6ba761fe10d20b"
+  },
+  "native-ssh-grammar": {
+    "test": "rejects impossible catalog identities and invalid native SSH addresses",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "44ba8c1b46b9fe5654f8e5169c9514fd49f8d62e1eb1645b1d6ba761fe10d20b"
+  },
+  "known-machine-receipt": {
+    "test": "correlates a known machine ID on both operation observation and cancellation",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "58d0883e9a4c5d3091b13681c103090defa5c4f1c76cca1ad0d8adfab2384fc2"
+  }
+}

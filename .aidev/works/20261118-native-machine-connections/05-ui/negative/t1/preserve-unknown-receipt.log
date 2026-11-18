@@ -1,0 +1,42 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (6 tests | 1 failed | 5 skipped) 28ms
+   ❯ root management transport (3)
+     × keeps the original receipt for an unconfirmed mutation and queries without replaying 27ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > root management transport > keeps the original receipt for an unconfirmed mutation and queries without replaying
+AssertionError: expected Error: machine_unavailable { …(2) } to match object { …(2) }
+
+- Expected
++ Received
+
+- {
+-   "code": "machine_outcome_unknown",
+-   "reference": {
+-     "operation_id": "70000000-7000-4000-8000-000000000008",
+-     "runtime_id": "70000000-7000-4000-8000-000000000001",
+-   },
++ MachineRequestError {
++   "code": "machine_unavailable",
++   "reference": null,
+  }
+
+ ❯ tests/machine.test.ts:81:43
+     79|     const client = new MachineClient(fetcher);
+     80|     const submitted = intent();
+     81|     await expect(client.change(submitted)).rejects.toMatchObject({ cod…
+       |                                           ^
+     82|     await expect(client.status(reference)).resolves.toEqual(receipt);
+     83|     await expect(client.cancel(reference)).rejects.toMatchObject({ cod…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  00:37:16
+   Duration  313ms (transform 67%, tests 20%, import 11%, worker 2%)
+

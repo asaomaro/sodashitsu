@@ -1,0 +1,20 @@
+{
+  "duplicate-packets": {
+    "test": "rejects duplicated machine packet members and malformed summary rows",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "3523df018ff91b3fd7fef48677bfc960ac77255cf79a289ae7d58751f0dfbbcf"
+  },
+  "cross-peer-scope": {
+    "test": "only accepts the expected peer, generation, runtime and physical connection when opening a scope",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "2a6cc7b1d5cc1aafb0f712e72798ac82cfe8f91a24303cb9e32b1a81ed118be5"
+  },
+  "preserve-unknown-receipt": {
+    "test": "keeps the original receipt for an unconfirmed mutation and queries without replaying",
+    "exit": 1,
+    "expected_failure": true,
+    "restored_sha256": "2a6cc7b1d5cc1aafb0f712e72798ac82cfe8f91a24303cb9e32b1a81ed118be5"
+  }
+}
