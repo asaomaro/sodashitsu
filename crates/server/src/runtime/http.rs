@@ -1,3 +1,6 @@
+mod agents;
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
 mod artifacts;
 mod displays;
@@ -97,6 +100,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = work::preflight(&request, &shared) {
         response
+    } else if let Some(response) = agents::preflight(&request, &shared) {
+        response
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
@@ -105,6 +110,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         } else if let Some(bytes) = files::body_limit(&request) {
             bytes
         } else if let Some(bytes) = work::body_limit(&request) {
+            bytes
+        } else if let Some(bytes) = agents::body_limit(&request) {
             bytes
         } else if let Some(bytes) = apps::body_limit(&request) {
             bytes
@@ -131,7 +138,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let status = response.status();
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
-        work::sanitize(&response)
+        agents::sanitize(&response)
+            .or_else(|| work::sanitize(&response))
             .or_else(|| files::sanitize(&response))
             .unwrap_or_else(|| failure(status))
     } else {
@@ -650,6 +658,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .merge(files::routes())
         .merge(work::routes())
+        .merge(agents::routes())
         .route("/", get(super::assets::serve))
         .route("/display-artifacts", any(artifacts::serve))
         .route("/display-artifacts/{*rest}", any(artifacts::serve))

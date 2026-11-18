@@ -103,6 +103,7 @@ struct Shared {
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
     work: Arc<work::Broker>,
+    agents: Arc<agents::Context>,
     access: tls::Access,
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
@@ -224,6 +225,7 @@ impl Server {
         )
         .map_err(|_| Error::Internal)?;
         let shared = Arc::new(Shared {
+            agents: panes.agent_context(),
             auth,
             clients: clients.clone(),
             files,

@@ -1,0 +1,32 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `shared`
+  --> crates/server/src/runtime/http/agents.rs:23:44
+   |
+23 | pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
+   |                                            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_shared`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.55s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+
+thread 'runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload' (506863) panicked at crates/server/src/runtime/http/agents/tests.rs:141:5:
+assertion `left == right` failed
+  left: 404
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload ... FAILED
+
+failures:
+
+failures:
+    runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 395 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+exact-source-sha256: e06ea3ab7455ad83eeedecf5c448d7af78950c382cfc745835cddd18a57d7cea

@@ -44,6 +44,10 @@ pub(super) struct Handle {
     observer: ExitObserver,
 }
 impl Handle {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime::panes) fn abort_for_test(&self) {
+        self.task.as_ref().unwrap().abort();
+    }
     pub(super) fn observing(&self) -> bool {
         self.activity.active()
     }

@@ -24,3 +24,9 @@
 - stop と遅れた observation acceptance の間に隙間を作らないよう、同一 atomic の STOP/ACTIVE arbitration を置く。STOP 確定後に新規 Active を作れず、先に受理した Active は実 settlement/採用まで保持する。queued Info/render reply は観測 drain の前に閉じ、閉鎖時に Hub が Slot.retire へ落ちて観測IOを待たないよう Busy を返す。
 - 実 owner completion は通知直後・JoinHandle ready 直前でも確定済みなので finished 判定に含める。agent Job は完了済み owner だけ refresh し、停止直後に NotRunning を返せる。live owner の観測IOを await しない。
 - R1修正の探索: topology/owned stop waiter の範囲、domain ClosePane shape、StateFiles domain CAS のfixture条件を追加照合した。D3の3回に加え3回、coding unplanned_lookups 合計6。新規 stop_jobs.rs はT2のHub停止所有の実装範囲とする。
+
+## D6: actual HTTP と Shared の結線
+- Shared は Hub が所有する同一 Context を必須で保持する。source/authorityが似た別Contextを新造せず、HTTPは現在のCookie→strict raw DTO→同一admission→actual Hub/ownerだけへ進む。body2KiB/response4KiBと専用AgentFailure wrapperを使い、既存sanitizeで固定agent codeを消さない。
+- listenerを閉じる時点でagent admissionをstopし、既存のowned transport drain内でpanesとagent resourcesを両方待ってからauth/namespace解放へ進む。ownerが失われた場合もphysical workerが残ることをactual blocked closure/HTTPで確認し、Resources.shutdownを省いた変異でFAILEDを確認した。shutdown callerが消えてもowned manager/drainを失わない。
+- 再利用するHTTP fixtureとabort-owner hookはLinuxのcfg(test)だけに置く。実Cookie/HTTP/native private process/actual observerを使い、実行や権限の架空成功を作らない。正式smokeはCLIの新規利用から開始し、normal restartだけを検証する。
+- HTTP fixtureでReplyの相関getterを直接3つと推測したが実物はrequest()だった。model.rsで再照合しtest呼出を訂正。アンカー補完1回を足しcoding unplanned_lookupsは合計7。media陰性初回は誤った変異を不成立として破棄し、guardを外す変異でやり直した。

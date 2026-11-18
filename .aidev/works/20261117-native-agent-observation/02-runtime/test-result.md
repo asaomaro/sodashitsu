@@ -28,3 +28,14 @@
 - 各ケースの private actor/IO は assertion の前に release/stop/drain する。待機の時間切れは「Hubが未応答だった」という観測値として受け取り、終了処理の後の明示 assertion で FAILED を確定する。Elapsed panicやtool timeoutを陰性として扱わない。
 - 初期R1修正検証では、完了watch通知とJoinHandle完了判定の間で停止直後のobserveがCancelledとなり、二つのtestでは完了済みJoinHandleを二重pollした。finishedに実completionを含め、完了ownerだけagent Jobでrefreshし、testはtimeout結果を保持して再pollしないよう修正。通常再実行成功済み。
 - 独立 taskcheck R2 は `CHECK: ok / FINDINGS: 0`。HTTP/Shared shutdown/外部正式smokeは未受入のまま。
+
+## T3: strict HTTP / Shared / actual shutdown / permanent smoke
+
+- 新規HTTP 10件 + HTTP/IO lifetime 4件が成功。actual Server/loopback port/HTTP login/Cookie、private native cat と owned PTY を使用。WebSocket・PJ無しの読み取り、401/404/405/400/409/429/413、method/media/duplicate Header/origin/query、strict Raw JSON/UUID/aliases/PID/path/state/kind、exact 2048/excess2049、no-store/Retry-After/4KiB/private DTOを検証。
+- 実logout後のCookie無効化と新login、HTTP pane stop/restartと旧run拒否、native server再起動で保存workspaceを保ちrun/担当を復元しないことを確認。Node保存や旧認証を読む移行/互換処理は追加していない。
+- 実HTTP abort / shutdown waiter取消でも StateFiles namespace が実worker終結まで保たれる。owner abort後にactual PTY leaderがreapされても、accepted blocking workerが残ればserver cleanupを完了しない。actual IO後のlogout/PJ epoch変更で401/409となり、worker panicは固定503/bodyだけでruntime faultとなる。
+- `t3-http-positive.log` / `t3-lifetime-positive.log`。14件は後述396件にも含まれ、unique件数へ重複加算しない。
+- 7論理/7変異: namespace / anonymous preflight / media / Raw duplicate保持 / request上限 / AgentFailure sanitizer / lost-owner後のglobal IO drain。実build→指定FAILED/exit101→全バイト/SHA256復元。`negative/t3-*.log`。media初回の変異はguard除去でなく常時拒否となっていたため不採用で、正しく除去した変異でFAILEDを確認した。
+- 全変異の復元後、サーバlib全396件成功（97.77秒、0 ignored/0 failed）、fmt check成功。Nodeが必要な既存fixtureは明示したNode26絶対path、HOME/TMPDIR/PATH/stateすべてprivate。`t3-server-regression.log` / `t3-fmt.log`。
+- release bin build成功、実別process smoke 1 scenario成功。実CLI ready/token→login→新規workspace→owned native fixture→PTY/VT glyph/cursor→Codex idle inference→strict HTTP→stop/current NotRunning→新run/new担当→normal server restart/保存workspace/旧run拒否→joined shutdown。`t3-release-build.log` / `t3-process-smoke.log`。実モデル/実アカウントは使っていない。
+- 恒久 `./scripts/smoke --agent-observation-runtime` を追加し config は29コマンドへ。正式committed外部worktree/独立target smokeはT4/testへ残す。T3 taskcheck R1 `CHECK: ok / FINDINGS: 0`、実Vue/DOMは03-uiへ残す。

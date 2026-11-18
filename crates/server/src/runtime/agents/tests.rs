@@ -739,4 +739,5 @@ async fn actual_probe_result_is_discarded_after_project_epoch_changes() {
     f.finish().await;
 }
 
+mod http_tests;
 mod owner_tests;

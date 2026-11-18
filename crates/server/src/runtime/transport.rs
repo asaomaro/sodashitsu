@@ -168,6 +168,7 @@ pub(super) async fn run(
         }
     }
     drop(listener);
+    shared.agents.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {
         while let Some(result) = connections.join_next().await {
@@ -187,6 +188,11 @@ pub(super) async fn run(
             .await
             .map_err(|_| Error::ShutdownIncomplete);
         let panes = shared.panes.wait_stopped().await;
+        let agents = shared
+            .agents
+            .shutdown()
+            .await
+            .map_err(|_| Error::ShutdownIncomplete);
         let extensions = shared.extensions.wait_stopped().await;
         let displays = shared.displays.wait_stopped().await;
         let auth = super::finish_auth(&shared.auth, &shared.files).await;
@@ -194,6 +200,7 @@ pub(super) async fn run(
         work?;
         workspace_files?;
         panes?;
+        agents?;
         extensions?;
         displays?;
         auth?;

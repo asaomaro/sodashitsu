@@ -1,15 +1,30 @@
-# 担当観測のcore（開発者向け・結線中）
+# 担当の観測（Rust版・Vue結線は後続）
 
-現在の実装範囲はRustの`agent-observation`/PTYの観測基盤です。サーバの認証/HTTPとVueの担当情報画面は後続工程で接続します。このcoreの合格は、利用者向けAPI/画面や移行全体の完了を意味しません。
+Rustサーバは、所有するPTYの現在の担当と画面から推定した状態を読み取るAPIを提供します。Vueの担当情報画面は後続工程で接続します。この機能の合格は、移行全体の完了を意味しません。
 
-所有するPTYの前面groupと、そのowned session/tty/祖先に結び付いたプロセスだけを読みます。任意のPID/pathを要求するAPIは提供しません。PIDだけで担当IDを決めず、pinしたproc directory、birth、実行ファイルとcurrent runを照合します。同じ実体を連続観測した場合はUUIDを維持し、前面の交代/exec/失効/不明/停止後は再利用しません。観測間に証拠を残さず起きた交代まで検出できるとは主張しません。通常再起動で旧PIDへ接続しません。
+`POST /api/v1/agents/observe` に、現在の session Cookie と `application/json` で `workspace_id`・`pane_id`・`run_id` を指定します。値は完全な canonical UUID です。WebSocketや入力grantは不要です。body上限2KiBで、重複項目・余分な項目・PID・path・種類や状態の指定・旧aliasを拒否します。現在のworkspaceに所属するterminal paneと、実行中または実際に終了したrunだけを対象にします。
 
-種類が識別できてもモデルの準備完了を示しません。Claude/Codexの限定された画面について、空composer/working/permissionの形を確認できた場合だけ推定状態を出します。画面の字やプロセス名は偽装できるため、認証/実report/指示の送信許可には使えません。無一致、認証・過去ログ・途中描画、未知の表示/言語/幅/設定はunknownです。Muse/agy/Copilotのnative名は識別対象ですが状態はunknown、一般Node等の引数全文から種類を推測しません。
+応答はversion `1`、相関する3つのUUID、`observed_at`・`expires_at`（Unix ms、5秒差）、`status`、`agent`です。`observed`の場合だけagentがあり、担当UUID・kind・state・evidenceを含みます。raw画面、会話、argv、PID、絶対host path、OSの自由なエラー文は返しません。応答上限4KiB、cacheはno-storeです。
 
-開く/更新等のconsumer demandから読む設計で、未使用paneを常時pollしません。画面はactive下部24行/256列/8192cell/32KiB、procは32 process/64 thread/深さ8/合計128KiB、単一材料4KiB、cooperative deadline1秒で有界です。proc childrenは走行中に欠落し得るため、「見えなかった」ことを不存在の証明にしません。失効5秒は結果を古くするだけで新たなIOを発生させません。
+| status | 意味 |
+| --- | --- |
+| observed | 対応するnativeプロセスを観測した。画面が不明ならstateはunknown |
+| unrecognized | 調査した範囲で対応種を識別できなかった。不存在を意味しない |
+| unknown | 不読・途中変化・不完全・曖昧などで判断できない |
+| stale | 確認中のinput/output/resize/前面の変更、または期限超過により採用できない |
+| not_running | 実Slotに現在の実行handleがない |
+| unsupported | この実行基盤では観測を提供できない |
 
-raw画面/会話/argv/絶対host path/OSの自由なエラー文を公開DTOへ出しません。coreはactual sessionや入力grantを生成せず、サーバ側が現在caller/workspace/pane/run/画面revision/foreground/停止を最終確認する責任を持ちます。accepted IOのworker/lease/停止の結線はruntime工程の受入対象です。
+失敗前の担当をunknown/stale等へ残しません。固定エラーは401 authentication_required、400 agent_invalid、404 agent_not_found、409 agent_changed、429 agent_busy、503 agent_cancelled/agent_internalです。route/method/media/body/host/originの境界は既存HTTPに従います。
 
-Linuxの専用PTYとprivate ELF/VT fixtureで検証しています。他OSと正式PSS/CPU/性能比較、実モデル/実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ/互換reader/初回移行処理はありません。
+所有PTYの前面groupと、そのowned session/tty/祖先に結び付いたプロセスだけを読みます。任意PID/pathの探索APIは提供しません。PIDだけで担当IDを決めず、pinしたproc directory、birth、実行ファイルとcurrent runを照合します。同じ実体を連続観測した場合はUUIDを維持し、前面交代・exec・失効・不明・停止後は再利用しません。観測間に証拠を残さず起きた交代まで検出したとは主張しません。通常再起動で旧PIDへ接続せず、runや担当UUIDも復元しません。workspace等の通常保存は維持します。
 
-恒久検証は`./scripts/smoke --agent-observation-core`。releaseのcore/PTY/unsupported契約テストと、private HOME/cwd/PATHで動く実exampleを使います。実exampleの`codex`は専用のcatコピーであり、本物のCLIやモデルを起動しません。現行API/Vueの結合検証はこのコマンドだけでは受入できません。
+種類が識別できてもモデルの準備完了を示しません。Claude/Codexの限定された画面について、空composer/working/permissionの形を確認できた場合だけ状態を推定します。画面の字やプロセス名は偽装できるため、認証・実report・指示の送信許可には使えません。無一致、認証・過去ログ・途中描画、未知の表示・言語・幅・設定はunknownです。Muse/agy/Copilotのnative名は識別対象ですが状態はunknownです。一般Node等の引数全文から種類を推測しません。
+
+明示的な観測要求だけでIOを開始し、未使用paneを常時pollしません。全体2、runごと1の観測枠、全体8開始/秒、同一runは250ms以上の間隔です。追加の観測待機queueは持ちません。画面はactive下部24行/256列/8192cell/32KiB、procは32 process/64 thread/深さ8/合計128KiB、単一材料4KiB、cooperative deadline1秒で有界です。proc childrenは走行中に欠落し得るため、見えなかったことを不存在の証明にしません。5秒の失効は保持した担当pinを解放するだけで、新しいIOを開始しません。
+
+観測中もPTYの入出力・リサイズ・停止を処理し、結果を採用する時点でcaller・workspace/pane・PJ世代・run・画面revision・foreground・期限・停止を照合します。応答の送信時点や、その後のOS状態を保証するものではありません。取消や期限切れの応答後も、実IOが終わるまで枠とStateFilesの所有を保持します。停止はHubを待たせず、実owner/PTY/観測IOの終了まで停止結果を所有します。観測が残る対象の削除/Closeは公開前にBusyになり、停止自体は進みます。実IO終了後に再操作できます。終了待ちの取消やworker/owner故障が、回収成功の証拠になることはありません。
+
+恒久検証は `./scripts/smoke --agent-observation-core` と `./scripts/smoke --agent-observation-runtime`。前者はcore/PTY/unsupported契約と実example、後者は実認証・HTTP・owner・終了の回帰と専用server/PTY/VTのprocess smokeです。private HOME/cwd/PATH/state/portを使います。fixtureのclaude/codexは専用cat/bashコピーで、本物のCLIやモデルを起動しません。実Vue/DOMの受入はこれらだけでは完了しません。
+
+Linuxの専用fixtureで検証します。他OS、正式PSS/CPU/性能比較、実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。

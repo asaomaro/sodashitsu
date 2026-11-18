@@ -23,7 +23,7 @@
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5, AC7
   検証: actual Slot/run/owned Probeからcurrent担当/画面、別run/pane/PJ/delete/exec/foreground/input/output/resize/sync/late採用拒否、Tracker失効、worker中のPTY応答、observer abort/owner fault/stop/drain/lease。HubをIOで塞がず仮のack/ready/不在grantを作らない。
-- [ ] T3: strict HTTP/Shared/start-stopと恒久runtime smokeを実装する
+- [x] T3: strict HTTP/Shared/start-stopと恒久runtime smokeを実装する
   点検: 公開protocol/実接続/安全/終了のためtaskcheck。
   対象: 親research A4,A6、architecture HTTP/Shared、runtime/http/agents.rsとtests（新）、runtime/{mod,http,transport}.rs、scripts/smoke、scripts/smoke_agent_observation_runtime.py（新）、.aidev/config.yml、docs/agent-observation.md
   依存: T1, T2

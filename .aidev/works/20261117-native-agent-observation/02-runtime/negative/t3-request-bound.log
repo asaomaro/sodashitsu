@@ -1,0 +1,24 @@
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.23s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+
+thread 'runtime::http::agents::tests::exact_body_limit_is_accepted_and_excess_is_rejected_by_actual_transport' (524850) panicked at crates/server/src/runtime/http/agents/tests.rs:141:5:
+assertion `left == right` failed
+  left: 400
+ right: 413
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::agents::tests::exact_body_limit_is_accepted_and_excess_is_rejected_by_actual_transport ... FAILED
+
+failures:
+
+failures:
+    runtime::http::agents::tests::exact_body_limit_is_accepted_and_excess_is_rejected_by_actual_transport
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 395 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+exact-source-sha256: 280897587d92a56452b56478103429e49d7e121bb4a5bbd17c0637798f7e095c

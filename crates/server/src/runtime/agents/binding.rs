@@ -20,6 +20,12 @@ pub(in crate::runtime) struct Context {
     pub(super) resources: Arc<Resources>,
 }
 impl Context {
+    pub(in crate::runtime) fn stop(&self) {
+        self.resources.stop();
+    }
+    pub(in crate::runtime) async fn shutdown(&self) -> Result<()> {
+        self.resources.shutdown().await
+    }
     pub(in crate::runtime) fn new(
         auth: AuthService,
         clients: Arc<Clients>,

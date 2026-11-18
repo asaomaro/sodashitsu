@@ -1,0 +1,11 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 4 tests
+test runtime::agents::tests::http_tests::physical_worker_panic_has_a_fixed_http_failure_and_faults_the_owned_runtime ... ok
+test runtime::agents::tests::http_tests::actual_http_abort_and_cancelled_shutdown_waiter_keep_namespace_until_real_worker_settles ... ok
+test runtime::agents::tests::http_tests::actual_http_response_discards_a_settled_sample_after_logout_or_project_change ... ok
+test runtime::agents::tests::http_tests::owner_loss_cannot_finish_server_cleanup_before_accepted_physical_io_settles ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 392 filtered out; finished in 0.79s
+

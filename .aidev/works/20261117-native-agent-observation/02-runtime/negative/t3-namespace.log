@@ -1,0 +1,23 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.49s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/fcaadf2b59c4faa9/out/sodashitsu_server-fcaadf2b59c4faa9)
+
+running 1 test
+
+thread 'runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload' (506437) panicked at crates/server/src/runtime/http/agents/tests.rs:141:5:
+assertion `left == right` failed
+  left: 404
+ right: 401
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload ... FAILED
+
+failures:
+
+failures:
+    runtime::http::agents::tests::namespace_rejects_anonymous_token_cookie_and_duplicate_cookie_before_payload
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 395 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+exact-source-sha256: e06ea3ab7455ad83eeedecf5c448d7af78950c382cfc745835cddd18a57d7cea
