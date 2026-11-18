@@ -9,7 +9,7 @@ Rustサーバーが、認証されたワークスペースのプロジェクト�
 - 実行するのは固定の `git log`。Linuxで、検証した.gitのFDを開いたまま、Rustの `Command::current_dir` にプロセス自身のFDパスを指定する。 `--git-dir=. --bare` で対象を固定し、プロジェクトが部分フォルダの場合だけ、選んだ.gitの親ディレクトリ（作業ツリーのルート）からの相対pathspecをRustが算出して `--literal-pathspecs` と `--` の後へ渡す。ルートではpathspecを省き、空コミットを含む履歴を保持する。祖先をそのままCLIで再探索しない。（AC1、AC2）
 - Gitの実行ファイルはサーバー起動時の絶対PATHから解決し、利用者がHTTPで差し替える入口を設けない。shellを経由しない。親環境を渡さず固定環境で実行する。pager・任意ロック・置き換えref・署名検証・notes・diff・textconvを無効にし、グローバル/システム設定を除く。 `GIT_ALLOW_PROTOCOL` の空allowlistと `GIT_NO_LAZY_FETCH=1` で、古いGitでも不足オブジェクトを通信から取得しない。本文やstderrをログに書かない。参照名は `--decorate-refs=refs/*` と `--decorate-refs=HEAD` で指定し、ローカルの除外設定に左右されない。（AC3、AC4）
 
-- 共有ストレージ `objects/info/alternates` と標準外のオブジェクトディレクトリを拒否する。実Gitは子プロセスでのみLandlock ABI 3以上を適用し、開いた.gitを参照できる。起動に必要なシステムのローダー、ライブラリ、キャッシュとnullデバイスを許容する。別リポジトリへ向くファイルやディレクトリのリンクは、その参照先をGitから開けない。制約を準備できないLinuxではGit履歴の要求を非対応として返す。リポジトリのメタデータの走査を待機中に実行しない。（AC2、AC3、AC4）[Landlockのカーネル資料](https://kernel.org/doc/html/v7.1/userspace-api/landlock.html) [Gitのディレクトリ構造](https://git-scm.com/docs/gitrepository-layout)
+- 共有ストレージ `objects/info/alternates` と標準外のオブジェクトディレクトリを拒否する。実Gitは子プロセスでのみLandlock ABI 3以上を適用し、開いた.gitを参照できる。起動に必要な信頼済みのシステムローダー、キャッシュとnullデバイスを許容する。ローダーの依存一覧にある共有ライブラリは、初回利用で同じ期限と子回収の経路を使って特定し、通常ファイル単位で許可する。別リポジトリへ向くファイルやディレクトリのリンクは、その参照先をGitから開けない。制約を準備できないLinuxではGit履歴の要求を非対応として返す。リポジトリのメタデータの走査を待機中に実行しない。（AC2、AC3、AC4）[Landlockのカーネル資料](https://kernel.org/doc/html/v7.1/userspace-api/landlock.html) [Gitのディレクトリ構造](https://git-scm.com/docs/gitrepository-layout)
 
 ## 取得結果とリソース
 

@@ -1,20 +1,20 @@
 //! Restrict file access in the Git child before its executable starts.
-use super::{Failure, Result};
+use super::{Failure, Result, SystemTool, collect_child, io_failure};
 use nix::{
     errno::Errno,
     fcntl::{OFlag, open},
     libc,
-    sys::stat::Mode,
+    sys::stat::{Mode, SFlag, fstat},
 };
-use sodashitsu_persist::file::ParentDir;
+use sodashitsu_persist::{file::ParentDir, operation::Context};
 use std::{
     io,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
         unix::process::CommandExt,
     },
-    path::Path,
-    process::Command,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 const EXECUTE: u64 = 1 << 0;
@@ -26,16 +26,83 @@ const HANDLED_FS: u64 = (1 << 15) - 1;
 const ABI_VERSION: u32 = 1;
 const PATH_BENEATH: u32 = 1;
 
-const SYSTEM_LIBRARIES: &[&str] = &["/lib", "/lib64", "/usr/lib", "/usr/lib64"];
-const SYSTEM_LOADERS: &[&str] = &[
-    "/lib64/ld-linux-x86-64.so.2",
-    "/lib/ld-linux-aarch64.so.1",
-    "/lib/ld-linux-armhf.so.3",
-    "/lib/ld-linux.so.2",
-    "/lib/ld-linux-riscv64-lp64d.so.1",
-    "/lib/ld-musl-x86_64.so.1",
-    "/lib/ld-musl-aarch64.so.1",
-];
+fn loader_path() -> Option<&'static Path> {
+    let names: &[&str] = match std::env::consts::ARCH {
+        "x86_64" => &["/lib64/ld-linux-x86-64.so.2"],
+        "aarch64" => &["/lib/ld-linux-aarch64.so.1"],
+        "x86" => &["/lib/ld-linux.so.2"],
+        "arm" => &["/lib/ld-linux-armhf.so.3", "/lib/ld-linux.so.3"],
+        "riscv64" => &["/lib/ld-linux-riscv64-lp64d.so.1"],
+        _ => &[],
+    };
+    names.iter().map(Path::new).find(|path| {
+        regular(path).is_ok_and(|fd| {
+            fstat(&fd).is_ok_and(|info| info.st_uid == 0 && info.st_mode & 0o022 == 0)
+        })
+    })
+}
+
+fn regular(path: &Path) -> std::result::Result<OwnedFd, Errno> {
+    let fd = open(path, OFlag::O_PATH | OFlag::O_CLOEXEC, Mode::empty())?;
+    if SFlag::from_bits_truncate(fstat(&fd)?.st_mode) & SFlag::S_IFMT != SFlag::S_IFREG {
+        return Err(Errno::EINVAL);
+    }
+    Ok(fd)
+}
+
+pub(super) struct RuntimeFiles {
+    loader: &'static Path,
+    libraries: Vec<PathBuf>,
+}
+
+impl RuntimeFiles {
+    fn discover(context: &Context, git: &Path) -> Result<Self> {
+        let loader = loader_path().ok_or(Failure::Unsupported)?;
+        // Only the daemon-selected executable is passed to the trusted loader.
+        // The project is not its cwd and no environment comes from the daemon
+        // or the request.
+        let mut command = Command::new(loader);
+        command
+            .current_dir("/")
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("--list")
+            .arg(git)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0);
+        context.ensure_live().map_err(io_failure)?;
+        let child = command.spawn().map_err(|_| Failure::Unsupported)?;
+        let output = collect_child(context, child).map_err(|error| match error {
+            Failure::Failed => Failure::Unsupported,
+            _ => error,
+        })?;
+        let libraries = Self::parse(&output)?;
+        Ok(Self { loader, libraries })
+    }
+
+    fn parse(output: &[u8]) -> Result<Vec<PathBuf>> {
+        let text = std::str::from_utf8(output).map_err(|_| Failure::Unsupported)?;
+        let mut libraries = Vec::new();
+        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let (name, _) = line.rsplit_once(" (0x").ok_or(Failure::Unsupported)?;
+            let path = name.split_once(" => ").map_or(name, |(_, path)| path);
+            if matches!(path, "linux-vdso.so.1" | "linux-gate.so.1") {
+                continue;
+            }
+            let path = Path::new(path);
+            if libraries.len() == 128 || !path.is_absolute() {
+                return Err(Failure::Unsupported);
+            }
+            libraries.push(path.to_owned());
+        }
+        if libraries.is_empty() {
+            return Err(Failure::Unsupported);
+        }
+        Ok(libraries)
+    }
+}
 
 #[repr(C)]
 struct RulesetAttr {
@@ -133,26 +200,34 @@ impl Ruleset {
 }
 
 pub(super) fn configure(
+    context: &Context,
     command: &mut Command,
     directory: &ParentDir<'_>,
-    git: &Path,
+    tool: &SystemTool,
 ) -> Result<()> {
     let rules = Ruleset::new()?;
     rules.allow(directory.as_fd(), READ_FILE | READ_DIR)?;
-    let executable =
-        open(git, OFlag::O_PATH | OFlag::O_CLOEXEC, Mode::empty()).map_err(|error| {
-            if error == Errno::ENOENT {
-                Failure::MissingGit
-            } else {
-                Failure::Unsupported
-            }
-        })?;
+    let executable = regular(&tool.path).map_err(|error| {
+        if error == Errno::ENOENT {
+            Failure::MissingGit
+        } else {
+            Failure::Unsupported
+        }
+    })?;
     rules.allow(executable.as_fd(), EXECUTE | READ_FILE)?;
-    for path in SYSTEM_LIBRARIES {
-        rules.allow_system(path, READ_FILE)?;
+    if tool.files.get().is_none() {
+        // Two first-use queries may resolve the same cache. Both use the
+        // usual request deadline and each owns the loader it started.
+        let files = RuntimeFiles::discover(context, &tool.path)?;
+        let _ = tool.files.set(files);
     }
-    for path in SYSTEM_LOADERS {
-        rules.allow_system(path, EXECUTE | READ_FILE)?;
+    let files = tool.files.get().ok_or(Failure::Unsupported)?;
+    let loader = regular(files.loader).map_err(|_| Failure::Unsupported)?;
+    rules.allow(loader.as_fd(), EXECUTE | READ_FILE)?;
+    for path in &files.libraries {
+        context.ensure_live().map_err(io_failure)?;
+        let library = regular(path).map_err(|_| Failure::Unsupported)?;
+        rules.allow(library.as_fd(), READ_FILE)?;
     }
     rules.allow_system("/etc/ld.so.cache", READ_FILE)?;
     // Git reopens this exact device read/write when initializing standard IO.
@@ -163,4 +238,56 @@ pub(super) fn configure(
         command.pre_exec(move || rules.enter());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::git_history::tests::TestDir;
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    use std::{fs, time::Duration};
+
+    #[tokio::test]
+    async fn git_history_library_allowance_does_not_open_adjacent_metadata() {
+        let dir = TestDir::new();
+        let selected = dir.0.join("selected");
+        let system = dir.0.join("runtime");
+        fs::create_dir(&selected).unwrap();
+        fs::create_dir(&system).unwrap();
+        let allowed = system.join("allowed");
+        let adjacent = system.join("adjacent");
+        fs::write(&allowed, b"approved runtime file").unwrap();
+        fs::write(&adjacent, b"metadata outside the selected repository").unwrap();
+        let task = OperationPool::new()
+            .start(Duration::from_secs(4), move |context| {
+                let path = PathBuf::from("/usr/bin/cat");
+                let mut runtime = RuntimeFiles::discover(context, &path).unwrap();
+                runtime.libraries.push(allowed.clone());
+                let tool = SystemTool {
+                    path,
+                    files: std::sync::OnceLock::from(runtime),
+                };
+                let directory = ParentDir::open(context, &selected)?;
+                let read = |file: &Path| {
+                    let mut command = Command::new(&tool.path);
+                    command
+                        .env_clear()
+                        .arg(file)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::null())
+                        .process_group(0);
+                    configure(context, &mut command, &directory, &tool)?;
+                    let child = directory
+                        .spawn_in(context, &mut command)
+                        .map_err(io_failure)?;
+                    collect_child(context, child)
+                };
+                assert_eq!(read(&allowed).unwrap(), b"approved runtime file");
+                assert_eq!(read(&adjacent), Err(Failure::Failed));
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(task.wait().await, Outcome::Finished(Ok(()))));
+    }
 }

@@ -80,7 +80,7 @@ async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {
 }
 
 fn system_git() -> Tool {
-    Tool::System(PathBuf::from(GIT))
+    Tool::system(PathBuf::from(GIT))
 }
 
 fn json(history: History) -> serde_json::Value {

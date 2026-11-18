@@ -41,7 +41,7 @@ fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 
 impl Broker {
     pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
-        let git = find_git(env::var_os("PATH").as_deref()).map(Tool::System);
+        let git = find_git(env::var_os("PATH").as_deref()).map(Tool::system);
         Self::with_git(clients, files, git)
     }
 

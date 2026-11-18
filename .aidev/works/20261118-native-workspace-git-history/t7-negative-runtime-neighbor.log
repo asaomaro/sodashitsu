@@ -1,0 +1,27 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.22s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::git_history::process::confinement::tests::git_history_library_allowance_does_not_open_adjacent_metadata ... FAILED
+
+failures:
+
+---- runtime::git_history::process::confinement::tests::git_history_library_allowance_does_not_open_adjacent_metadata stdout ----
+
+thread 'tokio-rt-worker' (1500386) panicked at crates/server/src/runtime/git_history/process/confinement.rs:289:17:
+assertion `left == right` failed
+  left: Ok([109, 101, 116, 97, 100, 97, 116, 97, 32, 111, 117, 116, 115, 105, 100, 101, 32, 116, 104, 101, 32, 115, 101, 108, 101, 99, 116, 101, 100, 32, 114, 101, 112, 111, 115, 105, 116, 111, 114, 121])
+ right: Err(Failed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::git_history::process::confinement::tests::git_history_library_allowance_does_not_open_adjacent_metadata' (1500385) panicked at crates/server/src/runtime/git_history/process/confinement.rs:293:9:
+assertion failed: matches!(task.wait().await, Outcome::Finished(Ok(())))
+
+
+failures:
+    runtime::git_history::process::confinement::tests::git_history_library_allowance_does_not_open_adjacent_metadata
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 651 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

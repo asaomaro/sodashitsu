@@ -16,29 +16,47 @@ use std::{
     os::{fd::AsFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, ExitStatus, Stdio},
+    sync::OnceLock,
     time::Duration,
 };
 
 const WAIT: Duration = Duration::from_millis(20);
 
 pub(super) enum Tool {
-    System(PathBuf),
+    System(SystemTool),
     #[cfg(test)]
     Fixture(PathBuf),
 }
 
+pub(super) struct SystemTool {
+    path: PathBuf,
+    files: OnceLock<confinement::RuntimeFiles>,
+}
+
 impl Tool {
+    pub(super) fn system(path: PathBuf) -> Self {
+        Self::System(SystemTool {
+            path,
+            files: OnceLock::new(),
+        })
+    }
+
     fn path(&self) -> &Path {
         match self {
-            Self::System(path) => path,
+            Self::System(tool) => &tool.path,
             #[cfg(test)]
             Self::Fixture(path) => path,
         }
     }
 
-    fn constrain(&self, command: &mut Command, directory: &ParentDir<'_>) -> Result<()> {
+    fn constrain(
+        &self,
+        context: &Context,
+        command: &mut Command,
+        directory: &ParentDir<'_>,
+    ) -> Result<()> {
         match self {
-            Self::System(path) => confinement::configure(command, directory, path),
+            Self::System(tool) => confinement::configure(context, command, directory, tool),
             #[cfg(test)]
             Self::Fixture(_) => Ok(()),
         }
@@ -150,6 +168,24 @@ fn receive(context: &Context, group: &mut Group, stdout: &mut ChildStdout) -> Re
     }
 }
 
+fn collect_child(context: &Context, child: Child) -> Result<Vec<u8>> {
+    let mut group = Group::new(child);
+    let mut stdout = group
+        .child
+        .as_mut()
+        .and_then(|child| child.stdout.take())
+        .ok_or(Failure::Failed)?;
+    let bytes = receive(context, &mut group, &mut stdout);
+    drop(stdout);
+    let status = group.finish()?;
+    let bytes = bytes?;
+    context.ensure_live().map_err(io_failure)?;
+    if !status.success() {
+        return Err(Failure::Failed);
+    }
+    Ok(bytes)
+}
+
 pub(super) fn log(
     context: &Context,
     directory: &ParentDir<'_>,
@@ -210,24 +246,10 @@ pub(super) fn log(
     if let Some(pathspec) = pathspec {
         command.arg(pathspec);
     }
-    git.constrain(&mut command, directory)?;
+    git.constrain(context, &mut command, directory)?;
     let child = directory
         .spawn_in(context, &mut command)
         .map_err(io_failure)?;
-    let mut group = Group::new(child);
-    let mut stdout = group
-        .child
-        .as_mut()
-        .and_then(|child| child.stdout.take())
-        .ok_or(Failure::Failed)?;
-    let bytes = receive(context, &mut group, &mut stdout);
-    drop(stdout);
-    let status = group.finish()?;
-    let bytes = bytes?;
-    context.ensure_live().map_err(io_failure)?;
-    if !status.success() {
-        return Err(Failure::Failed);
-    }
-    Ok(bytes)
+    collect_child(context, child)
 }
 mod confinement;
