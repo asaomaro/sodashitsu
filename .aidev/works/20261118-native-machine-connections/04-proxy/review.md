@@ -52,3 +52,15 @@ FINDINGS: 2
 - [must] 実 mux が閉じた後も manager のフェーズ通知までは旧 online 一覧が有効。 — 根拠: crates/server/src/runtime/machines/metadata.rs:106、crates/server/src/runtime/machines/manager.rs:1153 [conv:-]
 - [should] realm 回収の相関に加え、同一物理接続への再購読で次の新しい実 summary チャネルが開くことを確かめる。 — 根拠: scripts/smoke_machine_ssh.py:252 [conv:-]
 上限2のため、実 mux を閉じた直後の送信時照合と再購読後の実チャネル確認は cross と最終独立レビューで確認する。
+
+### T5 R1
+CHECK: findings
+FINDINGS: 3
+- [must] 明示した操作IDを毎回新しいruntime/revisionと組み、同一操作照合を失敗させるか再起動後に別操作を作る。 — 根拠: crates/sodactl/src/machines.rs:368 [conv:-]
+- [must] HTTPのContent-Typeや確定エラーの形が不正でもcodeだけで拒否を確定し、確認用IDを捨てる。 — 根拠: crates/sodactl/src/machines.rs:292、crates/sodactl/src/machines.rs:440 [conv:-]
+- [should] pane_idだけで欠落・重複のあるpane応答を正常扱いする。 — 根拠: crates/sodactl/src/machines.rs:59、crates/server/src/runtime/panes/snapshot.rs:80 [conv:-]
+
+### T5 R2
+CHECK: ok
+FINDINGS: 0
+元の起動・revisionを保持する操作ID、正確な応答形式と不明分類、pane応答の必須項目を修正した。3件の負対照と実OpenSSHの同一receipt確認が通過。

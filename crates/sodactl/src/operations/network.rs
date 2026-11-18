@@ -205,18 +205,7 @@ pub(super) async fn execute(parsed: &Parsed) -> Result<Value, Failed> {
         });
     }
     let expected = if is_call { 202 } else { 200 };
-    let mut types = response
-        .headers()
-        .get_all(reqwest::header::CONTENT_TYPE)
-        .iter();
-    let content = types
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(';').next());
-    if response.status().as_u16() != expected
-        || content != Some("application/json")
-        || types.next().is_some()
-    {
+    if response.status().as_u16() != expected || !client::json_response(&response) {
         return Err(uncertain(client::network()));
     }
     let bytes = client::bounded_body(response, RESPONSE_BYTES)

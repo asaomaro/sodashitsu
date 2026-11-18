@@ -1,0 +1,96 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.27s
+     Running unittests src/main.rs (target/debug/build/sodactl/1667993aa6d15622/out/sodactl-1667993aa6d15622)
+
+running 11 tests
+test operations::parse::tests::call_generates_uuid_once_or_retains_supplied_known_id_and_exact_u64 ... ok
+test operations::parse::tests::duplicate_unknown_missing_and_conflicting_flags_never_build_intent ... ok
+test operations::parse::tests::malformed_identity_key_name_and_url_are_non_echoing_input_errors ... ok
+test operations::parse::tests::current_targets_and_instance_filter_remain_distinct_values ... ok
+test operations::parse::tests::network_classification_is_explicit_and_preserves_local_package_dispatch ... ok
+test plugin::tests::signal_setup_failure_never_admits_an_operation ... ok
+test plugin::tests::deadline_inside_commit_preserves_publication_and_returns_124 ... ok
+test plugin::tests::interrupt_inside_commit_waits_and_preserves_the_published_effect ... ok
+test plugin::tests::deadline_before_commit_waits_for_cleanup_and_is_not_success ... ok
+test plugin::tests::interrupt_before_commit_waits_for_real_cleanup_before_returning ... ok
+test operations::parse::tests::params_native_json_bounds_and_duplicate_policy_are_checked_before_network ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/cli.rs (target/debug/build/sodactl/d95fbd4681972857/out/cli-d95fbd4681972857)
+
+running 4 tests
+test bad_frame_is_explicit_and_old_command_is_not_an_alias ... ok
+test hex_and_file_inspect_current_frames ... ok
+test invalid_hex_usage_and_io_have_distinct_errors ... ok
+test bounded_file_input_accepts_limit_and_rejects_one_more ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/lines.rs (target/debug/build/sodactl/bf15ba24fdfe7e0b/out/lines-bf15ba24fdfe7e0b)
+
+running 3 tests
+test file_reports_native_lines ... ok
+test hex_reports_utf8_errors_and_unfinished_tail ... ok
+test parser_and_input_limits_are_shared ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/plugin.rs (target/debug/build/sodactl/aa4b042174c40eb0/out/plugin-aa4b042174c40eb0)
+
+running 6 tests
+test real_local_pack_inspect_json_is_inert_and_needs_no_server_credentials ... ok
+test existing_output_and_nonliteral_leaf_are_explicit_errors_without_overwrite ... ok
+test tamper_symlink_and_unknown_json_are_fixed_diagnostics ... ok
+test invalid_flags_and_unavailable_commands_never_start_file_work ... ok
+test actual_deadline_returns_124_after_cleanup_without_publishing ... ok
+test actual_sigint_and_sigterm_return_machine_readable_effect_and_reap ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/plugin_managed.rs (target/debug/build/sodactl/81d91fa8dc98f4bc/out/plugin_managed-81d91fa8dc98f4bc)
+
+running 11 tests
+test lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr ... ok
+test input_conflicts_and_invalid_current_config_preserve_data_and_report_no_artifact ... ok
+test scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize ... ok
+test real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease ... ok
+test management_output_failure_preserves_the_actual_disabled_registration_effect ... ok
+test update_keeps_old_files_and_list_distinguishes_header_missing_from_unverified_payload ... ok
+test cli_disable_and_remove_broken_packages_keep_user_data_and_current_error_effects ... ok
+test actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified ... ok
+test cli_management_rejects_invalid_ids_scopes_and_manual_entries_without_initialization ... ok
+test actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration ... ok
+test real_signals_during_accepted_install_and_deadline_preserve_placement_information ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/plugin_operations.rs (target/debug/build/sodactl/ef23c6f26baea6c0/out/plugin_operations-ef23c6f26baea6c0)
+
+running 12 tests
+test actual_cli_call_sends_one_native_intent_with_generated_id_and_no_screen ... ok
+test malformed_input_and_noncanonical_session_do_not_contact_the_network ... ok
+test ambiguity_hints_use_read_only_current_state_and_never_retarget_or_resubmit ... ok
+test actual_cli_list_and_known_read_preserve_opaque_u64_json_strings ... ok
+test semantic_cli_ignores_proxy_and_does_not_follow_redirects ... ok
+test lost_reply_retains_generated_uuid_and_explicit_known_read_never_resends_mutation ... ok
+test response_header_status_duplicates_and_declared_or_streamed_caps_close_without_waiting ... ok
+test strict_list_rejects_mismatched_target_key_unknown_schema_shape_and_duplicate_operation ... ok
+test known_read_failure_never_claims_the_referenced_operation_was_not_executed ... ok
+test post_attempt_http_failure_keeps_id_unknown_effect_and_never_echoes_author_or_headers ... ok
+test strict_record_rejects_wrong_id_domain_extra_fields_effects_and_malformed_raw_results ... ok
+test timeout_keeps_call_id_without_retry_or_claiming_the_operation_was_cancelled ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.02s
+
+     Running tests/server_client.rs (target/debug/build/sodactl/9cf4ef5d683f0eb0/out/server_client-9cf4ef5d683f0eb0)
+
+running 5 tests
+test tls_ca_options_are_explicit_bounded_and_cannot_disable_verification ... ok
+test login_does_not_follow_redirects_to_another_listener ... ok
+test noncanonical_environment_and_set_cookie_secrets_are_rejected ... ok
+test oversized_declared_or_streamed_responses_are_closed_before_waiting_for_the_body_end ... ok
+test endpoint_and_environment_validation_never_echo_credentials ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+

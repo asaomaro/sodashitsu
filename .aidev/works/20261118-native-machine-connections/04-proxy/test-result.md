@@ -21,3 +21,8 @@
 - machine 127、HTTP 4、WS 3、bridge 56 の計190件が成功。概要parse、購読のcoalesce、実保存/manager更新、通知前の実mux切断、summaryだけの期限前更新を検証。
 - 4件の制限をそれぞれ変更し、コンパイル成功→指定FAILED→bytes/SHA復元を確認。生ログと復元SHAは `negative/t4/`。
 - 実OpenSSH + Rust 2台で、無購読時の概要IOなし、同じBの概要を2購読者で共有、Bのworkspace追加の配信、最後の解除後の実B RealmClosedとチャネル終了、再購読時の異なるチャネル、B privateでの再帰拒否を確認。生ログは `t4-ssh-metadata.log`。実別UIDのprocess試験と正式外部worktreeは後続。
+
+## T5 sodactlの管理と接続先の読み取り
+- CLI回帰52件とプロセス境界14件が成功。3件の独立負対照でbuild成功・該当ケース失敗・元bytes/SHA復元を確認した。
+- 実OpenSSH + Rust 2台でlist/add/replace/rename/enable/disable/remove/reconnect/statusと終了済みcancelの拒否を確認。mockで有効なcancelの受付と同一IDを確認。実A/Bに同じpane UUIDがある状態で、既存local stateと対象Bのstate、pane info/statusを区別した。
+- listのrevisionが進んだ後も、元の3値で同一操作のreceiptを取得できた。不正応答では変更後の結果を不明として元IDを返し、再送しない。生ログは `t5-*.log` と `negative/t5/`。

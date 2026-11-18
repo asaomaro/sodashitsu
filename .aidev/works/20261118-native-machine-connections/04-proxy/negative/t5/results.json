@@ -1,0 +1,20 @@
+{
+  "operation-stale-binding": {
+    "named_failure": "accepted",
+    "exit": 1,
+    "valid": true,
+    "restored_sha256": "73d113c30768c29c293b47be699715f24c1e2772c8a359c099753d6ca38dbd08"
+  },
+  "malformed-rejection": {
+    "named_failure": "malformed_conflict",
+    "exit": 1,
+    "valid": true,
+    "restored_sha256": "73d113c30768c29c293b47be699715f24c1e2772c8a359c099753d6ca38dbd08"
+  },
+  "incomplete-pane": {
+    "named_failure": "incomplete_pane",
+    "exit": 1,
+    "valid": true,
+    "restored_sha256": "73d113c30768c29c293b47be699715f24c1e2772c8a359c099753d6ca38dbd08"
+  }
+}

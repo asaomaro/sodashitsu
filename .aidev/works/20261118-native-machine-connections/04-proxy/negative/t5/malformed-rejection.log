@@ -1,0 +1,11 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.94s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 178, in <module>
+    smoke(str(Path(sys.argv[1]).resolve()))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 157, in smoke
+    run_case('malformed_conflict', pinned, 'MachineOutcomeUnknown', post, ambiguous=True)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 139, in run_case
+    assert error['error']['name'] == expected, (case, error)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('malformed_conflict', {'error': {'message': 'machine, connection or registry changed', 'name': 'MachineChanged'}})

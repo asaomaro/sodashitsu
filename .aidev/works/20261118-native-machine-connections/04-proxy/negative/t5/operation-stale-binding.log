@@ -1,0 +1,11 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.03s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 178, in <module>
+    smoke(str(Path(sys.argv[1]).resolve()))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 153, in smoke
+    run_case('accepted', pinned, None, post)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 128, in run_case
+    assert not failures and seen == requests, (case, seen, failures)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('accepted', [('GET', '/api/v1/machines'), ('POST', '/api/v1/machines/change')], [''])

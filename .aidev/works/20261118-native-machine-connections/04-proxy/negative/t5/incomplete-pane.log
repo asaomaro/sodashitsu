@@ -1,0 +1,26 @@
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: unused variable: `valid_status`
+  --> crates/sodactl/src/machines.rs:67:21
+   |
+67 |                 let valid_status = matches!(
+   |                     ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_valid_status`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `nullable`
+  --> crates/sodactl/src/machines.rs:71:21
+   |
+71 |                 let nullable = |key: &str, valid: fn(&Value) -> bool| {
+   |                     ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_nullable`
+
+warning: `sodactl` (bin "sodactl") generated 2 warnings (run `cargo fix --bin "sodactl" -p sodactl` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.05s
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 178, in <module>
+    smoke(str(Path(sys.argv[1]).resolve()))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 164, in smoke
+    run_case('incomplete_pane', ['pane', 'status', machine, '--machine', machine], 'NetworkError',
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_cli.py", line 137, in run_case
+    assert result.returncode != 0 and not result.stdout, (case, expected, result.returncode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('incomplete_pane', 'NetworkError', 0)

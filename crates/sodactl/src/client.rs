@@ -17,7 +17,7 @@ pub(super) fn network() -> Failure {
         code: 1,
     }
 }
-fn unauthorized() -> Failure {
+pub(super) fn unauthorized() -> Failure {
     Failure {
         name: "AuthenticationError",
         message: "authentication rejected".into(),
@@ -102,16 +102,28 @@ pub(super) fn server(
 async fn body(response: Response) -> Result<Vec<u8>, Failure> {
     bounded_body(response, RESPONSE_BYTES).await
 }
-pub(super) async fn bounded_body(
-    mut response: Response,
-    maximum: usize,
-) -> Result<Vec<u8>, Failure> {
+pub(super) async fn bounded_body(response: Response, maximum: usize) -> Result<Vec<u8>, Failure> {
     if response.status() == StatusCode::UNAUTHORIZED {
         return Err(unauthorized());
     }
     if !response.status().is_success() {
         return Err(network());
     }
+    response_bytes(response, maximum).await
+}
+pub(super) fn json_response(response: &Response) -> bool {
+    let mut types = response.headers().get_all(header::CONTENT_TYPE).iter();
+    let content = types
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next());
+    content == Some("application/json") && types.next().is_none()
+}
+
+pub(super) async fn response_bytes(
+    mut response: Response,
+    maximum: usize,
+) -> Result<Vec<u8>, Failure> {
     if response
         .content_length()
         .is_some_and(|n| n > maximum as u64)

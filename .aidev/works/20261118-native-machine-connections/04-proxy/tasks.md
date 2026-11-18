@@ -36,7 +36,7 @@ Vue は 05-ui、2 台の実サーバでの機能全体の受入は親の T6 で�
   AC: AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck（summary/terminal 分離、実変更と世代、有界共有、購読終了の実回収）。
   検証: 一回の初期値、実 Source 変更、coalesce、無購読時に summary 用の B 向け IO 無し、切断後の遅い更新拒否、過大値と B private 再帰購読拒否、通常 welcome 維持。
-- [ ] T5: sodactl の管理と remote 読み取りを実 API へ接続
+- [x] T5: sodactl の管理と remote 読み取りを実 API へ接続
   対象: research A5、crates/sodactl/src/{main,client,operations}.rs、machines.rs（新）、公開 machine API
   依存: T1, T2
   AC: AC1, AC3, AC4, AC5, AC6, AC8, AC9, AC10

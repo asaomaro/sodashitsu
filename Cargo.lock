@@ -1888,6 +1888,7 @@ dependencies = [
  "sodashitsu-domain",
  "sodashitsu-extension-host",
  "sodashitsu-extension-package",
+ "sodashitsu-machines",
  "sodashitsu-persist",
  "sodashitsu-protocol",
  "tokio",
