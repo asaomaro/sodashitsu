@@ -1,0 +1,37 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-pty v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/pty)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/display)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/machines)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.00s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::git_history::broker::tests::git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller ... FAILED
+
+failures:
+
+---- runtime::git_history::broker::tests::git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller stdout ----
+
+thread 'runtime::git_history::broker::tests::git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller' (1364708) panicked at crates/server/src/runtime/git_history/broker/tests.rs:162:5:
+assertion `left == right` failed
+  left: Ok("{\"commits\":[],\"status\":\"history\",\"truncated\":false,\"version\":1,\"workspace_id\":\"a640fd94-0180-4dfa-8d01-5f487e90f9f5\"}")
+ right: Err(Scope(Stale))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::broker::tests::git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

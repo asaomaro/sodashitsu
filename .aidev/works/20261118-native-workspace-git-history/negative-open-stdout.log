@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.84s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/99d28aa460a2d3b3/out/sodashitsu_server-99d28aa460a2d3b3)
+
+running 1 test
+test runtime::git_history::tests::git_history_kills_group_after_a_leader_exits_with_stdout_held_open ... FAILED
+
+failures:
+
+---- runtime::git_history::tests::git_history_kills_group_after_a_leader_exits_with_stdout_held_open stdout ----
+
+thread 'runtime::git_history::tests::git_history_kills_group_after_a_leader_exits_with_stdout_held_open' (1365595) panicked at crates/server/src/runtime/git_history/tests.rs:73:18:
+TimedOut
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::tests::git_history_kills_group_after_a_leader_exits_with_stdout_held_open
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 647 filtered out; finished in 5.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

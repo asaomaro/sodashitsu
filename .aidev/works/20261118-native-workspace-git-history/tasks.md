@@ -24,8 +24,8 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: スコープ、body上限、構造化した出力、通常資格、既存HTTPの動作。
   検証: 合成リポジトリを通常HTTPから取得、入力上限と制御文字、空・対象なし・失効、図のための親関係。実ブリッジを拒否し、他のファイル入口を回帰確認する。
-- [ ] T5: 利用手順と恒久起動確認を追加する。
-  対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py}`、`.aidev/config.yml`、検証記録。
+- [x] T5: 利用手順と恒久起動確認を追加する。
+  対象: `docs/workspace-git.md`、`scripts/{smoke,smoke_git_history.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1、T2、T3、T4
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 実バイナリと本物のGit、対象外条件、独立した最終レビュー。

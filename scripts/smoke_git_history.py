@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Verify a packaged soda server with real Git, settings, cookies and shutdown."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+import json
+import os
+import selectors
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+from native_ws import WebSocket
+
+
+HISTORY = '/api/v1/files/git-history'
+BINARY = Path(sys.argv[1]).resolve(strict=True)
+GIT = shutil.which('git')
+assert GIT, 'system Git is required'
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def git(repository, *args):
+    result = subprocess.run(
+        [GIT, '-c', 'user.name=Sodashitsu', '-c', 'user.email=test@example.invalid', *args],
+        cwd=repository, env={'PATH': os.defpath, 'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1',
+                             'GIT_CONFIG_GLOBAL': '/dev/null'},
+        capture_output=True, text=True, timeout=8,
+    )
+    assert result.returncode == 0, 'private Git fixture setup failed'
+    return result.stdout.strip()
+
+
+def commit(repository, path, contents, title):
+    (repository / path).write_text(contents, encoding='utf-8')
+    git(repository, 'add', '--', path)
+    git(repository, 'commit', '-m', title)
+    return git(repository, 'rev-parse', 'HEAD')
+
+
+def snapshot(repository):
+    return {p.relative_to(repository): sha256(p.read_bytes()).hexdigest()
+            for p in repository.rglob('*') if p.is_file()}
+
+
+def record(stream):
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        assert selector.select(10), 'private server did not report readiness'
+        return json.loads(stream.readline())
+
+
+@contextmanager
+def server(root, env):
+    with subprocess.Popen(
+        [BINARY, 'serve', '--state-dir', root / 'state', '--listen', '127.0.0.1:0'],
+        cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        completed = False
+        try:
+            ready = record(process.stdout)
+            assert ready['event'] == 'ready'
+            yield process, ready['url']
+            completed = True
+        finally:
+            try:
+                if process.poll() is None:
+                    process.terminate()
+                _, stderr = process.communicate(timeout=12)
+                if completed:
+                    assert process.returncode == 0 and not stderr, 'private server did not drain cleanly'
+            except subprocess.TimeoutExpired:
+                if completed:
+                    raise AssertionError('private server exit timed out') from None
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=5)
+
+
+def http(url, path, payload, cookie=None, expected=200, connection=None):
+    headers = {'Content-Type': 'application/json'}
+    if cookie:
+        headers['Cookie'] = cookie
+    if connection:
+        headers['Soda-Connection-Id'] = connection
+    req = urllib.request.Request(url + path, json.dumps(payload).encode(), headers, method='POST')
+    try:
+        response = OPENER.open(req, timeout=11)
+    except urllib.error.HTTPError as failure:
+        response = failure
+    with response:
+        assert response.status == expected, f'unexpected status {response.status} for {path}'
+        assert response.headers['cache-control'] == 'no-store'
+        raw = response.read(3 * 1024 * 1024 + 1)
+        assert len(raw) <= 3 * 1024 * 1024
+        return json.loads(raw), response.headers
+
+
+def configure(url, cookie, connection, workspace, path):
+    def apps(method, payload, expected=200):
+        return http(url, f'/api/v1/apps/{method}', payload, cookie, expected, connection)[0]
+
+    catalog = apps('catalog', {'workspace_id': workspace})
+    operation = str(uuid.uuid4())
+    apps('change', {'operation_id': operation, 'expected_revision': catalog['source_revision'],
+                    'change': {'kind': 'set_project', 'workspace_id': workspace,
+                               'project_dir': str(path)}}, 202)
+    deadline = time.monotonic() + 4
+    while True:
+        result = apps('operation', {'operation_id': operation})
+        if result['status'] == 'succeeded':
+            assert result['effect'] == 'applied'
+            break
+        assert result['status'] not in ('rejected', 'uncertain') and time.monotonic() < deadline
+        time.sleep(.01)
+
+
+def exercise(root):
+    project = root / 'repository'
+    nested = project / 'subset'
+    nested.mkdir(parents=True)
+    git(project, 'init', '-b', 'main')
+    first = commit(project, 'subset/a', 'start', 'start')
+    git(project, 'switch', '-c', 'topic')
+    topic = commit(project, 'subset/topic', 'topic', 'topic')
+    git(project, 'switch', 'main')
+    outer = commit(project, 'outside', 'outside', 'unrelated')
+    git(project, 'merge', '--no-ff', '-m', 'join', 'topic')
+    merge = git(project, 'rev-parse', 'HEAD')
+    empty = root / 'empty'
+    empty.mkdir()
+    git(empty, 'init', '-b', 'main')
+    plain = root / 'plain'
+    plain.mkdir()
+    (plain / 'readable').write_text('preserved', encoding='utf-8')
+    incomplete = root / 'incomplete'
+    incomplete.mkdir()
+    (incomplete / 'subset').mkdir()
+    git(incomplete, 'init', '-b', 'main')
+    commit(incomplete, 'subset/file', 'before', 'before')
+    commit(incomplete, 'subset/file', 'after', 'after')
+    tree = git(incomplete, 'rev-parse', 'HEAD^{tree}')
+    remote_program = root / 'remote-program'
+    remote_marker = root / 'remote-invoked'
+    remote_program.write_text(
+        f'#!/bin/sh\n/usr/bin/touch {shlex.quote(str(remote_marker))}\n', encoding='utf-8',
+    )
+    remote_program.chmod(0o700)
+    git(incomplete, 'remote', 'add', 'origin', f'ext::{remote_program}')
+    git(incomplete, 'config', 'remote.origin.promisor', 'true')
+    git(incomplete, 'config', 'protocol.ext.allow', 'always')
+    (incomplete / '.git' / 'objects' / tree[:2] / tree[2:]).unlink()
+    foreign = root / 'foreign'
+    foreign.mkdir()
+    git(foreign, 'init', '-b', 'main')
+    commit(foreign, 'secret', 'unrelated fixture', 'PARENT_ENV_SENTINEL')
+    env = {
+        'PATH': os.defpath, 'HOME': str(root), 'TMPDIR': str(root), 'LANG': 'C.UTF-8',
+        'GIT_DIR': str(foreign / '.git'), 'GIT_COMMON_DIR': str(foreign / '.git'),
+        'GIT_WORK_TREE': str(foreign), 'GIT_OBJECT_DIRECTORY': str(foreign / '.git/objects'),
+        'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'log.showSignature', 'GIT_CONFIG_VALUE_0': 'true',
+    }
+
+    with server(root, env) as (process, url):
+        issued = record(process.stderr)
+        assert issued['event'] == 'token_created'
+        _, headers = http(url, '/api/v1/login', {'token': issued['token']})
+        cookie = headers['Set-Cookie'].split(';', 1)[0]
+        created, _ = http(url, '/api/v1/workspaces', {'cwd': str(project), 'shell': '/bin/cat'},
+                          cookie, 201)
+        workspace = created['workspace_id']
+        target = {'workspace_id': workspace}
+        http(url, HISTORY, target, expected=401)
+        before = snapshot(project)
+        ws = WebSocket(url, cookie.split('=', 1)[1])
+        try:
+            configure(url, cookie, ws.connection, workspace, project)
+            whole, _ = http(url, HISTORY, target, cookie)
+            assert whole['status'] == 'history' and not whole['truncated']
+            assert whole['commits'][0]['id'] == merge
+            assert whole['commits'][0]['parents'] == [outer, topic]
+            assert 'refs/heads/main' in whole['commits'][0]['decorations']
+            assert whole['commits'][-1]['id'] == first
+            assert 'PARENT_ENV_SENTINEL' not in json.dumps(whole)
+            configure(url, cookie, ws.connection, workspace, nested)
+            narrow, _ = http(url, HISTORY, target, cookie)
+            assert topic in [row['id'] for row in narrow['commits']]
+            assert outer not in [row['id'] for row in narrow['commits']]
+            assert snapshot(project) == before
+            configure(url, cookie, ws.connection, workspace, empty)
+            value, _ = http(url, HISTORY, target, cookie)
+            assert value['status'] == 'history' and not value['commits']
+            configure(url, cookie, ws.connection, workspace, plain)
+            value, _ = http(url, HISTORY, target, cookie)
+            assert value['status'] == 'not_repository' and not value['commits']
+            configure(url, cookie, ws.connection, workspace, incomplete / 'subset')
+            denied, _ = http(url, HISTORY, target, cookie, 503)
+            assert denied == {'error': {'code': 'git_failed'}} and not remote_marker.exists()
+            configure(url, cookie, ws.connection, workspace, nested)
+            invalid, _ = http(url, HISTORY, dict(target, path='/'), cookie, 400)
+            assert invalid == {'error': {'code': 'file_invalid'}}
+        finally:
+            ws.close()
+
+    for i in range(151):
+        newest = commit(project, 'subset/a', str(i), f'bounded fixture {i}')
+    before = snapshot(project)
+    with server(root, env) as (_, url):
+        bounded, _ = http(url, HISTORY, target, cookie)
+        assert bounded['workspace_id'] == workspace and bounded['truncated']
+        assert len(bounded['commits']) == 150 and bounded['commits'][0]['id'] == newest
+        assert snapshot(project) == before
+
+    tools = root / 'tools'
+    tools.mkdir()
+    with server(root, dict(env, PATH=str(tools))) as (_, url):
+        absent, _ = http(url, HISTORY, target, cookie, 503)
+        assert absent == {'error': {'code': 'git_unavailable'}}
+    fake = tools / 'git'
+    marker = root / 'git-child'
+    fake.write_text(f'#!/bin/sh\nprintf "%s" "$$" > {shlex.quote(str(marker))}\nexec /bin/sleep 15\n')
+    fake.chmod(0o700)
+    with server(root, dict(env, PATH=f'{tools}:{env["PATH"]}')) as (process, url):
+        def outstanding():
+            try:
+                OPENER.open(urllib.request.Request(
+                    url + HISTORY, json.dumps(target).encode(),
+                    {'Content-Type': 'application/json', 'Cookie': cookie}, method='POST',
+                ), timeout=10).close()
+            except (OSError, urllib.error.URLError):
+                pass
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            job = worker.submit(outstanding)
+            deadline = time.monotonic() + 5
+            while not marker.exists() or not marker.stat().st_size:
+                assert time.monotonic() < deadline, 'owned Git did not start'
+                time.sleep(.01)
+            pid = marker.read_text()
+            assert pid.isascii() and pid.isdigit()
+            running = Path(f'/proc/{pid}/stat')
+            assert running.exists()
+            process.terminate()
+            assert process.wait(timeout=12) == 0
+            job.result(timeout=1)
+            assert not running.exists(), 'shutdown did not reap owned Git process'
+
+
+with tempfile.TemporaryDirectory(prefix='soda-git-history-process-') as directory:
+    exercise(Path(directory))
+print('native git history smoke passed: real Git, authentication, workspace switch, merge, bounds, parent environment isolation, normal restart and process reaping')

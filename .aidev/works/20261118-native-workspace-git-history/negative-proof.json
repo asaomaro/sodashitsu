@@ -1,0 +1,16 @@
+[
+  {
+    "case": "stale-scope",
+    "test": "git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller",
+    "exit": 101,
+    "log_sha256": "60fa89810b671840a32f4dec317ba4a0543accefcc43ea8e7831e436ef635f15",
+    "restored_sha256": "ea3ae0a2037bb99666fccdb15972dda62a055830506cccab5389b25afe998f44"
+  },
+  {
+    "case": "open-stdout",
+    "test": "git_history_kills_group_after_a_leader_exits_with_stdout_held_open",
+    "exit": 101,
+    "log_sha256": "050a63be1ea885cf2a68d36d7c94725801c7323b02f10ab2340c8b9f851a412a",
+    "restored_sha256": "c2b73da9b5fab57d774bd8396a4581362d2da79086e1ab872ca330d3e5588f23"
+  }
+]

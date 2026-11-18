@@ -65,3 +65,18 @@ CHECK: ok
 FINDINGS: 0
 
 認証済みHTTP、1KiB、現在PJ、ブリッジ資格の境界と既存のファイル入口を確認した。
+
+### T5 R1
+
+CHECK: findings
+FINDINGS: 1
+- [should] 起動確認が途中で失敗しても、サーバーとその別グループのGitを通常停止で回収する。 — 根拠: scripts/smoke_git_history.py [conv:-]
+
+試験が失敗した場合も通常停止を先に要求し、未回収の場合だけ強制停止する。検証用の子自身も有限時間で終了する。
+
+### T5 R2
+
+CHECK: ok
+FINDINGS: 0
+
+失敗時にも通常停止を試すことと、時間で終了する検証用プロセスを確認した。
