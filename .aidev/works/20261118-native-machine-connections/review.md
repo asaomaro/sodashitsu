@@ -43,3 +43,5 @@ FINDINGS: 4
 CHECK: findings
 FINDINGS: 1
 - [must] 503/502、正規の読み取り混雑/失効、旧物理接続のWebSocket拒否は修正済み。ただしその他のHTTPエラーで本文・メディア型が一致しなくてもVueが4xxのステータスだけから確定拒否に分類する。409の不正応答で破壊的な操作の再確認が進み得るため、確定には正規のエラー本文も必要。 — 根拠: web/src/client.ts:67, web/src/client.ts:198, web/src/client.ts:225, web/src/components/WorkspaceSession.vue:369 [conv:-]
+
+親横断 R2 の1件は `1167b4e` で修正し、05-ui の独立 R5 と Vue 508件、実 A/B、二つの負対照を通過した。親の最終レビューで修正を含む結線を確認する。
