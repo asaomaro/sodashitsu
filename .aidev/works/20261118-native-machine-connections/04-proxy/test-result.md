@@ -126,3 +126,5 @@ smoke: pass (exit 0)
 - WebSocket の接続世代は URL の固定パスで渡し、REST と同じ現行判定へ通す。Vue の提供ファイルも同時に更新。関連 Vue unit 7件、型検査、配信 JS/CSS の照合、実ブラウザー1件が通過。同じ論理 scope が新しい物理接続で復旧した後、実際の旧接続 ID の upgrade は409になり、新しい接続で端末入力とリサイズが動いた。
 - release バイナリでは、実 OpenSSH と Rust A/B、CLI 操作、6つの認証済み接続、B の実 PTY の継続、物理IDの無い WS の400と相違するIDの409を確認。比較用 debug 起動では大きい状態の転送が502になったため、公式 smoke と同じ release を受入証拠にした。
 - 負対照は中継前のエラー変換を外すと指定 Rust 試験が失敗。WebSocket のみ物理 ID 照合を迂回した release では実 A/B の同じ負経路が409に代わり101を返し、試験が指定の箇所で失敗した。Rust ソースは SHA-256 `6fb656592513c5d2ffc7ac35f9219f9dc66de85972550a219001bdda507c8114` に復元。ログは `parent-negative-*.log`。
+
+負対照後、コミット `04ba6d3` のreleaseを再ビルドし、実SSH/CLIの共同用途と物理ID不一致の拒否を再度確認した。
