@@ -24,3 +24,7 @@
 ## D5: CLIは指定したAを介し、操作の起動と世代を固定する
 - 操作IDを明示する場合は一覧の `runtime_id` と `revision` を同時に指定する。自動生成時だけCLIが現在の一覧を取得する。送信後の応答不明では起動・操作IDを返し、同じセッションの状態照会を案内する。
 - CLIはAのセッションと検証済みURLを再利用し、scopeが一覧のmachine・profile・実接続・peerと一致する場合だけBを読む。paneは完全なUUIDと現在の応答形式を確認する。
+
+## D6: 接続先の起動確認に実CLIを含める
+- 既存のaidev起動確認 `--machine-ssh` の中で、同一release成果物の `soda` と `sodactl` を組み合わせる。固定のloopback応答fixtureと、非公開のSSH設定を使う実A/Bを両方確認する。
+- 利用手順は既存の `docs/machine-bridge.md` に追記した。専用のWeb画面、全15受入の統合、既存稼働環境での性能測定は各担当工程に残す。

@@ -12,6 +12,7 @@ if os.environ.get('SODA_TEST_PYTHONPATH'):
 import paramiko
 from native_ws import WebSocket
 binary = str(Path(sys.argv[1]).resolve(strict=True))
+cli_binary = str(Path(sys.argv[2]).resolve(strict=True)) if len(sys.argv) == 3 else None
 
 def line(stream):
     result = bytearray()
@@ -50,6 +51,94 @@ def http(url, method, path, body=None, cookie=None, extra_headers=None):
         return reply.status, dict(reply.getheaders()), json.loads(raw)
     finally:
         connection.close()
+
+def cli_command(url, cookie, args, error=None):
+    result = subprocess.run(
+        [cli_binary, *args, '--url', url],
+        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'SODA_SESSION': cookie.split('=', 1)[1]},
+        capture_output=True, text=True, timeout=13, check=False,
+    )
+    if error is not None:
+        assert result.returncode != 0 and not result.stdout, 'expected exact CLI failure'
+        assert json.loads(result.stderr)['error']['name'] == error
+        return
+    assert result.returncode == 0 and not result.stderr, 'actual authenticated CLI failed'
+    return json.loads(result.stdout)
+
+
+def check_cli_reads(url, cookie, machine, pane, run):
+    local = cli_command(url, cookie, ['state'])
+    assert pane in json.dumps(local) and 'local duplicate UUID fixture' in json.dumps(local)
+    target = ['--machine', machine]
+    remote = cli_command(url, cookie, ['state', *target])
+    assert pane in json.dumps(remote) and 'local duplicate UUID fixture' not in json.dumps(remote)
+    for verb in ('info', 'status'):
+        value = cli_command(url, cookie, ['pane', verb, pane, *target])
+        assert (value['pane_id'], value['run_id']) == (pane, run)
+    cli_command(url, cookie, ['state', '--machine', str(uuid.uuid4())], 'MachineNotFound')
+
+
+def check_cli_management(url, token, peer):
+    status, headers, _ = http(url, 'POST', '/api/v1/login', {'token': token})
+    assert status == 200
+    auth = headers['set-cookie'].split(';')[0]
+
+    def command(*args, error=None):
+        return cli_command(url, auth, ['machine', *args], error)
+
+    def row(machine):
+        for value in command('list')['machines']:
+            if value['id'] == machine:
+                return value
+
+    def update(*args):
+        operation = str(uuid.uuid4())
+        current = command('list')
+        reference = ['--runtime-id', current['runtime_id'], '--operation-id', operation]
+        request = [*args, *reference, '--expected-revision', current['revision']]
+        accepted = command(*request)
+        assert accepted['operation_id'] == operation and accepted['status'] == 'accepted'
+        last = None
+
+        def settled():
+            nonlocal last
+            last = command('status', *reference)
+            assert last['runtime_id'] == accepted['runtime_id']
+            assert last['operation_id'] == operation and last['machine_id'] == accepted['machine_id']
+            return last['status'] in {'succeeded', 'failed', 'cancelled', 'unknown'}
+
+        until(settled, 18)
+        assert last['status'] == 'succeeded' and last['error'] is None, (args[0], last)
+        if args[0] == 'rename':
+            assert command(*request) == last, 'same intent must adopt the original receipt after revision advances'
+        return last['machine_id'], reference
+
+    assert not command('list')['machines']
+    settings = ['--target', 'fixture', '--remote-state-dir', str(peer.state)]
+    machine, reference = update('add', '--label', 'added through CLI', *settings)
+    command('cancel', *reference, error='MachineChanged')
+    first = row(machine)
+    assert first['status'] == 'online' and first['peer_instance_id'] == peer.instance
+    update('rename', machine, '--label', 'renamed through CLI')
+    renamed = row(machine)
+    assert renamed['label'] == 'renamed through CLI' and renamed['connection_id'] == first['connection_id']
+    update('replace', machine, '--label', 'replaced through CLI', '--target', 'fixture-alt',
+           '--remote-state-dir', str(peer.state))
+    replaced = row(machine)
+    assert replaced['target'] == 'fixture-alt' and replaced['label'] == 'replaced through CLI'
+    assert replaced['connection_id'] != first['connection_id'] and replaced['status'] == 'online'
+    update('disable', machine)
+    assert row(machine)['status'] == 'disabled' and not row(machine)['enabled']
+    cli_command(url, auth, ['state', '--machine', machine], 'MachineUnavailable')
+    update('enable', machine)
+    enabled = row(machine)
+    assert enabled['status'] == 'online' and enabled['connection_id'] != replaced['connection_id']
+    update('reconnect', machine)
+    reconnected = row(machine)
+    assert reconnected['status'] == 'online' and reconnected['connection_id'] != enabled['connection_id']
+    update('remove', machine)
+    assert not command('list')['machines']
+
 
 def check_management(url, token, boot, instance):
     code, ah, _ = http(url, 'POST', '/api/v1/login', {'token': token})
@@ -418,7 +507,7 @@ class Peer:
         self.known = root / 'known_hosts'
         self.config = root / 'ssh_config'
         self.known.write_text(f'[127.0.0.1]:{self.port} {self.host.get_name()} {self.host.get_base64()}\n')
-        self.config.write_text(f'Host fixture\n HostName 127.0.0.1\n Port {self.port}\n User fixture\n IdentityFile {self.identity_path}\n IdentitiesOnly yes\n IdentityAgent none\n UserKnownHostsFile {self.known}\n GlobalKnownHostsFile /dev/null\n ProxyCommand none\n BatchMode yes\n')
+        self.config.write_text(f'Host fixture fixture-alt\n HostName 127.0.0.1\n Port {self.port}\n User fixture\n IdentityFile {self.identity_path}\n IdentitiesOnly yes\n IdentityAgent none\n UserKnownHostsFile {self.known}\n GlobalKnownHostsFile /dev/null\n ProxyCommand none\n BatchMode yes\n')
         for path in (self.known, self.config):
             os.chmod(path, 0o600)
         self.stop = threading.Event()
@@ -591,6 +680,9 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
                 check_websocket(aurl, first_cookie, scope, previous['run_id'], pane)
                 check_websocket_logout(aurl, first_cookie, second_cookie, scope, second_scope, pane, previous['run_id'])
                 check_metadata(aurl, second_cookie, second_scope, burl, cookie, root, pane, peer.traces[0])
+                if cli_binary:
+                    expected_machine = json.loads(saved)['machines'][0]['id']
+                    check_cli_reads(aurl, second_cookie, expected_machine, pane, previous['run_id'])
                 stop_a(a, connected=True)
             until(lambda: peer.done == 1 or peer.errors)
             assert not peer.errors, peer.errors
@@ -603,13 +695,21 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
             until(lambda: peer.done == 2 or peer.errors)
             assert not peer.errors and peer.executions == 2
             assert (astate / 'machines.json').read_bytes() == saved
+            if cli_binary:
+                with server(root / 'A-cli', aenv, root) as (a, aurl, atoken):
+                    check_cli_management(aurl, atoken, peer)
+                    stop_a(a)
+                until(lambda: peer.done == peer.executions or peer.errors, 18)
+                assert not peer.errors
             # A host-key rejection must never execute even the fixed bridge command.
+            accepted_links = peer.executions
+            assert len(peer.processes) == accepted_links
             peer.known.write_text('')
             reject_state = root / 'A-reject'
             catalog(reject_state, bstate)
             with server(reject_state, aenv, root) as (a, _, _):
                 until(lambda: peer.rejected >= 1 or peer.errors)
-                assert not peer.errors and peer.executions == 2 and len(peer.processes) == 2
+                assert not peer.errors and peer.executions == accepted_links and len(peer.processes) == accepted_links
                 stop_a(a)
             status, _, after = http(burl, 'GET', f'/api/v1/panes/{pane}/status', cookie=cookie)
             assert status == 200 and after['run_id'] == previous['run_id'], 'A disconnect must preserve actual B PTY'
@@ -619,8 +719,10 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         b.send_signal(signal.SIGTERM)
         assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     assert not (bstate / 'bridge.json').exists()
-    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management, scoped HTTP and native WS; CLI/Vue pending',
-        'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
+    print(json.dumps({'scope': 'actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS',
+        'a_server_processes': 3 + bool(cli_binary), 'b_server_processes': 1,
+        'native_bridge_processes': accepted_links, 'authenticated_links': accepted_links,
+        'actual_cli_management_and_scoped_reads': bool(cli_binary),
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
         'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_scoped_ws': True, 'logout_other_owner_preserved': True, 'foreign_b_realm_input_denied': True, 'actual_summary_demand_and_changes': True, 'actual_second_uid_process_tested': False}))

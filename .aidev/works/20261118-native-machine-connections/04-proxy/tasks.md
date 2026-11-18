@@ -42,7 +42,7 @@ Vue は 05-ui、2 台の実サーバでの機能全体の受入は親の T6 で�
   AC: AC1, AC3, AC4, AC5, AC6, AC8, AC9, AC10
   点検: taskcheck（actual session/明示 machine ID、同じ receipt、失敗と不明、local への誤送信防止）。
   検証: list/add/replace/rename/enable/disable/remove/reconnect/status/cancel と --machine の state/pane read、unknown を再送しない、既存 local CLI を維持。
-- [ ] T6: 結合確認と利用手順を整える
+- [x] T6: 結合確認と利用手順を整える
   対象: research A7、scripts/smoke、.aidev/config.yml、docs、子 test-result/review
   依存: T1, T2, T3, T4, T5
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10

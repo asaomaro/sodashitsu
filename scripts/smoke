@@ -14,8 +14,9 @@ case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
   --machine-ssh)
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
-    python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda"
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_machine_cli.py "$soda_target/release/sodactl"
+    python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
   --machine-bridge)

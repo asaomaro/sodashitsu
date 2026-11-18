@@ -26,3 +26,7 @@
 - CLI回帰52件とプロセス境界14件が成功。3件の独立負対照でbuild成功・該当ケース失敗・元bytes/SHA復元を確認した。
 - 実OpenSSH + Rust 2台でlist/add/replace/rename/enable/disable/remove/reconnect/statusと終了済みcancelの拒否を確認。mockで有効なcancelの受付と同一IDを確認。実A/Bに同じpane UUIDがある状態で、既存local stateと対象Bのstate、pane info/statusを区別した。
 - listのrevisionが進んだ後も、元の3値で同一操作のreceiptを取得できた。不正応答では変更後の結果を不明として元IDを返し、再送しない。生ログは `t5-*.log` と `negative/t5/`。
+
+## T6 結合試験の入口と手順
+- `./scripts/smoke --machine-ssh` にrelease CLIの境界試験と実B読み取り・管理操作を追加した。aidevの既存の登録項目が新しいCLIを実行するため、同じコマンドを設定に重複登録しない。
+- シェルとPythonの構文確認、T5の実サーバーとCLIの結合を確認済み。コミットしたrelease成果物を使う独立worktreeの正式検証はtest工程で実行する。
