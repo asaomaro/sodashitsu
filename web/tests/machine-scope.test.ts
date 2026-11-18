@@ -43,6 +43,16 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
     await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
     fail(409, 'invalid_request');
     await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'conflict' });
+    fetcher.mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(Response.json({ workspace_id: id(71), tab_id: id(72), pane_id: id(73) }, { status: 202 }));
+    await expect(client.create('/project', '/bin/sh')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(Response.json({}));
+    await expect(client.edit({ op: 'rename_pane', pane_id: id(71), label: 'renamed' })).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(Response.json({ removed: false }));
+    await expect(client.remove(id(71))).rejects.toMatchObject({ code: 'outcome_unknown' });
+    fetcher.mockResolvedValueOnce(Response.json({ started: false }));
+    await expect(client.startPane(id(71))).rejects.toMatchObject({ code: 'outcome_unknown' });
 
     fail(503, 'machine_unavailable');
     await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'unavailable' });
@@ -54,7 +64,7 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
     await expect(client.fileScope(id(71))).rejects.toMatchObject({ code: 'file_busy' });
     fail(404, 'work_not_found');
     await expect(client.workInspect(id(71), 'codex')).rejects.toMatchObject({ code: 'work_not_found' });
-    expect(fetcher.mock.calls.filter(([target]) => String(target).endsWith('/api/v1/workspaces'))).toHaveLength(7);
+    expect(fetcher.mock.calls.filter(([target]) => String(target).endsWith('/api/v1/workspaces'))).toHaveLength(9);
   } finally {
     client.dispose();
     remote.dispose();
@@ -170,7 +180,7 @@ it('invalidates a reader that finished after the same realm acquired a new physi
     return new Response(new ReadableStream<Uint8Array>({
       start(controller) { stream = controller; },
       pull() { bodyStarted(); },
-    }, { highWaterMark: 0 }));
+    }, { highWaterMark: 0 }), { status: 201, headers: { 'Content-Type': 'application/json' } });
   });
   const transport = new MachineTransport(scope, fetcher, () => current);
   const client = new Client({
@@ -182,7 +192,7 @@ it('invalidates a reader that finished after the same realm acquired a new physi
     for (let i = 0; i < 80; i++) await Promise.resolve();
     expect(client.phase).toBe('ready');
     const write = client.create('/private', '/bin/sh');
-    await started;
+    await Promise.race([started, write]);
     expect(transport.rebind({ ...scope, connection_id: id(57) })).toBe(true);
     stream.enqueue(new TextEncoder().encode(JSON.stringify({ workspace_id: id(8), tab_id: id(9), pane_id: id(10) })));
     stream.close();

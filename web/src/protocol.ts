@@ -141,7 +141,7 @@ function begin(value: unknown): Begin {
   if (meta.progress!==null) {const progress=tuple(meta.progress,2);oneOf(progress[0],['normal','error','indeterminate','paused']);nullable(progress[1],n=>integer(n,0,100));if(progress[0]==='normal'&&progress[1]===null || progress[0]==='indeterminate'&&progress[1]!==null)fail();}
   return { ...o, normal, alternate } as unknown as Begin;
 }
-function exit(value: unknown): Exit {
+export function exitReport(value: unknown): Exit {
   const o=object(value,['code','signal','leader_reaped','io_drained','timed_out','group_signal_error']);
   nullable(o.code,n=>integer(n,-2147483648,2147483647));nullable(o.signal,n=>integer(n,-2147483648,2147483647));
   for(const name of ['leader_reaped','io_drained','timed_out','group_signal_error'])boolean(o[name]);
@@ -181,7 +181,7 @@ export function packetValue(value: unknown, wireBytes: number): Packet {
   const o=object(candidate,candidate.event==='terminal_rows'?['event','pane_id','run_id','sequence','rows']:['event','pane_id','run_id','sequence','exit','error']);
   uuid(o.pane_id);uuid(o.run_id);sequence(o.sequence);
   if(o.event==='terminal_rows'){array(o.rows,18192);return o as unknown as Packet;}
-  if(o.event==='terminal_commit'){nullable(o.exit,exit);nullable(o.error,errorCode);return o as unknown as Packet;}
+  if(o.event==='terminal_commit'){nullable(o.exit,exitReport);nullable(o.error,errorCode);return o as unknown as Packet;}
   return fail();
 }
 /** Decodes native column slices without storing another array of cell strings. */
@@ -289,7 +289,7 @@ export function document(value:unknown):Document {
 }
 export function paneStatus(value:unknown):PaneStatus {
   const o=object(value,['pane_id','run_id','status','pid','exit','terminal','error']);uuid(o.pane_id);nullable(o.run_id,uuid);
-  oneOf(o.status,['not_running','running','exited','failed']);nullable(o.pid,n=>integer(n,1,0xffffffff));nullable(o.exit,exit);nullable(o.error,errorCode);if(o.terminal!==null)fail();
+  oneOf(o.status,['not_running','running','exited','failed']);nullable(o.pid,n=>integer(n,1,0xffffffff));nullable(o.exit,exitReport);nullable(o.error,errorCode);if(o.terminal!==null)fail();
   if(o.status==='running'&&(o.pid===null||o.run_id===null)||o.status==='not_running'&&(o.pid!==null||o.run_id!==null))fail();
   return o as unknown as PaneStatus;
 }

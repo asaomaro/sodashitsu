@@ -7,7 +7,7 @@ import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './w
 import { machineJSON, machinePacket, type MachinePacket } from './machine-model';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
-import { document, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
+import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
   type RegistrationTarget, type RegistrationEdit, type RegistrationSource, type RegistrationRecord } from './registrations';
@@ -849,40 +849,51 @@ export class Client {
   }
   async edit(edit: WorkspaceEdit): Promise<WorkspaceOutcome> {
     this.requireReady();
-    const epoch = this.epoch, body = JSON.stringify(edit);
+    const body = JSON.stringify(edit);
     if (new TextEncoder().encode(body).length > 8192) throw new OperationError('invalid_input');
-    const result = await this.http('/api/v1/workspace-operations', {
+    return this.workspaceMutation('/api/v1/workspace-operations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    });
-    // The accepted server job may have completed, but this UI context was renewed.
-    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
-    return workspaceOutcome(edit, result);
+    }, 200, result => workspaceOutcome(edit, result), true);
   }
   async create(cwd: string, shell: string): Promise<{ workspace_id: UUID; tab_id: UUID; pane_id: UUID }> {
     this.requireReady();
-    const epoch = this.epoch;
-    const result = object(await this.http('/api/v1/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, shell }) }), ['workspace_id','tab_id','pane_id']);
-    this.checkCurrentWorkspace(epoch);
-    return { workspace_id: uuid(result.workspace_id), tab_id: uuid(result.tab_id), pane_id: uuid(result.pane_id) };
+    return this.workspaceMutation('/api/v1/workspaces', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, shell }),
+    }, 201, value => {
+      const result = object(value, ['workspace_id', 'tab_id', 'pane_id']);
+      return { workspace_id: uuid(result.workspace_id), tab_id: uuid(result.tab_id), pane_id: uuid(result.pane_id) };
+    });
   }
-  private checkCurrentWorkspace(epoch: number): void {
-    if (this.env.binding && (epoch !== this.epoch || this.phase !== 'ready')) {
+  private async workspaceMutation<T>(
+    path: string, init: RequestInit, expectedStatus: number, decode: (value: unknown) => T,
+    checkLocal = false,
+  ): Promise<T> {
+    const epoch = this.epoch;
+    const scoped = this.env.binding !== undefined;
+    const result = await this.http(path, init, undefined, scoped ? { expectedStatus } : {});
+    // A result from a previous view or unusable acknowledgement cannot prove
+    // whether the current connection's mutation was applied.
+    if ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready')) {
       throw new OperationError('outcome_unknown');
+    }
+    try {
+      return decode(result);
+    } catch (error) {
+      if (scoped && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      throw error;
     }
   }
   async remove(workspace: UUID): Promise<void> {
     this.requireReady(); uuid(workspace);
-    const epoch = this.epoch;
-    const result = object(await this.http(`/api/v1/workspaces/${workspace}`, { method: 'DELETE' }), ['removed']);
-    this.checkCurrentWorkspace(epoch);
-    if (result.removed !== true) throw new ProtocolError();
+    await this.workspaceMutation(`/api/v1/workspaces/${workspace}`, { method: 'DELETE' }, 200, value => {
+      if (object(value, ['removed']).removed !== true) throw new ProtocolError();
+    });
   }
   async startPane(pane: UUID): Promise<void> {
     this.requireReady(); uuid(pane);
-    const epoch = this.epoch;
-    const result = object(await this.http(`/api/v1/panes/${pane}/start`, { method: 'POST' }), ['started']);
-    this.checkCurrentWorkspace(epoch);
-    if (result.started !== true) throw new ProtocolError();
+    await this.workspaceMutation(`/api/v1/panes/${pane}/start`, { method: 'POST' }, 200, value => {
+      if (object(value, ['started']).started !== true) throw new ProtocolError();
+    });
     await this.refreshPane(pane);
   }
   private fence(pane: UUID, run?: UUID): { path: string; headers: Record<string,string>; epoch: number } {
@@ -892,16 +903,21 @@ export class Client {
   }
   async stopPane(pane: UUID): Promise<void> {
     const fence = this.fence(pane);
-    const result = object(await this.http(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }), ['stopped','exit']);
-    this.checkCurrentWorkspace(fence.epoch);
-    if (result.stopped !== true) throw new ProtocolError();
+    await this.workspaceMutation(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }, 200, value => {
+      const result = object(value, ['stopped', 'exit']);
+      if (result.stopped !== true) throw new ProtocolError();
+      if (this.env.binding) exitReport(result.exit);
+    });
     if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }
   async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<void> {
     const fence = this.fence(pane, run);
     for (const value of [cols,rows,pixel_width,pixel_height]) integer(value, 0, 65535);
-    const result = object(await this.http(`${fence.path}/resize`, { method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ cols,rows,pixel_width,pixel_height }) }), ['resized']);
-    this.checkCurrentWorkspace(fence.epoch);
-    if (result.resized !== true) throw new ProtocolError();
+    await this.workspaceMutation(`${fence.path}/resize`, {
+      method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cols, rows, pixel_width, pixel_height }),
+    }, 200, value => {
+      if (object(value, ['resized']).resized !== true) throw new ProtocolError();
+    });
   }
 }

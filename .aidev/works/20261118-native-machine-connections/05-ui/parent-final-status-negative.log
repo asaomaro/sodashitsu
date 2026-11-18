@@ -1,0 +1,38 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 137ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 136ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: promise resolved "{ …(3) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "pane_id": "70000000-7000-4000-8000-000000000073",
++   "tab_id": "70000000-7000-4000-8000-000000000072",
++   "workspace_id": "70000000-7000-4000-8000-000000000071",
+  }
+
+ ❯ tests/machine-scope.test.ts:49:55
+     47|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+     48|     fetcher.mockResolvedValueOnce(Response.json({ workspace_id: id(71)…
+     49|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+       |                                                       ^
+     50|     fetcher.mockResolvedValueOnce(Response.json({}));
+     51|     await expect(client.edit({ op: 'rename_pane', pane_id: id(71), lab…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:45:48
+   Duration  444ms (transform 51%, tests 40%, import 8%, worker 1%)
+

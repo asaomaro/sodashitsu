@@ -335,16 +335,18 @@ test('the served Vue workspace sends terminal input through the selected machine
     await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'ワークスペースを作成' });
     const creationPath = ready.url + prefix + '/api/v1/workspaces';
+    const uncertainNotice = '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。';
     const relayFailures = [
-      { status: 503, code: 'machine_unavailable', note: '接続できませんでした。' },
-      { status: 502, code: 'machine_outcome_unknown', note: '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。' },
-      { status: 409, code: 'machine_outcome_unknown', note: '操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。' },
+      { status: 503, body: { error: { code: 'machine_unavailable' } }, note: '接続できませんでした。' },
+      { status: 502, body: { error: { code: 'machine_outcome_unknown' } }, note: uncertainNotice },
+      { status: 409, body: { error: { code: 'machine_outcome_unknown' } }, note: uncertainNotice },
+      { status: 201, body: {}, note: uncertainNotice },
     ];
     let failureRequests = 0;
     await page.route(creationPath, route => {
       const failure = relayFailures[failureRequests++];
       if (!failure) throw new Error('workspace mutation was retried automatically');
-      return route.fulfill({ status: failure.status, json: { error: { code: failure.code } } });
+      return route.fulfill({ status: failure.status, json: failure.body });
     });
     try {
       for (const failure of relayFailures) {

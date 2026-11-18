@@ -1,0 +1,36 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine-scope.test.ts (8 tests | 1 failed | 7 skipped) 140ms
+   × distinguishes a confirmed unsent effect and a lost result using the scope relay reply 139ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine-scope.test.ts > distinguishes a confirmed unsent effect and a lost result using the scope relay reply
+AssertionError: expected Error: invalid current protocol to match object { code: 'outcome_unknown' }
+
+- Expected
++ Received
+
+- {
+-   "code": "outcome_unknown",
++ ProtocolError {
++   "message": "invalid current protocol",
+  }
+
+ ❯ tests/machine-scope.test.ts:47:55
+     45|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+     46|     fetcher.mockResolvedValueOnce(Response.json({}, { status: 201 }));
+     47|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+       |                                                       ^
+     48|     fetcher.mockResolvedValueOnce(Response.json({ workspace_id: id(71)…
+     49|     await expect(client.create('/project', '/bin/sh')).rejects.toMatch…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  03:45:47
+   Duration  554ms (transform 55%, tests 31%, import 10%, worker 4%)
+
