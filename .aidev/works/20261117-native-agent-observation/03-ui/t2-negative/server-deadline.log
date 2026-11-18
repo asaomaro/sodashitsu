@@ -1,0 +1,84 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not poll without explicit open or refresh and never treats a result as a grant
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects duplicate pending refresh without adding an actual call or hidden intent
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not start IO when open closes before its dispatch microtask
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > keeps the actual slot on close until its fetch settles and discards the late result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > retains only the latest explicit open while an old cancelled promise still owns its slot
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed workspace without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed pane without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed run without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed project without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed running without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects an old result after close and reopen of the exact same context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > observes project ABA publications separately even when the final literal matches
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase offline
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase auth_required
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase reconnecting
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase protocol_error
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects another actual epoch even before the caller delivers its view update
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > hidden/page return and deleted target never create a new observation
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > distinguishes known stopped, missing run and unknown status without inventing IO
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > expires five seconds from request start, clears data, and never uses the timer to poll
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > caps a delayed future-clock reply at local request start plus five seconds
+ × tests/agent-client.test.ts > one actual promise and current readonly agent view > honors an earlier server deadline rather than extending it to the local cap 8ms
+   → expected { version: 1, …(7) } to be null
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not extend freshness for a future server clock or a backward local clock after receipt
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a delayed result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a backward result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a expired result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a server-stale result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_changed and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_not_found and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_cancelled and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative unauthorized and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative stale_connection and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > keeps definite failures bounded, clears prior data, and permits only explicit retry
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > validates actual returned metadata and rejects a different run or forged ready field
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects invalid context without changing a current valid view
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > dispose signals cancel but awaits the real promise, and cannot reopen or publish later
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/agent-client.test.ts > one actual promise and current readonly agent view > honors an earlier server deadline rather than extending it to the local cap
+AssertionError: expected { version: 1, …(7) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "agent": {
+    "evidence": "screen_idle",
+    "id": "66666666-6666-4666-8666-666666666666",
+    "kind": "codex",
+    "state": "idle",
+  },
+  "expires_at": 5001,
+  "observed_at": 1,
+  "pane_id": "11111111-1111-4111-8111-111111111111",
+  "run_id": "22222222-2222-4222-8222-222222222222",
+  "status": "observed",
+  "version": 1,
+  "workspace_id": "33333333-3333-4333-8333-333333333333",
+}
+
+ ❯ tests/agent-client.test.ts:92:68
+     90|  it('honors an earlier server deadline rather than extending it to the…
+     91|   const f=fixture();f.owner.open();await tick();await complete(f,0,sna…
+     92|   await vi.advanceTimersByTimeAsync(4001);expect(f.owner.snapshot).toB…
+       |                                                                    ^
+     93|  });
+     94|  it('does not extend freshness for a future server clock or a backward…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 35 skipped (36)
+   Start at  10:12:59
+   Duration  320ms (transform 80%, import 14%, tests 4%, worker 2%)
+
+
+exact-source-sha256: c3811cfc9c3c63e7daea171e0f3efcd9b3d6b41fdd32a72fa49ed5874787e91a

@@ -1,0 +1,70 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not poll without explicit open or refresh and never treats a result as a grant
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects duplicate pending refresh without adding an actual call or hidden intent
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not start IO when open closes before its dispatch microtask
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > keeps the actual slot on close until its fetch settles and discards the late result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > retains only the latest explicit open while an old cancelled promise still owns its slot
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed workspace without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed pane without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed run without automatically observing its new context
+ × tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed project without automatically observing its new context 29ms
+   → expected true to be false // Object.is equality
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed running without automatically observing its new context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects an old result after close and reopen of the exact same context
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > observes project ABA publications separately even when the final literal matches
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase offline
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase auth_required
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase reconnecting
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes and rejects late results after actual phase protocol_error
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects another actual epoch even before the caller delivers its view update
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > hidden/page return and deleted target never create a new observation
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > distinguishes known stopped, missing run and unknown status without inventing IO
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > expires five seconds from request start, clears data, and never uses the timer to poll
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > caps a delayed future-clock reply at local request start plus five seconds
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > honors an earlier server deadline rather than extending it to the local cap
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not extend freshness for a future server clock or a backward local clock after receipt
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a delayed result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a backward result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a expired result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > does not adopt a server-stale result
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_changed and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_not_found and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative agent_cancelled and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative unauthorized and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on authoritative stale_connection and never retries
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > keeps definite failures bounded, clears prior data, and permits only explicit retry
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > validates actual returned metadata and rejects a different run or forged ready field
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > rejects invalid context without changing a current valid view
+ ↓ tests/agent-client.test.ts > one actual promise and current readonly agent view > dispose signals cancel but awaits the real promise, and cannot reopen or publish later
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/agent-client.test.ts > one actual promise and current readonly agent view > closes on a changed project without automatically observing its new context
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/agent-client.test.ts:51:68
+     49|  it.each(['workspace','pane','run','project','running'] as const)('clo…
+     50|   const f=fixture();f.owner.open();await tick();const change=field==='…
+     51|   f.owner.update(ctx(change));await tick();expect(f.owner.visible).toB…
+       |                                                                    ^
+     52|   await complete(f);expect(f.transport.calls).toHaveLength(1);expect(f…
+     53|  });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 35 skipped (36)
+   Start at  10:13:05
+   Duration  339ms (transform 73%, tests 14%, import 12%, worker 1%)
+
+
+exact-source-sha256: c3811cfc9c3c63e7daea171e0f3efcd9b3d6b41fdd32a72fa49ed5874787e91a

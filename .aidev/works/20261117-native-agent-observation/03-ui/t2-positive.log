@@ -1,0 +1,10 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ✓ tests/agent-client.test.ts (36 tests) 32ms
+
+ Test Files  1 passed (1)
+      Tests  36 passed (36)
+   Start at  10:13:22
+   Duration  353ms (transform 74%, tests 12%, import 12%, worker 1%)
+

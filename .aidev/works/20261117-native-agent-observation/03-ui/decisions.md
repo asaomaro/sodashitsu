@@ -8,3 +8,8 @@
 - common Client.http のbounded streamed body/cancel settlement/実epochを使い、Agent専用のraw duplicate検査・strict target/snapshot・固定error codeを通す。送信は3UUIDだけ、input connection grantやPID/path/kind/stateを送らない。応答はversion1・5秒time形・status/agent/state/evidence整合・3UUID相関を検証する。
 - App UIは既存current connectionに依存するが、HTTP自体へWebSocket grantを追加しない。cancelしても実fetch/reader.cancelのsettlement前にpromiseを完了扱いにしない。遅いfetchがabortを無視して値を返してもAgent transportで採用しない。
 - test設定をvitest.config.tsと推測して読もうとしたが存在せず、既存pnpm/vite経路を使う。coding中のunplanned_lookupは1。tasks準備中のexact-json.ts推測はapps.appJSONが実アンカーと確認済みで、coding件数へ重複加算しない。
+
+## D3: UIのopen所有と有限鮮度
+- AgentClientがvisibleを一箇所で所有し、updateはcontext/phase/epoch/page変更でclose・失効するだけとする。Appが古いopen refを再送してcontext変更後に勝手に再openする経路を作らない。open/refreshのみintentを作り、旧promiseが残ればlatest intent1件を保持して実settlement後に進む。
+- PJは明示metadataとしてcontextに含めるが、観測requestへは3UUIDだけを送る。run無し/状態未確認/既知の非稼働を区別し、存在しないrunを捏造せずIOしない。
+- local request開始+5000msとserver expires_atの小さい方で鮮度を制限し、遅い応答・受信前の時計後退・期限切れをstaleにする。受信後の失効はrelative one-shot timerで、壁時計の後退に合わせて延期しない。期限timerはデータの失効だけで自動再送しない。server由来staleにも旧agentを混ぜない。時刻・状態の推定はcontrol/入力許可の根拠ではない。

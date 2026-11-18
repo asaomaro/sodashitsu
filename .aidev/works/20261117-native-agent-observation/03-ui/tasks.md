@@ -17,7 +17,7 @@
   依存: なし
   AC: AC1, AC3, AC5, AC6, AC7
   検証: version1/3canonical nonnil distinct UUID/enum/state-evidence/status-agent/5秒safe time/byte上限/unknown duplicate fields/相関、actual Cookie/no-store/current epoch/cancelと固定error。metadataをinput grantやreadyへ変換しない。
-- [ ] T2: one actual promiseとcurrent publication/expiryのownerを実装する
+- [x] T2: one actual promiseとcurrent publication/expiryのownerを実装する
   点検: 非同期状態/保持/失効と有限IOのためtaskcheck。
   対象: research A5/親architecture owner、web/src/agent-client.ts（新）、web/src/work-client.tsの参照、tests/agent-client.test.ts（新）
   依存: T1
