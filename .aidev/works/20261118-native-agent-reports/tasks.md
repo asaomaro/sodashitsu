@@ -8,8 +8,8 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 既存statusのwire維持、厳密なイベント形、認証材と会話IDの扱い、状態遷移。
   検証: 現行statusによる往復、start/endと返信の不正形、重複、上限、未知版、ID、遅い別会話の終了、同一ID再開あとに受理した終了、初期化と終了状態の射影を確認する。
-- [ ] T2: Linuxの認証済み報告と通常セッションの読取を現行runへ結線する。
-  対象: `crates/server/src/runtime/{pane_invocation,panes/mod,panes/hub,http/agents}.rs` と既存Unix・HTTP fixture。
+- [x] T2: Linuxの認証済み報告と通常セッションの読取を現行runへ結線する。
+  対象: `crates/server/src/runtime/{pane_invocation,panes/mod,panes/hub,http/agents}.rs` 、`runtime/panes/{topology,tests/agent_reports}.rs` 、`runtime/{agents/binding,bridge/service_tests,storage}.rs` と既存Unix・HTTP fixture。
   依存: T1
   AC: AC2, AC3, AC4, AC5
   点検: 現行Slotと期限、ローカル認証、停止・再起動、通常認証からの参照、既存観測との独立。

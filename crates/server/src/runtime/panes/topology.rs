@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     use crate::runtime::panes::Operation;
     use crate::{
-        auth::{Command, Reply, Secret},
+        auth::{Command, Reply as AuthReply, Secret},
         runtime::{Config, Server, ServerHandle, auth_command},
     };
     use serde_json::json;
@@ -292,7 +292,7 @@ mod tests {
     async fn setup(temp: &Temp) -> (ServerHandle, Secret, Uuid) {
         let mut server = Server::start(temp.config()).await.unwrap();
         let token = server.take_initial_token().unwrap();
-        let Reply::Login {
+        let AuthReply::Login {
             session_id: Some(secret),
         } = auth_command(&server.shared.auth, Command::Login { token })
             .await
@@ -591,6 +591,9 @@ mod tests {
         .await
         .unwrap();
     }
+    #[path = "agent_reports.rs"]
+    mod reports;
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn accepted_add_and_close_survive_callers_cancelled_while_saving() {
         let temp = Temp::new();

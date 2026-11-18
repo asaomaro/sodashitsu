@@ -1,8 +1,6 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
-use sodashitsu_protocol::pane_invocation::{
-    Failure, LINE_BYTES, Operation, Reply, Request, socket_name,
-};
+use sodashitsu_protocol::pane_invocation::{Failure, LINE_BYTES, Reply, Request, socket_name};
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -21,8 +19,8 @@ pub(super) struct Authenticated {
 }
 
 impl Authenticated {
-    pub(super) fn request(&self) -> &Request {
-        &self.request
+    pub(super) fn into_request(self) -> Request {
+        self.request
     }
 
     pub(super) fn expired(&self) -> bool {
@@ -127,7 +125,7 @@ async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadl
         let result = match read {
             Ok(0) | Err(_) => return,
             Ok(_) => match Request::parse(&line) {
-                Some(request) if matches!(request.operation, Operation::Status) => {
+                Some(request) => {
                     let authenticated = Authenticated { request, deadline };
                     tokio::select! {
                         biased;
@@ -135,7 +133,7 @@ async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadl
                         result = shared.panes.current_invocation(authenticated) => result,
                     }
                 }
-                _ => Reply::Rejected(Failure::InvalidRequest),
+                None => Reply::Rejected(Failure::InvalidRequest),
             },
         };
         let _ = outbound.write_all(&result.encode()).await;

@@ -199,6 +199,24 @@ impl StateFiles {
             let _ = release.await;
         }
     }
+    #[cfg(test)]
+    pub(super) fn pause_next_domain_publication(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, published) = tokio::sync::oneshot::channel();
+        let (resume, gate) = tokio::sync::oneshot::channel();
+        assert!(
+            self.domain_publish_pause
+                .lock()
+                .unwrap()
+                .replace((entered, gate))
+                .is_none()
+        );
+        (published, resume)
+    }
     pub(super) fn in_flight(&self) -> usize {
         self.pool.in_flight()
             + (2 - self.domain_monitors.available_permits())
@@ -582,9 +600,7 @@ mod tests {
         };
         let source = server.shared.panes.source();
         let (prepared, release) = pause(&server.shared.files.domain_prepared_pause);
-        let (entered, published) = tokio::sync::oneshot::channel();
-        let (resume, gate) = tokio::sync::oneshot::channel();
-        *server.shared.files.domain_publish_pause.lock().unwrap() = Some((entered, gate));
+        let (published, resume) = server.shared.files.pause_next_domain_publication();
         let shared = server.shared.clone();
         let request = tokio::spawn(async move {
             shared

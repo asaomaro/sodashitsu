@@ -4,13 +4,22 @@ use crate::runtime::{agents::Failure, caller::CallerGrant};
 use axum::{extract::DefaultBodyLimit, http::Method};
 use sodashitsu_agent_observation::{self as core, limits};
 
+const OBSERVE: &str = "/api/v1/agents/observe";
+#[cfg(target_os = "linux")]
+const REPORTED: &str = "/api/v1/agents/reported";
+
 pub(super) fn routes() -> Router<Arc<Shared>> {
-    Router::new()
-        .route("/api/v1/agents/observe", post(observe))
-        .layer(DefaultBodyLimit::max(limits::REQUEST_BYTES))
+    let router = Router::new().route(OBSERVE, post(observe));
+    #[cfg(target_os = "linux")]
+    let router = router.route(REPORTED, post(reported));
+    router.layer(DefaultBodyLimit::max(limits::REQUEST_BYTES))
 }
 fn known(path: &str) -> bool {
-    path == "/api/v1/agents/observe"
+    #[cfg(target_os = "linux")]
+    if path == REPORTED {
+        return true;
+    }
+    path == OBSERVE
 }
 fn namespace(path: &str) -> bool {
     path == "/api/v1/agents" || path.starts_with("/api/v1/agents/")
@@ -23,6 +32,10 @@ fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> 
 pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     if !namespace(request.uri().path()) {
         return None;
+    }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == REPORTED && shared.actor.is_some() {
+        return Some(error(Failure::NotFound));
     }
     if let Err(reason) = caller(request.headers(), shared) {
         return Some(error(reason));
@@ -84,20 +97,55 @@ fn error(reason: Failure) -> Response {
     response.extensions_mut().insert(AgentFailure(reason));
     response
 }
+fn bind_request(
+    shared: &Shared,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<crate::runtime::agents::Target, Failure> {
+    let caller = caller(headers, shared)?;
+    if single(headers, "content-type").and_then(|value| value.split(';').next())
+        != Some("application/json")
+    {
+        return Err(Failure::Invalid);
+    }
+    let request = core::Request::parse(body).map_err(|_| Failure::Invalid)?;
+    shared.agents.bind(caller, request)
+}
 async fn observe(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
     let result = async {
-        let caller = caller(&headers, &shared)?;
-        if single(&headers, "content-type").and_then(|value| value.split(';').next())
-            != Some("application/json")
-        {
-            return Err(Failure::Invalid);
-        }
-        let request = core::Request::parse(&body).map_err(|_| Failure::Invalid)?;
-        let target = shared.agents.bind(caller, request)?;
+        let target = bind_request(&shared, &headers, &body)?;
         let admitted = shared.agents.admit(target)?;
         let reply = shared.panes.observe_agent(admitted).await?;
         let bytes = reply.encode().map_err(|_| Failure::Internal)?;
         Ok::<_, Failure>(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+    }
+    .await;
+    result.unwrap_or_else(error)
+}
+
+#[cfg(target_os = "linux")]
+async fn reported(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    use sodashitsu_protocol::agent_report::State as Report;
+
+    let result = async {
+        if shared.actor.is_some() {
+            return Err(Failure::NotFound);
+        }
+        let target = bind_request(&shared, &headers, &body)?;
+        let request = target.request();
+        let report = shared.panes.reported_agent(target).await?;
+        let (status, agent) = match report {
+            Report::Unreported => ("unreported", serde_json::Value::Null),
+            Report::Ended => ("ended", serde_json::Value::Null),
+            Report::Reported { engine, session, source } => (
+                "reported",
+                json!({"engine":engine.as_str(), "session_id":session.as_str(), "source":source.as_str()}),
+            ),
+        };
+        Ok(Json(json!({
+            "version":1, "workspace_id":request.workspace_id(), "pane_id":request.pane_id(),
+            "run_id":request.run_id(), "status":status, "agent":agent,
+        })).into_response())
     }
     .await;
     result.unwrap_or_else(error)

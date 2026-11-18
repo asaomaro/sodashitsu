@@ -47,6 +47,13 @@ struct AuthenticatedJob {
     operation: Operation,
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
+#[cfg(target_os = "linux")]
+struct ReportRead {
+    target: super::agents::Target,
+    deadline: tokio::time::Instant,
+    reply: oneshot::Sender<super::agents::Result<sodashitsu_protocol::agent_report::State>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
 enum Job {
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(uuid::Uuid, oneshot::Sender<()>),
@@ -60,6 +67,8 @@ enum Job {
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
     Agent(crate::runtime::agents::Job),
+    #[cfg(target_os = "linux")]
+    ReportRead(ReportRead),
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
@@ -133,6 +142,8 @@ pub(super) struct Hub {
     agents: Arc<super::agents::Context>,
     #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    report_reads: Arc<tokio::sync::Semaphore>,
     #[cfg(all(test, target_os = "linux"))]
     invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
@@ -216,6 +227,8 @@ impl Hub {
             agents,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
+            #[cfg(target_os = "linux")]
+            report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups,
             join: Mutex::new(Some(tokio::spawn(future))),
@@ -281,6 +294,41 @@ impl Hub {
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
             })?;
         receive.await.map_err(|_| Failure::Internal)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn reported_agent(
+        &self,
+        target: super::agents::Target,
+    ) -> super::agents::Result<sodashitsu_protocol::agent_report::State> {
+        use super::agents::Failure;
+        use tokio::time::{Instant, timeout_at};
+
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        if !target.is_for(&self.agents) || !target.is_local_session() {
+            return Err(Failure::Unauthorized);
+        }
+        target.check()?;
+        let permit = self
+            .report_reads
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::ReportRead(ReportRead {
+                target,
+                deadline,
+                reply,
+                _permit: permit,
+            }))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        timeout_at(deadline, receive)
+            .await
+            .map_err(|_| Failure::Cancelled)?
+            .map_err(|_| Failure::Cancelled)?
     }
     pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
         self.source.changed()

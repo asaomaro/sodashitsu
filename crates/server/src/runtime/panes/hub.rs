@@ -16,9 +16,12 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
-#[cfg(target_os = "linux")]
-use sodashitsu_protocol::pane_invocation::{CAPABILITY_BYTES, Capability, Failure, Reply};
 use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::{
+    agent_report,
+    pane_invocation::{self, CAPABILITY_BYTES, Capability, Failure, Reply},
+};
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
 use std::{
@@ -44,6 +47,8 @@ struct Slot {
     handle: Option<Handle>,
     #[cfg(target_os = "linux")]
     capability: Option<Capability>,
+    #[cfg(target_os = "linux")]
+    report: agent_report::State,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -58,6 +63,8 @@ impl Slot {
             handle: None,
             #[cfg(target_os = "linux")]
             capability: None,
+            #[cfg(target_os = "linux")]
+            report: agent_report::State::default(),
             terminal: None,
             exit: None,
             error: None,
@@ -70,12 +77,23 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability = run.capability;
+            self.report = agent_report::State::default();
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn active_run(&self, run: Uuid) -> bool {
+        self.run_id == Some(run)
+            && !self.stop_pending
+            && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
     }
 
     async fn retire(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
-        self.capability.take();
+        {
+            self.capability.take();
+            self.report = agent_report::State::default();
+        }
         let Some(handle) = self.handle.as_mut() else {
             return Ok(());
         };
@@ -607,40 +625,68 @@ impl State {
             Job::ExtensionTask(job) => self.extension_task(job).await,
             Job::Agent(job) => self.agent_job(job).await,
             #[cfg(target_os = "linux")]
+            Job::ReportRead(job) => self.report_read(job),
+            #[cfg(target_os = "linux")]
             Job::CurrentInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
                     && self.clients.status() == Status::Running
                 {
-                    let _ = reply.send(self.invocation_status(authenticated.request()));
+                    let _ = reply.send(self.invoke(authenticated.into_request()));
                 }
             }
         }
     }
     #[cfg(target_os = "linux")]
-    fn invocation_status(&self, request: &sodashitsu_protocol::pane_invocation::Request) -> Reply {
+    fn invoke(&mut self, request: pane_invocation::Request) -> Reply {
         use subtle::ConstantTimeEq;
 
         #[cfg(test)]
         self.invocation_lookups
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let target = request.target;
-        let Some(capability) = self
+        let Some(slot) = self
             .slots
-            .get(&target.pane_id)
-            .filter(|slot| {
-                slot.run_id == Some(target.run_id)
-                    && !slot.stop_pending
-                    && slot.handle.as_ref().is_some_and(Handle::accepts_invocation)
-            })
-            .and_then(|slot| slot.capability.as_ref())
+            .get_mut(&target.pane_id)
+            .filter(|slot| slot.active_run(target.run_id))
         else {
+            return Reply::Rejected(Failure::StalePane);
+        };
+        let Some(capability) = &slot.capability else {
             return Reply::Rejected(Failure::StalePane);
         };
         if !bool::from(capability.bytes().ct_eq(request.capability.bytes())) {
             return Reply::Rejected(Failure::Unauthorized);
         }
-        Reply::Running(target)
+        match request.operation {
+            pane_invocation::Operation::Status => Reply::Running(target),
+            pane_invocation::Operation::AgentReport(event) => {
+                slot.report.apply(event);
+                Reply::ReportAccepted(target)
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    fn report_read(&self, job: super::ReportRead) {
+        use crate::runtime::agents::Failure;
+
+        let overdue = || job.reply.is_closed() || tokio::time::Instant::now() >= job.deadline;
+        if overdue() || self.clients.status() != Status::Running {
+            return;
+        }
+        let result = job.target.with_current(|| {
+            if overdue() {
+                return Err(Failure::Cancelled);
+            }
+            let request = job.target.request();
+            let slot = self
+                .slots
+                .get(&request.pane_id())
+                .filter(|slot| slot.active_run(request.run_id()))
+                .ok_or(Failure::Changed)?;
+            Ok(slot.report.clone())
+        });
+        let _ = job.reply.send(result);
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
         if matches!(&job.operation, Operation::Stop(..)) {

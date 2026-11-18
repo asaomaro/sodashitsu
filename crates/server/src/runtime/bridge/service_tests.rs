@@ -101,6 +101,33 @@ impl Fixture {
         }
     }
 }
+#[tokio::test]
+async fn verified_bridge_session_cannot_submit_a_local_agent_report_read() {
+    let f = Fixture::new().await;
+    let peer = f.peer().await;
+    let link = id();
+    let realm = f
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let secret = f
+        .realms
+        .actor(link, realm.realm_id)
+        .unwrap()
+        .secret()
+        .unwrap();
+    let shared = f.shared();
+    let caller = shared.agents.caller(secret).unwrap();
+    let target = shared.agents.bind(caller, f.f.target()).unwrap();
+    assert!(matches!(
+        shared.panes.reported_agent(target).await,
+        Err(crate::runtime::agents::Failure::Unauthorized)
+    ));
+    f.realms.close(link, realm.realm_id).unwrap();
+    drop(peer);
+    f.finish().await;
+}
+
 struct Connection {
     handle: mux::Handle,
     owner: mux::Owner,

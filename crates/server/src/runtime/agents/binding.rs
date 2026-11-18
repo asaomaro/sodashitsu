@@ -99,6 +99,11 @@ pub(in crate::runtime) struct Target {
     content: PaneContent,
 }
 impl Target {
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn is_local_session(&self) -> bool {
+        !self.caller.session().is_bridge()
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn before_adoption(&self) {
         let gate = self.context.resources.adoption.lock().unwrap().take();

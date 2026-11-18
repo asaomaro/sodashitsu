@@ -82,3 +82,20 @@ CHECK: ok
 FINDINGS: 0
 
 同一会話の再開、遅い別会話の終了、状態ごとの型と既存状態照会を確認した。
+
+### T2 R1
+
+CHECK: findings
+FINDINGS: 3
+- [should] Hubの入場でも通常のセッションかを確認する。 — 根拠: crates/server/src/runtime/panes/mod.rs:298 [conv:-]
+- [should] 会話IDを保持している間に既存の担当観測を検査する。 — 根拠: crates/server/src/runtime/panes/tests/agent_reports.rs [conv:-]
+- [should] 正常なHTTP読取がHubに入った後のログアウトでも開示されないことを検証する。 — 根拠: crates/server/src/runtime/panes/tests/agent_reports.rs [conv:-]
+
+通常ログインの条件をHubの入場に追加し、認証済みの実ブリッジ資格での拒否を検証する。既存観測は報告済み状態で確認し、実HTTPの読取をHubで待たせて、その間にログアウトを完了させる試験を追加した。
+
+### T2 R2
+
+CHECK: ok
+FINDINGS: 0
+
+実ブリッジ資格の拒否、報告中の観測分離、照会入場後のログアウトと読取回収を再確認した。
