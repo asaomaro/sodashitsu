@@ -343,6 +343,15 @@ impl Flow {
         self.writing = None;
         Ok(())
     }
+    /// Retire a selected DATA whose write never started. A peer that has
+    /// acknowledged any of those unsent bytes cannot remain on this link.
+    pub fn discard_unwritten(&mut self, write: DataWrite) -> Result<()> {
+        let c = self.channel(write.channel_id)?;
+        if c.outgoing.pending_window > c.outgoing.total {
+            return Err(Error::Invalid);
+        }
+        self.data_failed(write)
+    }
     pub fn window(&mut self, id: Uuid, consumed: u64) -> Result<()> {
         let c = self.channel(id)?;
         let written_or_in_flight = c

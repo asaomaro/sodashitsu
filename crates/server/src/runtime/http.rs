@@ -24,8 +24,8 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
 
-pub(super) fn failure(status: StatusCode) -> Response {
-    let code = match status {
+fn fixed_http_error_code(status: StatusCode) -> &'static str {
+    match status {
         StatusCode::UNAUTHORIZED => "authentication_required",
         StatusCode::FORBIDDEN => "origin_or_host_rejected",
         StatusCode::NOT_FOUND => "not_found",
@@ -35,7 +35,25 @@ pub(super) fn failure(status: StatusCode) -> Response {
         StatusCode::SERVICE_UNAVAILABLE => "unavailable",
         StatusCode::GATEWAY_TIMEOUT => "deadline",
         _ => "invalid_request",
-    };
+    }
+}
+#[cfg(target_os = "linux")]
+pub(super) fn known_bridge_http_error(path: &str, status: StatusCode, code: &str) -> bool {
+    if code == fixed_http_error_code(status) {
+        return true;
+    }
+    if path.starts_with("/api/v1/files/") {
+        files::known_bridge_error(status, code)
+    } else if path.starts_with("/api/v1/work/") {
+        work::known_bridge_error(status, code)
+    } else if path.starts_with("/api/v1/agents/") {
+        agents::known_bridge_error(status, code)
+    } else {
+        false
+    }
+}
+pub(super) fn failure(status: StatusCode) -> Response {
+    let code = fixed_http_error_code(status);
     (status, Json(json!({"error":{"code":code}}))).into_response()
 }
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -86,6 +104,26 @@ fn authenticated(headers: &HeaderMap, shared: &Shared) -> bool {
             .auth
             .verify_session(session(headers, shared).as_ref())
 }
+fn machine_preflight(_request: &Request, _shared: &Shared) -> Option<Response> {
+    #[cfg(target_os = "linux")]
+    {
+        machines::preflight(_request, _shared)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+fn machine_body_limit(_request: &Request) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        machines::body_limit(_request)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
@@ -108,6 +146,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = agents::preflight(&request, &shared) {
         response
+    } else if let Some(response) = machine_preflight(&request, &shared) {
+        response
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
@@ -118,6 +158,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         } else if let Some(bytes) = work::body_limit(&request) {
             bytes
         } else if let Some(bytes) = agents::body_limit(&request) {
+            bytes
+        } else if let Some(bytes) = machine_body_limit(&request) {
             bytes
         } else if let Some(bytes) = apps::body_limit(&request) {
             bytes

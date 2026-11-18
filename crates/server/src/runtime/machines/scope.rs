@@ -195,7 +195,10 @@ impl Pin {
             _ => Err(Error::Conflict),
         }
     }
-    pub async fn open(
+    pub async fn physical_drained(&self) -> bool {
+        self.link.drained().await
+    }
+    pub async fn begin_channel(
         &self,
         caller: &CallerGrant,
         kind: ChannelKind,
@@ -204,7 +207,15 @@ impl Pin {
             return Err(Error::Unsupported);
         }
         self.check(caller)?;
-        let stream = self.link.open(self.realm, kind).await?;
+        self.link.open(self.realm, kind).await
+    }
+    #[cfg(test)]
+    pub async fn open(
+        &self,
+        caller: &CallerGrant,
+        kind: ChannelKind,
+    ) -> Result<super::super::bridge::stream::MuxStream> {
+        let stream = self.begin_channel(caller, kind).await?;
         self.check(caller)?;
         Ok(stream)
     }

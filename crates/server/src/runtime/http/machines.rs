@@ -10,10 +10,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+mod relay;
+pub(super) use relay::{body_limit, preflight};
+
 const LIST_LIMIT: usize = 128 * 1024;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
-    Router::new()
+    relay::routes()
         .route("/api/v1/machines", get(list))
         .route("/api/v1/machines/change", post(change))
         .route("/api/v1/machines/operation", post(operation))
@@ -45,6 +48,7 @@ pub(super) fn sanitize(response: &Response) -> Option<Response> {
         .get::<Failure>()
         .copied()
         .map(Failure::response)
+        .or_else(|| relay::sanitize(response))
 }
 
 fn authenticate<'a>(

@@ -3,7 +3,8 @@ mod catalog;
 mod link;
 pub(super) mod manager;
 mod operations;
-mod scope;
+pub(super) mod proxy;
+pub(super) mod scope;
 mod ssh;
 use super::{Result, lifecycle::Clients, storage::StateFiles};
 use std::sync::Arc;
@@ -16,16 +17,19 @@ pub(super) struct Handle {
     pub manager: manager::Handle,
     pub scopes: scope::Registry,
     pub operations: operations::Handle,
+    pub relay: Arc<proxy::Relay>,
 }
 pub(super) struct Owner {
     store: Arc<catalog::Store>,
     manager: manager::Owner,
     scopes: scope::Owner,
     operations: operations::Owner,
+    relay: Arc<proxy::Relay>,
 }
 impl Owner {
     pub fn stop(&self) {
         self.operations.stop();
+        self.relay.stop();
         self.manager.stop();
         self.scopes.stop();
     }
@@ -35,7 +39,8 @@ impl Owner {
         let manager = self.manager.wait().await;
         let scopes = self.scopes.wait().await;
         self.store.drain().await;
-        operations && manager && scopes
+        let relay = self.relay.drained().await;
+        operations && manager && scopes && relay
     }
 }
 impl Drop for Owner {
@@ -58,7 +63,7 @@ pub(super) async fn start(
     let (manager, manager_owner) =
         manager::Handle::start(store.current()?, scopes.clone(), clients.clone())?;
     let (operations, operations_owner) =
-        match operations::Handle::start(runtime, clients, store.clone(), manager.clone()) {
+        match operations::Handle::start(runtime, clients.clone(), store.clone(), manager.clone()) {
             Ok(services) => services,
             Err(error) => {
                 manager_owner.stop();
@@ -72,6 +77,7 @@ pub(super) async fn start(
                 });
             }
         };
+    let relay = proxy::Relay::new(clients, store.clone(), manager.clone());
     Ok((
         Handle {
             runtime,
@@ -79,12 +85,14 @@ pub(super) async fn start(
             manager,
             scopes,
             operations,
+            relay: relay.clone(),
         },
         Owner {
             store,
             manager: manager_owner,
             scopes: scope_owner,
             operations: operations_owner,
+            relay,
         },
     ))
 }

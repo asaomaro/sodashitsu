@@ -18,7 +18,7 @@ Vue は 05-ui、2 台の実サーバでの機能全体の受入は親の T6 で�
   AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8, AC9
   点検: taskcheck（actual owner、厳密 DTO、有界出力、boot/revision/generation を跨がない）。
   検証: 同一 intent/異なる intent/別 owner、旧 boot、未知/古い世代、停止、auth と Host/Origin、変更待ちと確認済み結果の分類。catalog と実 connection 情報の混在世代を公開しない。
-- [ ] T2: scope 固定の HTTP proxy を実 B へ接続
+- [x] T2: scope 固定の HTTP proxy を実 B へ接続
   対象: research A4、runtime/bridge/dispatch.rs::path_allowed、runtime/machines/proxy.rs（新）、scope::Pin、runtime/http/machines.rs
   依存: T1
   AC: AC3, AC4, AC5, AC6, AC7, AC8, AC9

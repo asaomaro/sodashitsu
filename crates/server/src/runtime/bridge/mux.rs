@@ -12,7 +12,7 @@ use sodashitsu_machines::{
 };
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak, atomic::AtomicBool},
     time::Duration,
 };
 use tokio::{
@@ -24,16 +24,18 @@ use uuid::Uuid;
 mod driver;
 const OUT_CONTROLS: usize = 80;
 const IN_CONTROLS: usize = 32;
-const CHANNEL_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const CHANNEL_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) struct Signals {
     pub(super) read: AtomicWaker,
     pub(super) write: AtomicWaker,
+    pub(super) data_started: AtomicBool,
 }
 impl Signals {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             read: AtomicWaker::new(),
             write: AtomicWaker::new(),
+            data_started: AtomicBool::new(false),
         })
     }
     pub(super) fn wake(&self) {
@@ -41,12 +43,16 @@ impl Signals {
         self.write.wake();
     }
 }
+pub(in crate::runtime) type SendFence = dyn Fn() -> bool + Send + Sync;
+
 pub(super) struct Meta {
     pub(super) signals: Arc<Signals>,
     pub(super) dropped: bool,
     pub(super) window: Option<u64>,
-    reason: Reason,
-    deadline: Option<Instant>,
+    pub(super) send_fence: Option<Weak<SendFence>>,
+    pub(super) data_writing: bool,
+    pub(super) reason: Reason,
+    pub(super) deadline: Option<Instant>,
     open_deadline: Instant,
 }
 pub(super) struct State {
@@ -209,6 +215,8 @@ impl Handle {
                 signals: signals.clone(),
                 dropped: false,
                 window: None,
+                send_fence: None,
+                data_writing: false,
                 reason: Reason::Closed,
                 deadline: None,
                 open_deadline: Instant::now() + CHANNEL_TIMEOUT,

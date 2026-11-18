@@ -219,10 +219,6 @@ impl Store {
         }
         Ok(loaded.catalog.clone())
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "04-proxy registry change notification")
-    )]
     pub fn changed(&self) -> watch::Receiver<Uuid> {
         self.changed.subscribe()
     }

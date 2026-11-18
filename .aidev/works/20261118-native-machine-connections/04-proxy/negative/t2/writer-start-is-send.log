@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.20s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::scope::tests::proxy_disconnect_after_bytes_is_unconfirmed' (3452560) panicked at crates/server/src/runtime/machines/scope/tests.rs:942:9:
+assertion failed: matches!(result, Err(Failure::Unconfirmed))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::proxy_disconnect_after_bytes_is_unconfirmed ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::proxy_disconnect_after_bytes_is_unconfirmed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 592 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

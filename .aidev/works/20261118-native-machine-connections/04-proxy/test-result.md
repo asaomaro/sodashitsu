@@ -5,3 +5,9 @@
 - 実 OpenSSH と Rust サーバ2台で公開 GET machines の current boot/peer/応答時刻、実 scope 発行、同じ利用者の再利用、別利用者の分離、未ログインと旧世代の拒否を確認。既存の恒久 `--machine-ssh` に組み込んだ。
 - 5件の負対照をコンパイル成功・指定FAILED・元のbytes/SHA復元で確認。生ログは `negative/t1/`。production check warnings=0、整形/差分/スクリプト構文検査が通過。
 - HTTP/WS転送、metadata、CLI、正式外部target smoke は後続の工程に残る。
+
+## T2 スコープ固定の HTTP 転送
+- machine関連119 / HTTP 4 / bridge 56件が成功。実経路の送信前と送信後の切断、未送信DATAの破棄、他channelの生存、JSON・固定エラー・許可経路・転送ヘッダを確認。
+- 実OpenSSH + Rust 2台で、両方に同じpane UUIDがあってもAのlocal状態とは異なるBのstateを取得でき、実Bでworkspace作成201、確認済み404を保持。別owner、再帰や不許可の経路、percent encodingを拒否。末尾のSSH dataで相手が先に正常終了する場合、fixtureは残留pipeを読み切り、実bridge exitを検証する。
+- 7件のguardと、R2物理DATA境界の2件を個別に変え、コンパイル成功→指定FAILED→SHA/bytes復元。生ログは `negative/t2/`。production check/fmt/diff/smokeスクリプト構文を確認。
+- R2修正後の実起動確認は `t2-ssh-http.log`。WS/summary/CLIと外部独立targetの正式検証は後続。

@@ -1,5 +1,6 @@
 //! Private OS-authenticated bridge, owned by the actual server startup and drain.
 mod dispatch;
+pub(in crate::runtime) use dispatch::path_allowed;
 mod endpoint;
 pub(in crate::runtime) mod io;
 mod link;

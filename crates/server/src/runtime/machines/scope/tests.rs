@@ -869,3 +869,88 @@ async fn resume_ack_after_original_grace_closes_adopted_realm_without_reactivati
     a.finish().await;
     assert!(refused && complete);
 }
+
+async fn proxy_disconnection(after_request_bytes: bool) {
+    use crate::runtime::machines::proxy::{Failure, Relay};
+    use axum::{body::Body, http::Request};
+    use sodashitsu_machines::{control::Control, wire::Kind};
+
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (handle, mut wire, mut transport) = raw(id());
+    let (registry, scopes) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (scope, expected_realm) = tokio::join!(
+        registry.open(&grant, &epoch, handle.clone()),
+        transport.ready(60_000)
+    );
+    let scope = scope.unwrap();
+    let service = a.server.shared.machines.get().unwrap();
+    let relay = Relay::new(
+        a.server.shared.clients.clone(),
+        service.store.clone(),
+        service.manager.clone(),
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/workspaces")
+        .header("host", "machine.invalid")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"cwd":"/","shell":"/bin/cat"}"#))
+        .unwrap();
+    let observer = relay.http(scope, grant, request).unwrap();
+    let open = transport.read().await;
+    let Control::Open {
+        request_id,
+        realm_id,
+        kind,
+    } = open.control().unwrap()
+    else {
+        panic!("expected real accepted HTTP stream");
+    };
+    assert_eq!(realm_id, expected_realm);
+    assert_eq!(kind, ChannelKind::Http);
+    if after_request_bytes {
+        let opened = Control::Opened { request_id };
+        crate::runtime::bridge::io::write(
+            &mut transport.socket,
+            &mut transport.encoder,
+            opened.kind(),
+            open.channel_id(),
+            &opened.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+        let data = transport.read().await;
+        assert_eq!(data.kind(), Kind::Data);
+        assert_eq!(data.channel_id(), open.channel_id());
+        assert!(
+            data.payload()
+                .starts_with(b"POST /api/v1/workspaces HTTP/1.1\r\n")
+        );
+    }
+    drop(transport);
+    let result = tokio::time::timeout(Duration::from_secs(3), observer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(wire.wait().await.complete);
+    assert!(relay.drained().await);
+    assert!(scopes.wait().await);
+    a.finish().await;
+    if after_request_bytes {
+        assert!(matches!(result, Err(Failure::Unconfirmed)));
+    } else {
+        assert!(matches!(result, Err(Failure::Before(_))));
+    }
+}
+
+#[tokio::test]
+async fn proxy_disconnect_after_bytes_is_unconfirmed() {
+    proxy_disconnection(true).await;
+}
+
+#[tokio::test]
+async fn proxy_disconnect_before_bytes_is_an_admission_failure() {
+    proxy_disconnection(false).await;
+}

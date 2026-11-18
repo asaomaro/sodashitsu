@@ -13,3 +13,16 @@ FINDINGS: 3
 CHECK: ok
 FINDINGS: 0
 phaseと実接続/peerの照合、strict object、現在の保存と受付の照合、既知 receipt の維持を再点検した。5つの負対照は実コンパイル後に指定FAILED、bytes/SHA復元済み。実 HTTPとOpenSSHの確認も通過。
+
+### T2 R1
+CHECK: findings
+FINDINGS: 3
+- [must] 取消・失効・期限切れの通常 Drop で、mux の未送信変更要求が B に届き得る。 — 根拠: crates/server/src/runtime/machines/proxy.rs:204、crates/server/src/runtime/bridge/mux.rs:134 [conv:-]
+- [must] Content-Type のみで malformed JSON や任意の error code を既知結果にできる。 — 根拠: crates/server/src/runtime/machines/proxy.rs:243 [conv:-]
+- [should] 実 SSH の試験を A/B 同一 UUID かつ別内容でも確認する。 — 根拠: scripts/smoke_machine_ssh.py:82 [conv:-]
+
+### T2 R2
+CHECK: findings
+FINDINGS: 1
+- [must] mux ローカルキューに受理しただけの bytes を送信済みと数え、物理送信前に破棄した場合でも502になる。 — 根拠: crates/server/src/runtime/machines/proxy.rs:224、crates/server/src/runtime/bridge/mux/driver.rs:157 [conv:-]
+R1の3件は修正確認済み。R2の限定修正は物理 writer が DATA を開始したことのみを観測し、上限2のため cross/最終独立レビューで確認する。

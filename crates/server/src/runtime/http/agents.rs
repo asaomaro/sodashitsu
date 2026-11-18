@@ -50,8 +50,8 @@ pub(super) fn sanitize(response: &Response) -> Option<Response> {
         .get::<AgentFailure>()
         .map(|reason| error(reason.0))
 }
-fn error(reason: Failure) -> Response {
-    let (status, code) = match reason {
+fn error_parts(reason: Failure) -> (StatusCode, &'static str) {
+    match reason {
         Failure::Unauthorized => (StatusCode::UNAUTHORIZED, "authentication_required"),
         Failure::Invalid => (StatusCode::BAD_REQUEST, "agent_invalid"),
         Failure::NotFound => (StatusCode::NOT_FOUND, "agent_not_found"),
@@ -59,7 +59,27 @@ fn error(reason: Failure) -> Response {
         Failure::Busy => (StatusCode::TOO_MANY_REQUESTS, "agent_busy"),
         Failure::Cancelled => (StatusCode::SERVICE_UNAVAILABLE, "agent_cancelled"),
         Failure::Internal => (StatusCode::SERVICE_UNAVAILABLE, "agent_internal"),
-    };
+    }
+}
+#[cfg(target_os = "linux")]
+pub(super) fn known_bridge_error(status: StatusCode, code: &str) -> bool {
+    [
+        Failure::Unauthorized,
+        Failure::Invalid,
+        Failure::NotFound,
+        Failure::Changed,
+        Failure::Busy,
+        Failure::Cancelled,
+        Failure::Internal,
+    ]
+    .into_iter()
+    .any(|reason| {
+        let (expected_status, expected_code) = error_parts(reason);
+        status == expected_status && code == expected_code
+    })
+}
+fn error(reason: Failure) -> Response {
+    let (status, code) = error_parts(reason);
     let mut response = (status, Json(json!({"error":{"code":code}}))).into_response();
     response.extensions_mut().insert(AgentFailure(reason));
     response

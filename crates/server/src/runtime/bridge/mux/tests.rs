@@ -968,3 +968,58 @@ async fn rejected_open_acknowledges_actual_crossing_close_without_allocating_or_
     owner.stop();
     assert!(owner.wait().await.physical_joined);
 }
+
+async fn cancelled_outgoing_bytes_are_not_delivered(revoke_at_writer: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (mut a, mut b) = pair().await;
+    let (mut pending, mut denied) = open(&mut a, &mut b, 82).await;
+    let (mut independent, mut accepted) = open(&mut a, &mut b, 83).await;
+    let current = Arc::new(AtomicBool::new(true));
+    let fence: Arc<SendFence> = {
+        let current = current.clone();
+        Arc::new(move || current.load(Ordering::Acquire))
+    };
+    pending.install_send_fence(&fence).unwrap();
+    // Both operations complete on the first poll in this test's executor.
+    // The application bytes are queued before the physical writer can run.
+    pending.write_all(b"must not forward").await.unwrap();
+    let queued_only = !pending.outbound_data_started();
+    if revoke_at_writer {
+        current.store(false, Ordering::Release);
+    } else {
+        pending.abort_unsent();
+    }
+    independent.write_all(b"independent").await.unwrap();
+    let mut bytes = [0u8; 32];
+    let denied_result = tokio::time::timeout(Duration::from_secs(1), denied.read(&mut bytes)).await;
+    let mut result = [0u8; 11];
+    let unrelated =
+        tokio::time::timeout(Duration::from_secs(1), accepted.read_exact(&mut result)).await;
+    let never_written = !pending.outbound_data_started();
+    drop(pending);
+    drop(denied);
+    drop(independent);
+    drop(accepted);
+    stop(&mut a, &mut b).await;
+    assert!(
+        queued_only,
+        "queued data is still before the physical send boundary"
+    );
+    assert!(
+        never_written,
+        "purged data never reached the physical send boundary"
+    );
+    assert!(matches!(denied_result, Ok(Err(_)) | Ok(Ok(0))));
+    assert!(matches!(unrelated, Ok(Ok(_))) && &result == b"independent");
+}
+
+#[tokio::test]
+async fn physical_write_checks_currentness_before_sending_queued_data() {
+    cancelled_outgoing_bytes_are_not_delivered(true).await;
+}
+
+#[tokio::test]
+async fn abort_purges_queued_data_without_stopping_unrelated_channels() {
+    cancelled_outgoing_bytes_are_not_delivered(false).await;
+}

@@ -1,0 +1,431 @@
+//! Finite owned forwarding jobs. A mux channel is scoped to one B HTTP request.
+use super::{catalog::Store, manager, scope::Pin as Scope};
+use crate::runtime::{
+    Error, Result,
+    bridge::{mux::SendFence, stream::MuxStream},
+    caller::CallerGrant,
+    lifecycle::Clients,
+};
+use axum::{
+    body::{Body, Bytes, to_bytes},
+    http::{HeaderMap, Request, StatusCode, header},
+};
+use hyper_util::rt::TokioIo;
+use std::{
+    io,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch},
+    time::Instant,
+};
+
+pub(in crate::runtime) const BODY_LIMIT: usize = 4 * 1024 * 1024 + 8192;
+pub(in crate::runtime) const HEADER_BYTES: usize = 16 * 1024;
+pub(in crate::runtime) const HEADER_COUNT: usize = 64;
+const JOBS: usize = 64;
+const DEADLINE: Duration = Duration::from_secs(8);
+
+#[derive(Debug)]
+pub(in crate::runtime) enum Failure {
+    Before(Error),
+    Unconfirmed,
+}
+#[derive(Clone)]
+pub(in crate::runtime) struct Reply {
+    pub status: StatusCode,
+    pub body: Bytes,
+    pub json: bool,
+}
+
+type Outcome = std::result::Result<Reply, Failure>;
+
+pub(in crate::runtime) struct Relay {
+    slots: Arc<Semaphore>,
+    stop: watch::Sender<bool>,
+    changed: Notify,
+    complete: AtomicBool,
+    clients: Arc<Clients>,
+    store: Arc<Store>,
+    manager: manager::Handle,
+}
+impl Relay {
+    pub fn new(clients: Arc<Clients>, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
+        Arc::new(Self {
+            slots: Arc::new(Semaphore::new(JOBS)),
+            stop: watch::channel(false).0,
+            changed: Notify::new(),
+            complete: AtomicBool::new(true),
+            clients,
+            store,
+            manager,
+        })
+    }
+    fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
+        scope.check(caller)?;
+        self.store.check_known()?;
+        self.manager.check_running()?;
+        if *self.stop.borrow() {
+            return Err(Error::Closed);
+        }
+        Ok(())
+    }
+    pub fn stop(&self) {
+        self.stop.send_replace(true);
+    }
+    pub async fn drained(&self) -> bool {
+        self.stop();
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.slots.available_permits() == JOBS {
+                return self.complete.load(Ordering::Acquire);
+            }
+            changed.await;
+        }
+    }
+    pub fn http(
+        self: &Arc<Self>,
+        scope: Scope,
+        caller: CallerGrant,
+        request: Request<Body>,
+    ) -> Result<oneshot::Receiver<Outcome>> {
+        if *self.stop.borrow() {
+            return Err(Error::Closed);
+        }
+        self.check(&scope, &caller)?;
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        let job = Job {
+            owner: self.clone(),
+            permit: Some(permit),
+            settled: false,
+        };
+        if *self.stop.borrow() {
+            job.finish(true);
+            return Err(Error::Closed);
+        }
+        let deadline = Instant::now() + DEADLINE;
+        let (reply, observer) = oneshot::channel();
+        tokio::spawn(async move {
+            let settled = forward(&job.owner, scope, caller, request, deadline, reply).await;
+            job.finish(settled);
+        });
+        Ok(observer)
+    }
+}
+struct Job {
+    owner: Arc<Relay>,
+    permit: Option<OwnedSemaphorePermit>,
+    settled: bool,
+}
+impl Job {
+    fn finish(mut self, settled: bool) {
+        self.settled = settled;
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.owner.complete.store(false, Ordering::Release);
+        }
+        drop(self.permit.take());
+        self.owner.changed.notify_waiters();
+    }
+}
+
+async fn cancelled(owner: &Relay, scope: &Scope, caller: &CallerGrant) -> Error {
+    let mut stop = owner.stop.subscribe();
+    let mut phase = scope.changed();
+    let mut revocations = owner.clients.revocations();
+    let mut catalog = owner.store.changed();
+    loop {
+        if *stop.borrow() {
+            return Error::Closed;
+        }
+        if let Err(error) = owner.check(scope, caller) {
+            return error;
+        }
+        tokio::select! {
+            result = stop.changed() => if result.is_err() { return Error::Closed; },
+            result = phase.changed() => if result.is_err() { return Error::Closed; },
+            result = revocations.changed() => if result.is_err() { return Error::Closed; },
+            result = catalog.changed() => if result.is_err() { return Error::Closed; },
+        }
+    }
+}
+
+async fn forward(
+    owner: &Arc<Relay>,
+    scope: Scope,
+    caller: CallerGrant,
+    request: Request<Body>,
+    deadline: Instant,
+    reply: oneshot::Sender<Outcome>,
+) -> bool {
+    if let Err(error) = owner.check(&scope, &caller) {
+        let _ = reply.send(Err(Failure::Before(error)));
+        return true;
+    }
+    if Instant::now() >= deadline {
+        let _ = reply.send(Err(Failure::Before(Error::Unavailable)));
+        return true;
+    }
+    // Open is already bounded and owned by the link. Await its typed result so
+    // this job retains the channel if the HTTP caller disappears mid-open.
+    let started = scope
+        .begin_channel(&caller, sodashitsu_machines::control::ChannelKind::Http)
+        .await;
+    let stream = match started {
+        Ok(stream) => stream,
+        Err(error) => {
+            let _ = reply.send(Err(Failure::Before(error)));
+            return true;
+        }
+    };
+    let retired = stream.retired();
+    let fence: Arc<SendFence> = {
+        let owner = owner.clone();
+        let scope = scope.clone();
+        let caller = caller.clone();
+        Arc::new(move || Instant::now() < deadline && owner.check(&scope, &caller).is_ok())
+    };
+    let mut transport = Boundary { stream, fence };
+    let result = match transport.stream.install_send_fence(&transport.fence) {
+        Ok(()) => tokio::select! { biased;
+            error = cancelled(owner, &scope, &caller) => Err(error),
+            _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
+            result = request_once(&mut transport, request) => result,
+        },
+        Err(error) => Err(error),
+    };
+    let result = result.and_then(|known| {
+        owner.check(&scope, &caller)?;
+        Ok(known)
+    });
+    if result.is_err() {
+        transport.stream.abort_unsent();
+    }
+    let sent = transport.stream.outbound_data_started();
+    drop(transport);
+    let result = result.map_err(|error| {
+        if sent {
+            Failure::Unconfirmed
+        } else {
+            Failure::Before(error)
+        }
+    });
+    let _ = reply.send(result);
+    if retired.await {
+        true
+    } else {
+        scope.physical_drained().await
+    }
+}
+
+async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply> {
+    let mut config = hyper::client::conn::http1::Builder::new();
+    config.max_headers(HEADER_COUNT).max_buf_size(HEADER_BYTES);
+    let (mut sender, connection) = config
+        .handshake(TokioIo::new(io))
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    let path = request.uri().path().to_owned();
+    let exchange = async {
+        let response = sender
+            .send_request(request)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let status = response.status();
+        if !(status.is_success() || status.is_client_error() || status.is_server_error())
+            || !valid_header_budget(response.headers())
+            || response.headers().contains_key(header::CONTENT_ENCODING)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let json = single_json(response.headers())?;
+        let bytes = to_bytes(Body::new(response.into_body()), BODY_LIMIT)
+            .await
+            .map_err(|_| Error::ObservationLimit)?;
+        response_body(&path, status, json, &bytes)?;
+        Ok(Reply {
+            status,
+            body: bytes,
+            json,
+        })
+    };
+    tokio::pin!(exchange);
+    tokio::pin!(connection);
+    tokio::select! { biased;
+        result = &mut exchange => result,
+        result = &mut connection => {
+            result.map_err(|_| Error::Unavailable)?;
+            exchange.await
+        }
+    }
+}
+
+fn response_body(path: &str, status: StatusCode, json: bool, bytes: &[u8]) -> Result<()> {
+    if status == StatusCode::NO_CONTENT {
+        return if bytes.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput)
+        };
+    }
+    if !json {
+        return Err(Error::InvalidInput);
+    }
+    if status.is_success() {
+        // Validate framing and JSON syntax without allocating a second copy of
+        // a potentially large workspace snapshot.
+        let utf8 = std::str::from_utf8(bytes).map_err(|_| Error::InvalidInput)?;
+        serde_json::from_str::<serde::de::IgnoredAny>(utf8).map_err(|_| Error::InvalidInput)?;
+        return Ok(());
+    }
+    let value = sodashitsu_protocol::json::parse(
+        bytes,
+        sodashitsu_protocol::json::Limits {
+            input_bytes: 512,
+            output_bytes: 512,
+            max_depth: 4,
+            max_nodes: 16,
+        },
+    )
+    .map_err(|_| Error::InvalidInput)?;
+    let root = value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .ok_or(Error::InvalidInput)?;
+    let error = root
+        .get("error")
+        .and_then(|error| error.as_object())
+        .filter(|object| object.len() == 1)
+        .ok_or(Error::InvalidInput)?;
+    let code = error
+        .get("code")
+        .and_then(|code| code.as_str())
+        .ok_or(Error::InvalidInput)?;
+    if crate::runtime::http::known_bridge_http_error(path, status, code) {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput)
+    }
+}
+
+fn single_json(headers: &HeaderMap) -> Result<bool> {
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let value = values.next();
+    if values.next().is_some() {
+        return Err(Error::InvalidInput);
+    }
+    Ok(value
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        == Some("application/json"))
+}
+
+pub(in crate::runtime) fn valid_header_budget(headers: &HeaderMap) -> bool {
+    let mut bytes = 0;
+    for (index, (name, value)) in headers.iter().enumerate() {
+        bytes += name.as_str().len() + value.as_bytes().len() + 4;
+        if index >= HEADER_COUNT || bytes > HEADER_BYTES {
+            return false;
+        }
+    }
+    true
+}
+
+struct Boundary {
+    stream: MuxStream,
+    fence: Arc<SendFence>,
+}
+impl AsyncRead for Boundary {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+impl AsyncWrite for Boundary {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if !(self.fence)() {
+            return Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "machine scope changed",
+            )));
+        }
+        Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_success_requires_complete_utf8_json() {
+        assert!(
+            response_body(
+                "/api/v1/state",
+                StatusCode::OK,
+                true,
+                br#"{"workspaces":[]}"#
+            )
+            .is_ok()
+        );
+        for malformed in [br#"{"workspaces":["#.as_slice(), b"{}[]", b"\"\xff\"", b""] {
+            assert!(response_body("/api/v1/state", StatusCode::OK, true, malformed).is_err());
+        }
+        assert!(response_body("/api/v1/workspaces", StatusCode::NO_CONTENT, false, b"").is_ok());
+    }
+
+    #[test]
+    fn known_error_requires_exact_fixed_code_matching_status_and_service() {
+        let method = "/api/v1/files/read";
+        let missing = StatusCode::NOT_FOUND;
+        assert!(
+            response_body(
+                method,
+                missing,
+                true,
+                br#"{"error":{"code":"file_not_found"}}"#
+            )
+            .is_ok()
+        );
+        assert!(response_body(method, missing, true, br#"{"error":{"code":"not_found"}}"#).is_ok());
+        for invalid in [
+            br#"{"error":{"code":"file_changed"}}"#.as_slice(),
+            br#"{"error":{"code":"work_not_found"}}"#,
+            br#"{"error":{"code":"something arbitrary"}}"#,
+            br#"{"error":{"code":"not_found","message":"other text"}}"#,
+            br#"{"error":{"code":"not_found","code":"not_found"}}"#,
+            br#"{"error":["not_found"]}"#,
+        ] {
+            assert!(response_body(method, missing, true, invalid).is_err());
+        }
+    }
+}

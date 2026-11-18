@@ -30,7 +30,7 @@ struct Admission {
 fn canonical_id(text: &str) -> bool {
     Uuid::parse_str(text).is_ok_and(|id| !id.is_nil() && id.to_string() == text)
 }
-fn path_allowed(method: &Method, path: &str, kind: ChannelKind) -> bool {
+pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: ChannelKind) -> bool {
     if kind == ChannelKind::Ws {
         return method == Method::GET && path == "/api/v1/ws";
     }

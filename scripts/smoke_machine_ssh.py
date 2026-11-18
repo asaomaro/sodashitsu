@@ -76,6 +76,42 @@ def check_management(url, token, boot, instance):
     code, _, _ = http(url, 'POST', '/api/v1/machines/open', dict(req, expected_generation=str(uuid.uuid4())), first_cookie)
     assert code == 409
 
+    return first_cookie, second_cookie, opened['scope_id']
+
+
+def check_http_proxy(url, first_cookie, second_cookie, scope, remote_url, remote_cookie, root, original_pane):
+    prefix = f'/api/v1/machine-channels/{scope}'
+    code, headers, state = http(url, 'GET', prefix + '/api/v1/state', cookie=first_cookie)
+    assert code == 200 and original_pane in json.dumps(state)
+    assert headers['cache-control'] == 'no-store'
+    assert not any(name.lower() in {'set-cookie', 'location', 'access-control-allow-origin'} for name in headers)
+    code, _, local = http(url, 'GET', '/api/v1/state', cookie=first_cookie)
+    # Both servers have the same pane ID, with independent persisted content.
+    assert code == 200 and original_pane in json.dumps(local)
+    assert 'local duplicate UUID fixture' in json.dumps(local)
+    assert 'local duplicate UUID fixture' not in json.dumps(state)
+    code, _, result = http(url, 'GET', prefix + '/api/v1/session', cookie=first_cookie)
+    assert code == 200 and result == {'authenticated': True}
+    code, _, created = http(url, 'POST', prefix + '/api/v1/workspaces',
+        {'cwd': str(root), 'shell': '/bin/cat'}, first_cookie)
+    assert code == 201 and created['pane_id']
+    created_pane = created['pane_id']
+    code, _, remote = http(remote_url, 'GET', f'/api/v1/panes/{created_pane}/status', cookie=remote_cookie)
+    assert code == 200 and remote['run_id']
+    code, _, local_after = http(url, 'GET', '/api/v1/state', cookie=first_cookie)
+    assert code == 200 and created_pane not in json.dumps(local_after)
+    missing = '/api/v1/panes/' + str(uuid.uuid4()) + '/status'
+    code, _, direct_error = http(remote_url, 'GET', missing, cookie=remote_cookie)
+    forwarded_code, _, forwarded_error = http(url, 'GET', prefix + missing, cookie=first_cookie)
+    assert code == forwarded_code == 404 and forwarded_error == direct_error
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/state', cookie=second_cookie)
+    assert code == 401
+    for tail in ('/api/v1/machines', '/api/v1/extensions', '/api/v1/displays'):
+        code, _, _ = http(url, 'GET', prefix + tail, cookie=first_cookie)
+        assert code == 404
+    code, _, _ = http(url, 'GET', prefix + '/api/v1/%73tate', cookie=first_cookie)
+    assert code == 400
+
 @contextlib.contextmanager
 def server(state, env, cwd):
     had_auth = (state / 'auth.json').exists()
@@ -226,6 +262,7 @@ class Peer:
         self.transports.append(transport)
         transport.add_server_key(self.host)
         cli = None
+        stage = 'start SSH relay'
         try:
             try:
                 transport.start_server(server=Authentication())
@@ -262,22 +299,27 @@ class Peer:
                         cli.stdin.close()
             writer = threading.Thread(target=incoming, daemon=True)
             writer.start()
+            stage = 'forward remote output'
             while True:
                 data = os.read(cli.stdout.fileno(), 16384)
                 if not data:
                     break
                 trace.add('b', data)
-                channel.sendall(data)
+                if not channel.closed:
+                    channel.sendall(data)
+            stage = 'check bridge exit'
             assert cli.wait(timeout=8) == 0, 'actual native bridge CLI exit'
             assert cli.stderr.read() == b'', 'bridge fixed diagnostics only'
-            channel.shutdown_write()
+            stage = 'finish SSH relay'
+            if not channel.closed:
+                channel.shutdown_write()
             transport.close()
             writer.join(timeout=5)
             assert not writer.is_alive(), 'actual input relay join'
             self.done += 1
-        except BaseException:
+        except BaseException as error:
             if not self.stop.is_set():
-                self.errors.append('private native SSH relay failed')
+                self.errors.append(f'private SSH relay {stage}: {type(error).__name__}')
         finally:
             transport.close()
             if cli:
@@ -339,15 +381,21 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
             aenv = dict(env, PATH=str(bindir) + ':/usr/bin:/bin', SODA_TEST_SSH_CONFIG=str(peer.config))
             astate = root / 'A'
             saved = catalog(astate, bstate)
+            duplicate = json.loads((bstate / 'session.json').read_text())
+            duplicate['snapshot']['workspaces'][0]['label'] = 'local duplicate UUID fixture'
+            local_session = astate / 'session.json'
+            local_session.write_text(json.dumps(duplicate))
+            os.chmod(local_session, 0o600)
             with server(astate, aenv, root) as (a, aurl, atoken):
                 aboot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
                 until(lambda: any(t.roundtrip for t in peer.traces) or peer.errors, 22)
                 assert not peer.errors and len(peer.traces) == 1 and peer.traces[0].hello and peer.traces[0].roundtrip
                 assert peer.executions == 1
-                check_management(aurl, atoken, aboot, instance)
+                first_cookie, second_cookie, scope = check_management(aurl, atoken, aboot, instance)
+                check_http_proxy(aurl, first_cookie, second_cookie, scope, burl, cookie, root, pane)
                 stop_a(a, connected=True)
             until(lambda: peer.done == 1 or peer.errors)
-            assert not peer.errors
+            assert not peer.errors, peer.errors
             assert not (astate / 'bridge.json').exists() and (astate / 'machines.json').read_bytes() == saved
             with server(astate, aenv, root) as (a, _, _):
                 assert json.loads((astate / 'bridge.json').read_text())['server_instance_id'] != aboot
@@ -373,8 +421,8 @@ with tempfile.TemporaryDirectory(prefix='soda-native-ssh-process-') as temporary
         b.send_signal(signal.SIGTERM)
         assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     assert not (bstate / 'bridge.json').exists()
-    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management HTTP and scope open; forwarding/CLI/Vue pending',
+    print(json.dumps({'scope': 'actual A server/system OpenSSH/native stdio bridge/actual B/kernel peer; A management and scoped HTTP; WebSocket/CLI/Vue pending',
         'a_server_processes': 3, 'b_server_processes': 1, 'native_bridge_processes': 2, 'authenticated_links': 2,
         'hostkey_rejection_cases': 1, 'actual_hello_and_ping_pong': True, 'a_stop_joins_ssh_children': True,
         'native_restart_preserves_profile_ids': True, 'b_pty_run_preserved': True, 'private_home_config_keys_known_hosts': True,
-        'actual_management_scope_open': True, 'actual_second_uid_process_tested': False}))
+        'actual_management_scope_open': True, 'actual_scoped_http': True, 'same_uuid_isolated': True, 'actual_second_uid_process_tested': False}))

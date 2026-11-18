@@ -108,6 +108,12 @@ fn next_work(state: &mut State, prefer_data: bool) -> Result<Work> {
     }
     Ok(state.flow.take_data().map(Work::Data).unwrap_or(Work::Wait))
 }
+fn mark_data_start(meta: &mut Meta) {
+    meta.data_writing = true;
+    meta.signals
+        .data_started
+        .store(true, std::sync::atomic::Ordering::Release);
+}
 async fn writer<W: AsyncWrite + Unpin>(
     mut output: W,
     shared: Arc<Shared>,
@@ -119,9 +125,52 @@ async fn writer<W: AsyncWrite + Unpin>(
         let notified = shared.changed.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        let work = {
+        let (work, fence) = {
             let mut state = shared.lock()?;
-            next_work(&mut state, controls >= 8)?
+            let work = next_work(&mut state, controls >= 8)?;
+            let fence = match &work {
+                Work::Data(item) => {
+                    let meta = state
+                        .metas
+                        .get_mut(&item.channel_id())
+                        .ok_or(Error::Internal)?;
+                    if meta.send_fence.is_none() {
+                        mark_data_start(meta);
+                    }
+                    meta.send_fence.clone()
+                }
+                _ => None,
+            };
+            (work, fence)
+        };
+        let work = match (work, fence) {
+            (Work::Data(item), Some(fence)) => {
+                // Call the authority outside the mux lock: grants may refer back
+                // to the owning link during a currentness check.
+                let allowed = fence.upgrade().is_some_and(|check| check());
+                let mut state = shared.lock()?;
+                let id = item.channel_id();
+                let started = allowed
+                    && state.closed.is_none()
+                    && !state.flow.status(id).map_err(|_| Error::Internal)?.closing;
+                let meta = state.metas.get_mut(&id).ok_or(Error::Internal)?;
+                if started {
+                    mark_data_start(meta);
+                    Work::Data(item)
+                } else {
+                    meta.reason = Reason::Cancelled;
+                    meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
+                    state
+                        .flow
+                        .discard_unwritten(item)
+                        .map_err(|_| Error::InvalidInput)?;
+                    drop(state);
+                    shared.wake();
+                    shared.timer.notify_one();
+                    continue;
+                }
+            }
+            (work, _) => work,
         };
         let (kind, id, payload) = match &work {
             Work::Queued(c) => (c.kind(), c.channel_id(), c.payload().to_vec()),
@@ -149,6 +198,11 @@ async fn writer<W: AsyncWrite + Unpin>(
                     controls = controls.saturating_add(1);
                 }
                 Work::Data(item) => {
+                    let meta = state
+                        .metas
+                        .get_mut(&item.channel_id())
+                        .ok_or(Error::Internal)?;
+                    meta.data_writing = false;
                     if result.is_ok() {
                         state.flow.data_written(item).map_err(|_| Error::Internal)?;
                     } else {
@@ -513,6 +567,8 @@ mod tests {
                 signals: Signals::new(),
                 dropped: false,
                 window: None,
+                send_fence: None,
+                data_writing: false,
                 reason: Reason::Closed,
                 deadline: None,
                 open_deadline: Instant::now() + CHANNEL_TIMEOUT,

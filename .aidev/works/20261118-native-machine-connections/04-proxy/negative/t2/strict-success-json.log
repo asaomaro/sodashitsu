@@ -1,0 +1,19 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.29s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/63c617e2ffd68058/out/sodashitsu_server-63c617e2ffd68058)
+
+running 1 test
+
+thread 'runtime::machines::proxy::tests::known_success_requires_complete_utf8_json' (3413118) panicked at crates/server/src/runtime/machines/proxy.rs:410:13:
+assertion failed: response_body("/api/v1/state", StatusCode::OK, true, malformed).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::proxy::tests::known_success_requires_complete_utf8_json ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::proxy::tests::known_success_requires_complete_utf8_json
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 592 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

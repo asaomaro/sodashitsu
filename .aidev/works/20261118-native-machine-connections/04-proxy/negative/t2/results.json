@@ -1,0 +1,44 @@
+{
+  "physical-send-fence": {
+    "named_failure": "physical_write_checks_currentness_before_sending_queued_data",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "780eb42440481f1070ff45bd0a201eb4a2f75191d5a44ab75ee58cee7fd5ff8c"
+  },
+  "abort-unsent": {
+    "named_failure": "abort_purges_queued_data_without_stopping_unrelated_channels",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "e783754189dcf6c222050646b095c0f2f2fa5959d028353bff091b4edd7741ff"
+  },
+  "forwarded-unknown": {
+    "named_failure": "proxy_disconnect_after_bytes_is_unconfirmed",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "0938cb9179ec3847c94b20fac137239b2a3a2ccefdd3b117ece05bd6537d6179"
+  },
+  "strict-success-json": {
+    "named_failure": "known_success_requires_complete_utf8_json",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "0938cb9179ec3847c94b20fac137239b2a3a2ccefdd3b117ece05bd6537d6179"
+  },
+  "strict-fixed-error": {
+    "named_failure": "known_error_requires_exact_fixed_code_matching_status_and_service",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "0938cb9179ec3847c94b20fac137239b2a3a2ccefdd3b117ece05bd6537d6179"
+  },
+  "allowlist": {
+    "named_failure": "relay_matches_the_current_allowlist_without_percent_query_or_nested_proxy",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "5d7289df09b8f13c7330736c29b83b72d21647cf7467079cef42175f0011a2dd"
+  },
+  "header-forwarding": {
+    "named_failure": "relay_builds_a_fresh_upstream_allowlist_without_session_or_browser_headers",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "5d7289df09b8f13c7330736c29b83b72d21647cf7467079cef42175f0011a2dd"
+  }
+}

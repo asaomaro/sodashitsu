@@ -1,5 +1,7 @@
 //! Async stream over the sole Core byte rings, without another per-channel buffer.
-use super::mux::{Shared, Signals};
+use super::mux::{CHANNEL_TIMEOUT, SendFence, Shared, Signals};
+use crate::runtime::{Error, Result};
+use sodashitsu_machines::control::Reason;
 use sodashitsu_machines::limits;
 use std::{
     io,
@@ -8,6 +10,7 @@ use std::{
     task::{Context, Poll},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::time::Instant;
 use uuid::Uuid;
 pub(in crate::runtime) struct MuxStream {
     shared: Arc<Shared>,
@@ -21,6 +24,69 @@ impl MuxStream {
             id,
             signals,
         }
+    }
+    /// Fencing is installed before any application data can be queued.
+    pub(in crate::runtime) fn install_send_fence(&self, fence: &Arc<SendFence>) -> Result<()> {
+        let mut state = self.shared.lock()?;
+        if state.closed.is_some() {
+            return Err(Error::Closed);
+        }
+        let meta = state.metas.get_mut(&self.id).ok_or(Error::NotFound)?;
+        if meta.send_fence.is_some() {
+            return Err(Error::Conflict);
+        }
+        meta.send_fence = Some(Arc::downgrade(fence));
+        Ok(())
+    }
+    /// Discard unsent bytes. If the actual writer had already started a DATA
+    /// frame, it owns the partial frame and must stop the physical stream.
+    pub(in crate::runtime) fn abort_unsent(&self) {
+        let partial = match self.shared.lock() {
+            Ok(mut state) if state.closed.is_none() => {
+                let Some(meta) = state.metas.get_mut(&self.id) else {
+                    return;
+                };
+                meta.reason = Reason::Cancelled;
+                meta.deadline = Some(Instant::now() + CHANNEL_TIMEOUT);
+                let partial = meta.data_writing;
+                state.flow.begin_close(self.id).is_err() || partial
+            }
+            Ok(_) => return,
+            Err(_) => true,
+        };
+        if partial {
+            self.shared.close(Error::Closed);
+        } else {
+            self.shared.wake();
+            self.shared.timer.notify_one();
+        }
+    }
+    pub(in crate::runtime) fn outbound_data_started(&self) -> bool {
+        self.signals
+            .data_started
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+    /// Observe actual retirement after the stream owner has dropped it. A
+    /// physical fault returns false so the caller can join that owner instead.
+    pub(in crate::runtime) fn retired(
+        &self,
+    ) -> impl std::future::Future<Output = bool> + Send + 'static + use<> {
+        let shared = self.shared.clone();
+        let signals = self.signals.clone();
+        let id = self.id;
+        std::future::poll_fn(move |cx| {
+            signals.read.register(cx.waker());
+            let Ok(state) = shared.lock() else {
+                return Poll::Ready(false);
+            };
+            if !state.metas.contains_key(&id) {
+                Poll::Ready(true)
+            } else if state.closed.is_some() {
+                Poll::Ready(false)
+            } else {
+                Poll::Pending
+            }
+        })
     }
     /// Write-only consumers can observe actual channel closure without polling
     /// or confusing a peer's directional HalfClose with channel cancellation.

@@ -1,0 +1,14 @@
+{
+  "queue-is-not-send": {
+    "named_failure": "physical_write_checks_currentness_before_sending_queued_data",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "f9dca0372b4808c38b3c687bd6cfbf67c0883d817ebcbb81ae6df8d07faf77fc"
+  },
+  "writer-start-is-send": {
+    "named_failure": "proxy_disconnect_after_bytes_is_unconfirmed",
+    "exit": 101,
+    "valid": true,
+    "restored_sha256": "ebb148c3eeec0acf6c4110db3ba4e449bf1368a3d29fd15f099fcbeef86c8726"
+  }
+}
