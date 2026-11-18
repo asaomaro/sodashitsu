@@ -110,6 +110,10 @@ fn relative(text: &str) -> Result<()> {
     Ok(())
 }
 string_value!(RelativePath, relative);
+string_value!(GitObjectId, |value: &str| {
+    sodashitsu_protocol::git_history::object_id(value.as_bytes()).map_err(|_| Error::Invalid)?;
+    Ok(())
+});
 impl RelativePath {
     pub fn components(&self) -> impl Iterator<Item = &str> {
         self.0.split('/').filter(|s| !s.is_empty())

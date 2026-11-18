@@ -1,6 +1,6 @@
 # 作業計画 — コミット済みGitの差分
 
-- [ ] T1: 完全ID、入力、Gitが返す型、差分の制御と応答上限を定義する。
+- [x] T1: 完全ID、入力、Gitが返す型、差分の制御と応答上限を定義する。
   対象: `crates/protocol/src/{lib,git_history,git_diff}.rs`、`crates/workspace-files/src/{lib,requests,values}.rs`。
   依存: なし
   AC: AC1, AC2, AC3, AC4

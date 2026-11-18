@@ -32,7 +32,8 @@ pub enum History {
     },
 }
 
-fn oid(bytes: &[u8]) -> Result<&str, Error> {
+/// Validate a complete lowercase SHA-1 or SHA-256 object ID.
+pub fn object_id(bytes: &[u8]) -> Result<&str, Error> {
     if !matches!(bytes.len(), 40 | 64)
         || !bytes
             .iter()
@@ -67,7 +68,7 @@ impl History {
         let mut seen = BTreeSet::new();
         let mut width = None;
         while let Some(bytes) = fields.next() {
-            let id = oid(bytes)?;
+            let id = object_id(bytes)?;
             if seen.len() == GIT_RECORDS {
                 return Err(Error::Limit);
             }
@@ -81,7 +82,7 @@ impl History {
             if !raw_parents.is_empty() {
                 let mut parent_ids = BTreeSet::new();
                 for bytes in raw_parents.split(|byte| *byte == b' ') {
-                    let parent = oid(bytes)?;
+                    let parent = object_id(bytes)?;
                     if parent.len() != id.len() || id == parent || !parent_ids.insert(parent) {
                         return Err(Error::Invalid);
                     }

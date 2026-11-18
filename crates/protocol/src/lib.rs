@@ -169,6 +169,8 @@ pub fn encode_snapshot_frame(
 #[cfg(feature = "json")]
 pub mod agent_report;
 #[cfg(feature = "json")]
+pub mod git_diff;
+#[cfg(feature = "json")]
 pub mod git_history;
 #[cfg(feature = "json")]
 pub mod json;

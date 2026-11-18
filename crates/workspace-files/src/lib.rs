@@ -12,12 +12,14 @@ pub use fs::{
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{
-    ListRequest, ReadRequest, SaveRequest, ScopeRequest, SearchMode, SearchRequest, StatusRequest,
+    GitCommitDiffRequest, ListRequest, ReadRequest, SaveRequest, ScopeRequest, SearchMode,
+    SearchRequest, StatusRequest,
 };
 pub use status::{Effect, ErrorCode, State, WriteStatus};
 pub use ticket::{ProjectInstance, ProjectSpec, ReadTicket};
 pub use values::{
-    Expiry, FilePath, Id, Name, ProjectDirectory, Query, RelativePath, Snippet, Text, Version,
+    Expiry, FilePath, GitObjectId, Id, Name, ProjectDirectory, Query, RelativePath, Snippet, Text,
+    Version,
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

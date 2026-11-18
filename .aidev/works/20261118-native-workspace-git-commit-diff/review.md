@@ -27,3 +27,10 @@ CHECK: ok
 FINDINGS: 0
 
 5つのタスクと受け入れ基準の対応、依存と実際の検証方法を確認した。
+
+### T1 R1
+
+CHECK: ok
+FINDINGS: 0
+
+完全ID、既存FilePath、厳密JSONとGitの型、制御文字と出力上限を確認した。
