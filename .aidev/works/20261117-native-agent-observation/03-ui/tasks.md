@@ -11,7 +11,7 @@
 - 02-runtime permanent smokeは backend まで。実Vue bundleをbuild→release serverのembed build完了→actual served DOMを検証しasset一致を確認する。private HOME/cwd/PATH/CLI/state/port/browser profileだけを使う。
 
 ## タスク
-- [ ] T1: strict snapshot型とcurrent HTTP transportを実装する
+- [x] T1: strict snapshot型とcurrent HTTP transportを実装する
   点検: 公開protocol/相関/current/秘匿のためtaskcheck。
   対象: research A5、02-runtime strict DTO/HTTP、web/src/agent-observation.ts（新）、web/src/client.tsのHTTP/epoch、tests/agent-observation.test.ts・agent-transport.test.ts（新）
   依存: なし

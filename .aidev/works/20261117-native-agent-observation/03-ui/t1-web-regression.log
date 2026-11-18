@@ -1,0 +1,46 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ✓ tests/displays.test.ts (49 tests) 54ms
+ ✓ tests/protocol.test.ts (40 tests) 81ms
+ ✓ tests/apps.test.ts (9 tests) 53ms
+ ✓ tests/app-views.test.ts (5 tests) 39ms
+ ✓ tests/terminal.test.ts (7 tests) 111ms
+ ✓ tests/agent-observation.test.ts (12 tests) 50ms
+ ✓ tests/extensions.test.ts (9 tests) 62ms
+ ✓ tests/display-frame-protocol.test.ts (19 tests) 95ms
+ ✓ tests/display-operations.test.ts (11 tests) 62ms
+ ✓ tests/display-client.test.ts (16 tests) 75ms
+ ✓ tests/app-operations.test.ts (13 tests) 87ms
+ ✓ tests/app-client.test.ts (8 tests) 116ms
+ ✓ tests/file-operations.test.ts (21 tests) 95ms
+ ✓ tests/files.test.ts (9 tests) 282ms
+ ✓ tests/registrations.test.ts (7 tests) 60ms
+ ✓ tests/agent-transport.test.ts (16 tests) 183ms
+ ✓ tests/work-inspection.test.ts (11 tests) 286ms
+ ✓ tests/display-transport.test.ts (24 tests) 239ms
+ ✓ tests/work-transport.test.ts (20 tests) 252ms
+ ✓ tests/keyboard.test.ts (7 tests) 10ms
+ ✓ tests/workspace.test.ts (2 tests) 9ms
+ ✓ tests/resize.test.ts (5 tests) 9ms
+ ✓ tests/file-client.test.ts (12 tests) 21ms
+ ✓ tests/display-focus.test.ts (3 tests) 7ms
+ ✓ tests/work-client.test.ts (22 tests) 585ms
+ ✓ tests/client.test.ts (69 tests) 584ms
+ ✓ tests/display-script.test.ts (6 tests) 2642ms
+   ✓ script DOM/API producer (6)
+     ✓ installs only immutable soda.action before author inline execution in document order 390ms
+ ✓ tests/display-static.test.ts (7 tests) 3731ms
+   ✓ static DOM producer (7)
+     ✓ renders text literally and Markdown through the sanitizer with current headings/tables/code 530ms
+     ✓ bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse 529ms
+
+ Test Files  28 passed (28)
+      Tests  439 passed (439)
+   Start at  09:58:00
+   Duration  4.62s (tests 46%, transform 41%, import 12%, worker 1%)
+
+  Transform  transforming modules took 8.83s · 41% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+

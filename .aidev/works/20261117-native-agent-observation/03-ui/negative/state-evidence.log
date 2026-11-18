@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > accepts only the current target and freezes a correlated bounded snapshot
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > rejects another workspace_id and noncanonical target
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > rejects another pane_id and noncanonical target
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > rejects another run_id and noncanonical target
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > rejects target equality, aliases, additions, and raw duplicate/escaped duplicate keys
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > rejects private material, unknown/missing keys and root shapes
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > enforces version, safe times and exact five-second interval
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > does not invent an agent for unknown/unrecognized/stale/stopped/unsupported
+ × tests/agent-observation.test.ts > readonly agent snapshot contract > requires matching evidence/state and restricts screen inferences to Claude/Codex 7ms
+   → expected function to throw an error, but it didn't
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > bounds actual raw UTF8 bytes, nesting and node count
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > bounds fixed error bytes independently of snapshot size
+ ↓ tests/agent-observation.test.ts > readonly agent snapshot contract > accepts only fixed error envelopes matched to HTTP status
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/agent-observation.test.ts > readonly agent snapshot contract > requires matching evidence/state and restricts screen inferences to Claude/Codex
+AssertionError: expected function to throw an error, but it didn't
+ ❯ tests/agent-observation.test.ts:43:184
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  09:53:56
+   Duration  194ms (transform 74%, import 16%, tests 7%, worker 3%)
+
+
+exact-source-sha256: 6fbdef042782597f9ee70fced61e1165dbb7471c692995dc62ce1c127e9c26ea

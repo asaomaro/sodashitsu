@@ -1,4 +1,5 @@
 import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
+import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
@@ -542,6 +543,16 @@ export class Client {
     if (record.operation_id !== key) throw new ProtocolError(); return record;
   }
   get workGeneration(): number { return this.epoch; }
+  get agentGeneration(): number { return this.epoch; }
+  async agentObserve(input: AgentTarget, cancelled?: Promise<void>): Promise<AgentSnapshot> {
+    this.requireReady(); const epoch = this.epoch, target = agentTarget(input);
+    let aborted = false; void cancelled?.then(() => { aborted = true; });
+    const value = await this.http('/api/v1/agents/observe', {method:'POST',headers:{'Content-Type':'application/json'},body:agentBody(target)}, cancelled,
+      {maximum:AGENT_REPLY_BYTES,readOnly:true,parse:agentJSON,expectedStatus:200,errorMaximum:AGENT_ERROR_BYTES,error:(status,raw)=>new OperationError(agentErrorCode(status,raw))});
+    if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
+    if (aborted) throw new OperationError('agent_cancelled');
+    return correlatedAgent(value, target);
+  }
   async workInspect(workspace: UUID, kind: WorkKind, cancelled?: Promise<void>): Promise<WorkCatalogue> {
     this.requireReady(); const epoch = this.epoch, id = uuid(workspace), agent = workKind(kind);
     const value = await this.http('/api/v1/work/inspect', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'inspect', workspace_id:id, agent})}, cancelled,

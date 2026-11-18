@@ -1,0 +1,11 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ✓ tests/agent-observation.test.ts (12 tests) 21ms
+ ✓ tests/agent-transport.test.ts (16 tests) 66ms
+
+ Test Files  2 passed (2)
+      Tests  28 passed (28)
+   Start at  09:53:08
+   Duration  504ms (transform 76%, tests 14%, import 9%, worker 1%)
+

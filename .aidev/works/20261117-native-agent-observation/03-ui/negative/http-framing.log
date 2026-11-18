@@ -1,0 +1,60 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > sends only three UUIDs with current Cookie credentials/no-store, no input grant
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > does not send without actual ready epoch or with invalid target
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects another workspace_id in the actual response
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects another pane_id in the actual response
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects another run_id in the actual response
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > preserves only fixed matched errors and classifies network failure as unavailable
+ × tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: status 30ms
+   → promise resolved "{ version: 1, …(7) }" instead of rejecting
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: type
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: error-type
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: declared-length
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: duplicate
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: utf8
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > bounds actual 200 body bytes and waits for reader cancellation
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > bounds actual 503 body bytes and waits for reader cancellation
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > aborts but retains the real fetch promise until settlement and rejects its late result
+ ↓ tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rechecks actual epoch after a late body arrives
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/agent-transport.test.ts > bounded readonly agent HTTP on the current UI connection > rejects invalid actual framing: status
+AssertionError: promise resolved "{ version: 1, …(7) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "agent": {
++     "evidence": "screen_idle",
++     "id": "66666666-6666-4666-8666-666666666666",
++     "kind": "codex",
++     "state": "idle",
++   },
++   "expires_at": 6000,
++   "observed_at": 1000,
++   "pane_id": "11111111-1111-4111-8111-111111111111",
++   "run_id": "22222222-2222-4222-8222-222222222222",
++   "status": "observed",
++   "version": 1,
++   "workspace_id": "33333333-3333-4333-8333-333333333333",
+  }
+
+ ❯ tests/agent-transport.test.ts:44:48
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 skipped (16)
+   Start at  09:54:05
+   Duration  411ms (transform 80%, tests 10%, import 9%, worker 1%)
+
+
+exact-source-sha256: b13a79d06d4cb88910d4f359d01b08297e1f5a5f3302821f1cda0a2634a15e12

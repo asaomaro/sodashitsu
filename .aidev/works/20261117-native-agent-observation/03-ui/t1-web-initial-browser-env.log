@@ -1,0 +1,99 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ✓ tests/protocol.test.ts (40 tests) 57ms
+ ✓ tests/displays.test.ts (49 tests) 33ms
+ ✓ tests/apps.test.ts (9 tests) 49ms
+ ✓ tests/agent-observation.test.ts (12 tests) 32ms
+ ✓ tests/file-client.test.ts (12 tests) 31ms
+ ✓ tests/extensions.test.ts (9 tests) 61ms
+ ✓ tests/terminal.test.ts (7 tests) 82ms
+ ✓ tests/display-operations.test.ts (11 tests) 50ms
+ ✓ tests/display-frame-protocol.test.ts (19 tests) 93ms
+ ✓ tests/display-client.test.ts (16 tests) 67ms
+ ✓ tests/app-operations.test.ts (13 tests) 65ms
+ ✓ tests/work-inspection.test.ts (11 tests) 166ms
+ ✓ tests/file-operations.test.ts (21 tests) 78ms
+ ✓ tests/app-client.test.ts (8 tests) 99ms
+ ✓ tests/agent-transport.test.ts (16 tests) 129ms
+ ✓ tests/registrations.test.ts (7 tests) 51ms
+ ✓ tests/files.test.ts (9 tests) 248ms
+ ✓ tests/display-transport.test.ts (24 tests) 135ms
+ ✓ tests/work-transport.test.ts (20 tests) 148ms
+ ✓ tests/keyboard.test.ts (7 tests) 26ms
+ ✓ tests/app-views.test.ts (5 tests) 51ms
+ ✓ tests/workspace.test.ts (2 tests) 10ms
+ ✓ tests/resize.test.ts (5 tests) 9ms
+ ✓ tests/display-focus.test.ts (3 tests) 6ms
+ ❯ tests/display-script.test.ts (6 tests | 6 skipped) 107ms
+   ↓ script DOM/API producer (6)
+     ↓ installs only immutable soda.action before author inline execution in document order
+     ↓ rejects bad action names/fields and acts only between one render and close
+     ↓ delivers exact BigInt as a message without host/source objects even after author replaces JSON/BigInt/Number helpers
+     ↓ captures trusted Escape before author listeners and ignores synthetic key events
+     ↓ never turns external script references into a loader or exposes a host API
+     ↓ reports fixed render failure on author errors, clears the DOM, and does not accept data after close
+ ❯ tests/display-static.test.ts (7 tests | 7 skipped) 123ms
+   ↓ static DOM producer (7)
+     ↓ renders text literally and Markdown through the sanitizer with current headings/tables/code
+     ↓ removes active tags, foreign namespaces, external URLs/resources/handlers/autofocus and unsafe CSS
+     ↓ keeps raster data images and safe styles without permitting author data or fake host objects
+     ↓ emits only trusted explicit button/form actions, includes submitter strings and prevents navigation
+     ↓ rejects duplicate/over-budget fields and invalid actions without coercion or last-value wins
+     ↓ preserves literal control names without letting form names shadow trusted DOM methods
+     ↓ bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse
+ ✓ tests/work-client.test.ts (22 tests) 530ms
+ ✓ tests/client.test.ts (69 tests) 480ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-script.test.ts [ tests/display-script.test.ts ]
+Error: browserType.launch: Executable doesn't exist at /tmp/soda-agent-ui-t1-restored-2jsm2536/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell
+╔════════════════════════════════════════════════════════════╗
+║ Looks like Playwright was just installed or updated.       ║
+║ Please run the following command to download new browsers: ║
+║                                                            ║
+║     pnpm exec playwright install                           ║
+║                                                            ║
+║ <3 Playwright Team                                         ║
+╚════════════════════════════════════════════════════════════╝
+ ❯ tests/display-script.test.ts:22:62
+     20|   const builds = Array.isArray(result) ? result : [result];
+     21|   if (builds.length !== 1 || !('output' in builds[0]!) || builds[0]!.o…
+     22|   code = builds[0]!.output[0].code; browser = await chromium.launch({ …
+       |                                                              ^
+     23| }, 15000);
+     24| afterAll(async () => { await browser?.close(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/display-static.test.ts [ tests/display-static.test.ts ]
+Error: browserType.launch: Executable doesn't exist at /tmp/soda-agent-ui-t1-restored-2jsm2536/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell
+╔════════════════════════════════════════════════════════════╗
+║ Looks like Playwright was just installed or updated.       ║
+║ Please run the following command to download new browsers: ║
+║                                                            ║
+║     pnpm exec playwright install                           ║
+║                                                            ║
+║ <3 Playwright Team                                         ║
+╚════════════════════════════════════════════════════════════╝
+ ❯ tests/display-static.test.ts:21:28
+     19|   if (output.length !== 1 || output[0]?.type !== 'chunk') throw Error(…
+     20|   code = output[0].code;
+     21|   browser = await chromium.launch({ headless: true });
+       |                            ^
+     22| }, 15000);
+     23| afterAll(async () => { await browser?.close(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 26 passed (28)
+      Tests  426 passed | 13 skipped (439)
+   Start at  09:55:18
+   Duration  1.41s (transform 57%, import 21%, tests 21%, worker 1%)
+
+  Transform  transforming modules took 8.34s · 57% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+

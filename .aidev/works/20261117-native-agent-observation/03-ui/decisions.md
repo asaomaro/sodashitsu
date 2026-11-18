@@ -3,3 +3,8 @@
 ## D1: scopeと工程配分
 - 親T3/01・02の実contractを継承し、UI/client/dialog/実DOMへ限定。実HTTP APIはあるがVueの利用者操作はこの子で初めて受入する。上位T7/T8全体/CLI-TUI/desktop/他OS/正式性能は完了にしない。
 - T4の正式committed外部smokeはtest、fresh finalとtask完了checkはreviewへ配分し、coding承認時はT4未checkを許す。見た目/docs/tests-onlyはcrossへ、重要3taskは独立taskcheck。親の統合test/reviewは省かず、子review後自動前進して続行する。
+
+## D2: current typed transportの境界
+- common Client.http のbounded streamed body/cancel settlement/実epochを使い、Agent専用のraw duplicate検査・strict target/snapshot・固定error codeを通す。送信は3UUIDだけ、input connection grantやPID/path/kind/stateを送らない。応答はversion1・5秒time形・status/agent/state/evidence整合・3UUID相関を検証する。
+- App UIは既存current connectionに依存するが、HTTP自体へWebSocket grantを追加しない。cancelしても実fetch/reader.cancelのsettlement前にpromiseを完了扱いにしない。遅いfetchがabortを無視して値を返してもAgent transportで採用しない。
+- test設定をvitest.config.tsと推測して読もうとしたが存在せず、既存pnpm/vite経路を使う。coding中のunplanned_lookupは1。tasks準備中のexact-json.ts推測はapps.appJSONが実アンカーと確認済みで、coding件数へ重複加算しない。
