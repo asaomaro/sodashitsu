@@ -1,22 +1,43 @@
 //! Run as an approved extension bound to an app; arguments are the registered key,
-//! the relative instruction path, and the local receipt file.
+//! the relative instruction path, and the local receipt file. Optionally pass a
+//! query trigger and a status file to read the same requests again on demand.
 use serde_json::Value;
 use sodashitsu_extension_sdk::{
     CallOptions, Options, Session,
     task::{Id, OperatorEngine, OperatorRequest, OperatorRequestRef, RelativePath, Target},
 };
-use std::{env, fs, path::Path};
+use std::{env, fs, io::ErrorKind, path::Path, time::Duration};
+
+fn publish(path: &Path, rows: &[Value]) -> Result<(), Box<dyn std::error::Error>> {
+    let temporary = path.with_extension("pending");
+    fs::write(&temporary, serde_json::to_vec(rows)?)?;
+    fs::rename(temporary, path)?;
+    Ok(())
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = env::args().skip(1).collect();
-    let [key, file, receipt] = arguments.as_slice() else {
-        return Err("expected registered key, relative instruction path and receipt file".into());
-    };
+    let (key, file, receipt, query) =
+        match arguments.as_slice() {
+            [key, file, receipt] => (key, file, receipt, None),
+            [key, file, receipt, trigger, status] => (
+                key,
+                file,
+                receipt,
+                Some((Path::new(trigger), Path::new(status))),
+            ),
+            _ => return Err(
+                "expected a key, instruction and receipt with an optional query and status path"
+                    .into(),
+            ),
+        };
     let file = RelativePath::parse(file)?;
     let receipt = Path::new(receipt);
-    if !receipt.is_absolute() {
-        return Err("receipt file must have an absolute path".into());
+    if !receipt.is_absolute()
+        || query.is_some_and(|(trigger, status)| !trigger.is_absolute() || !status.is_absolute())
+    {
+        return Err("receipt, trigger and status files must have absolute paths".into());
     }
     let mut session = Session::stdio(Options::default()).await?;
     let client = session.client();
@@ -26,6 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?
         .ok_or("missing pane list")?;
     let mut receipts = Vec::new();
+    let mut references = Vec::new();
     for pane in panes
         .as_array()
         .filter(|panes| panes.len() <= 64)
@@ -50,19 +72,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let note = client
             .task_operator_request(&request, options.clone())
             .await?;
+        let reference = OperatorRequestRef {
+            request_id: note.request_id,
+        };
         let current = client
-            .task_operator_status(
-                &OperatorRequestRef {
-                    request_id: note.request_id,
-                },
-                options.clone(),
-            )
+            .task_operator_status(&reference, options.clone())
             .await?;
         receipts.push(current.to_value());
+        references.push(reference);
     }
-    let temporary = receipt.with_extension("pending");
-    fs::write(&temporary, serde_json::to_vec(&receipts)?)?;
-    fs::rename(temporary, receipt)?;
-    while session.next_event().await?.is_some() {}
+    publish(receipt, &receipts)?;
+    if let Some((trigger, status)) = query {
+        let mut tick = tokio::time::interval(Duration::from_millis(150));
+        loop {
+            tokio::select! {
+                event = session.next_event() => if event?.is_none() { break; },
+                _ = tick.tick() => {
+                    match fs::remove_file(trigger) {
+                        Ok(()) => (),
+                        Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                        Err(error) => return Err(error.into()),
+                    }
+                    let mut results = Vec::new();
+                    for reference in &references {
+                        results.push(client.task_operator_status(reference, options.clone()).await?.to_value());
+                    }
+                    publish(status, &results)?;
+                }
+            }
+        }
+    } else {
+        while session.next_event().await?.is_some() {}
+    }
     Ok(())
 }

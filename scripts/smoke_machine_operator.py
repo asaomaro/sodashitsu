@@ -29,7 +29,11 @@ def login(url, token):
     return headers['set-cookie'].split(';', 1)[0]
 
 
-def seed(state, env, root, project, rust, node):
+def status_paths(root):
+    return {kind: (root / f'{kind}-status.request', root / f'{kind}-status.json') for kind in ('rust', 'node')}
+
+
+def seed(state, env, root, project, rust, node, observe=False):
     state.mkdir(mode=0o700)
     receipts = {kind: root / f'{kind}-receipts.json' for kind in ('rust', 'node')}
     entries = [
@@ -43,6 +47,9 @@ def seed(state, env, root, project, rust, node):
                       'args': ['user:node', 'task.md', str(receipts['node'])]}),
         ]
     ]
+    if observe:
+        for entry in entries:
+            entry['execution']['args'].extend(str(path) for path in status_paths(root)[entry['id']])
     config = state / 'extensions.json'
     config.write_text(json.dumps({'schema_version': 1, 'extensions': entries}))
     config.chmod(0o600)
@@ -88,6 +95,10 @@ def seed(state, env, root, project, rust, node):
         assert server.wait(timeout=15) == 0 and server.stderr.read() == b''
     for path in receipts.values():
         path.unlink(missing_ok=True)
+    if observe:
+        for paths in status_paths(root).values():
+            for path in paths:
+                path.unlink(missing_ok=True)
     return workspace, receipts
 
 
@@ -185,7 +196,8 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
             post(status, 404, {'Soda-Connection-Id': other.connection})
             ssh.until(lambda: launched(post(status, 200)))
             receipt = post(status, 200)
-            assert trace.operator_channels_opened == opened + 2, 'one B Claim and one B Check'
+            ssh.until(lambda: trace.operator_channels_opened >= opened + 3)
+            assert trace.operator_channels_opened == opened + 3, 'one B Claim, one B Check and one B Finish'
             assert set(receipt) == {'state', 'request_id', 'operation_id', 'location'}
             assert post(payload, 202) == receipt
             location = receipt['location']
@@ -223,7 +235,8 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
                            'state': 'failed', 'failure': 'engine_unavailable'}
         assert post(unavailable, 202) == failure
         post(dict(unavailable, operation_id=str(uuid.uuid4())), 409)
-        assert trace.operator_channels_opened == opened + 1, 'one B Claim and no B Check'
+        ssh.until(lambda: trace.operator_channels_opened >= opened + 2)
+        assert trace.operator_channels_opened == opened + 2, 'one B Claim and one B Finish'
         assert (state / 'session.json').read_text() == saved and len(starts()) == len(rows)
         screen.close()
         ssh.until(lambda: ssh.http(url, 'POST', LAUNCH, status, cookie, headers)[0] == 401)
@@ -252,6 +265,26 @@ def check_restored(url, cookie, locations, status, marker):
         assert len(marker.read_text().splitlines()) == len(locations)
     finally:
         screen.close()
+
+
+def check_extension_results(root, rust_launched, node_launched, unavailable):
+    paths = status_paths(root)
+
+    def statuses(kind):
+        trigger, output = paths[kind]
+        output.unlink(missing_ok=True)
+        trigger.touch(mode=0o600, exist_ok=False)
+        ssh.until(output.is_file)
+        return {row['request_id']: row for row in json.loads(output.read_text())}
+
+    def terminal():
+        rust = statuses('rust')
+        node = statuses('node')
+        return (rust[rust_launched['request_id']] == dict(rust_launched, state='launched')
+                and node[node_launched['request_id']] == dict(node_launched, state='launched')
+                and rust[unavailable['request_id']] == dict(unavailable, state='failed', failure='engine_unavailable'))
+
+    ssh.until(terminal, 15)
 
 
 def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
@@ -284,6 +317,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
     marker = astate / 'machine-work' / peer.instance / workspace / 'engine-starts'
     locations, last_status = launch_rows(aurl, owner, selection, candidates, missing, marker,
                                          instruction, astate, engine, peer.traces[0])
+    check_extension_results(root, *candidates, missing)
     rows = [row for row in rows if row not in candidates and row != missing]
     request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
     with raw_link(peer, env, root) as first_link:
@@ -332,7 +366,7 @@ def main():
         instruction = '最初の指示\n' + '\x01' * (64 * 1024 - len('最初の指示\n'.encode()))
         (project / 'task.md').write_text(instruction, encoding='utf-8')
         bstate = root / 'B'
-        workspace, paths = seed(bstate, env, root, project, rust, node)
+        workspace, paths = seed(bstate, env, root, project, rust, node, observe=True)
         with ssh.server(bstate, env, root) as (b, _, _):
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rust_rows = json.loads(paths['rust'].read_text())
@@ -369,6 +403,7 @@ def main():
                       'ssh_links': 5, 'verified_actor_resume_refusal': True,
                       'operator_pty_launches': 2, 'restored_shells': 2,
                       'overlapping_approvals': 2, 'known_engine_unavailable': True,
+                      'sdk_activation_results': ['rust:launched', 'node:launched', 'rust:engine_unavailable'],
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 

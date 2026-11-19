@@ -82,6 +82,8 @@ Node例の execution は `{"kind":"javascript","script":"/absolute/path/task.mjs
 
 Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_operator_status`、`task_operator_cancel` を使います。Node SDKは `taskOperatorRequest`、`taskOperatorStatus`、`taskOperatorCancel` を使います。例は `user:fixture` のような実際の登録キー、相対指示ファイル、受付記録の絶対パスを引数に受け取り、現在の自分のアプリの依頼を一度作ります。 [Rustの例](../crates/extension-sdk/examples/operator_request.rs) [Nodeの例](../packages/extension-sdk/examples/operator-request.mjs)
 
+接続先の拡張は、操作元が同じ物理接続で結果を報告できた場合に `task.operator_status` で `launched`、`failed`、`unknown` を取得できます。`launched` は操作元のペインにCLIが取り付けられた時点の結果です。`failed` は固定の理由を返し、たとえばCLIが見つからない場合は `engine_unavailable` です。操作元から結果を受け取れなかった場合は、拡張側で起動成功とは判定しないでください。照会できるのは、元の拡張とアプリが同じ作業先を使っている間です。例に照会トリガーと結果ファイルの絶対パスを追加すると、トリガーが作られた時点に同じ依頼を照会します。
+
 同じSodashitsuへの通常ログインで `POST /api/v1/work/extension-operator-request` を使います。`{"action":"list","workspace_id":"…"}` は現在の依頼を最大4件返します。 `next_after_request_id` があれば、次の要求に `after_request_id` として渡します。`{"action":"reject","request_id":"…"}` は同じログインで開いたWebSocketの `Soda-Connection-Id` を加えて拒否します。応答に指示本文や起動の資格は含まれません。
 
 `./scripts/smoke --extension-operator-requests` で、実Rust例、実Node例、通常HTTPとWebSocketを使った一覧・拒否・失効を確認できます。
