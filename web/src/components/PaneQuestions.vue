@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import type { QuestionAnswers, QuestionOrigin } from '../pane-questions';
+import { initialQuestionAnswers, type QuestionAnswer, type QuestionAnswers, type QuestionOrigin } from '../pane-questions';
 import type { QuestionView } from '../question-screen';
 import type { UUID } from '../protocol';
 
@@ -46,7 +46,7 @@ function value(id: string): string {
   return typeof answer === 'string' ? answer : '';
 }
 
-function update(id: string, answer: string | string[] | undefined): void {
+function update(id: string, answer: QuestionAnswer | undefined): void {
   const next: QuestionAnswers = Object.assign(Object.create(null), draft.value);
   if (answer === undefined) delete next[id];
   else next[id] = answer;
@@ -73,8 +73,8 @@ function dismiss(): void {
   if (!props.view.busy && !composing.value) emit('close');
 }
 
-watch(record, () => {
-  draft.value = Object.create(null);
+watch(record, value => {
+  draft.value = initialQuestionAnswers(value?.form);
   composing.value = false;
 });
 

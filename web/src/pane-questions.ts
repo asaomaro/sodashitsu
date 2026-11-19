@@ -1,8 +1,10 @@
-import { object, ProtocolError, text, uuid, type UUID } from './protocol';
+import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 
 const encoder = new TextEncoder();
-const FORM_BYTES = 16 * 1024;
-const ANSWER_BYTES = 8 * 1024;
+const FORM_BYTES = 48 * 1024;
+const ANSWER_BYTES = 48 * 1024;
+const EDIT_CHARACTERS = 10_000;
+const CHOICE_COUNT = 20;
 const DISPLAY_LABEL_BYTES = 256;
 
 export interface QuestionOrigin {
@@ -17,12 +19,19 @@ export interface QuestionOrigin {
 export interface QuestionSummary { id: UUID; origin: QuestionOrigin }
 interface QuestionFields { id: string; label: string; required: boolean; help?: string }
 interface Choice { value: string; label: string }
+interface Row extends Choice { default?: string }
 export type Question = QuestionFields & (
-  { type: 'text' } | { type: 'single' | 'multi'; options: Choice[] }
+  { type: 'text' } |
+  { type: 'edit'; text?: string; rows?: number; mono?: boolean } |
+  { type: 'single' | 'multi'; options: Choice[] } |
+  { type: 'rank'; options: Choice[]; default?: string[] } |
+  { type: 'table'; options: Choice[]; rows: Row[]; default?: string; row_label?: string; pick_label?: string }
 );
 export interface QuestionForm { title: string; intro?: string; questions: Question[] }
 export interface PendingQuestion { question: QuestionSummary; form: QuestionForm }
-export type QuestionAnswers = Record<string, string | string[]>;
+export type TableAnswer = Record<string, string>;
+export type QuestionAnswer = string | string[] | TableAnswer;
+export type QuestionAnswers = Record<string, QuestionAnswer>;
 export type QuestionResponse = { id: UUID; run_id: UUID } &
   ({ action: 'answer'; answers: QuestionAnswers } | { action: 'cancel' });
 
@@ -65,6 +74,15 @@ function questionText(value: unknown, limit: number, multiline: boolean): string
 
 function blank(line: string): boolean { return /^\p{White_Space}*$/u.test(line); }
 
+function editText(value: unknown): string {
+  const line = questionText(value, EDIT_CHARACTERS * 4, true);
+  let length = 0;
+  for (const _character of line) {
+    if (++length > EDIT_CHARACTERS) invalid();
+  }
+  return line;
+}
+
 function label(value: unknown): string {
   const string = questionText(value, 256, false);
   if (blank(string)) invalid();
@@ -94,8 +112,35 @@ function choice(value: unknown): Choice {
   return { value: identifier(raw.value), label: label(raw.label) };
 }
 
+function choiceId(value: unknown, accepted: Set<string>): string {
+  const id = identifier(value);
+  if (!accepted.has(id)) invalid();
+  return id;
+}
+
+function orderedChoices(value: unknown, accepted: Set<string>): string[] {
+  return unique(boundedArray(value, accepted.size, accepted.size)
+    .map(item => choiceId(item, accepted)), id => id);
+}
+
 function question(value: unknown): Question {
-  const raw = optionalObject(value, ['id', 'label', 'type', 'required'], ['help', 'options']);
+  if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'type')) invalid();
+  const kind = (value as Record<string, unknown>).type;
+  const required = ['id', 'label', 'type', 'required'];
+  const optional = ['help'];
+  switch (kind) {
+    case 'text': break;
+    case 'edit': optional.push('text', 'rows', 'mono'); break;
+    case 'single':
+    case 'multi': required.push('options'); break;
+    case 'rank': required.push('options'); optional.push('default'); break;
+    case 'table':
+      required.push('options', 'rows');
+      optional.push('default', 'row_label', 'pick_label');
+      break;
+    default: invalid();
+  }
+  const raw = optionalObject(value, required, optional);
   if (typeof raw.required !== 'boolean') invalid();
   const common = {
     id: identifier(raw.id),
@@ -103,10 +148,40 @@ function question(value: unknown): Question {
     required: raw.required,
     ...(Object.hasOwn(raw, 'help') ? { help: questionText(raw.help, 1024, true) } : {}),
   };
-  if (raw.type === 'text' && !Object.hasOwn(raw, 'options')) return { ...common, type: 'text' };
-  if (raw.type !== 'single' && raw.type !== 'multi') invalid();
-  const options = unique(boundedArray(raw.options, 1, 20).map(choice), item => item.value);
-  return { ...common, type: raw.type, options };
+  if (kind === 'text') return { ...common, type: kind };
+  if (kind === 'edit') {
+    const mono = raw.mono;
+    if (Object.hasOwn(raw, 'mono') && typeof mono !== 'boolean') invalid();
+    return {
+      ...common,
+      type: kind,
+      ...(Object.hasOwn(raw, 'text') ? { text: editText(raw.text) } : {}),
+      ...(Object.hasOwn(raw, 'rows') ? { rows: integer(raw.rows, 1, 60) } : {}),
+      ...(typeof mono === 'boolean' ? { mono } : {}),
+    };
+  }
+  const options = unique(boundedArray(raw.options, 1, CHOICE_COUNT).map(choice), item => item.value);
+  if (kind === 'single' || kind === 'multi') return { ...common, type: kind, options };
+  const accepted = new Set(options.map(item => item.value));
+  if (kind === 'rank') {
+    return {
+      ...common, type: kind, options,
+      ...(Object.hasOwn(raw, 'default') ? { default: orderedChoices(raw.default, accepted) } : {}),
+    };
+  }
+  const rows = unique(boundedArray(raw.rows, 1, CHOICE_COUNT).map(value => {
+    const row = optionalObject(value, ['value', 'label'], ['default']);
+    return {
+      value: identifier(row.value), label: label(row.label),
+      ...(Object.hasOwn(row, 'default') ? { default: choiceId(row.default, accepted) } : {}),
+    };
+  }), row => row.value);
+  return {
+    ...common, type: 'table', options, rows,
+    ...(Object.hasOwn(raw, 'default') ? { default: choiceId(raw.default, accepted) } : {}),
+    ...(Object.hasOwn(raw, 'row_label') ? { row_label: label(raw.row_label) } : {}),
+    ...(Object.hasOwn(raw, 'pick_label') ? { pick_label: label(raw.pick_label) } : {}),
+  };
 }
 
 function form(value: unknown): QuestionForm {
@@ -135,6 +210,20 @@ export function questionRead(value: unknown, expected: QuestionSummary): Pending
   return { question: item, form: form(raw.form) };
 }
 
+export function initialQuestionAnswers(form?: QuestionForm): QuestionAnswers {
+  const draft: QuestionAnswers = Object.create(null);
+  for (const field of form?.questions ?? []) {
+    if (field.type === 'edit') draft[field.id] = field.text ?? '';
+    if (field.type === 'rank') draft[field.id] = field.default?.slice() ?? field.options.map(item => item.value);
+    if (field.type === 'table') {
+      const values: TableAnswer = Object.create(null);
+      for (const row of field.rows) values[row.value] = row.default ?? field.default ?? field.options[0]!.value;
+      draft[field.id] = values;
+    }
+  }
+  return draft;
+}
+
 export function questionResponse(item: PendingQuestion, answers?: QuestionAnswers): QuestionResponse {
   const base = { id: item.question.id, run_id: item.question.origin.run_id };
   if (answers === undefined) return { ...base, action: 'cancel' };
@@ -143,7 +232,7 @@ export function questionResponse(item: PendingQuestion, answers?: QuestionAnswer
   const checked: QuestionAnswers = Object.create(null);
   for (const field of item.form.questions) {
     if (!Object.hasOwn(answers, field.id)) {
-      if (field.required) invalid();
+      if (field.required || field.type === 'edit' || field.type === 'rank' || field.type === 'table') invalid();
       continue;
     }
     const value = answers[field.id];
@@ -151,16 +240,25 @@ export function questionResponse(item: PendingQuestion, answers?: QuestionAnswer
       const input = questionText(value, 2048, true);
       if (field.required && blank(input)) invalid();
       if (input !== '' || field.required) checked[field.id] = input;
+    } else if (field.type === 'edit') {
+      const input = editText(value);
+      if (field.required && blank(input)) invalid();
+      checked[field.id] = input;
     } else {
       const expected = new Set(field.options.map(option => option.value));
       if (field.type === 'single') {
-        const chosen = identifier(value);
-        if (!expected.has(chosen)) invalid();
-        checked[field.id] = chosen;
+        checked[field.id] = choiceId(value, expected);
+      } else if (field.type === 'rank') {
+        checked[field.id] = orderedChoices(value, expected);
+      } else if (field.type === 'table') {
+        const rowIds = field.rows.map(row => row.value);
+        const input = object(value, rowIds);
+        const rows: TableAnswer = Object.create(null);
+        for (const row of rowIds) rows[row] = choiceId(input[row], expected);
+        checked[field.id] = rows;
       } else {
-        const chosen = unique(boundedArray(value, field.required ? 1 : 0, 20).map(identifier), id => id);
-        if (chosen.some(id => !expected.has(id))) invalid();
-        checked[field.id] = chosen;
+        checked[field.id] = unique(boundedArray(value, field.required ? 1 : 0, CHOICE_COUNT)
+          .map(item => choiceId(item, expected)), id => id);
       }
     }
   }

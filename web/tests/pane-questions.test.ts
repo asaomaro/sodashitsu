@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ProtocolError } from '../src/protocol';
-import { questionAccepted, questionChanged, questionList, questionRead, questionResponse } from '../src/pane-questions';
+import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionRead, questionResponse, type QuestionAnswers } from '../src/pane-questions';
 
 const id = (n: number) => `a1c21809-325a-4190-8012-${String(n).padStart(12, '0')}`;
 const origin = {
@@ -39,7 +39,7 @@ describe('pane questions wire', () => {
 
   it('rejects unknown, repeated and invalid fields and counts real UTF-8 JSON bytes', () => {
     for (const question of [
-      { ...fields[0], type: 'edit' },
+      { ...fields[0], type: 'edit', rows: 61 },
       { ...fields[0], options: [] },
       { ...fields[0], html: '<b>content</b>' },
       { ...fields[0], label: '\u0085' },
@@ -49,13 +49,12 @@ describe('pane questions wire', () => {
       { ...fields[1], options: Array.from({ length: 21 }, (_, i) => ({ value: `p${i}`, label: '選択' })) },
     ]) expect(() => open([question])).toThrow(ProtocolError);
     expect(() => open([fields[0], fields[0]])).toThrow(ProtocolError);
-    const large = Array.from({ length: 12 }, (_, i) => ({ ...fields[1], id: `long${i}`, options: [
-      { value: 'one', label: 'a'.repeat(256) },
-      { value: 'two', label: 'a'.repeat(256) },
-      { value: 'three', label: 'a'.repeat(256) },
-      { value: 'four', label: 'a'.repeat(256) },
-      { value: 'five', label: 'a'.repeat(256) },
-    ], help: 'x\n'.repeat(512) }));
+    const large = Array.from({ length: 12 }, (_, i) => ({
+      ...fields[1],
+      id: `long${i}`,
+      options: Array.from({ length: 20 }, (_, option) => ({ value: `opt${option}`, label: 'a'.repeat(256) })),
+      help: 'x\n'.repeat(512),
+    }));
     expect(() => open(large)).toThrow(ProtocolError);
   });
 
@@ -91,10 +90,62 @@ describe('pane questions wire', () => {
     });
   });
 
-  it('rejects otherwise valid field answers when the combined JSON body exceeds 8 KiB', () => {
-    const questions = Array.from({ length: 4 }, (_, i) => ({ ...fields[0], id: `text${i}` }));
+  it('rejects field answers when the combined escaped JSON body exceeds 48 KiB', () => {
+    const questions = Array.from({ length: 12 }, (_, i) => ({ ...fields[0], id: `text${i}` }));
     const pending = open(questions);
     expect(() => questionResponse(pending, Object.fromEntries(questions.map(field => [field.id, 'x\n'.repeat(512)])))).not.toThrow();
-    expect(() => questionResponse(pending, Object.fromEntries(questions.map(field => [field.id, 'x\n'.repeat(1024)])))).toThrow(ProtocolError);
+    expect(() => questionResponse(pending, Object.fromEntries(questions.map(field => [field.id, `x${'\n'.repeat(2047)}`])))).toThrow(ProtocolError);
+  });
+
+  it('initializes edit, rank, and table defaults on the current form only', () => {
+    const pending = open([
+      { type: 'edit', id: 'draft', label: 'Draft', required: false, text: 'first', rows: 4, mono: false },
+      { type: 'rank', id: 'priority', label: 'Priority', required: true, options, default: ['b', 'a'] },
+      {
+        type: 'table', id: 'plan', label: 'Plan', required: true, options, default: 'b',
+        rows: [{ value: '__proto__', label: 'Row one', default: 'a' }, { value: 'rest', label: 'Row two' }],
+        row_label: 'Work', pick_label: 'Pick',
+      },
+    ]);
+    const draft = initialQuestionAnswers(pending.form);
+    expect(draft).toEqual({ draft: 'first', priority: ['b', 'a'], plan: { ['__proto__']: 'a', rest: 'b' } });
+    expect(Object.getPrototypeOf(draft.plan)).toBeNull();
+    if (!Array.isArray(draft.priority)) throw new Error('expected order');
+    draft.priority.reverse();
+    draft.draft = '';
+    const response = questionResponse(pending, draft);
+    expect(response.action).toBe('answer');
+    if (response.action !== 'answer') throw new Error('expected answers');
+    expect(response.answers).toEqual({ ...draft, priority: ['a', 'b'] });
+    expect(Object.getPrototypeOf(response.answers.plan)).toBeNull();
+    expect(initialQuestionAnswers(pending.form).priority).toEqual(['b', 'a']);
+    expect(initialQuestionAnswers()).toEqual({});
+  });
+
+  it('checks mixed field values, order, row identities and edit Unicode limits before sending', () => {
+    const edit = { type: 'edit', id: 'draft', label: 'Draft', required: true, text: '📃'.repeat(10_000) };
+    const rank = { type: 'rank', id: 'rank', label: 'Rank', required: true, options };
+    const table = {
+      type: 'table', id: 'table', label: 'Table', required: true, options,
+      rows: [{ value: 'p', label: 'Row 1' }, { value: 'q', label: 'Row 2' }],
+    };
+    const pending = open([edit, rank, table, fields[0]]);
+    const draft = initialQuestionAnswers(pending.form);
+    expect(draft.table).toEqual({ p: 'a', q: 'a' });
+    const answer = { ...draft, say: 'ok' };
+    expect(() => questionResponse(pending, answer)).not.toThrow();
+    const invalidAnswers: QuestionAnswers[] = [
+      { ...answer, draft: '\u00a0' },
+      { ...answer, draft: 'a'.repeat(10_001) },
+      { ...answer, rank: ['b', 'b'] },
+      { ...answer, rank: ['b', 'unknown'] },
+      { ...answer, table: { p: 'b' } },
+      { ...answer, table: { p: 'b', q: 'b', r: 'b' } },
+      { ...answer, table: { p: 'b', q: 'unknown' } },
+    ];
+    for (const invalid of invalidAnswers) expect(() => questionResponse(pending, invalid)).toThrow(ProtocolError);
+    expect(() => open([{ ...rank, default: ['a', 'a'] }])).toThrow(ProtocolError);
+    expect(() => open([{ ...table, rows: [table.rows[0], table.rows[0]] }])).toThrow(ProtocolError);
+    expect(() => open([{ ...table, default: 'unknown' }])).toThrow(ProtocolError);
   });
 });
