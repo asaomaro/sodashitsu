@@ -64,3 +64,21 @@ impl fmt::Debug for ReadTicket {
         f.write_str("ReadTicket([redacted])")
     }
 }
+
+/// A file version read through the verified physical project instance.
+/// Only a successful scoped read can produce this ticket.
+/// ```compile_fail
+/// fn fixed(ticket: sodashitsu_workspace_files::ReadTicket) -> sodashitsu_workspace_files::ScopedReadTicket {
+///     ticket
+/// }
+/// ```
+#[derive(Clone)]
+pub struct ScopedReadTicket {
+    pub(crate) file: ReadTicket,
+    pub(crate) instance: ProjectInstance,
+}
+impl fmt::Debug for ScopedReadTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ScopedReadTicket([redacted])")
+    }
+}

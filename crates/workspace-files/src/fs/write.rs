@@ -17,16 +17,47 @@ pub fn save(
 ) -> Result<Version> {
     save_inner(context, ticket, text, current, || {})
 }
-fn check_read(context: &Context, ticket: &ReadTicket) -> Result<()> {
-    let actual = read(context, &ticket.project, &ticket.path)?;
-    if actual.ticket.metadata != ticket.metadata
-        || actual.ticket.version != ticket.version
-        || !actual.ticket.writable
+
+/// Replace the file only within the physical project that issued the ticket.
+pub fn save_scoped(
+    context: &Context,
+    ticket: &ScopedReadTicket,
+    text: &Text,
+    current: impl FnOnce() -> Result<()>,
+) -> Result<Version> {
+    save_scoped_inner(context, ticket, text, current, || {})
+}
+
+fn check_read(
+    context: &Context,
+    parents: &[ParentDir<'_>],
+    name: &Path,
+    ticket: &ReadTicket,
+) -> Result<()> {
+    verify(context, parents)?;
+    let parent = parents.last().expect("root");
+    let (metadata, bytes) = read_stable_at(context, parent, name, limits::TEXT_BYTES)?;
+    let text = Text::try_from(String::from_utf8(bytes).map_err(|_| Error::Invalid)?)?;
+    verify(context, parents)?;
+    if parent.entry_metadata(context, name).map_err(persistence)? != metadata
+        || metadata != ticket.metadata
+        || Version::of(text.as_str().as_bytes()) != ticket.version
+        || !writable(metadata)?
     {
         return Err(Error::Changed);
     }
     Ok(())
 }
+
+fn write_location(ticket: &ReadTicket) -> Result<(Vec<&str>, &Path)> {
+    if !ticket.writable {
+        return Err(Error::Unsupported);
+    }
+    let mut parts: Vec<_> = ticket.path.as_str().split('/').collect();
+    let name = Path::new(parts.pop().ok_or(Error::Invalid)?);
+    Ok((parts, name))
+}
+
 fn save_inner(
     context: &Context,
     ticket: &ReadTicket,
@@ -34,19 +65,65 @@ fn save_inner(
     current: impl FnOnce() -> Result<()>,
     before_commit: impl FnOnce(),
 ) -> Result<Version> {
-    if !ticket.writable {
-        return Err(Error::Unsupported);
-    }
-    check_read(context, ticket)?;
-    let mut parts: Vec<_> = ticket.path.as_str().split('/').collect();
-    let name = parts.pop().ok_or(Error::Invalid)?;
+    let (parts, name) = write_location(ticket)?;
     let parents = parents(context, &ticket.project, &parts)?;
+    save_pinned(
+        context,
+        ticket,
+        text,
+        current,
+        before_commit,
+        &parents,
+        name,
+    )
+}
+
+fn save_scoped_inner(
+    context: &Context,
+    scoped: &ScopedReadTicket,
+    text: &Text,
+    current: impl FnOnce() -> Result<()>,
+    before_commit: impl FnOnce(),
+) -> Result<Version> {
+    let ticket = &scoped.file;
+    let (parts, name) = write_location(ticket)?;
+    let pinned = open_project(context, &ticket.project.root).map_err(scoped_root_error)?;
+    with_scoped_root(context, pinned, &scoped.instance, |context, pinned| {
+        let invalidated = AtomicBool::new(false);
+        let parents = child_directories(context, pinned, &parts, Some(&invalidated))?;
+        let result = save_pinned(
+            context,
+            ticket,
+            text,
+            current,
+            before_commit,
+            &parents,
+            name,
+        );
+        if invalidated.load(Ordering::Relaxed) {
+            parents[0].verify_current(context).map_err(persistence)?;
+            return Err(Error::Changed);
+        }
+        result
+    })
+}
+
+fn save_pinned(
+    context: &Context,
+    ticket: &ReadTicket,
+    text: &Text,
+    current: impl FnOnce() -> Result<()>,
+    before_commit: impl FnOnce(),
+    parents: &[ParentDir<'_>],
+    name: &Path,
+) -> Result<Version> {
+    check_read(context, parents, name, ticket)?;
     let parent = parents.last().expect("root");
     let version = Version::of(text.as_str().as_bytes());
     let prepared = PreparedWrite::prepare_with_mode(
         context,
         parent,
-        Path::new(name),
+        name,
         text.as_str().as_bytes(),
         ticket.metadata.mode,
     )
@@ -55,8 +132,10 @@ fn save_inner(
     let rejected = Cell::new(None);
     let result = prepared.commit_with_check(context, None, CommitMode::Replace, || {
         let checked = (|| {
-            verify(context, &parents)?;
-            check_read(context, ticket)?;
+            check_read(context, parents, name, ticket)?;
+            if Instant::now() >= context.deadline() {
+                return Err(Error::TimedOut);
+            }
             current()
         })();
         match checked {

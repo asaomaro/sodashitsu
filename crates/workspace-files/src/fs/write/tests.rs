@@ -4,11 +4,131 @@ use sodashitsu_persist::TargetEffect;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
+
+async fn scoped_ticket(root: PathBuf, file: &'static str) -> ScopedReadTicket {
+    run(move |ctx| {
+        let instance = project_instance(ctx, &root)?;
+        Ok(read_scoped_bounded(ctx, &root, &instance, &FilePath::parse(file)?, 4096)?.ticket)
+    })
+    .await
+    .0
+    .unwrap()
+}
+
+#[tokio::test]
+async fn scoped_save_replaces_the_read_version_and_returns_the_new_version() {
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/note"), b"old").unwrap();
+    let ticket = scoped_ticket(root.clone(), "docs/note").await;
+    let path = ticket.file.path.clone();
+    let expected = ticket.instance.clone();
+    let (saved, effect, cleanup) = run(move |ctx| {
+        let replacement = Text::parse("新しい\r\n")?;
+        let version = save_scoped(ctx, &ticket, &replacement, || Ok(()))?;
+        let saved = read_scoped_bounded(ctx, &root, &expected, &path, 4096)?;
+        assert_eq!(saved.text, replacement);
+        assert_eq!(saved.ticket.file.version, version);
+        Ok(version)
+    })
+    .await;
+    assert_eq!(saved.unwrap(), Version::of("新しい\r\n".as_bytes()));
+    assert_eq!(effect, TargetEffect::Replaced);
+    assert!(!cleanup);
+    assert_eq!(fs::read_dir(temp.0.join("docs")).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn scoped_save_rejects_a_replaced_project_before_permission() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let previous = temp.0.join("previous");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("note"), b"same bytes").unwrap();
+    let ticket = scoped_ticket(root.clone(), "note").await;
+    fs::rename(&root, &previous).unwrap();
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("note"), b"same bytes").unwrap();
+
+    let (saved, effect, cleanup) = run(move |ctx| {
+        save_scoped(ctx, &ticket, &Text::parse("new")?, || {
+            panic!("a different project cannot reach permission")
+        })
+    })
+    .await;
+    assert_eq!(saved, Err(Error::Stale));
+    assert_eq!(effect, TargetEffect::None);
+    assert!(!cleanup);
+    assert_eq!(fs::read(root.join("note")).unwrap(), b"same bytes");
+    assert_eq!(fs::read(previous.join("note")).unwrap(), b"same bytes");
+}
+
+#[tokio::test]
+async fn scoped_save_rechecks_the_handle_even_with_the_same_project_stat() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let other = temp.0.join("other");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&other).unwrap();
+    fs::write(root.join("note"), b"original").unwrap();
+    let mut ticket = scoped_ticket(root.clone(), "note").await;
+
+    let (saved, effect, cleanup) = run(move |ctx| {
+        let other = project_instance(ctx, &other)?;
+        assert_ne!(ticket.instance.stat, other.stat);
+        assert!(ticket.instance.handle != other.handle);
+        ticket.instance.handle = other.handle;
+        save_scoped(ctx, &ticket, &Text::parse("new")?, || Ok(()))
+    })
+    .await;
+    assert_eq!(saved, Err(Error::Stale));
+    assert_eq!(effect, TargetEffect::None);
+    assert!(!cleanup);
+    assert_eq!(fs::read(root.join("note")).unwrap(), b"original");
+}
+
+#[tokio::test]
+async fn scoped_save_rejects_a_child_replaced_after_preparation() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let child = root.join("docs");
+    let previous = temp.0.join("previous");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join("note"), b"original").unwrap();
+    let ticket = scoped_ticket(root, "docs/note").await;
+    let (saved, effect, cleanup) = run({
+        let child = child.clone();
+        let previous = previous.clone();
+        move |ctx| {
+            save_scoped_inner(
+                ctx,
+                &ticket,
+                &Text::parse("new")?,
+                || panic!("a replaced child cannot reach permission"),
+                || {
+                    fs::rename(&child, &previous).unwrap();
+                    fs::create_dir(&child).unwrap();
+                    fs::write(child.join("note"), b"replacement").unwrap();
+                },
+            )
+        }
+    })
+    .await;
+    assert_eq!(saved, Err(Error::Changed));
+    assert_eq!(effect, TargetEffect::None);
+    assert!(!cleanup);
+    assert_eq!(fs::read(previous.join("note")).unwrap(), b"original");
+    assert_eq!(fs::read(child.join("note")).unwrap(), b"replacement");
+    assert_eq!(fs::read_dir(previous).unwrap().count(), 1);
+}
+
 #[tokio::test]
 async fn actual_replace_preserves_mode_and_reports_real_effect() {
     let temp = Temp::new();

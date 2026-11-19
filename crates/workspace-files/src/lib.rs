@@ -12,8 +12,9 @@ mod status;
 mod ticket;
 mod values;
 pub use fs::{
-    ReadData, list, list_scoped, open_project, pinned_project_instance, project, project_instance,
-    read, read_bounded, read_scoped_bounded, save, search, search_scoped,
+    ReadData, ScopedReadData, list, list_scoped, open_project, pinned_project_instance, project,
+    project_instance, read, read_bounded, read_scoped_bounded, save, save_scoped, search,
+    search_scoped,
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{
@@ -21,7 +22,7 @@ pub use requests::{
     SaveRequest, ScopeRequest, SearchMode, SearchRequest, StatusRequest,
 };
 pub use status::{Effect, ErrorCode, State, WriteStatus};
-pub use ticket::{ProjectInstance, ProjectSpec, ReadTicket};
+pub use ticket::{ProjectInstance, ProjectSpec, ReadTicket, ScopedReadTicket};
 pub use values::{
     Expiry, FilePath, GitObjectId, Id, Name, ProjectDirectory, Query, RelativePath, Snippet, Text,
     Version,

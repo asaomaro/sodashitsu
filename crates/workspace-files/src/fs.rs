@@ -12,7 +12,7 @@ use std::{
 mod search;
 mod write;
 pub use search::{search, search_scoped};
-pub use write::save;
+pub use write::{save, save_scoped};
 
 pub(super) fn persistence(error: sodashitsu_persist::Error) -> Error {
     use sodashitsu_persist::Kind;
@@ -161,6 +161,12 @@ pub struct ReadData {
     pub ticket: ReadTicket,
     pub text: Text,
 }
+
+#[derive(Debug)]
+pub struct ScopedReadData {
+    pub ticket: ScopedReadTicket,
+    pub text: Text,
+}
 /// Return the text and ticket from one stable descriptor read.
 pub fn read(context: &Context, project: &ProjectSpec, path: &FilePath) -> Result<ReadData> {
     read_bounded(context, project, path, limits::TEXT_BYTES)
@@ -182,7 +188,7 @@ pub fn read_scoped_bounded(
     expected: &ProjectInstance,
     path: &FilePath,
     max_bytes: usize,
-) -> Result<ReadData> {
+) -> Result<ScopedReadData> {
     let pinned = open_project(context, root).map_err(scoped_root_error)?;
     read_from_scoped_root(context, root, expected, pinned, path, max_bytes)
 }
@@ -194,13 +200,20 @@ fn read_from_scoped_root<'op>(
     pinned: ParentDir<'op>,
     path: &FilePath,
     max_bytes: usize,
-) -> Result<ReadData> {
+) -> Result<ScopedReadData> {
     with_scoped_root(context, pinned, expected, |context, pinned| {
         let project = ProjectSpec {
             root: root.to_owned(),
             identity: pinned.identity(),
         };
-        read_inner(context, &project, Some(pinned), path, max_bytes)
+        let data = read_inner(context, &project, Some(pinned), path, max_bytes)?;
+        Ok(ScopedReadData {
+            ticket: ScopedReadTicket {
+                file: data.ticket,
+                instance: expected.clone(),
+            },
+            text: data.text,
+        })
     })
 }
 
