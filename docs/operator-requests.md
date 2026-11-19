@@ -51,3 +51,24 @@ LinuxのSodashitsuで、設定済みプロジェクトのペインからClaude C
 プロジェクトは、Linuxが安定したディレクトリファイルハンドルを取得できるファイルシステムに置きます。非対応の場合は、新しい依頼の作成や、既存の依頼の物理照合が `503 work_io` になります。
 
 現行の設定と物理プロジェクトを確認する処理は同時2件、4秒までです。認証・接続が無効な場合は401、対象や状態が変わった場合は404または409、同一ペインに保留中の依頼がある場合や枠の上限は429です。状態はメモリーに保持し、サーバーを再起動すると空になります。このAPIは現在ログインしているローカルサーバーのもので、別マシンのブリッジからは404になります。
+
+## 接続先の拡張機能から届いた依頼を操作元で起動する
+
+操作元のLinuxサーバーにログインし、選択した接続先とワークスペースの依頼を `POST /api/v1/work/machine-extension-operator-requests` で確認します。本文に `scope_id`、`connection_id`、`workspace_id` を指定します。残りのページは `next_after_request_id` を `after_request_id` として送ると取得できます。
+
+操作者が依頼を選んだら、操作元サーバーの `POST /api/v1/work/machine-operator-launch` に同じ選択と依頼のIDを送ります。操作元のCookieと、同じログインで開いた通常のWebSocketの `Soda-Connection-Id` を付けます。本文と応答はそれぞれ最大4 KiBです。
+
+```json
+{
+  "action": "launch",
+  "operation_id": "88eec17e-8c15-478f-a413-b7aef3538832",
+  "scope_id": "d93a6ce2-af9a-46c3-b432-6555edf55b13",
+  "connection_id": "941ccaa7-8043-4542-94ef-f7639b579dd5",
+  "workspace_id": "3f15d2c0-7962-428d-91b6-07bf7e9ef3e1",
+  "request_id": "2f3baa0c-5697-4050-ad99-f3c02903b650"
+}
+```
+
+受付はHTTP 202を返します。同じ画面から `{"action":"status","operation_id":"…"}` を送り、`accepted`、`starting`、`launched`、`failed`、`unknown` の状態を確認します。`launched` の `location` は操作元のワークスペース、タブ、ペイン、runのIDです。`failed` の `failure` は上の起動失敗と同じ値を使います。`unknown` の場合は操作元のペインを確認してください。サーバーは接続を張り直しても引受を自動で再送しません。起動中の上限はローカルの起動依頼と合計2件、確定前の期限は受付から30秒です。完了結果は10分間、同じWebSocketから照会できます。
+
+エージェントは操作元の専用ワークスペースと私用ディレクトリで、接続先に記録されていた最初の指示を受けて起動します。保存されたペインを再起動すると通常のシェルが開きます。接続先での作業ツールと追加指示は後続の実装範囲です。

@@ -307,3 +307,88 @@ async fn machine_launch_checks_b_again_after_local_workspace_publication() {
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_cancels_if_the_approving_screen_closes_before_commit() {
+    use crate::runtime::storage::OperatorRoutingPoint;
+
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let operation = launch(&pin, b.workspace, &requests[0]["request_id"]);
+    let (saved, continue_launch) = a
+        .server
+        .shared
+        .files
+        .pause_operator_routing(OperatorRoutingPoint::BeforeRelease);
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    tokio::time::timeout(WAIT, saved).await.unwrap().unwrap();
+    assert_eq!(
+        post(&a, grant.id(), &status(&operation), StatusCode::OK).await["state"],
+        "starting"
+    );
+    let snapshot = a.server.shared.panes.source().current().unwrap();
+    let workspace = snapshot
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|item| item.id != a.workspace)
+        .unwrap();
+    let pane = &workspace.tabs[0].panes[0];
+    let start = format!("{}/api/v1/panes/{}/start", a.server.url(), pane.id);
+    socket.close(None).await.unwrap();
+    tokio::time::timeout(WAIT, async {
+        while grant.check().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    continue_launch.send(()).unwrap();
+    post(
+        &a,
+        grant.id(),
+        &status(&operation),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let response = a
+                .client
+                .post(&start)
+                .header("cookie", &a.cookie)
+                .send()
+                .await
+                .unwrap();
+            if response.status() == StatusCode::OK {
+                break;
+            }
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let marker = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string())
+        .join("launches");
+    assert!(!marker.exists());
+    link.stop();
+    assert!(owner.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}

@@ -1,6 +1,7 @@
 """Verify the isolated A/OpenSSH/B route with both live extension SDKs."""
 
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import smoke_machine_ssh as ssh
 
 PUBLIC = '/api/v1/work/machine-extension-operator-requests'
 PRIVATE = '/api/v1/internal/work/extension-operator-requests'
+LAUNCH = '/api/v1/work/machine-operator-launch'
 SDK_DIR = Path(__file__).resolve().parents[1] / 'packages/extension-sdk'
 
 
@@ -121,7 +123,102 @@ def private(bridge, realm, payload, status):
     return json.loads(body)
 
 
-def check_operator(aurl, atoken, astate, peer, workspace, receipts, project, instruction, env, root):
+def install_engine(root):
+    engine = root / 'bin' / 'codex'
+    engine.write_text('''#!/usr/bin/python3
+import hashlib, json, os, sys
+with open('engine-starts', 'a') as marker:
+    marker.write(json.dumps({'argv': len(sys.argv) - 1,
+                             'instruction': hashlib.sha256(sys.argv[1].split('\\n\\n', 1)[1].encode()).hexdigest(),
+                             'terminal': os.isatty(0) and os.isatty(1),
+                             'pane': os.environ['SODA_PANE_ID'],
+                             'run': os.environ['SODA_PANE_RUN_ID']}) + '\\n')
+os.execv('/bin/cat', ['/bin/cat'])
+''')
+    engine.chmod(0o700)
+
+
+def launch_rows(url, cookie, selection, rows, marker, instruction, state):
+    expected = hashlib.sha256(instruction.encode()).hexdigest()
+    screen = WebSocket(url, cookie.split('=', 1)[1])
+    other = WebSocket(url, cookie.split('=', 1)[1])
+    headers = {'Soda-Connection-Id': screen.connection}
+
+    def post(body, code, grant=headers):
+        status, _, reply = ssh.http(url, 'POST', LAUNCH, body, cookie, grant)
+        assert status == code, (status, reply)
+        return reply
+
+    def launched(result):
+        assert result['state'] not in ('failed', 'unknown'), result
+        return result['state'] == 'launched'
+
+    def starts():
+        try:
+            return [json.loads(line) for line in marker.read_text().splitlines()]
+        except (FileNotFoundError, json.JSONDecodeError):
+            return []
+
+    locations = []
+    try:
+        for row in rows:
+            payload = dict(selection, action='launch', request_id=row['request_id'], operation_id=str(uuid.uuid4()))
+            status = {'action': 'status', 'operation_id': payload['operation_id']}
+            post(dict(payload, connection_id=str(uuid.uuid4())), 409)
+            assert post(payload, 202)['state'] == 'accepted'
+            post(status, 404, {'Soda-Connection-Id': other.connection})
+            post(dict(payload, operation_id=str(uuid.uuid4())), 409)
+            ssh.until(lambda: launched(post(status, 200)))
+            receipt = post(status, 200)
+            assert set(receipt) == {'state', 'request_id', 'operation_id', 'location'}
+            assert post(payload, 202) == receipt
+            location = receipt['location']
+            assert location['workspace_id'] != selection['workspace_id']
+            locations.append(location)
+            pane = f"/api/v1/panes/{location['pane_id']}"
+            code, _, running = ssh.http(url, 'GET', pane + '/status', cookie=cookie)
+            assert code == 200 and running['run_id'] == location['run_id']
+            ssh.until(lambda: len(starts()) >= len(locations))
+            assert starts()[-1] == {'argv': 1, 'instruction': expected, 'terminal': True,
+                                   'pane': location['pane_id'], 'run': location['run_id']}
+            assert ssh.http(url, 'POST', pane + '/stop', cookie=cookie, extra_headers={
+                **headers, 'Soda-Run-Id': location['run_id'],
+            })[0] == 200
+        assert len(starts()) == len(rows)
+        assert marker.parent.stat().st_mode & 0o777 == 0o700
+        saved = (state / 'session.json').read_text()
+        assert all(row['request_id'] not in saved for row in rows)
+        assert '最初の指示' not in saved and str(marker.parent) in saved
+        screen.close()
+        ssh.until(lambda: ssh.http(url, 'POST', LAUNCH, status, cookie, headers)[0] == 401)
+        return locations, status
+    finally:
+        screen.socket.close()
+        other.close()
+
+
+def check_restored(url, cookie, locations, status, marker):
+    screen = WebSocket(url, cookie.split('=', 1)[1])
+    try:
+        headers = {'Soda-Connection-Id': screen.connection}
+        assert ssh.http(url, 'POST', LAUNCH, status, cookie, headers)[0] == 404
+        for location in locations:
+            pane = f"/api/v1/panes/{location['pane_id']}"
+            code, _, restored = ssh.http(url, 'GET', pane + '/status', cookie=cookie)
+            assert code == 200 and restored['run_id'] is None
+            assert ssh.http(url, 'POST', pane + '/start', cookie=cookie)[0] == 200
+            code, _, running = ssh.http(url, 'GET', pane + '/status', cookie=cookie)
+            assert code == 200 and running['run_id'] != location['run_id']
+            assert os.path.samefile(f"/proc/{running['pid']}/exe", '/bin/sh')
+            assert ssh.http(url, 'POST', pane + '/stop', cookie=cookie, extra_headers={
+                **headers, 'Soda-Run-Id': running['run_id'],
+            })[0] == 200
+        assert len(marker.read_text().splitlines()) == len(locations)
+    finally:
+        screen.close()
+
+
+def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root):
     boot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
     owner, stranger, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     selection = {'scope_id': scope, 'connection_id': connection, 'workspace_id': workspace}
@@ -131,7 +228,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipts, project, ins
                                dict(selection, after_request_id=first['next_after_request_id']), owner)
     assert status == 200 and len(last['requests']) == 1 and last['next_after_request_id'] is None
     rows = first['requests'] + last['requests']
-    assert rows == sorted(receipts, key=lambda row: row['request_id'])
+    assert rows == sorted((row for group in receipt_groups for row in group), key=lambda row: row['request_id'])
     expected_fields = {'request_id', 'workspace_id', 'pane_id', 'instance_id', 'kind',
                        'task_file', 'extension', 'state', 'failure'}
     assert all(set(row) == expected_fields and row['state'] == 'pending' for row in rows)
@@ -141,8 +238,15 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipts, project, ins
     regular = f'/api/v1/machine-channels/{scope}{PRIVATE}'
     assert ssh.http(aurl, 'POST', regular, {'action': 'list', 'workspace_id': workspace},
                     owner, {'Soda-Machine-Connection-Id': connection})[0] == 404
+    assert ssh.http(aurl, 'POST', f'/api/v1/machine-channels/{scope}{LAUNCH}',
+                    {'action': 'status', 'operation_id': str(uuid.uuid4())}, owner,
+                    {'Soda-Machine-Connection-Id': connection})[0] == 404
 
     (project / 'task.md').write_text('edited after both extensions prepared', encoding='utf-8')
+    candidates = [group[0] for group in receipt_groups]
+    marker = astate / 'machine-work' / peer.instance / workspace / 'engine-starts'
+    locations, last_status = launch_rows(aurl, owner, selection, candidates, marker, instruction, astate)
+    rows = [row for row in rows if row not in candidates]
     request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
     with raw_link(peer, env, root) as first_link:
         realm = first_link.realm()
@@ -177,6 +281,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipts, project, ins
         project.mkdir(mode=0o700)
         private(replacement, owner_realm, still_private, 409)
     assert ssh.http(aurl, 'POST', PUBLIC, selection, owner)[2]['requests'] == []
+    return owner, locations, last_status, marker
 
 
 def main():
@@ -199,23 +304,31 @@ def main():
             peer = ssh.Peer(root, bstate, instance)
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
+                install_engine(root)
                 astate = root / 'A'
                 ssh.catalog(astate, bstate)
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):
                     ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
                     assert not peer.errors
-                    check_operator(aurl, atoken, astate, peer, workspace, rust_rows + node_rows,
-                                   project, instruction, env, root)
+                    restored = check_operator(aurl, atoken, astate, peer, workspace, (rust_rows, node_rows),
+                                              project, instruction, env, root)
+                    ssh.stop_a(a, connected=True)
+                with ssh.server(astate, aenv, root) as (a, aurl, token):
+                    assert token is None
+                    ssh.until(lambda: len(peer.traces) == 5 and peer.traces[-1].roundtrip or peer.errors, 22)
+                    assert not peer.errors
+                    check_restored(aurl, *restored)
                     ssh.stop_a(a, connected=True)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
-                assert not peer.errors and peer.executions == 4
+                assert not peer.errors and peer.executions == 5
             finally:
                 peer.close()
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     print(json.dumps({'scope': 'actual A/System OpenSSH/native B and live Rust/Node SDKs',
                       'pages': [4, 1], 'prepared_instruction_bytes': len(instruction.encode()),
-                      'ssh_links': 4, 'verified_actor_resume_refusal': True,
+                      'ssh_links': 5, 'verified_actor_resume_refusal': True,
+                      'operator_pty_launches': 2, 'restored_shells': 2,
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 
