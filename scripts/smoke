@@ -72,6 +72,16 @@ case "${1:-}" in
       pnpm --dir web exec playwright test --config playwright.pane-questions.config.ts
     exit 0
     ;;
+  --terminal-clipboard-image)
+    pnpm --dir web test
+    pnpm --dir web build
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json clipboard_image
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib clipboard_image -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    SODA_SERVER_BIN="$soda_target/release/soda" \
+      pnpm --dir web exec playwright test --config playwright.terminal-clipboard.config.ts
+    exit 0
+    ;;
   --machine-web)
     (
       cd web
@@ -332,5 +342,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

@@ -47,6 +47,7 @@ smokeCommands:
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions
   - ./scripts/smoke --pane-questions-web
+  - ./scripts/smoke --terminal-clipboard-image
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

@@ -183,10 +183,26 @@ async fn clipboard_images_enforce_the_binary_body_limit_and_keep_the_slot_availa
     };
     let mut bytes = vec![0u8; MAX_IMAGE_BYTES];
     bytes[..PNG.len()].copy_from_slice(PNG);
-    let mut oversized = bytes.clone();
-    oversized.push(0);
-    let rejected = send().body(oversized).send().await.unwrap();
-    assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let mut stream = TcpStream::connect(f.server.address()).await.unwrap();
+    let headers = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nSoda-Connection-Id: {}\r\nSoda-Run-Id: {}\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n",
+        endpoint(&f),
+        f.server.address(),
+        f.cookie,
+        connection,
+        f.run,
+        MAX_IMAGE_BYTES + 1,
+    );
+    // The receiver should reject this declaration without waiting for any bytes.
+    // Sending all 16 MiB on an already rejected request can race the TCP close.
+    stream.write_all(headers.as_bytes()).await.unwrap();
+    let mut status = [0; b"HTTP/1.1 413".len()];
+    tokio::time::timeout(WAIT, stream.read_exact(&mut status))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&status, b"HTTP/1.1 413");
+    drop(stream);
     assert!(!f.config.state_dir.join("clipboard-images").exists());
     let saved = send().body(bytes).send().await.unwrap();
     assert_eq!(saved.status(), StatusCode::CREATED);
