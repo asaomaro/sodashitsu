@@ -148,9 +148,10 @@ case "${1:-}" in
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-machines -p sodashitsu-tasks
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --test runtime -- --test-threads=4
     "$soda_node" --test packages/extension-sdk/tests/tasks.test.mjs
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example operator_request
     python3 scripts/smoke_machine_operator.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node"
+    python3 scripts/smoke_machine_operator_input.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
     python3 scripts/smoke_machine_bridge.py "$soda_target/release/soda"
     python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda"
     exit 0

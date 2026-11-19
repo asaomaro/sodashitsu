@@ -52,7 +52,13 @@ async fn prompt_command(client: &Client, json: &str) -> Result<Value, Box<dyn st
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let arguments: Vec<_> = env::args().skip(1).collect();
+    let mut arguments: Vec<_> = env::args().skip(1).collect();
+    let engine = if arguments.last().is_some_and(|arg| arg == "--claude") {
+        let _ = arguments.pop();
+        OperatorEngine::Claude
+    } else {
+        OperatorEngine::Codex
+    };
     let (key, file, receipt, query) =
         match arguments.as_slice() {
             [key, file, receipt] => (key, file, receipt, None),
@@ -101,7 +107,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 operand(&pane["id"])?,
                 operand(&pane["content"]["binding"]["id"])?,
             ),
-            OperatorEngine::Codex,
+            engine,
             file.clone(),
         )?;
         let note = client

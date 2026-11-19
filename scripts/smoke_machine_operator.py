@@ -33,7 +33,7 @@ def status_paths(root):
     return {kind: (root / f'{kind}-status.request', root / f'{kind}-status.json') for kind in ('rust', 'node')}
 
 
-def seed(state, env, root, project, rust, node, observe=False):
+def seed(state, env, root, project, rust, node, observe=False, claude=False):
     state.mkdir(mode=0o700)
     receipts = {kind: root / f'{kind}-receipts.json' for kind in ('rust', 'node')}
     entries = [
@@ -50,6 +50,9 @@ def seed(state, env, root, project, rust, node, observe=False):
     if observe:
         for entry in entries:
             entry['execution']['args'].extend(str(path) for path in status_paths(root)[entry['id']])
+    if claude:
+        for entry in entries:
+            entry['execution']['args'].append('--claude')
     config = state / 'extensions.json'
     config.write_text(json.dumps({'schema_version': 1, 'extensions': entries}))
     config.chmod(0o600)

@@ -1,12 +1,15 @@
 // Run as an approved extension. Use a registered app key, a relative instruction
 // path under that app's project and a local receipt file. Optionally supply a
 // query trigger and a status file for explicit lookups and additional instructions.
+// Append --claude to request a Claude Code operator.
 import { closeSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stdio, taskOperatorPrompt, taskOperatorPromptStatus, taskOperatorRequest, taskOperatorStatus } from '@sodashitsu/extension-sdk';
 
 const args = process.argv.slice(2);
+const engine = args.at(-1) === '--claude' ? 'claude' : 'codex';
+if (engine === 'claude') args.pop();
 const [key, task_file, receipt, trigger, status] = args;
 if (![3, 5].includes(args.length) || !key || !task_file || !isAbsolute(receipt) ||
     (trigger !== undefined && (!isAbsolute(trigger) || !isAbsolute(status)))) throw new Error('Invalid example arguments');
@@ -77,7 +80,7 @@ try {
   for (const pane of panes) {
     if (pane.content?.kind !== 'app' || pane.content.binding?.extension_key !== key) continue;
     const request = await taskOperatorRequest(session, {
-      pane_id: pane.id, instance_id: pane.content.binding.id, kind: 'codex', task_file,
+      pane_id: pane.id, instance_id: pane.content.binding.id, kind: engine, task_file,
     });
     const reference = {request_id: request.request_id};
     results.push(await taskOperatorStatus(session, reference));

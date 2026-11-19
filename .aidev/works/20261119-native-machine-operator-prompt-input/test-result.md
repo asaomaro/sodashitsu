@@ -78,3 +78,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 784 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+- T5の開発ビルドでシステムOpenSSHと独立したA/Bを起動した。RustとNode.jsの実SDKごとに64 KiBを保持し、模擬Claudeが正規のsodactlフックで待機を報告すると、実PTYに101バイトの案内を一度だけ入力し、停止後に指示ファイルを回収した。
+
+```json
+{"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs", "actual_additional_input": [{"sdk": "rust", "notice_bytes": 101, "snapshot_bytes": 65536}, {"sdk": "node", "notice_bytes": 101, "snapshot_bytes": 65536}], "duplicate_input_denied": true, "staged_file_removed_after_stop": true}
+```

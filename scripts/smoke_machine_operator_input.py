@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Drive the current A/B follow-up from both SDKs to real owned PTYs."""
+import json
+from pathlib import Path
+import signal
+import sys
+import tempfile
+import time
+import uuid
+
+from native_ws import WebSocket
+import smoke_machine_ssh as ssh
+from smoke_machine_operator import LAUNCH, extension_query, seed
+
+
+def install_agent(root, sodactl):
+    agent = root / "bin" / "claude"
+    agent.write_text(f"#!/usr/bin/python3\nSODACTL = {sodactl!r}\n" + """
+import json, os, pathlib, select, subprocess, time, tty
+
+tty.setraw(0)
+pane = os.environ["SODA_PANE_ID"]
+session = "fixture-" + pane
+input_path = pathlib.Path("received-" + pane)
+observe = pathlib.Path("report-" + pane)
+ready = pathlib.Path("engine-ready-" + pane)
+
+def hook(name, **extra):
+    fields = dict(hook_event_name=name, session_id=session, **extra)
+    result = subprocess.run([SODACTL, "agent", "report-hook", "--engine", "claude"],
+                            input=json.dumps(fields), text=True, capture_output=True, timeout=3)
+    assert result.returncode == 0 and not result.stdout and not result.stderr
+
+hook("SessionStart", source="startup")
+with input_path.open("ab", buffering=0) as f:
+    ready.touch()
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if observe.exists():
+            observe.unlink()
+            hook("Notification", notification_type="idle_prompt", message="fixture only")
+        if select.select([0], [], [], .025)[0]:
+            data = os.read(0, 4096)
+            if not data:
+                break
+            f.write(data)
+""")
+    agent.chmod(0o700)
+
+
+def prompt(root, kind, payload, action):
+    replies = extension_query(root, kind, json.dumps(dict(payload, action=action)))
+    assert len(replies) == 1, "expected a single SDK receipt"
+    return replies[0]
+
+
+def exercise(aurl, atoken, astate, peer, workspace, receipts, project, root):
+    boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
+    owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    work = astate / "machine-work" / peer.instance / workspace
+    typed = []
+    screen = WebSocket(aurl, owner.split("=", 1)[1])
+    try:
+        headers = {"Soda-Connection-Id": screen.connection}
+
+        def post(payload, expected):
+            code, _, reply = ssh.http(aurl, "POST", LAUNCH, payload, owner, headers)
+            assert code == expected, (code, reply)
+            return reply
+
+        for kind in ("rust", "node"):
+            row = receipts[kind][0]
+            assert row["kind"] == "claude"
+            operation = str(uuid.uuid4())
+            proposal = dict(
+                action="launch", operation_id=operation, request_id=row["request_id"],
+                scope_id=scope, connection_id=connection, workspace_id=workspace,
+            )
+            post(proposal, 202)
+            current = {}
+
+            def started():
+                current.update(post(dict(action="status", operation_id=operation), 200))
+                assert current["state"] not in ("failed", "unknown"), current
+                return current["state"] == "launched"
+
+            ssh.until(started)
+            pane = current["location"]["pane_id"]
+            run = current["location"]["run_id"]
+            ssh.until(lambda: (work / ("engine-ready-" + pane)).exists())
+            received = work / ("received-" + pane)
+            signal_waiting = work / ("report-" + pane)
+            assert received.read_bytes() == b""
+            ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
+            relative = f"{kind}-additional.md"
+            private = ("private fixture body\n" + "\x1b" * (64 * 1024 - len("private fixture body\n"))).encode()
+            (project / relative).write_bytes(private)
+            target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
+            queue = dict(target, task_file=relative)
+            receipt = prompt(root, kind, queue, "prompt")
+            assert receipt["state"] == "queued", receipt
+            status = dict(target, instruction_id=receipt["instruction_id"])
+            assert prompt(root, kind, status, "prompt_status") == receipt
+            assert received.read_bytes() == b""
+            (project / relative).unlink()
+            signal_waiting.touch()
+
+            def sent():
+                result = prompt(root, kind, status, "prompt_status")
+                assert result["state"] in ("queued", "delivering", "sent"), result
+                return result["state"] == "sent"
+
+            ssh.until(sent, 15)
+            filename = f'{receipt["instruction_id"]}.md'
+            staged = work / ".soda-prompts" / filename
+            assert staged.stat().st_mode & 0o777 == 0o600
+            assert staged.read_bytes() == private
+            message = f"Read .soda-prompts/{filename} and carry out the additional instruction.\r".encode()
+            ssh.until(lambda: received.stat().st_size >= len(message))
+            assert received.read_bytes() == message
+            assert prompt(root, kind, queue, "prompt") == dict(receipt, state="sent")
+            signal_waiting.touch()
+            ssh.until(lambda: not signal_waiting.exists())
+            # Give a second eligible report a full polling interval. The
+            # same instruction must never be written a second time.
+            time.sleep(3.2)
+            assert received.read_bytes() == message
+            code, _, _ = ssh.http(aurl, "POST", f"/api/v1/panes/{pane}/stop", cookie=owner,
+                                  extra_headers={**headers, "Soda-Run-Id": run})
+            assert code == 200
+            ssh.until(lambda: not staged.exists())
+            typed.append({"sdk": kind, "notice_bytes": len(message), "snapshot_bytes": len(private)})
+    finally:
+        screen.close()
+    return typed
+
+
+def main():
+    ssh.binary, rust, node, sodactl = (str(Path(item).resolve(strict=True)) for item in sys.argv[1:])
+    with tempfile.TemporaryDirectory(prefix="soda-ssh-operator-input-") as temporary:
+        root = Path(temporary)
+        env = {"HOME": str(root), "TMPDIR": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+        project = root / "project"
+        project.mkdir(mode=0o700)
+        (project / "task.md").write_text("initial fixture request\n")
+        bstate = root / "B"
+        workspace, paths = seed(bstate, env, root, project, rust, node, observe=True, claude=True)
+        with ssh.server(bstate, env, root) as (b, _, _):
+            ssh.until(lambda: all(path.is_file() for path in paths.values()))
+            rows = {kind: json.loads(path.read_text()) for kind, path in paths.items()}
+            instance = json.loads((bstate / "bridge.json").read_text())["server_instance_id"]
+            peer = ssh.Peer(root, bstate, instance)
+            try:
+                aenv = ssh.ssh_environment(root, env, peer)
+                aenv["PATH"] = str(root / "bin")
+                install_agent(root, sodactl)
+                astate = root / "A"
+                ssh.catalog(astate, bstate)
+                with ssh.server(astate, aenv, root) as (a, aurl, atoken):
+                    ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
+                    assert not peer.errors
+                    typed = exercise(aurl, atoken, astate, peer, workspace, rows, project, root)
+                    ssh.stop_a(a, connected=True)
+                ssh.until(lambda: peer.done == peer.executions or peer.errors)
+                assert not peer.errors
+            finally:
+                peer.close()
+            b.send_signal(signal.SIGTERM)
+            assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
+    print(json.dumps({"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs",
+                      "actual_additional_input": typed, "duplicate_input_denied": True,
+                      "staged_file_removed_after_stop": True}))
+
+
+if __name__ == "__main__":
+    main()

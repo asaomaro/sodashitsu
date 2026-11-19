@@ -98,7 +98,7 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
 
 Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は現在の会話の報告を最大15秒保持します。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexのこのフック設定は `UserPromptSubmit` による撤回まで対応しています。通知本文やプロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [Codexのフック](https://learn.chatgpt.com/docs/hooks#userpromptsubmit)
 
-待機報告は端末を所有するサーバー内の確認に使う情報です。公式形式からの変換とローカル認証を検証しています。この段階では待機報告に応じて端末へ指示を送る機能は未接続です。
+待機報告は端末を所有するサーバー内の確認に使う情報です。公式形式からの変換とローカル認証を検証しています。Claude Codeではこの報告を、接続先の拡張から来た一件の追加指示を現行の担当に送る処理で使います。 [操作元の追加指示](operator-requests.md#同じ担当への追加指示)
 
 ## 報告を確認する
 
