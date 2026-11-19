@@ -34,3 +34,5 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-pty --lib`
 ```
+
+製品 `0ebd1cf` のR2で、受取側の破棄と後続の通常入力を含む同じRust45件と実Linux PTYスモーク1件が通過した。隔離worktreeは変更されず、smoke設定52入口は復元した。[R2ログ](external-pty-input-receipt-r2.log) [集計](external-pty-input-receipt-r2.json)
