@@ -26,6 +26,11 @@ enum Action {
         verifier: [u8; 32],
         run_id: PromptRunId,
     },
+    CheckPrompt {
+        verifier: [u8; 32],
+        run_id: PromptRunId,
+        instruction_id: Id,
+    },
     FinishPrompt {
         verifier: [u8; 32],
         run_id: PromptRunId,
@@ -41,6 +46,7 @@ impl Action {
             Self::Check(verifier)
             | Self::Finish { verifier, .. }
             | Self::TakePrompt { verifier, .. }
+            | Self::CheckPrompt { verifier, .. }
             | Self::FinishPrompt { verifier, .. } => Some(verifier),
         }
     }
@@ -81,14 +87,21 @@ impl Record {
                     claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
                 })
                 .ok_or(Error::NotFound)?;
-            if let Action::TakePrompt { run_id, .. } | Action::FinishPrompt { run_id, .. } = action
+            if let Action::TakePrompt { run_id, .. }
+            | Action::CheckPrompt { run_id, .. }
+            | Action::FinishPrompt { run_id, .. } = action
             {
-                return if matches!(self.activation, Some(Activation::Launched(location)) if location.run == run_id.0)
+                if !matches!(self.activation, Some(Activation::Launched(location)) if location.run == run_id.0)
                 {
-                    Ok(())
-                } else {
-                    Err(Error::NotFound)
-                };
+                    return Err(Error::NotFound);
+                }
+                if let Action::CheckPrompt { instruction_id, .. } = action {
+                    self.prompt
+                        .as_ref()
+                        .ok_or(Error::NotFound)?
+                        .check_delivery(*instruction_id)?;
+                }
+                return Ok(());
             }
             if self.activation.is_some() {
                 return Err(Error::Conflict);
@@ -250,6 +263,25 @@ impl Broker {
                 )
                 .await
             }
+            Request::CheckPrompt {
+                workspace_id,
+                request_id,
+                run_id,
+                instruction_id,
+                claim,
+            } => {
+                self.transfer_operator(
+                    actor,
+                    *workspace_id,
+                    *request_id,
+                    Action::CheckPrompt {
+                        verifier: verifier(claim),
+                        run_id: *run_id,
+                        instruction_id: *instruction_id,
+                    },
+                )
+                .await
+            }
             Request::FinishPrompt {
                 workspace_id,
                 request_id,
@@ -323,7 +355,10 @@ impl Broker {
         } else {
             None
         };
-        let apply_after_observation = matches!(action, Action::FinishPrompt { .. });
+        let apply_after_observation = matches!(
+            action,
+            Action::CheckPrompt { .. } | Action::FinishPrompt { .. }
+        );
         let actor_at_commit = actor.clone();
         let apply = move |broker: &Broker, check: &ProjectCheck, records: &mut Records| {
             authorize(&actor_at_commit)?;
@@ -372,6 +407,16 @@ impl Broker {
                         .prompt
                         .as_mut()
                         .and_then(super::prompt::PromptRecord::take_delivery),
+                }),
+                Action::CheckPrompt {
+                    run_id,
+                    instruction_id,
+                    ..
+                } => Ok(Reply::PromptCurrent {
+                    workspace_id,
+                    request_id: id,
+                    run_id,
+                    instruction_id,
                 }),
                 Action::FinishPrompt {
                     run_id,

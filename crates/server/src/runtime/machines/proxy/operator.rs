@@ -31,6 +31,7 @@ impl Relay {
                 wire::Request::List { .. }
                 | wire::Request::Finish { .. }
                 | wire::Request::TakePrompt { .. }
+                | wire::Request::CheckPrompt { .. }
                 | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}

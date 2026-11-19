@@ -2445,3 +2445,145 @@ async fn slow_final_operator_prompt_io_retires_a_late_symlink_retarget() {
     );
     f.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn check_operator_prompt_accepts_only_the_current_handoff() {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
+    use machine_operator::{Claim, PromptRunId, Reply, Request};
+    use sodashitsu_tasks::operator::Activation;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let other_link = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &other_link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let proof = || Claim::new(*claim.bytes()).unwrap();
+    let receipt = prompt_call(&f, PROMPT_METHOD, json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file": "task.md",
+    })).await.unwrap();
+    let instruction_id = Id::parse(receipt["instruction_id"].as_str().unwrap()).unwrap();
+    let scope = json!({
+        "pane_id":pending.origin.target().pane_id(), "instance_id":pending.origin.target().instance_id(),
+        "request_id":pending.request_id, "instruction_id":instruction_id,
+    });
+    let check = |run, id, claim| Request::CheckPrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(run),
+        instruction_id: id,
+        claim,
+    };
+    let current = check(location.run, instruction_id, proof());
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &current)
+            .await
+            .unwrap_err(),
+        Error::Conflict
+    );
+    let take = Request::TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(location.run),
+        claim: proof(),
+    };
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &take).await.unwrap(),
+        Reply::Prompt {
+            delivery: Some(_),
+            ..
+        }
+    ));
+    for (caller, invalid) in [
+        (&other, check(location.run, instruction_id, proof())),
+        (
+            &actor,
+            check(
+                location.run,
+                instruction_id,
+                Claim::new([0xfa; 32]).unwrap(),
+            ),
+        ),
+        (&actor, check(location.run, pending.request_id, proof())),
+        (&actor, check(pending.request_id, instruction_id, proof())),
+    ] {
+        assert_eq!(
+            f.broker
+                .machine_operator(caller, &invalid)
+                .await
+                .unwrap_err(),
+            Error::NotFound
+        );
+    }
+    for _ in 0..2 {
+        assert!(
+            matches!(f.broker.machine_operator(&actor, &current).await.unwrap(),
+            Reply::PromptCurrent { instruction_id: actual, .. } if actual == instruction_id)
+        );
+    }
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+            .await
+            .unwrap()["state"],
+        "delivering"
+    );
+
+    let root = f.path.join("project");
+    let former = f.path.join("former-project");
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_commit_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let replace = async {
+        tokio::time::timeout(Duration::from_secs(2), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&root, &former).unwrap();
+        fs::create_dir(&root).unwrap();
+        release.send(()).unwrap();
+    };
+    let (checked, ()) = tokio::join!(f.broker.machine_operator(&actor, &current), replace);
+    assert_eq!(checked.unwrap_err(), Error::Conflict);
+    fs::rename(&root, f.path.join("replacement")).unwrap();
+    fs::rename(former, &root).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &current)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, scope)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    let finish = Request::FinishPrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(location.run),
+        instruction_id,
+        claim,
+        result: PromptOutcome::Sent,
+    };
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &finish)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    f.close().await;
+}

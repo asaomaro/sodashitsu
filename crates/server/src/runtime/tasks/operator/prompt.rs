@@ -28,13 +28,18 @@ impl PromptRecord {
         })
     }
 
-    pub(super) fn finish(&mut self, instruction_id: Id, result: PromptOutcome) -> Result<()> {
+    pub(super) fn check_delivery(&self, instruction_id: Id) -> Result<()> {
         if self.receipt.instruction_id != instruction_id {
             return Err(Error::NotFound);
         }
         if self.receipt.state != PromptState::Delivering {
             return Err(Error::Conflict);
         }
+        Ok(())
+    }
+
+    pub(super) fn finish(&mut self, instruction_id: Id, result: PromptOutcome) -> Result<()> {
+        self.check_delivery(instruction_id)?;
         self.receipt.state = PromptState::Completed(result);
         Ok(())
     }

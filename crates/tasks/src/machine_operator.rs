@@ -129,6 +129,13 @@ pub enum Request {
         run_id: PromptRunId,
         claim: Claim,
     },
+    CheckPrompt {
+        workspace_id: Id,
+        request_id: Id,
+        run_id: PromptRunId,
+        instruction_id: Id,
+        claim: Claim,
+    },
     FinishPrompt {
         workspace_id: Id,
         request_id: Id,
@@ -206,6 +213,27 @@ impl Request {
                     claim: Claim::parse(&value["claim"])?,
                 })
             }
+            "check_prompt" => {
+                codec::bounded_keys(
+                    &value,
+                    &[
+                        "action",
+                        "workspace_id",
+                        "request_id",
+                        "run_id",
+                        "instruction_id",
+                        "claim",
+                    ],
+                    REQUEST_BYTES,
+                )?;
+                Ok(Self::CheckPrompt {
+                    workspace_id,
+                    request_id: codec::id(&value["request_id"])?,
+                    run_id: PromptRunId(codec::id(&value["run_id"])?),
+                    instruction_id: codec::id(&value["instruction_id"])?,
+                    claim: Claim::parse(&value["claim"])?,
+                })
+            }
             "finish_prompt" => {
                 codec::bounded_keys(
                     &value,
@@ -277,6 +305,16 @@ impl Request {
                 "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id,
                 "run_id":run_id.0, "claim":claim.0.encode()
             }),
+            Self::CheckPrompt {
+                workspace_id,
+                request_id,
+                run_id,
+                instruction_id,
+                claim,
+            } => json!({
+                "action":"check_prompt", "workspace_id":workspace_id, "request_id":request_id,
+                "run_id":run_id.0, "instruction_id":instruction_id, "claim":claim.0.encode()
+            }),
             Self::FinishPrompt {
                 workspace_id,
                 request_id,
@@ -296,9 +334,10 @@ impl Request {
         match self {
             Self::List { .. } => LIST_REPLY_BYTES,
             Self::Claim { .. } | Self::TakePrompt { .. } => CLAIM_REPLY_BYTES,
-            Self::Check { .. } | Self::Finish { .. } | Self::FinishPrompt { .. } => {
-                CHECK_REPLY_BYTES
-            }
+            Self::Check { .. }
+            | Self::Finish { .. }
+            | Self::CheckPrompt { .. }
+            | Self::FinishPrompt { .. } => CHECK_REPLY_BYTES,
         }
     }
 
@@ -379,6 +418,25 @@ impl Request {
                     delivery: PromptDelivery::parse(value["instruction"].take())?,
                 }
             }
+            "check_prompt" => {
+                codec::bounded_keys(
+                    &value,
+                    &[
+                        "action",
+                        "workspace_id",
+                        "request_id",
+                        "run_id",
+                        "instruction_id",
+                    ],
+                    max_bytes,
+                )?;
+                Reply::PromptCurrent {
+                    workspace_id: codec::id(&value["workspace_id"])?,
+                    request_id: codec::id(&value["request_id"])?,
+                    run_id: PromptRunId(codec::id(&value["run_id"])?),
+                    instruction_id: codec::id(&value["instruction_id"])?,
+                }
+            }
             "finish_prompt" => {
                 codec::bounded_keys(
                     &value,
@@ -430,6 +488,12 @@ pub enum Reply {
         request_id: Id,
         run_id: PromptRunId,
         delivery: Option<PromptDelivery>,
+    },
+    PromptCurrent {
+        workspace_id: Id,
+        request_id: Id,
+        run_id: PromptRunId,
+        instruction_id: Id,
     },
     PromptFinished {
         workspace_id: Id,
@@ -485,6 +549,15 @@ impl Reply {
                 "instruction":delivery.as_ref().map(|item| json!({
                     "instruction_id":item.instruction_id, "text":item.instruction.as_str(),
                 })),
+            }),
+            Self::PromptCurrent {
+                workspace_id,
+                request_id,
+                run_id,
+                instruction_id,
+            } => json!({
+                "action":"check_prompt", "workspace_id":workspace_id, "request_id":request_id,
+                "run_id":run_id.0, "instruction_id":instruction_id
             }),
             Self::PromptFinished {
                 workspace_id,
@@ -575,6 +648,21 @@ impl Reply {
                 },
             ) if workspace_id == expected && request_id == id && run_id == run => Ok(()),
             (
+                Self::PromptCurrent {
+                    workspace_id,
+                    request_id,
+                    run_id,
+                    instruction_id,
+                },
+                Request::CheckPrompt {
+                    workspace_id: expected,
+                    request_id: id,
+                    run_id: run,
+                    instruction_id: instruction,
+                    ..
+                },
+            )
+            | (
                 Self::PromptFinished {
                     workspace_id,
                     request_id,

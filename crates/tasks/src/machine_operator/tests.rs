@@ -480,3 +480,54 @@ fn finish_prompt_reports_fixed_outcomes_for_the_exact_handoff() {
         assert!(Request::parse(wrong.to_string().as_bytes()).is_err());
     }
 }
+
+#[test]
+fn prompt_check_only_correlates_the_exact_handed_off_target() {
+    let check = Request::CheckPrompt {
+        workspace_id: id(1),
+        request_id: id(2),
+        run_id: PromptRunId(id(3)),
+        instruction_id: id(4),
+        claim: Claim::new([0xbb; 32]).unwrap(),
+    };
+    let raw = check.encode().unwrap();
+    assert_eq!(
+        Request::parse(raw.as_bytes()).unwrap().encode().unwrap(),
+        raw
+    );
+    let mut wrong: Value = serde_json::from_str(&raw).unwrap();
+    wrong["result"] = json!("sent");
+    assert!(matches!(
+        Request::parse(wrong.to_string().as_bytes()),
+        Err(Error::Invalid)
+    ));
+    let current = Reply::PromptCurrent {
+        workspace_id: id(1),
+        request_id: id(2),
+        run_id: PromptRunId(id(3)),
+        instruction_id: id(4),
+    };
+    let response = current.encode_for(&check).unwrap();
+    assert!(
+        matches!(check.parse_reply(response.as_bytes()), Ok(Reply::PromptCurrent { instruction_id, .. }) if instruction_id == id(4))
+    );
+    assert!(response.len() < CHECK_REPLY_BYTES);
+    assert!(!response.contains("claim") && !response.contains("text"));
+    let mut mismatch: Value = serde_json::from_str(&response).unwrap();
+    for key in ["workspace_id", "request_id", "run_id", "instruction_id"] {
+        let mut wrong = mismatch.clone();
+        wrong[key] = json!(id(7));
+        assert!(
+            matches!(
+                check.parse_reply(wrong.to_string().as_bytes()),
+                Err(Error::Invalid)
+            ),
+            "{key}"
+        );
+    }
+    mismatch["action"] = json!("finish_prompt");
+    assert!(matches!(
+        check.parse_reply(mismatch.to_string().as_bytes()),
+        Err(Error::Invalid)
+    ));
+}
