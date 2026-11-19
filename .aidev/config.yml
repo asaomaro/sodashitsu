@@ -44,6 +44,7 @@ smokeCommands:
   - ./scripts/smoke --work-memory
   - ./scripts/smoke --agent-usage
   - ./scripts/smoke --operator-requests
+  - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions
 smokeTimeoutSec: 420
 tracker: none

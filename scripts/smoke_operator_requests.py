@@ -23,8 +23,9 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @contextmanager
-def server(root):
-    env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8'}
+def server(root, *, search_path=os.defpath, child_test_environment=None):
+    env = {'HOME': str(root), 'PATH': search_path, 'LANG': 'C.UTF-8'}
+    env.update(child_test_environment or {})
     fresh = not (root / 'state/auth.json').exists()
     with subprocess.Popen([BINARY, 'serve', '--state-dir', root / 'state',
                            '--listen', '127.0.0.1:0'], cwd=root, env=env,
@@ -183,6 +184,7 @@ def exercise(root):
         assert result == {'version': 1, 'requests': []}
 
 
-with tempfile.TemporaryDirectory(prefix='soda-operator-requests-') as temporary:
-    exercise(Path(temporary))
-print('native operator requests smoke passed: actual PTY, two native WebSockets, one claim, one finish, reject, volatile ledger')
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='soda-operator-requests-') as temporary:
+        exercise(Path(temporary))
+    print('native operator requests smoke passed: actual PTY, two native WebSockets, one claim, one finish, reject, volatile ledger')
