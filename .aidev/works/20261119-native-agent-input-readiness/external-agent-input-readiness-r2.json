@@ -1,0 +1,44 @@
+{
+  "product_head": "825463df6341440e590413d5d6260ce6b9c91596",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 97,
+  "rust_groups": [
+    43,
+    2,
+    52
+  ],
+  "actual_pane_cli_and_socket": true,
+  "actual_bridge": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true,
+      "terminal_client_pane_invocation_denied": true,
+      "terminal_client_agent_report_routes_denied": true,
+      "terminal_client_subagent_reports_denied": true,
+      "terminal_client_work_binding_denied": true,
+      "terminal_client_work_memory_denied": true,
+      "terminal_client_git_history_denied": true,
+      "terminal_client_git_commit_diff_denied": true,
+      "terminal_client_git_status_denied": true,
+      "terminal_client_git_worktree_diff_denied": true,
+      "terminal_client_agent_usage_denied": true,
+      "terminal_client_operator_requests_denied": true
+    }
+  ],
+  "log_sha256": "49e7bfa72a025ea2277569b1f7b5ccc544fe03c5c0867d87ce9d82534186be0e"
+}

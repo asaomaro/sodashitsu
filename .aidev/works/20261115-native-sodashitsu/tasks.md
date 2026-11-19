@@ -162,3 +162,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、接続先Bから操作元Aへ追加指示を一度渡す専用経路を受け入れた。** 元のActor・引受・run・物理PJを照合し、受付時の64 KiBを一件引き渡す。重複は空、応答を読む前に切断して同じrealmを再開した接続は拒否。配布用 `9c642f7` のRust138件、Node SDK14件、実OpenSSHと通常ブリッジ各1件。修正 `79c8507` は対象Rust32件、Node SDK14件と実プロセス2件、独立再レビューの残指摘0件。現在のAの担当を確認した後の端末入力と結果、Bの作業ツール、デスクトップ連携を続ける。 [検証記録](../20261119-native-machine-operator-prompt-transfer/test-result.md)
 
 **T7で、接続先Bが追加指示の結果を一度受け付け、元のRust・Node拡張へ返す経路を受け入れた。** 実OpenSSHで `sent`・`failed`・未確定切断の `unknown`、応答喪失後の照会と再送拒否を確認。配布用 `40f75cc` のRust44件・Node SDK14件・実接続2件、独立最終R4指摘0件。元PJを差し替えると履歴が失効し、物理照合の遅延で他の操作を長時間止めない。操作元Aで現行の担当へ実際に入力し、その結果をこの経路へ送る実装は後続。 [検証](../20261119-native-machine-operator-prompt-completion/test-result.md)
+
+**T7で、操作元Aの現行ペインと会話の入力待機を報告する経路を受け入れた。** Claude Codeの待機と、Claude Code・Codexの入力送信による撤回を現行runに結び付ける。手入力の受理・会話の更新・停止・15秒の期限で古い待機は失効する。配布用 `825463d` のRust97件、実PTY・sodactl・ローカルソケットと通常ブリッジの実検証、最終独立指摘0件。実エンジンでのフック発火と、この根拠を使った自動入力は後続。 [検証](../20261119-native-agent-input-readiness/test-result.md)

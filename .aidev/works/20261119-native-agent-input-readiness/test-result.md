@@ -36,3 +36,9 @@ Traceback (most recent call last):
 TimeoutError: timed out
 smoke: fail (exit 1)
 ```
+
+## 配布用R2の再検証
+
+製品 `825463df6341440e590413d5d6260ce6b9c91596` のRust97件、実PTYから実sodactlとサーバーへの報告、通常ブリッジの拒否を確認した。実CLIにClaude CodeとCodexの公式形式を供給した。エンジン自身からのフック発火、実入力、遠隔の指示の送信は後続で確認する。隔離worktreeは変更されずsmoke設定52入口を復元した。
+
+[再検証ログ](external-agent-input-readiness-r2.log) [集計](external-agent-input-readiness-r2.json)
