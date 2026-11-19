@@ -73,7 +73,7 @@ pub(super) struct Record {
     #[cfg(target_os = "linux")]
     activation: Option<sodashitsu_tasks::operator::Activation>,
     #[cfg(target_os = "linux")]
-    prompt: Option<prompt::Queued>,
+    prompt: Option<prompt::PromptRecord>,
 }
 
 #[derive(Clone)]
@@ -155,7 +155,10 @@ impl Record {
     }
 
     pub(super) fn prompt_for_test(&self) -> Option<String> {
-        self.prompt.as_ref().map(|queued| queued.body().to_owned())
+        self.prompt
+            .as_ref()
+            .and_then(prompt::PromptRecord::body)
+            .map(str::to_owned)
     }
 
     pub(super) fn set_id_for_test(&mut self, id: Id) {

@@ -7,20 +7,28 @@ use sodashitsu_extension_host::controller::ports::BusinessError;
 use sodashitsu_tasks::{
     RelativePath, Target,
     extension_operator::{PROMPT_METHOD, Prompt, PromptReceipt, PromptRef, PromptState},
+    machine_operator::PromptDelivery,
 };
 use std::sync::Arc;
 
-pub(super) struct Queued {
+pub(super) struct PromptRecord {
     receipt: PromptReceipt,
-    // The queued bytes form the instruction; the next dedicated channel will transfer them.
-    #[allow(dead_code)]
-    body: Snapshot,
+    body: Option<Snapshot>,
 }
 
-#[cfg(test)]
-impl Queued {
-    pub(in crate::runtime::tasks) fn body(&self) -> &str {
-        self.body.as_str()
+impl PromptRecord {
+    pub(super) fn take_delivery(&mut self) -> Option<PromptDelivery> {
+        let instruction = self.body.take()?;
+        self.receipt.state = PromptState::Delivering;
+        Some(PromptDelivery {
+            instruction_id: self.receipt.instruction_id,
+            instruction,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime::tasks) fn body(&self) -> Option<&str> {
+        self.body.as_ref().map(Snapshot::as_str)
     }
 }
 
@@ -161,9 +169,9 @@ impl Broker {
                 instruction_id,
                 state: PromptState::Queued,
             };
-            record.prompt = Some(Queued {
+            record.prompt = Some(PromptRecord {
                 receipt: receipt.clone(),
-                body,
+                body: Some(body),
             });
             Ok(receipt)
         })

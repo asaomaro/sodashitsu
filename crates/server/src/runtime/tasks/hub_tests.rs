@@ -1386,7 +1386,7 @@ async fn finish_prompt_fixture(
     actor: &Actor,
     pending: &extension_operator::Summary,
     result: sodashitsu_tasks::operator::Activation,
-) {
+) -> machine_operator::Claim {
     let machine_operator::Reply::Claimed { claim, .. } = fixture
         .broker
         .machine_operator(
@@ -1401,6 +1401,7 @@ async fn finish_prompt_fixture(
     else {
         panic!("expected a current operator claim")
     };
+    let proof = machine_operator::Claim::new(*claim.bytes()).unwrap();
     fixture
         .broker
         .machine_operator(
@@ -1414,6 +1415,7 @@ async fn finish_prompt_fixture(
         )
         .await
         .unwrap();
+    proof
 }
 
 fn prompt_launch_fixture() -> sodashitsu_tasks::operator::Activation {
@@ -1760,6 +1762,208 @@ async fn operator_prompt_keeps_a_project_invalidation_observed_inside_the_read()
             .unwrap_err()
             .code,
         "task_not_found"
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD};
+    use machine_operator::{Claim, Reply::Prompt, Request::TakePrompt};
+    use sodashitsu_tasks::operator::Activation;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let other_link = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &other_link.proof, Role::TerminalClient);
+    let reader = Actor::authenticated_fixture(&f.auth, &link.proof, Role::Summary);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let proof = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let take = || TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+        claim: Claim::new(*proof.bytes()).unwrap(),
+    };
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &take()).await.unwrap(),
+        Prompt { delivery: None, .. }
+    ));
+    let root = f.path.join("project");
+    fs::write(root.join("more.md"), "retained prompt").unwrap();
+    let params = json!({
+        "pane_id": pending.origin.target().pane_id(),
+        "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file":"more.md",
+    });
+    let receipt = prompt_call(&f, PROMPT_METHOD, params.clone())
+        .await
+        .unwrap();
+    fs::write(root.join("more.md"), "must not reread").unwrap();
+
+    assert_eq!(
+        f.broker
+            .machine_operator(&other, &take())
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        f.broker
+            .machine_operator(&reader, &take())
+            .await
+            .unwrap_err(),
+        Error::Unauthorized
+    );
+    let wrong = TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: pending.request_id,
+        claim: Claim::new(*proof.bytes()).unwrap(),
+    };
+    assert_eq!(
+        f.broker.machine_operator(&actor, &wrong).await.unwrap_err(),
+        Error::NotFound
+    );
+    let mut bytes = *proof.bytes();
+    bytes[0] ^= 1;
+    let wrong = TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+        claim: Claim::new(bytes).unwrap(),
+    };
+    assert_eq!(
+        f.broker.machine_operator(&actor, &wrong).await.unwrap_err(),
+        Error::NotFound
+    );
+
+    let (entered, release) = f.broker.pause_next_operator_observation();
+    let first_request = take();
+    let first = f.broker.machine_operator(&actor, &first_request);
+    let second = async {
+        tokio::time::timeout(Duration::from_secs(4), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let result = f.broker.machine_operator(&actor, &take()).await;
+        release.send(()).unwrap();
+        result
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert!(matches!(first.unwrap(), Prompt { delivery: None, .. }));
+    let Prompt {
+        workspace_id,
+        request_id,
+        run_id,
+        delivery: Some(delivery),
+    } = second.unwrap()
+    else {
+        panic!("expected one successful transfer");
+    };
+    assert_eq!(
+        (workspace_id, request_id, run_id),
+        (pending.workspace_id, pending.request_id, location.run)
+    );
+    assert_eq!(json!(delivery.instruction_id), receipt["instruction_id"]);
+    assert_eq!(delivery.instruction.as_str(), "retained prompt");
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .prompt_for_test()
+            .is_none()
+    );
+
+    let mut delivering = receipt.clone();
+    delivering["state"] = json!("delivering");
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, params).await.unwrap(),
+        delivering
+    );
+    let status = json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "instruction_id": receipt["instruction_id"],
+    });
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, status.clone())
+            .await
+            .unwrap(),
+        delivering
+    );
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &take()).await.unwrap(),
+        Prompt { delivery: None, .. }
+    ));
+    link.close_peer();
+    assert_eq!(
+        f.broker
+            .machine_operator(&other, &take())
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, status)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn take_operator_prompt_retires_a_project_replaced_before_transfer() {
+    use extension_operator::PROMPT_METHOD;
+    use machine_operator::{Claim, Request::TakePrompt};
+    use sodashitsu_tasks::operator::Activation;
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let proof = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    prompt_call(&f, PROMPT_METHOD, json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file": "task.md",
+    })).await.unwrap();
+    let root = f.path.join("project");
+    let original = f.path.join("original");
+    fs::rename(&root, &original).unwrap();
+    fs::create_dir(&root).unwrap();
+    let request = TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+        claim: Claim::new(*proof.bytes()).unwrap(),
+    };
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &request)
+            .await
+            .unwrap_err(),
+        Error::Conflict
+    );
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .prompt_for_test()
+            .is_none()
+    );
+    fs::rename(&root, f.path.join("replacement")).unwrap();
+    fs::rename(original, &root).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &request)
+            .await
+            .unwrap_err(),
+        Error::NotFound
     );
     f.close().await;
 }

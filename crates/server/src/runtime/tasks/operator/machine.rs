@@ -20,13 +20,19 @@ enum Action {
         verifier: [u8; 32],
         result: Activation,
     },
+    TakePrompt {
+        verifier: [u8; 32],
+        run_id: Id,
+    },
 }
 
 impl Action {
     fn proof(&self) -> Option<&[u8; 32]> {
         match self {
             Self::Claim => None,
-            Self::Check(verifier) | Self::Finish { verifier, .. } => Some(verifier),
+            Self::Check(verifier)
+            | Self::Finish { verifier, .. }
+            | Self::TakePrompt { verifier, .. } => Some(verifier),
         }
     }
 }
@@ -58,14 +64,22 @@ impl Record {
                 .is_some_and(|claim| claim.actor.current())
     }
 
-    fn check_claim(&self, actor: &Actor, verifier: Option<&[u8; 32]>) -> Result<()> {
-        if let Some(verifier) = verifier {
+    fn check_action(&self, actor: &Actor, action: &Action) -> Result<()> {
+        if let Some(verifier) = action.proof() {
             self.claimed
                 .as_ref()
                 .filter(|claim| {
                     claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
                 })
                 .ok_or(Error::NotFound)?;
+            if let Action::TakePrompt { run_id, .. } = action {
+                return if matches!(self.activation, Some(Activation::Launched(location)) if location.run == *run_id)
+                {
+                    Ok(())
+                } else {
+                    Err(Error::NotFound)
+                };
+            }
             if self.activation.is_some() {
                 return Err(Error::Conflict);
             }
@@ -209,7 +223,23 @@ impl Broker {
                 }
                 replied
             }
-            Request::TakePrompt { .. } => Err(Error::Unsupported),
+            Request::TakePrompt {
+                workspace_id,
+                request_id,
+                run_id,
+                claim,
+            } => {
+                self.transfer_operator(
+                    actor,
+                    *workspace_id,
+                    *request_id,
+                    Action::TakePrompt {
+                        verifier: verifier(claim),
+                        run_id: *run_id,
+                    },
+                )
+                .await
+            }
         }
     }
 
@@ -236,7 +266,7 @@ impl Broker {
                 return Err(Error::NotFound);
             }
             record.retire_actor();
-            record.check_claim(actor, action.proof())?;
+            record.check_action(actor, &action)?;
             Ok(ProjectCheck {
                 id,
                 target: target.clone(),
@@ -267,7 +297,7 @@ impl Broker {
             if !check.matches(record) || observed.as_ref() != Some(&check.project) {
                 return Err(Error::Conflict);
             }
-            record.check_claim(actor, action.proof())?;
+            record.check_action(actor, &action)?;
             match action {
                 Action::Claim => {
                     let (claim, accepted) = new_claim.ok_or(Error::Internal)?;
@@ -297,6 +327,15 @@ impl Broker {
                         request_id: id,
                     })
                 }
+                Action::TakePrompt { run_id, .. } => Ok(Reply::Prompt {
+                    workspace_id,
+                    request_id: id,
+                    run_id,
+                    delivery: record
+                        .prompt
+                        .as_mut()
+                        .and_then(super::prompt::PromptRecord::take_delivery),
+                }),
             }
         })
     }
