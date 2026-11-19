@@ -1428,3 +1428,157 @@ with open('followup-input', 'ab', buffering=0) as received:
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
+    use crate::runtime::machines::proxy::OperatorFailure;
+    use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
+    use sodashitsu_tasks::machine_operator::project_edit;
+    use sodashitsu_workspace_files::{Effect, State, Text, Version, pane_edit};
+
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    let file = b.root.join("project/notes.md");
+    fs::write(&file, "before").unwrap();
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let launch = launch(&pin, b.workspace, &requests[0]["request_id"]);
+    post(&a, grant.id(), &launch, StatusCode::ACCEPTED).await;
+    let launched = outcome(&a, grant.id(), &launch).await;
+    assert_eq!(launched["state"], "launched", "{launched}");
+    let target = PaneTarget {
+        pane_id: launched["location"]["pane_id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        run_id: launched["location"]["run_id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+    };
+    let a_file = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string())
+        .join("notes.md");
+    fs::write(&a_file, "local A").unwrap();
+    let broker = &a.server.shared.operator_requests;
+    let path = pane_edit::path("notes.md").unwrap();
+    let read = pane_edit::Request::Read(path.clone());
+    let deadline = || tokio::time::Instant::now() + WAIT;
+    let (access, document_id, version) = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(access) = broker.project_access(target) {
+                match access.edit(broker, &read, deadline()).await {
+                    Ok(project_edit::Reply::Read {
+                        document_id: Some(id),
+                        version,
+                        text,
+                        ..
+                    }) => {
+                        assert_eq!(text.as_str(), "before");
+                        break (access, id, version);
+                    }
+                    Err(
+                        OperatorFailure::Before(Error::NotFound)
+                        | OperatorFailure::Refused(Error::NotFound),
+                    ) => {}
+                    _ => panic!("expected B's editable file"),
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let save = pane_edit::Request::Save {
+        path: path.clone(),
+        document_id,
+        version,
+        text: Text::parse("after").unwrap(),
+    };
+    let status = pane_edit::Request::Status { path, document_id };
+
+    {
+        let (before, release) = services.relay.pause_next_before_send();
+        let cutoff = tokio::time::Instant::now() + Duration::from_millis(650);
+        let unsent = access.edit(broker, &save, cutoff);
+        tokio::pin!(unsent);
+        tokio::select! {
+            result = &mut unsent => panic!("save completed before the test reached the send fence: {:?}", result.err()),
+            reached = tokio::time::timeout(WAIT, before) => reached.unwrap().unwrap(),
+        }
+        tokio::time::sleep_until(cutoff).await;
+        release.send(()).unwrap();
+        assert!(matches!(
+            unsent.await,
+            Err(OperatorFailure::Before(Error::Unavailable))
+        ));
+    }
+    assert!(matches!(
+        access.edit(broker, &status, deadline()).await,
+        Ok(project_edit::Reply::Status { status, .. }) if *status.state() == State::Idle
+    ));
+    assert_eq!(fs::read(&file).unwrap(), b"before");
+
+    {
+        let (accepted, release) = b
+            .server
+            .shared
+            .extensions
+            .tasks()
+            .unwrap()
+            .pause_next_edit_response();
+        let lost = access.edit(
+            broker,
+            &save,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+        );
+        tokio::pin!(lost);
+        tokio::select! {
+            result = &mut lost => panic!("save completed before B accepted it: {:?}", result.err()),
+            reached = tokio::time::timeout(WAIT, accepted) => reached.unwrap().unwrap(),
+        }
+        assert!(matches!(lost.await, Err(OperatorFailure::Unconfirmed)));
+        let _ = release.send(());
+    }
+    let saved = tokio::time::timeout(WAIT, async {
+        loop {
+            let Ok(project_edit::Reply::Status { status, .. }) =
+                access.edit(broker, &status, deadline()).await
+            else {
+                panic!("the original receipt must remain accessible from a new channel");
+            };
+            if status.state().terminal() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(*saved.state(), State::Saved);
+    assert_eq!(*saved.effect(), Effect::Replaced);
+    assert_eq!(saved.version().as_ref(), Some(&Version::of(b"after")));
+    assert_eq!(fs::read(file).unwrap(), b"after");
+    assert_eq!(fs::read(a_file).unwrap(), b"local A");
+    drop(access);
+    socket.close(None).await.unwrap();
+    link.stop();
+    assert!(owner.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}

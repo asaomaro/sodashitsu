@@ -1,9 +1,9 @@
 use super::{
-    BindingRun, Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Instant,
+    BindingRun, Body, Bytes, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Instant,
     OwnedSemaphorePermit, ProjectReadLease, Relay, Request, Scope, StatusCode, header,
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
-use sodashitsu_tasks::machine_operator::{self as wire, Reply};
+use sodashitsu_tasks::machine_operator::{self as wire, Reply, project_edit};
 use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -14,6 +14,53 @@ pub(in crate::runtime) enum OperatorFailure {
 }
 
 impl Relay {
+    pub(in crate::runtime) async fn operator_project_edit(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_edit::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_edit::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Refused, Unconfirmed};
+
+        let kind = request.operation.kind();
+        let mutates = kind == project_edit::Kind::Save;
+        let exchange = Exchange::Operator {
+            limit: kind.reply_bytes(),
+            mutates,
+            connection: None,
+            run: Some(run.clone()),
+            use_held_login: true,
+        };
+        self.check_operator_exchange(scope, caller, &exchange)?;
+        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(kind.path(), body)?;
+        let reply = self
+            .send_operator(
+                scope,
+                caller,
+                http,
+                &exchange,
+                Some(ProjectReadLease {
+                    _slot: slot,
+                    deadline,
+                    run,
+                }),
+            )
+            .await?;
+        if reply.status == StatusCode::REQUEST_TIMEOUT {
+            return Err(Refused(Error::InvalidInput));
+        }
+        let data = project_edit::Reply::parse_for(&request, &operator_body(reply, mutates, true)?)
+            .map_err(|_| Unconfirmed)?;
+        exchange
+            .authorize(self, scope, caller)
+            .map_err(|_| Unconfirmed)?;
+        Ok(data)
+    }
+
     pub(in crate::runtime) async fn operator(
         self: &Arc<Self>,
         scope: &Scope,
@@ -64,7 +111,7 @@ impl Relay {
         connection: Option<&ConnectionGrant>,
         project_read_lease: Option<ProjectReadLease>,
     ) -> std::result::Result<Reply, OperatorFailure> {
-        use OperatorFailure::{Before, Refused, Unconfirmed};
+        use OperatorFailure::{Before, Unconfirmed};
 
         if caller.session().is_bridge() {
             return Err(Before(Error::Unauthorized));
@@ -113,6 +160,38 @@ impl Relay {
                     | wire::Request::ProjectSearch(_)
             ),
         };
+        self.check_operator_exchange(scope, caller, &exchange)?;
+        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(wire::PATH, body)?;
+        let reply = self
+            .send_operator(scope, caller, http, &exchange, project_read_lease)
+            .await?;
+        let file_operation = matches!(
+            request,
+            wire::Request::ProjectRead(_)
+                | wire::Request::ProjectList(_)
+                | wire::Request::ProjectSearch(_)
+        );
+        let data = request
+            .parse_reply(&operator_body(reply, mutates, file_operation)?)
+            .map_err(|_| Unconfirmed)?;
+        exchange
+            .authorize(self, scope, caller)
+            .map_err(|_| Unconfirmed)?;
+        Ok(data)
+    }
+
+    fn check_operator_exchange(
+        &self,
+        scope: &Scope,
+        caller: &CallerGrant,
+        exchange: &Exchange,
+    ) -> std::result::Result<(), OperatorFailure> {
+        use OperatorFailure::Before;
+
+        if caller.session().is_bridge() {
+            return Err(Before(Error::Unauthorized));
+        }
         exchange.authorize(self, scope, caller).map_err(Before)?;
         if !scope
             .capabilities()
@@ -121,16 +200,19 @@ impl Relay {
         {
             return Err(Before(Error::Unsupported));
         }
-        // Form the sole upstream request. Only this typed path can supply the
-        // channel kind, body budget and applicable local WebSocket.
-        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
-        let http = Request::post(wire::PATH)
-            .header(header::HOST, "machine.invalid")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::CONTENT_LENGTH, body.len())
-            .header(header::CONNECTION, "close")
-            .body(Body::from(body))
-            .map_err(|_| Before(Error::Internal))?;
+        Ok(())
+    }
+
+    async fn send_operator(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        http: Request<Body>,
+        exchange: &Exchange,
+        project_read_lease: Option<ProjectReadLease>,
+    ) -> std::result::Result<super::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
         let observer = self
             .enqueue(
                 scope.clone(),
@@ -140,36 +222,44 @@ impl Relay {
                 project_read_lease,
             )
             .map_err(Before)?;
-        let reply = match observer.await {
-            Ok(Ok(reply)) => reply,
-            Ok(Err(Failure::Before(reason))) => return Err(Before(reason)),
-            Ok(Err(Failure::Unconfirmed)) | Err(_) => return Err(Unconfirmed),
-        };
-        let data = match reply.status {
-            StatusCode::OK => request.parse_reply(&reply.body).map_err(|_| Unconfirmed)?,
-            StatusCode::PAYLOAD_TOO_LARGE
-                if matches!(
-                    request,
-                    wire::Request::ProjectRead(_)
-                        | wire::Request::ProjectList(_)
-                        | wire::Request::ProjectSearch(_)
-                ) =>
-            {
-                return Err(Refused(Error::ResourceLimit));
-            }
-            StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => {
-                return Err(Refused(Error::InvalidInput));
-            }
-            StatusCode::UNAUTHORIZED => return Err(Refused(Error::Unauthorized)),
-            StatusCode::NOT_FOUND => return Err(Refused(Error::NotFound)),
-            StatusCode::CONFLICT => return Err(Refused(Error::Conflict)),
-            StatusCode::TOO_MANY_REQUESTS => return Err(Refused(Error::Busy)),
-            StatusCode::SERVICE_UNAVAILABLE if !mutates => return Err(Refused(Error::Unavailable)),
-            _ => return Err(Unconfirmed),
-        };
-        exchange
-            .authorize(self, scope, caller)
-            .map_err(|_| Unconfirmed)?;
-        Ok(data)
+        match observer.await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(Failure::Before(reason))) => Err(Before(reason)),
+            Ok(Err(Failure::Unconfirmed)) | Err(_) => Err(Unconfirmed),
+        }
     }
+}
+
+fn operator_http(
+    path: &'static str,
+    body: String,
+) -> std::result::Result<Request<Body>, OperatorFailure> {
+    Request::post(path)
+        .header(header::HOST, "machine.invalid")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, body.len())
+        .header(header::CONNECTION, "close")
+        .body(Body::from(body))
+        .map_err(|_| OperatorFailure::Before(Error::Internal))
+}
+
+fn operator_body(
+    reply: super::Reply,
+    mutates: bool,
+    file_operation: bool,
+) -> std::result::Result<Bytes, OperatorFailure> {
+    use OperatorFailure::{Refused, Unconfirmed};
+
+    let error = match reply.status {
+        StatusCode::OK => return Ok(reply.body),
+        StatusCode::PAYLOAD_TOO_LARGE if file_operation => Error::ResourceLimit,
+        StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => Error::InvalidInput,
+        StatusCode::UNAUTHORIZED => Error::Unauthorized,
+        StatusCode::NOT_FOUND => Error::NotFound,
+        StatusCode::CONFLICT => Error::Conflict,
+        StatusCode::TOO_MANY_REQUESTS => Error::Busy,
+        StatusCode::SERVICE_UNAVAILABLE if !mutates => Error::Unavailable,
+        _ => return Err(Unconfirmed),
+    };
+    Err(Refused(error))
 }

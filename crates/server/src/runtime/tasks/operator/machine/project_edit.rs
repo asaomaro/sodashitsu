@@ -30,6 +30,24 @@ pub(in crate::runtime::tasks::operator) struct Document {
 
 impl Broker {
     #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_edit_response(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        let previous = self
+            .operator_edit_response_pause
+            .lock()
+            .unwrap()
+            .replace(super::super::super::tests::EditResponsePause { entered, release });
+        assert!(previous.is_none());
+        (observed, resume)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn pause_next_edit_permission(
         &self,
         stage: State,
@@ -146,45 +164,55 @@ impl Broker {
                 access.deadline = requested_at + WRITE_TIMEOUT;
                 let owner = self.clone();
                 let runtime = Handle::current();
-                self.in_project_file_access(
-                    access,
-                    move |broker, access, records, canonical_root| {
-                        if files::managed_edit_path(canonical_root) {
-                            return Err(Error::InvalidInput);
-                        }
-                        let doc = document(broker, access, records, document_id, &path)?;
-                        if doc.original != original {
-                            return Err(Error::Conflict);
-                        }
-                        if let Some(previous) = &doc.submitted {
-                            if previous != &submitted {
+                let result = self
+                    .in_project_file_access(
+                        access,
+                        move |broker, access, records, canonical_root| {
+                            if files::managed_edit_path(canonical_root) {
+                                return Err(Error::InvalidInput);
+                            }
+                            let doc = document(broker, access, records, document_id, &path)?;
+                            if doc.original != original {
                                 return Err(Error::Conflict);
                             }
-                            return Ok(Reply::Status {
-                                scope,
-                                status: doc.status.clone(),
+                            if let Some(previous) = &doc.submitted {
+                                if previous != &submitted {
+                                    return Err(Error::Conflict);
+                                }
+                                return Ok(Reply::Status {
+                                    scope,
+                                    status: doc.status.clone(),
+                                });
+                            }
+                            let status = pending_status(document_id, &path, State::Queued)?;
+                            let ticket = doc.ticket.as_ref().ok_or(Error::Internal)?.clone();
+                            let _entered = runtime.enter();
+                            let worker = owner.start_operator_edit(
+                                access.clone(),
+                                document_id,
+                                path.clone(),
+                                ticket,
+                                text,
+                            )?;
+                            doc.ticket = None;
+                            doc.submitted = Some(submitted);
+                            doc.status = status.clone();
+                            runtime.spawn(async move {
+                                owner.settle_operator_edit(worker, document_id, &path).await;
                             });
-                        }
-                        let status = pending_status(document_id, &path, State::Queued)?;
-                        let ticket = doc.ticket.as_ref().ok_or(Error::Internal)?.clone();
-                        let _entered = runtime.enter();
-                        let worker = owner.start_operator_edit(
-                            access.clone(),
-                            document_id,
-                            path.clone(),
-                            ticket,
-                            text,
-                        )?;
-                        doc.ticket = None;
-                        doc.submitted = Some(submitted);
-                        doc.status = status.clone();
-                        runtime.spawn(async move {
-                            owner.settle_operator_edit(worker, document_id, &path).await;
-                        });
-                        Ok(Reply::Status { scope, status })
-                    },
-                )
-                .await
+                            Ok(Reply::Status { scope, status })
+                        },
+                    )
+                    .await;
+                #[cfg(test)]
+                if result.is_ok() {
+                    let pause = self.operator_edit_response_pause.lock().unwrap().take();
+                    if let Some(pause) = pause {
+                        let _ = pause.entered.send(());
+                        let _ = pause.release.await;
+                    }
+                }
+                result
             }
         }
     }

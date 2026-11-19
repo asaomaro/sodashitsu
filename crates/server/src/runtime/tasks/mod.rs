@@ -66,6 +66,8 @@ pub(super) struct Broker {
     operator_edit_permission_pause:
         Mutex<Option<(sodashitsu_workspace_files::State, tests::OperatorPause)>>,
     #[cfg(all(test, target_os = "linux"))]
+    operator_edit_response_pause: Mutex<Option<tests::EditResponsePause>>,
+    #[cfg(all(test, target_os = "linux"))]
     operator_claim_probe: Mutex<Option<Arc<operator::ClaimProbe>>>,
     #[cfg(all(test, target_os = "linux"))]
     operator_result_probe: Mutex<Option<Arc<operator::ResultProbe>>>,
@@ -163,6 +165,8 @@ impl Broker {
             operator_prompt_read_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_edit_permission_pause: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_edit_response_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_claim_probe: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]

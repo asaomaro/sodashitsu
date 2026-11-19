@@ -14,11 +14,12 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_list as list, project_read as read, project_search as search,
+        self as wire, project_edit as edit, project_list as list, project_read as read,
+        project_search as search,
     },
     operator::Location,
 };
-use sodashitsu_workspace_files::operator_search::Filter;
+use sodashitsu_workspace_files::{operator_search::Filter, pane_edit};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -131,6 +132,76 @@ pub(in crate::runtime) struct Access {
 }
 
 impl Access {
+    pub(in crate::runtime) async fn edit(
+        &self,
+        broker: &Broker,
+        input: &pane_edit::Request,
+        deadline: tokio::time::Instant,
+    ) -> std::result::Result<edit::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let deadline = deadline.min(self.scope.expires.into());
+        tokio::time::timeout_at(deadline, self.validate(broker))
+            .await
+            .map_err(|_| Before(Error::Unavailable))?
+            .map_err(Before)?;
+        let registration = &self.scope.registration;
+        let claim =
+            wire::Claim::new(*registration.claim.bytes()).map_err(|_| Before(Error::Internal))?;
+        let operation = match input {
+            pane_edit::Request::Read(path) => {
+                let id = sodashitsu_domain::new_id().map_err(|_| Before(Error::Internal))?;
+                let read_id = Id::parse(&id.to_string()).map_err(|_| Before(Error::Internal))?;
+                edit::Operation::Read {
+                    read_id,
+                    path: path.clone(),
+                }
+            }
+            pane_edit::Request::Save {
+                path,
+                document_id,
+                version,
+                text,
+            } => edit::Operation::Save {
+                document_id: *document_id,
+                path: path.clone(),
+                version: version.clone(),
+                text: text.clone(),
+            },
+            pane_edit::Request::Status { path, document_id } => edit::Operation::Status {
+                document_id: *document_id,
+                path: path.clone(),
+            },
+        };
+        let request = edit::Request {
+            scope: edit::Scope {
+                workspace_id: registration.workspace,
+                request_id: registration.request,
+                run_id: registration.location.run,
+            },
+            claim,
+            operation,
+        };
+        let reply = registration
+            .relay
+            .operator_project_edit(
+                &registration.pin,
+                &registration.caller,
+                request,
+                Arc::clone(&self.slot),
+                deadline,
+                Arc::clone(&self.scope.run),
+            )
+            .await?;
+        // The Relay classifies failures after joining its physical send fence.
+        // Suppressing a successful reply after authority is lost cannot undo a save.
+        tokio::time::timeout_at(deadline, self.validate(broker))
+            .await
+            .map_err(|_| Unconfirmed)?
+            .map_err(|_| Unconfirmed)?;
+        Ok(reply)
+    }
+
     pub(in crate::runtime) async fn validate(&self, broker: &Broker) -> Result<()> {
         broker
             .panes

@@ -20,6 +20,10 @@ pub(super) struct OperatorPause {
     pub(super) entered: oneshot::Sender<()>,
     pub(super) release: std::sync::mpsc::Receiver<()>,
 }
+pub(super) struct EditResponsePause {
+    pub(super) entered: oneshot::Sender<()>,
+    pub(super) release: oneshot::Receiver<()>,
+}
 impl OperatorPause {
     pub(super) fn wait(self) {
         self.entered.send(()).unwrap();
