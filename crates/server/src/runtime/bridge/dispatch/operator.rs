@@ -5,15 +5,29 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use sodashitsu_tasks::machine_operator::{self, PATH, REQUEST_BYTES};
+use sodashitsu_tasks::machine_operator::{self, PATH, REQUEST_BYTES, project_edit};
 use std::{sync::Arc, time::Instant};
 
 pub(super) fn router(shared: Arc<Shared>) -> Router {
-    Router::new().route(PATH, post(execute)).with_state(shared)
+    use project_edit::Kind;
+    Router::new()
+        .route(PATH, post(execute))
+        .route(Kind::Read.path(), post(edit))
+        .route(Kind::Save.path(), post(edit))
+        .route(Kind::Status.path(), post(edit))
+        .with_state(shared)
 }
 
 async fn execute(State(shared): State<Arc<Shared>>, request: Request) -> Response {
-    match execute_request(&shared, request).await {
+    response(execute_request(&shared, request).await)
+}
+
+async fn edit(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    response(execute_edit(&shared, request).await)
+}
+
+fn response(result: std::result::Result<String, StatusCode>) -> Response {
+    match result {
         Ok(encoded) => (
             [
                 (
@@ -30,18 +44,21 @@ async fn execute(State(shared): State<Arc<Shared>>, request: Request) -> Respons
     }
 }
 
+fn has_json_content(request: &Request) -> bool {
+    request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        == Some("application/json")
+}
+
 async fn execute_request(
     shared: &Shared,
     request: Request,
 ) -> std::result::Result<String, StatusCode> {
     let actor = shared.actor.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
     let tasks = shared.extensions.tasks().ok_or(StatusCode::NOT_FOUND)?;
-    if request
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        != Some("application/json")
-    {
+    if !has_json_content(&request) {
         return Err(StatusCode::BAD_REQUEST);
     }
     let bytes = to_bytes(request.into_body(), REQUEST_BYTES)
@@ -66,6 +83,48 @@ async fn execute_request(
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     Ok(encoded)
+}
+
+async fn execute_edit(
+    shared: &Shared,
+    request: Request,
+) -> std::result::Result<String, StatusCode> {
+    let actor = shared.actor.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+    let tasks = shared.extensions.tasks().ok_or(StatusCode::NOT_FOUND)?;
+    if !has_json_content(&request) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let kind = project_edit::Kind::from_path(request.uri().path()).ok_or(StatusCode::NOT_FOUND)?;
+    let _body_slot = if kind == project_edit::Kind::Save {
+        Some(
+            shared
+                .operator_edit_bodies
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?,
+        )
+    } else {
+        None
+    };
+    let bytes = tokio::time::timeout(
+        machine_operator::project_read::IO_TIMEOUT,
+        to_bytes(request.into_body(), kind.request_bytes()),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let request = project_edit::Request::parse(kind, &bytes).map_err(|error| match error {
+        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::BAD_REQUEST,
+    })?;
+    drop(bytes);
+    let reply = tasks
+        .machine_operator_edit(actor, &request)
+        .await
+        .map_err(status)?;
+    reply
+        .encode_for(&request)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn status(error: Error) -> StatusCode {

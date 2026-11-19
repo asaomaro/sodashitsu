@@ -133,6 +133,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     work_memory_body: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
+    operator_edit_bodies: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
     operator_requests: Arc<operator_requests::Broker>,
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
@@ -361,6 +363,8 @@ impl Server {
             work_binding,
             #[cfg(target_os = "linux")]
             work_memory_body: Arc::new(tokio::sync::Semaphore::new(4)),
+            #[cfg(target_os = "linux")]
+            operator_edit_bodies: Arc::new(tokio::sync::Semaphore::new(2)),
             #[cfg(target_os = "linux")]
             operator_requests,
             access,

@@ -980,3 +980,120 @@ async fn actual_terminal_client_bridge_cannot_register_for_pane_questions() {
     connection.finish().await;
     f.finish().await;
 }
+
+#[tokio::test]
+async fn operator_project_edit_routes_have_dedicated_roles_and_body_limits() {
+    use sodashitsu_tasks::machine_operator::{REQUEST_BYTES, project_edit::Kind};
+
+    let f = Fixture::from_http(AgentHttpFixture::with_project().await).await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await;
+    let summary = connection.realm(Role::Summary).await;
+    assert!(matches!(
+        connection
+            .try_open(summary.realm_id, ChannelKind::OperatorRequests)
+            .await,
+        Err(ErrorCode::Unauthorized)
+    ));
+    let post = |kind: Kind, body: &str| {
+        format!(
+            "POST {} HTTP/1.1\r\nHost: machine.invalid\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            kind.path(),
+            body.len()
+        )
+    };
+    for kind in [Kind::Read, Kind::Save, Kind::Status] {
+        let raw = post(kind, "{}");
+        assert!(
+            connection
+                .http(realm.realm_id, &raw)
+                .await
+                .starts_with(b"HTTP/1.1 404")
+        );
+        let reply = connection.operator_http(realm.realm_id, &raw).await;
+        assert!(reply.starts_with(b"HTTP/1.1 400"));
+        assert!(
+            std::str::from_utf8(&reply)
+                .unwrap()
+                .contains("cache-control: no-store")
+        );
+        let public =
+            f.f.client
+                .post(format!("{}{}", f.f.server.url(), kind.path()))
+                .header("cookie", &f.f.cookie)
+                .header("content-type", "application/json")
+                .body("{}")
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(public.status(), 404);
+    }
+
+    let oversized_small_route = " ".repeat(REQUEST_BYTES + 1);
+    for kind in [Kind::Read, Kind::Status] {
+        assert!(
+            connection
+                .operator_http(realm.realm_id, &post(kind, &oversized_small_route))
+                .await
+                .starts_with(b"HTTP/1.1 413")
+        );
+    }
+    let edit = post(Kind::Save, &oversized_small_route);
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &edit)
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+
+    let large_body_slots =
+        f.f.server
+            .shared
+            .operator_edit_bodies
+            .clone()
+            .try_acquire_many_owned(2)
+            .unwrap();
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &edit)
+            .await
+            .starts_with(b"HTTP/1.1 429")
+    );
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &post(Kind::Status, "{}"))
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+    drop(large_body_slots);
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &edit)
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+    let mut slow_body = connection
+        .open(realm.realm_id, ChannelKind::OperatorRequests)
+        .await;
+    let partial = format!(
+        "POST {} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 4096\r\n\r\n{{",
+        Kind::Save.path(),
+    );
+    slow_body.write_all(partial.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        slow_body.read_to_end(&mut response),
+    )
+    .await
+    .expect("slow edit body should expire before the channel's ordinary deadline")
+    .unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 408"));
+    assert_eq!(
+        f.f.server.shared.operator_edit_bodies.available_permits(),
+        2
+    );
+    drop(slow_body);
+    connection.finish().await;
+    f.finish().await;
+}

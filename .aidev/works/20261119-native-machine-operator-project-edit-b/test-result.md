@@ -106,3 +106,32 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 799 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T4 端末の専用チャネルと本文の受付
+
+ブリッジの15件が通過した。接続先の端末Actorの専用チャネルでだけ3入口を受理した。既存の汎用HTTP、公開HTTP、Summary役割は拒否した。読取りと状態の4 KiB、保存だけの大きな入力枠、本文の受付枠が満杯の際の429、低速な入力の408と回収を実チャネルで確認した。受信期限を8秒に戻す負対照は、4秒以内に408と回収を得られず失敗した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 46.92s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/693ceeb5c4ef5d85/out/sodashitsu_server-693ceeb5c4ef5d85)
+
+running 1 test
+test runtime::bridge::service_tests::operator_project_edit_routes_have_dedicated_roles_and_body_limits ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::operator_project_edit_routes_have_dedicated_roles_and_body_limits stdout ----
+
+thread 'runtime::bridge::service_tests::operator_project_edit_routes_have_dedicated_roles_and_body_limits' (4112952) panicked at crates/server/src/runtime/bridge/service_tests.rs:1089:6:
+slow edit body should expire before the channel's ordinary deadline: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_project_edit_routes_have_dedicated_roles_and_body_limits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 800 filtered out; finished in 4.16s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
