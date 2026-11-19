@@ -50,3 +50,11 @@ error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
 ## 操作元とCLIの受付
 
 AとBの実PTY・専用ソケットの対象試験1件、ローカルNDJSONの試験1件が通過した。対象の担当からBのルートを取得し、通常のペインを拒否した。同じペインで既存の本文読み取りと初回受付・親の実行停止も確認した。
+
+## A/B・実OpenSSHの事前確認
+
+実RustとNode.jsの拡張から起動した4つのPTYで、CLIがBのルートとサブディレクトリを各一件取得した。同名ディレクトリがあるAと結果を区別し、シンボリックリンク、越境、元のプロジェクトと回線の失効を確認した。本文と一覧の受付を同時に一件ずつ開き、三件目はbusyで拒否した。
+
+```json
+{"actual_open_ssh_project_read": true, "sdk_runs": ["rust", "node", "rust", "node"], "utf8_bytes": 65536, "directory_listings": 8, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+```

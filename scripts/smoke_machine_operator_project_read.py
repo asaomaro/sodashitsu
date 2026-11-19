@@ -1,4 +1,5 @@
-"""Read B's project from real A operator PTYs using the shipped Rust CLI."""
+"""Read and list B's project from real A operator PTYs with the shipped Rust CLI."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -33,9 +34,18 @@ with os.fdopen(fd, 'w') as stream:
 pane = env['SODA_PANE_ID']
 result = pathlib.Path('read-result-' + pane)
 pathlib.Path({PATH!r}).write_text('operation-side contents')
-call = subprocess.run([{sodactl!r}, 'work', 'file', 'read', '--path', {PATH!r}],
-                      capture_output=True, text=True, timeout=14)
-evidence = {{'code': call.returncode, 'stdout': call.stdout, 'stderr': call.stderr}}
+pathlib.Path('only-in-a.txt').touch()
+pathlib.Path('docs').mkdir(exist_ok=True)
+pathlib.Path('docs/only-in-a.txt').touch()
+
+def call(*arguments):
+    command = subprocess.run([{sodactl!r}, 'work', 'file', *arguments],
+                             capture_output=True, text=True, timeout=14)
+    return {{'code': command.returncode, 'stdout': command.stdout, 'stderr': command.stderr}}
+
+evidence = {{'read': call('read', '--path', {PATH!r}),
+             'root': call('list'),
+             'docs': call('list', '--path', 'docs')}}
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
@@ -49,32 +59,50 @@ def cli(sodactl, env, path):
                           env=env, capture_output=True, text=True, timeout=14)
 
 
+def cli_list(sodactl, env, path=None):
+    args = [] if path is None else ["--path", path]
+    return subprocess.run([sodactl, "work", "file", "list", *args],
+                          env=env, capture_output=True, text=True, timeout=14)
+
+
+def output(call):
+    assert call["code"] == 0 and not call["stderr"], (call["code"], call["stderr"])
+    assert len(call["stdout"].splitlines()) == 1
+    return json.loads(call["stdout"])
+
+
 def denied(result, code):
     assert result.returncode == code and not result.stdout
     assert set(json.loads(result.stderr)) == {"error"}
 
 
-def raw_request(env, body, code):
+@contextmanager
+def raw_handshake(env, operation):
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(4)
         sock.connect("\0" + env["SODA_PANE_SOCKET"])
-        header = {"version": 1, "operation": "operator_project_read",
+        header = {"version": 1, "operation": operation,
                   "pane_id": env["SODA_PANE_ID"], "run_id": env["SODA_PANE_RUN_ID"],
                   "capability": env["SODA_PANE_CAPABILITY"]}
         sock.sendall(json.dumps(header).encode() + b"\n")
         with sock.makefile("rb") as reader:
             ack = json.loads(reader.readline(1025))
             assert ack["result"]["status"] == "running"
-            if body is not None:
-                sock.sendall(body)
-            try:
-                reply = reader.read(1025)
-            except ConnectionResetError:
-                reply = b""
-            if code is None:
-                assert not reply
-            else:
-                assert json.loads(reply) == {"version": 1, "error": {"code": code}}
+            yield sock, reader
+
+
+def raw_request(env, body, code, operation="operator_project_read"):
+    with raw_handshake(env, operation) as (sock, reader):
+        if body is not None:
+            sock.sendall(body)
+        try:
+            reply = reader.read(1025)
+        except ConnectionResetError:
+            reply = b""
+        if code is None:
+            assert not reply
+        else:
+            assert json.loads(reply) == {"version": 1, "error": {"code": code}}
 
 
 def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project, root, sodactl):
@@ -126,14 +154,29 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             result = work / ("read-result-" + location["pane_id"])
             ssh.until(result.is_file)
             assert (work / PATH).read_text() == "operation-side contents"
-            call = json.loads(result.read_text())
-            assert call["code"] == 0 and not call["stderr"], (call["code"], call["stderr"])
-            assert len(call["stdout"].splitlines()) == 1
-            assert json.loads(call["stdout"]) == {"path": PATH, "text": BODY}
+            calls = json.loads(result.read_text())
+            assert output(calls["read"]) == {"path": PATH, "text": BODY}
+            root_listing = output(calls["root"])
+            assert root_listing["path"] == "" and not root_listing["limited"]
+            assert {item["name"] for item in root_listing["entries"]} == {
+                "docs", "only-in-b.txt", "task.md", PATH,
+            }
+            nested = output(calls["docs"])
+            assert nested == {"path": "docs", "entries": [{"name": "only-in-b.txt", "kind": "file"}],
+                              "limited": False, "skipped": 1}
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
         row, location, env = runs[0]
+        with raw_handshake(env, "operator_project_read"), raw_handshake(env, "operator_project_list"):
+            result = cli_list(sodactl, env)
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
+        denied(cli_list(sodactl, {}, "docs"), 1)
+        denied(cli_list(sodactl, env, "../docs"), 2)
+        denied(cli_list(sodactl, env, "missing-directory"), 1)
+        raw_request(env, b'{"version":1,"path":"","claim":"extra"}\n', "invalid_request",
+                    "operator_project_list")
         denied(cli(sodactl, {}, PATH), 1)
         denied(cli(sodactl, dict(env, SODA_PANE_CAPABILITY="a" * 64), PATH), 1)
         denied(cli(sodactl, dict(env, SODA_PANE_RUN_ID=str(uuid.uuid4())), PATH), 1)
@@ -150,6 +193,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
                                 cookie=owner, extra_headers={**headers, "Soda-Run-Id": location["run_id"]})
         assert status == 200
         denied(cli(sodactl, env, PATH), 1)
+        denied(cli_list(sodactl, env, "docs"), 1)
 
         row, _, env = runs[1]
         status, _, catalogue = ssh.http(burl, "POST", "/api/v1/apps/catalog",
@@ -170,6 +214,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
 
         ssh.until(closed)
         denied(cli(sodactl, env, PATH), 1)
+        denied(cli_list(sodactl, env, "docs"), 1)
 
         _, _, env = runs[2]
         moved = project.with_name("previous-project")
@@ -177,6 +222,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         try:
             project.mkdir(mode=0o700)
             (project / PATH).write_text("replacement contents")
+            denied(cli_list(sodactl, env), 1)
             denied(cli(sodactl, env, PATH), 1)
         finally:
             if project.exists():
@@ -206,6 +252,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
         denied(cli(sodactl, env, PATH), 1)
+        denied(cli_list(sodactl, env, "docs"), 1)
     finally:
         remote_screen.close()
         screen.close()
@@ -221,6 +268,10 @@ def main():
         project.mkdir(mode=0o700)
         (project / "task.md").write_text("initial fixture request\n")
         (project / PATH).write_text(BODY)
+        (project / "only-in-b.txt").touch()
+        (project / "docs").mkdir()
+        (project / "docs/only-in-b.txt").touch()
+        (project / "docs/skip-link").symlink_to("only-in-b.txt")
         bstate = root / "B"
         workspace, receipts, btoken = seed(bstate, env, root, project, rust, node, observe=True)
         with ssh.server(bstate, env, root) as (b, burl, restart_token):
@@ -248,7 +299,8 @@ def main():
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
     print(json.dumps({"actual_open_ssh_project_read": True, "sdk_runs": ["rust", "node", "rust", "node"],
-                      "utf8_bytes": len(BODY.encode()), "stopped_pane_denied": True,
+                      "utf8_bytes": len(BODY.encode()), "directory_listings": 8,
+                      "read_and_list_share_capacity": True, "stopped_pane_denied": True,
                       "closed_app_denied": True, "physical_replacement_denied": True, "disconnected_denied": True}))
 
 
