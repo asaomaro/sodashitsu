@@ -1,18 +1,20 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
 use sodashitsu_workspace_files::{
-    RelativePath, SearchMode, operator_search::Filter, pane_listing, pane_search,
+    Id, RelativePath, SearchMode, Text, Version, limits, operator_search::Filter, pane_edit,
+    pane_listing, pane_search,
 };
-use std::ffi::OsString;
+use std::{ffi::OsString, io::Read};
 
 enum Query<'a> {
     Read(&'a str),
     List(RelativePath),
     Search(Filter),
+    Edit(pane_edit::Request),
 }
 
 impl<'a> Query<'a> {
-    fn parse(args: &'a [OsString]) -> Result<Self, Failure> {
+    fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
             [file, search, rest @ ..] if file == "file" && search == "search" => {
                 Self::search(rest).map(Self::Search)
@@ -28,6 +30,22 @@ impl<'a> Query<'a> {
                     })?;
                 Ok(Self::Read(path))
             }
+            [file, read, edit, option, path]
+                if file == "file" && read == "read" && edit == "--edit" && option == "--path" =>
+            {
+                Self::edit_read(path)
+            }
+            [file, read, option, path, edit]
+                if file == "file" && read == "read" && option == "--path" && edit == "--edit" =>
+            {
+                Self::edit_read(path)
+            }
+            [file, write, options @ ..] if file == "file" && write == "write" => {
+                Self::edit(pane_edit::Kind::Save, options, stdin)
+            }
+            [file, status, options @ ..] if file == "file" && status == "status" => {
+                Self::edit(pane_edit::Kind::Status, options, stdin)
+            }
             [file, list] if file == "file" && list == "list" => {
                 Ok(Self::List(RelativePath::parse("").expect("project root")))
             }
@@ -40,9 +58,72 @@ impl<'a> Query<'a> {
                 Ok(Self::List(path))
             }
             _ => Err(Failure::input(
-                "expected sodactl work file read, list, or search",
+                "expected sodactl work file read, write, status, list, or search",
             )),
         }
+    }
+
+    fn edit_read(path: &OsString) -> Result<Self, Failure> {
+        path.to_str()
+            .and_then(pane_edit::path)
+            .map(pane_edit::Request::Read)
+            .map(Self::Edit)
+            .ok_or_else(|| Failure::input("path must be a project-relative UTF-8 file path"))
+    }
+
+    fn edit(
+        kind: pane_edit::Kind,
+        options: &[OsString],
+        stdin: impl Read,
+    ) -> Result<Self, Failure> {
+        let mut path = None;
+        let mut document = None;
+        let mut version = None;
+        let pairs = options.chunks_exact(2);
+        if !pairs.remainder().is_empty() {
+            return Err(Failure::input("missing file edit option value"));
+        }
+        for pair in pairs {
+            let slot = match pair[0].to_str() {
+                Some("--path") => &mut path,
+                Some("--document-id") => &mut document,
+                Some("--version") if kind == pane_edit::Kind::Save => &mut version,
+                _ => return Err(Failure::input("unknown file edit option")),
+            };
+            let value = pair[1]
+                .to_str()
+                .ok_or_else(|| Failure::input("file edit options must be UTF-8"))?;
+            if slot.replace(value).is_some() {
+                return Err(Failure::input("duplicate file edit option"));
+            }
+        }
+        let path = path.and_then(pane_edit::path).ok_or_else(|| {
+            Failure::input("file edit requires --path with a project-relative UTF-8 file path")
+        })?;
+        let document_id = document
+            .and_then(|s| Id::parse(s).ok())
+            .ok_or_else(|| Failure::input("file edit requires --document-id with a full UUID"))?;
+        if kind == pane_edit::Kind::Status {
+            return Ok(Self::Edit(pane_edit::Request::Status { path, document_id }));
+        }
+        let version = version
+            .and_then(|s| Version::parse(s).ok())
+            .ok_or_else(|| Failure::input("write requires --version with the file SHA-256"))?;
+        let mut bytes = Vec::new();
+        stdin
+            .take(limits::TEXT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(Failure::io)?;
+        let text = String::from_utf8(bytes)
+            .ok()
+            .and_then(|s| Text::try_from(s).ok())
+            .ok_or_else(|| Failure::input("write input must be UTF-8 text of at most 512 KiB"))?;
+        Ok(Self::Edit(pane_edit::Request::Save {
+            path,
+            document_id,
+            version,
+            text,
+        }))
     }
 
     fn search(mut args: &[OsString]) -> Result<Filter, Failure> {
@@ -92,6 +173,7 @@ impl<'a> Query<'a> {
             Self::Read(path) => project_read::encode_request(path),
             Self::List(path) => pane_listing::encode_request(path),
             Self::Search(filter) => pane_search::encode_request(filter),
+            Self::Edit(request) => request.encode(),
         }
     }
 
@@ -100,12 +182,18 @@ impl<'a> Query<'a> {
             Self::Read(_) => Operation::ProjectRead,
             Self::List(_) => Operation::ProjectList,
             Self::Search(_) => Operation::ProjectSearch,
+            Self::Edit(request) => match request.kind() {
+                pane_edit::Kind::Read => Operation::ProjectEditRead,
+                pane_edit::Kind::Save => Operation::ProjectEditSave,
+                pane_edit::Kind::Status => Operation::ProjectEditStatus,
+            },
         }
     }
 
     fn reply_bytes(&self) -> usize {
         match self {
             Self::Search(_) => pane_search::REPLY_LINE_BYTES,
+            Self::Edit(request) => request.kind().reply_line_bytes(),
             _ => project_read::REPLY_LINE_BYTES,
         }
     }
@@ -120,101 +208,146 @@ impl<'a> Query<'a> {
             Self::Search(filter) => {
                 serde_json::to_value(pane_search::parse_reply(filter, line)?).ok()
             }
+            Self::Edit(request) => match pane_edit::Reply::parse_for(request, line)? {
+                pane_edit::Reply::Read {
+                    path,
+                    document_id,
+                    version,
+                    text,
+                } => Some(
+                    serde_json::json!({"path":path,"document_id":document_id,"version":version,"text":text}),
+                ),
+                pane_edit::Reply::Status(status) => serde_json::to_value(status).ok(),
+            },
         }
+    }
+
+    fn saves(&self) -> bool {
+        matches!(self, Self::Edit(pane_edit::Request::Save { .. }))
     }
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
-    let query = Query::parse(args)?;
+    let query = Query::parse(args, std::io::stdin().lock())?;
     #[cfg(target_os = "linux")]
     return linux::run(query);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = query;
-        Err(unavailable("current operator pane requires Linux"))
+        Err(query.error("current operator pane requires Linux"))
     }
 }
 
-fn unavailable(message: &'static str) -> Failure {
-    Failure {
-        name: "ProjectReadError",
-        message: message.into(),
-        code: 1,
+impl Query<'_> {
+    fn error(&self, message: &'static str) -> Failure {
+        Failure {
+            name: if matches!(self, Self::Edit(_)) {
+                "ProjectEditError"
+            } else {
+                "ProjectReadError"
+            },
+            message: message.into(),
+            code: 1,
+        }
     }
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Failure, Query, project_read, unavailable};
+    use super::{Failure, Query, project_read};
     use crate::pane_invocation::linux::scope;
-    use sodashitsu_protocol::pane_invocation::{LINE_BYTES, Reply};
+    use serde_json::Value;
+    use sodashitsu_protocol::pane_invocation::{Failure as Rejection, LINE_BYTES, Reply, Request};
     use std::io::{self, Write};
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::UnixStream,
+        net::{UnixStream, unix::SocketAddr},
     };
 
     pub(super) fn run(query: Query<'_>) -> Result<(), Failure> {
         let body = query
             .encode()
-            .ok_or_else(|| Failure::input("path exceeds the request budget"))?;
+            .ok_or_else(|| Failure::input("file request exceeds the request budget"))?;
         let (address, mut request) =
-            scope().ok_or_else(|| unavailable("current pane environment is invalid"))?;
+            scope().ok_or_else(|| query.error("current pane environment is invalid"))?;
         request.operation = query.operation();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| unavailable("project read client could not start"))?;
-        let output = runtime.block_on(async {
-            tokio::time::timeout(project_read::EXCHANGE_TIMEOUT, async {
-                let stream = UnixStream::connect_addr(&address)
-                    .await
-                    .map_err(|_| unavailable("current pane socket is unavailable"))?;
-                if !stream
-                    .peer_cred()
-                    .is_ok_and(|peer| peer.uid() == nix::unistd::geteuid().as_raw())
-                {
-                    return Err(unavailable("current pane socket owner does not match"));
-                }
-                let (read, mut write) = stream.into_split();
-                let mut reader = BufReader::new(read);
-                write
-                    .write_all(&request.encode())
-                    .await
-                    .map_err(|_| unavailable("project file header could not be sent"))?;
-                let mut line = Vec::new();
-                (&mut reader)
-                    .take(LINE_BYTES as u64 + 1)
-                    .read_until(b'\n', &mut line)
-                    .await
-                    .map_err(|_| unavailable("project file acknowledgement could not be read"))?;
-                match Reply::parse(&line) {
-                    Some(Reply::Running(target)) if target == request.target => {}
-                    Some(Reply::Rejected(reason)) => return Err(unavailable(reason.code())),
-                    _ => return Err(unavailable("project file acknowledgement is invalid")),
-                }
-                write
-                    .write_all(&body)
-                    .await
-                    .map_err(|_| unavailable("project file request could not be sent"))?;
-                line.clear();
-                reader
-                    .take(query.reply_bytes() as u64 + 1)
-                    .read_to_end(&mut line)
-                    .await
-                    .map_err(|_| unavailable("project file reply could not be read"))?;
-                if let Some(Reply::Rejected(reason)) = Reply::parse(&line) {
-                    return Err(unavailable(reason.code()));
-                }
-                query
-                    .output(&line)
-                    .ok_or_else(|| unavailable("project file reply is invalid"))
-            })
-            .await
-            .map_err(|_| unavailable("project file operation timed out"))?
-        })?;
+            .map_err(|_| query.error("project file client could not start"))?;
+        let output = runtime.block_on(exchange(&query, &address, &request, &body))?;
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "{output}").map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)
     }
+
+    async fn exchange(
+        query: &Query<'_>,
+        address: &SocketAddr,
+        request: &Request,
+        body: &[u8],
+    ) -> Result<Value, Failure> {
+        let saving = query.saves();
+        let after_send = |message| {
+            query.error(if saving {
+                Rejection::OutcomeUnknown.code()
+            } else {
+                message
+            })
+        };
+        let mut write_started = false;
+        let result = tokio::time::timeout(project_read::EXCHANGE_TIMEOUT, async {
+            let stream = UnixStream::connect_addr(address)
+                .await
+                .map_err(|_| query.error("current pane socket is unavailable"))?;
+            if !stream
+                .peer_cred()
+                .is_ok_and(|peer| peer.uid() == nix::unistd::geteuid().as_raw())
+            {
+                return Err(query.error("current pane socket owner does not match"));
+            }
+            let (read, mut write) = stream.into_split();
+            let mut reader = BufReader::new(read);
+            write
+                .write_all(&request.encode())
+                .await
+                .map_err(|_| query.error("project file header could not be sent"))?;
+            let mut line = Vec::new();
+            (&mut reader)
+                .take(LINE_BYTES as u64 + 1)
+                .read_until(b'\n', &mut line)
+                .await
+                .map_err(|_| query.error("project file acknowledgement could not be read"))?;
+            match Reply::parse(&line) {
+                Some(Reply::Running(target)) if target == request.target => {}
+                Some(Reply::Rejected(reason)) => return Err(query.error(reason.code())),
+                _ => return Err(query.error("project file acknowledgement is invalid")),
+            }
+            write_started = true;
+            write
+                .write_all(body)
+                .await
+                .map_err(|_| after_send("project file request could not be sent"))?;
+            line.clear();
+            reader
+                .take(query.reply_bytes() as u64 + 1)
+                .read_to_end(&mut line)
+                .await
+                .map_err(|_| after_send("project file reply could not be read"))?;
+            if let Some(Reply::Rejected(reason)) = Reply::parse(&line) {
+                return Err(query.error(reason.code()));
+            }
+            query
+                .output(&line)
+                .ok_or_else(|| after_send("project file reply is invalid"))
+        })
+        .await;
+        match result {
+            Ok(result) => result,
+            Err(_) if write_started => Err(after_send("project file operation timed out")),
+            Err(_) => Err(query.error("project file operation timed out")),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests;
 }

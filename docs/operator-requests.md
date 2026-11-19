@@ -113,3 +113,19 @@ sodactl work file search --query TODO --path docs --case-sensitive
 ```
 
 検索語はUTF-8のリテラルな文字列で、最大256バイトです。結果は `matches`、`limited`、`skipped` を含むJSONを一件返します。本文検索では一致した相対パス、行番号、スニペットを返します。名前検索では行番号とスニペットに `null` が入ります。取得できる結果は最大100件です。検索、一覧、本文読み取りは合わせて同時に2件までです。
+
+### 接続先の既存ファイルを編集する
+
+担当ペインから、編集用に読み取り、読み取った版を指定して書き込み、同じ編集票の結果を照会できます。以下の `UUID` と `SHA256` は最初の応答にある `document_id` と `version` に置き換えます。標準入力へ渡す `edited.txt` は操作元で用意した新しい本文です。
+
+```sh
+sodactl work file read --edit --path src/lib.rs
+sodactl work file write --path src/lib.rs --document-id UUID --version SHA256 < edited.txt
+sodactl work file status --path src/lib.rs --document-id UUID
+```
+
+編集用の読み取りと書き込みは、空のファイルを含む512 KiBまでのUTF-8に対応します。改行は変換しません。読み取りは `path`、`text`、`version`、`document_id` を返します。管理用の `.soda` 配下など、編集できないファイルでは `document_id` が `null` になります。
+
+保存コマンドと状態照会の標準出力は一件のJSONです。受付時の `queued` は処理待ちです。状態照会が `saved` と `effect: "replaced"` を返したら保存済みで、`version` は保存後の版です。保存コマンドで `outcome_unknown` が出たときは同じ票で状態を照会してください。状態が `unknown` の場合は `effect` を確認し、変更内容が必要ならファイルを読み直してください。
+
+編集票は担当の実行とファイル位置に結び付きます。通常ペイン、担当の停止後、元のログインや回線の失効後は使えません。編集には既存の読み取り・一覧・検索と共通の同時処理枠を使います。相対位置、UUID、版、標準入力が不正な場合は終了コード2、権限・通信・応答のエラーは終了コード1です。
