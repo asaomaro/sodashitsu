@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Drive the current A/B follow-up from both SDKs to real owned PTYs."""
+"""Drive consecutive A/B follow-ups from both SDKs to real owned PTYs."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import signal
@@ -34,7 +35,7 @@ def hook(name, **extra):
 hook("SessionStart", source="startup")
 with input_path.open("ab", buffering=0) as f:
     ready.touch()
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if observe.exists():
             observe.unlink()
@@ -59,6 +60,7 @@ def exercise(aurl, atoken, astate, peer, workspace, receipts, project, root):
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     work = astate / "machine-work" / peer.instance / workspace
     typed = []
+    running = []
     screen = WebSocket(aurl, owner.split("=", 1)[1])
     try:
         headers = {"Soda-Connection-Id": screen.connection}
@@ -92,44 +94,70 @@ def exercise(aurl, atoken, astate, peer, workspace, receipts, project, root):
             signal_waiting = work / ("report-" + pane)
             assert received.read_bytes() == b""
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
-            relative = f"{kind}-additional.md"
-            private = ("private fixture body\n" + "\x1b" * (64 * 1024 - len("private fixture body\n"))).encode()
-            (project / relative).write_bytes(private)
             target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
-            queue = dict(target, task_file=relative)
-            receipt = prompt(root, kind, queue, "prompt")
-            assert receipt["state"] == "queued", receipt
-            status = dict(target, instruction_id=receipt["instruction_id"])
-            assert prompt(root, kind, status, "prompt_status") == receipt
-            assert received.read_bytes() == b""
-            (project / relative).unlink()
-            signal_waiting.touch()
+            notices = b""
+            file_bytes = 0
+            staged_paths = []
+            history = []
+            for position in (1, 2):
+                relative = f"{kind}-additional-{position}.md"
+                prefix = f"private fixture body {position}\n".encode()
+                private = prefix + b"\x1b" * (64 * 1024 - len(prefix))
+                (project / relative).write_bytes(private)
+                queue = dict(target, task_file=relative)
+                receipt = prompt(root, kind, queue, "prompt")
+                assert receipt["state"] == "queued", receipt
+                status = dict(target, instruction_id=receipt["instruction_id"])
+                if history:
+                    # The second instruction requires a fresh ready report.
+                    time.sleep(3.2)
+                assert prompt(root, kind, status, "prompt_status") == receipt
+                assert received.read_bytes() == notices
+                (project / relative).unlink()
+                signal_waiting.touch()
 
-            def sent():
-                result = prompt(root, kind, status, "prompt_status")
-                assert result["state"] in ("queued", "delivering", "sent"), result
-                return result["state"] == "sent"
+                def sent():
+                    result = prompt(root, kind, status, "prompt_status")
+                    assert result["state"] in ("queued", "delivering", "sent"), result
+                    return result["state"] == "sent"
 
-            ssh.until(sent, 15)
-            filename = f'{receipt["instruction_id"]}.md'
-            staged = work / ".soda-prompts" / filename
-            assert staged.stat().st_mode & 0o777 == 0o600
-            assert staged.read_bytes() == private
-            message = f"Read .soda-prompts/{filename} and carry out the additional instruction.\r".encode()
-            ssh.until(lambda: received.stat().st_size >= len(message))
-            assert received.read_bytes() == message
-            assert prompt(root, kind, queue, "prompt") == dict(receipt, state="sent")
+                ssh.until(sent, 15)
+                filename = f'{receipt["instruction_id"]}.md'
+                staged = work / ".soda-prompts" / filename
+                assert staged.stat().st_mode & 0o777 == 0o600
+                body = staged.read_bytes()
+                assert body == private
+                staged_paths.append(staged)
+                file_bytes += len(body)
+                notices += f"Read .soda-prompts/{filename} and carry out the additional instruction.\r".encode()
+                ssh.until(lambda: received.stat().st_size >= len(notices))
+                assert received.read_bytes() == notices
+                history.append((queue, status, dict(receipt, state="sent")))
+
+            assert len({entry[2]["instruction_id"] for entry in history}) == 2
+            assert all(path.is_file() for path in staged_paths)
+            for queue, status, receipt in history:
+                assert prompt(root, kind, queue, "prompt") == receipt
+                assert prompt(root, kind, status, "prompt_status") == receipt
             signal_waiting.touch()
             ssh.until(lambda: not signal_waiting.exists())
-            # Give a second eligible report a full polling interval. The
-            # same instruction must never be written a second time.
+            # Another eligible report cannot replay either completed instruction.
             time.sleep(3.2)
-            assert received.read_bytes() == message
+            assert received.read_bytes() == notices
+            running.append((pane, run, staged_paths))
+            typed.append({"sdk": kind, "instructions": len(history), "notice_bytes": len(notices),
+                          "snapshot_bytes": file_bytes})
+
+        def stop_run(selected):
+            pane, run, paths = selected
+            assert all(path.is_file() for path in paths)
             code, _, _ = ssh.http(aurl, "POST", f"/api/v1/panes/{pane}/stop", cookie=owner,
                                   extra_headers={**headers, "Soda-Run-Id": run})
             assert code == 200
-            ssh.until(lambda: not staged.exists())
-            typed.append({"sdk": kind, "notice_bytes": len(message), "snapshot_bytes": len(private)})
+            ssh.until(lambda: not any(path.exists() for path in paths))
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            list(executor.map(stop_run, running))
     finally:
         screen.close()
     return typed
@@ -169,7 +197,7 @@ def main():
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
     print(json.dumps({"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs",
                       "actual_additional_input": typed, "duplicate_input_denied": True,
-                      "staged_file_removed_after_stop": True}))
+                      "staged_file_removed_after_stop": True, "stopped_concurrently": True}))
 
 
 if __name__ == "__main__":

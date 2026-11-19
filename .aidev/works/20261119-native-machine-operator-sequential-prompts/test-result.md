@@ -83,3 +83,11 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後はファイル周辺8件、マシン経路9件が通過した。二件の端末案内は異なる待機を確認して順に届き、元ログインの最終利用時刻を延長しなかった。二群の回収は共有I/O枠が2秒を超えて埋まっていても所有を継続し、空きが戻った後に元の6ファイルすべてを回収した。
+
+## 実OpenSSHと両SDK
+
+開発ビルドのA/Bと実OpenSSH、実PTY、実sodactlでRust・Node.jsの各実SDKから同じ担当に二件を送り、各202バイトの端末案内と128KiBの私用本文を確認した。古い待機で二件目に進まず、履歴の照会と重複拒否を確認し、両runを並行停止して4ファイルすべてを回収した。
+
+```json
+{"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs", "actual_additional_input": [{"sdk": "rust", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}, {"sdk": "node", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}], "duplicate_input_denied": true, "staged_file_removed_after_stop": true, "stopped_concurrently": true}
+```
