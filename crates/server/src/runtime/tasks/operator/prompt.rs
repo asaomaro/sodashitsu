@@ -160,20 +160,28 @@ impl Broker {
             };
             Ok((check, read))
         })?;
-        let body = if let Some(path) = read {
-            self.operator_prompt_file(check.clone(), path)
-                .await?
-                .map(Some)
-        } else {
-            let observed = self
-                .operator_project(PathBuf::from(&target.binding.project), vec![check.clone()])
-                .await?;
-            if observed.as_ref() != Some(&check.project) {
-                return Err(Error::NotFound);
-            }
-            Ok(None)
+        let Some(path) = read else {
+            return self
+                .in_current_operator_project(check, Error::NotFound, move |broker, check| {
+                    broker.finalize_operator_prompt(check, operation, Ok(None))
+                })
+                .await;
         };
-        self.with_target(&target, |records| {
+        let body = self
+            .operator_prompt_file(check.clone(), path)
+            .await?
+            .map(Some);
+        self.finalize_operator_prompt(&check, operation, body)
+    }
+
+    fn finalize_operator_prompt(
+        &self,
+        check: &ProjectCheck,
+        operation: Operation,
+        body: Result<Option<Snapshot>>,
+    ) -> Result<PromptReceipt> {
+        let request_id = check.id;
+        self.with_target(&check.target, |records| {
             let record = records
                 .operators
                 .get_mut(&request_id)

@@ -709,6 +709,35 @@ impl Broker {
         .map_err(|_| Error::Unavailable)?
     }
 
+    #[cfg(target_os = "linux")]
+    async fn in_current_operator_project<T: Send + 'static>(
+        self: &Arc<Self>,
+        check: ProjectCheck,
+        stale: Error,
+        apply: impl FnOnce(&Broker, &ProjectCheck) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let root = PathBuf::from(&check.target.binding.project);
+        let broker = self.clone();
+        self.operator_io(move |context| {
+            #[cfg(test)]
+            broker.pause_operator_observation();
+            let observed = broker.resolve_operator_project(
+                std::slice::from_ref(&check),
+                current_project(context, &root),
+            )?;
+            Ok(observed.and_then(|project| {
+                if project.as_ref() != Some(&check.project) {
+                    return Err(stale);
+                }
+                // Revalidate the binding and apply in this worker, before
+                // handing the result to the asynchronous response path.
+                apply(&broker, &check)
+            }))
+        })
+        .await
+        .map_err(|_| Error::Unavailable)?
+    }
+
     fn resolve_operator_project(
         &self,
         candidates: &[ProjectCheck],

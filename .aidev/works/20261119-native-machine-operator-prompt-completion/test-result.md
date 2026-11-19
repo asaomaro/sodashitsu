@@ -11,3 +11,50 @@ Rustのタスク値とSDK109件、Node SDK14件、TypeScriptの型検査とサ�
 ## T3
 
 開発用の実OpenSSHで、Rust SDKから `sent`、Node SDKから `failed`、引渡し後に報告がない切断から `unknown` を照会した。Nodeの確定結果は専用応答を読む前に旧回線を閉じても取得でき、同じrealmを再開した新しい物理接続から同じ結果は受理されなかった。別Actor、違う指示、引き渡し前、二回目、通常HTTPを拒否した。AのRelay結合2件で通常ログインとWebSocket経路の区別も確認した。実SSHの確定値は試験用クライアントによる報告で、AのPTYへの追加書込みは無かった。
+
+## 配布用ビルドの受け入れ
+
+製品 `5dec6c604b0a2d7c8bcc293c9f3e4c2b2f238de4` の独立worktree、専用target、隔離HOMEで、Rust141件、Node SDK14件、実OpenSSHと通常ブリッジ各1件が通過した。設定52入口をバイト単位で復元し、外部worktreeの追跡対象に変更はなかった。
+
+|受け入れ基準|結果|
+|---|---|
+|AC1|元の実Actorと引受、作業先・依頼・run・指示、引き渡し済み状態を確認。一回の報告を受理し、別Actor、同realmの別接続、異なるrun/指示、引き渡し前、重複を拒否した。|
+|AC2|実Rust SDKは `sent`、実Node SDKは `failed`、Bは未確定切断後に `unknown` を返した。元アプリの状態に本文、引受、Aの内部IDは含めない。|
+|AC3|確定済み応答を読む前に要求側を切断しても、同じ元アプリから確定の状態を照会した。物理PJの失効後は確定を含めて照会を拒否し、元の名前に戻しても復活しなかった。|
+|AC4|試験用の実OpenSSHクライアントで報告を送り、Bの実SDKで状態を観測した。専用応答の送信時刻や本物のAの入力結果はこの試験では扱わず、AのRelayは別の結合試験で確認した。通常ブリッジの回帰も通過。|
+
+[配布用ログ](external-machine-operator-completion.log)と[集計](external-machine-operator-completion.json)を保存した。
+
+## 最終レビューの回帰試験
+
+既存の観測停止を使い、終端確定は最後の物理観測の位置、履歴照会は最初の観測の位置で待機した。待機中に物理PJを置換すると、旧実装は両方とも成功した。
+
+```text
+running 2 tests
+test runtime::tasks::hub_tests::finish_operator_prompt_rejects_a_project_replaced_at_the_final_check ... FAILED
+test runtime::tasks::hub_tests::finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect ... FAILED
+
+failures:
+
+---- runtime::tasks::hub_tests::finish_operator_prompt_rejects_a_project_replaced_at_the_final_check stdout ----
+
+thread 'runtime::tasks::hub_tests::finish_operator_prompt_rejects_a_project_replaced_at_the_final_check' (1065005) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2249:23:
+called `Result::unwrap_err()` on an `Ok` value: PromptFinished { workspace_id: Id(434b3c53-1361-48dd-91f5-0b7fb6c410d7), request_id: Id(c2d2187b-993f-45ff-a269-2603ceda83b1), run_id: PromptRunId([redacted]), instruction_id: Id(9898082f-26b7-458c-ac13-869885b0c84e) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::hub_tests::finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect stdout ----
+
+thread 'runtime::tasks::hub_tests::finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect' (1065006) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2176:27:
+called `Result::unwrap_err()` on an `Ok` value: Object {"instruction_id": String("a21888f4-6aa2-4656-8f89-28e9f068d540"), "request_id": String("f8f23b43-3bc7-4fcc-b14a-341947237c57"), "state": String("sent"), "task_file": String("task.md")}
+
+
+failures:
+    runtime::tasks::hub_tests::finish_operator_prompt_rejects_a_project_replaced_at_the_final_check
+    runtime::tasks::hub_tests::finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 772 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正後の対象サーバー9件では、待機後に同じworkerで物理PJを観測し、現行アプリとActorを確認した。置換後の確定と既存結果の公開を拒否し、元の名前へ戻した後も旧結果を返さなかった。
