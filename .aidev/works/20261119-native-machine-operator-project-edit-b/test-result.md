@@ -31,3 +31,47 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 796 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T2 専用の通信文書
+
+既存operatorを含む22件が通過した。UTF-8の512 KiB全部を6倍にエスケープし、1024バイトの編集位置を合わせて要求と読み取り応答で往復した。超過、余分・重複欄、異なる依頼・run・版・票を拒否した。保存成功の応答の版を同じ要求本文と照合した。読み取りIDを検査しない負対照では、別のIDの読み取り結果を受け入れて失敗した。
+
+```text
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+warning: unused variable: `read_id`
+   --> crates/tasks/src/machine_operator/project_edit.rs:305:21
+    |
+305 |                     read_id,
+    |                     ^^^^^^^ help: try ignoring the field: `read_id: _`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `expected_id`
+   --> crates/tasks/src/machine_operator/project_edit.rs:310:30
+    |
+310 |                     read_id: expected_id,
+    |                              ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_expected_id`
+
+warning: `sodashitsu-tasks` (lib test) generated 2 warnings (run `cargo fix --lib -p sodashitsu-tasks --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.60s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-tasks/a7a333752b776abe/out/sodashitsu_tasks-a7a333752b776abe)
+
+running 1 test
+test machine_operator::project_edit::tests::project_edit_replies_require_the_same_scope_versions_and_document ... FAILED
+
+failures:
+
+---- machine_operator::project_edit::tests::project_edit_replies_require_the_same_scope_versions_and_document stdout ----
+
+thread 'machine_operator::project_edit::tests::project_edit_replies_require_the_same_scope_versions_and_document' (2801753) panicked at crates/tasks/src/machine_operator/project_edit/tests.rs:150:9:
+read_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    machine_operator::project_edit::tests::project_edit_replies_require_the_same_scope_versions_and_document
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 57 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+```
