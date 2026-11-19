@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/machine.test.ts (10 tests | 1 failed | 9 skipped) 30ms
+   ❯ current machine contract (5)
+     × opens a machine that advertises the operator request service 29ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/machine.test.ts > current machine contract > opens a machine that advertises the operator request service
+AssertionError: promise rejected "Error: machine_unavailable { …(2) }" instead of resolving
+ ❯ tests/machine.test.ts:58:77
+     56|     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(respon…
+     57|     const client = new MachineClient(fetcher);
+     58|     await expect(client.open(runtime, machineCatalog(catalog).machines…
+       |                                                                             ^
+     59|   });
+     60|
+
+Caused by: Error: machine_unavailable
+ ❯ invalid src/machine-client.ts:138:9
+ ❯ MachineClient.request src/machine-client.ts:158:13
+ ❯ tests/machine.test.ts:58:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: 'machine_unavailable', reference: null }
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  16:44:09
+   Duration  348ms (transform 72%, tests 16%, import 10%, worker 3%)
+

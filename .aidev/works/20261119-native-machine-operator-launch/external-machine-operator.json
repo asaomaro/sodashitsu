@@ -1,0 +1,97 @@
+{
+  "product_head": "c20014d0228b18d792fbca5fd5c6ec83f31ad5f6",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "f3bf7b5cf86cb84dd225a5e814b080296a4d3f4eff092fcc5403b673bf391dd3",
+  "restored_smoke_entries": 51,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 865,
+  "rust_groups": [
+    0,
+    8,
+    9,
+    20,
+    10,
+    40,
+    12,
+    0,
+    0,
+    759,
+    7
+  ],
+  "rust_ignored": 2,
+  "node": 12,
+  "operator": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        1
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 5,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "existing_bridge": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true,
+      "terminal_client_pane_invocation_denied": true,
+      "terminal_client_agent_report_routes_denied": true,
+      "terminal_client_subagent_reports_denied": true,
+      "terminal_client_work_binding_denied": true,
+      "terminal_client_work_memory_denied": true,
+      "terminal_client_git_history_denied": true,
+      "terminal_client_git_commit_diff_denied": true,
+      "terminal_client_git_status_denied": true,
+      "terminal_client_git_worktree_diff_denied": true,
+      "terminal_client_agent_usage_denied": true,
+      "terminal_client_operator_requests_denied": true
+    }
+  ],
+  "existing_ssh": [
+    {
+      "scope": "actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS",
+      "a_server_processes": 3,
+      "b_server_processes": 1,
+      "native_bridge_processes": 2,
+      "authenticated_links": 2,
+      "actual_cli_management_and_scoped_reads": false,
+      "hostkey_rejection_cases": 1,
+      "actual_hello_and_ping_pong": true,
+      "a_stop_joins_ssh_children": true,
+      "native_restart_preserves_profile_ids": true,
+      "b_pty_run_preserved": true,
+      "private_home_config_keys_known_hosts": true,
+      "actual_management_scope_open": true,
+      "actual_scoped_http": true,
+      "actual_stale_http_connection_rejected": true,
+      "same_uuid_isolated": true,
+      "actual_scoped_ws": true,
+      "actual_unpinned_and_mismatched_ws_rejected": true,
+      "actual_large_native_ws_state": true,
+      "logout_other_owner_preserved": true,
+      "foreign_b_realm_input_denied": true,
+      "actual_summary_demand_and_changes": true,
+      "actual_second_uid_process_tested": false
+    }
+  ],
+  "log_sha256": "4e7b500a883459730013c0fc0276bc31e097f89a924868bee0cb45377736e292"
+}

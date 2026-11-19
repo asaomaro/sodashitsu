@@ -11,7 +11,8 @@ const connectionErrors = ['ssh_spawn_failed', 'bridge_rejected', 'cleanup_incomp
 const operationStates = ['accepted', 'checking', 'saving', 'publishing', 'succeeded', 'failed', 'cancelled', 'unknown'] as const;
 const operationErrors = ['invalid', 'changed', 'busy', 'unavailable', 'expired', 'unauthorized', 'save_unknown', 'cleanup_incomplete'] as const;
 const effects = ['none', 'replaced', 'unknown'] as const;
-export const machineCapabilities = ['workspace-v1', 'terminal-v1', 'files-read-v1', 'work-read-v1', 'agent-observe-v1'] as const;
+export const machineCapabilities = ['workspace-v1', 'terminal-v1', 'files-read-v1', 'work-read-v1',
+  'agent-observe-v1', 'operator-requests-v1'] as const;
 export type MachineCapability = typeof machineCapabilities[number];
 export type MachinePhase = typeof phases[number];
 export type MachineStatus = typeof operationStates[number];
