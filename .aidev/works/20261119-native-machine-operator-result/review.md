@@ -22,3 +22,15 @@ CHECK: ok
 FINDINGS: 0
 
 Aの結果確定を通知と分け、現在の通常セッションと元のBの物理接続で、引受を受け取った結果だけを通知する。Bが確定して返信を失った場合に、同じrealmの新しい接続からは送信を繰り返さない。Aの起動確定後に承認画面が閉じても通知を受理できる。既存を含む実A/Bのサーバー試験7件が通過した。
+
+### cross
+
+CHECK: ok
+FINDINGS: 0
+
+別セッションで `a01170f..fb32959` の差分全体を点検した。Aの結果保持と一回の通知、物理スコープの再照合、BのSDKへの結果の公開範囲、実OpenSSHの証拠に修正指摘はなかった。`0f40a44` は利用手順を実装済みの承認と通知に合わせた。
+
+## Round 1
+
+- [should] Bが成功を受け付けた後に物理接続が失効すると、`retire_actor` が引受と共にAの実行先を破棄する。設計どおり実行先を同じPJの依頼台帳に保持する。根拠は `runtime/tasks/operator/machine.rs:36`、同 `:276`。 [conv:regression-negative-control]
+- [should] AC4は実OpenSSHでの別Actor、再接続、重複 `Finish` と、別の拡張による終端設定の照会拒否、Node SDKのCLI不在の結果を観測する。根拠は `scripts/smoke_machine_operator.py:270`、同 `:321`。 [conv:-]

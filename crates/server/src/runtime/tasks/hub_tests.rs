@@ -1010,8 +1010,12 @@ async fn machine_operator_finishes_once_and_keeps_the_result_only_for_the_curren
     assert!(
         result.to_value().get("claim").is_none() && result.to_value().get("location").is_none()
     );
+    let stored_activation =
+        || f.broker.records.lock().unwrap().operators[&request_id].activation_for_test();
+    assert_eq!(stored_activation(), Some(Activation::Launched(location)));
     link.close_peer();
     assert_eq!(status().await.state, State::Launched);
+    assert_eq!(stored_activation(), Some(Activation::Launched(location)));
     let project = f.path.join("project");
     let former = f.path.join("former-project");
     fs::rename(&project, &former).unwrap();
@@ -1029,6 +1033,7 @@ async fn machine_operator_finishes_once_and_keeps_the_result_only_for_the_curren
             .await
             .is_err()
     );
+    assert_eq!(stored_activation(), None);
     fs::rename(&project, f.path.join("replacement-project")).unwrap();
     fs::rename(former, project).unwrap();
     assert!(

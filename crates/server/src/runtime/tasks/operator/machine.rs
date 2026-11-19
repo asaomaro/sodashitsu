@@ -11,7 +11,6 @@ use subtle::ConstantTimeEq;
 pub(super) struct Accepted {
     actor: WeakActor,
     verifier: [u8; 32],
-    result: Option<Activation>,
 }
 
 enum Action {
@@ -33,11 +32,16 @@ impl Action {
 }
 
 impl Record {
+    #[cfg(test)]
+    pub(in crate::runtime::tasks) fn activation_for_test(&self) -> Option<Activation> {
+        self.activation
+    }
+
     pub(super) fn retire_actor(&mut self) {
         if let Some(claim) = &self.claimed
             && !claim.actor.current()
         {
-            if claim.result.is_some() {
+            if self.activation.is_some() {
                 self.claimed = None;
             } else {
                 self.invalidate_project();
@@ -47,14 +51,13 @@ impl Record {
 
     fn check_claim(&self, actor: &Actor, verifier: Option<&[u8; 32]>) -> Result<()> {
         if let Some(verifier) = verifier {
-            let accepted = self
-                .claimed
+            self.claimed
                 .as_ref()
                 .filter(|claim| {
                     claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
                 })
                 .ok_or(Error::NotFound)?;
-            if accepted.result.is_some() {
+            if self.activation.is_some() {
                 return Err(Error::Conflict);
             }
             return if self.summary.state == State::Claimed {
@@ -240,7 +243,6 @@ impl Broker {
             let accepted = Accepted {
                 actor: actor.downgrade(),
                 verifier: verifier(&claim),
-                result: None,
             };
             Some((claim, accepted))
         } else {
@@ -274,8 +276,7 @@ impl Broker {
                     request_id: id,
                 }),
                 Action::Finish { result, .. } => {
-                    let accepted = record.claimed.as_mut().ok_or(Error::Internal)?;
-                    accepted.result = Some(result);
+                    record.activation = Some(result);
                     record.summary.state = match result {
                         Activation::Launched(_) => State::Launched,
                         Activation::Failed(reason) => State::LaunchFailed(reason),

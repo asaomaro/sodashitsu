@@ -64,6 +64,8 @@ pub(super) struct Record {
     prepared: Option<Snapshot>,
     #[cfg(target_os = "linux")]
     claimed: Option<machine::Accepted>,
+    #[cfg(target_os = "linux")]
+    activation: Option<sodashitsu_tasks::operator::Activation>,
 }
 
 #[derive(Clone)]
@@ -130,6 +132,7 @@ impl Record {
         #[cfg(target_os = "linux")]
         {
             self.claimed = None;
+            self.activation = None;
         }
         self.project = None;
         self.prepared.take()
@@ -385,6 +388,8 @@ impl Broker {
                         prepared: None,
                         #[cfg(target_os = "linux")]
                         claimed: None,
+                        #[cfg(target_os = "linux")]
+                        activation: None,
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {
