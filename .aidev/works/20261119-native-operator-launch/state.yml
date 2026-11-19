@@ -1,0 +1,10 @@
+schema: 11
+slug: native-operator-launch
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261119-native-operator-requests, 20261117-native-extension-tasks]
+harnessRev: 197e65302d9d
