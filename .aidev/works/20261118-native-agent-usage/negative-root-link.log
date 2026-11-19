@@ -1,0 +1,27 @@
+   Compiling tokio v1.54.1
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.63s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-persist/7d1fbfffcca9bad0/out/sodashitsu_persist-7d1fbfffcca9bad0)
+
+running 1 test
+test file::directory::tests::exact_open_rejects_link_components_on_open_and_revalidation ... FAILED
+
+failures:
+
+---- file::directory::tests::exact_open_rejects_link_components_on_open_and_revalidation stdout ----
+
+thread 'tokio-rt-worker' (2180366) panicked at crates/persist/src/file/directory/tests.rs:50:9:
+assertion failed: ParentDir::open_exact(ctx, &alias.join("records")).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::directory::tests::exact_open_rejects_link_components_on_open_and_revalidation' (2180365) panicked at crates/persist/src/file/directory/tests.rs:26:5:
+assertion failed: matches!(OperationPool::new().start(Duration::from_secs(5),
+    work).unwrap().wait().await, Outcome::Finished(Ok(())))
+
+
+failures:
+    file::directory::tests::exact_open_rejects_link_components_on_open_and_revalidation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

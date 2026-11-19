@@ -1,0 +1,25 @@
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.65s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-agent-usage/bfebdca07a93ba2f/out/sodashitsu_agent_usage-bfebdca07a93ba2f)
+
+running 1 test
+test tests::oversized_and_incomplete_whitespace_lines_are_invalid ... FAILED
+
+failures:
+
+---- tests::oversized_and_incomplete_whitespace_lines_are_invalid stdout ----
+
+thread 'tests::oversized_and_incomplete_whitespace_lines_are_invalid' (2180924) panicked at crates/agent-usage/src/lib.rs:69:9:
+assertion `left == right` failed
+  left: [Some(Object {})]
+ right: [Some(Object {}), None, None]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::oversized_and_incomplete_whitespace_lines_are_invalid
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
