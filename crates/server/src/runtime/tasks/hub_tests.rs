@@ -927,6 +927,120 @@ async fn machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_o
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_operator_finishes_once_and_keeps_the_result_only_for_the_current_project() {
+    use extension_operator::State;
+    use machine_operator::{Claim, Reply, Request};
+    use sodashitsu_tasks::operator::{Activation, Location};
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let other_link = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &other_link.proof, Role::TerminalClient);
+    let summary = Actor::authenticated_fixture(&f.auth, &link.proof, Role::Summary);
+    let workspace_id = pending.workspace_id;
+    let request_id = pending.request_id;
+    let claim_request = Request::Claim {
+        workspace_id,
+        request_id,
+    };
+    let Reply::Claimed { claim, .. } = f
+        .broker
+        .machine_operator(&actor, &claim_request)
+        .await
+        .unwrap()
+    else {
+        panic!("the current actor must receive the claim");
+    };
+    let new_id = || Id::parse(&sodashitsu_domain::new_id().unwrap().to_string()).unwrap();
+    let location = Location {
+        workspace: new_id(),
+        tab: new_id(),
+        pane: new_id(),
+        run: new_id(),
+    };
+    let report = |proof, result| Request::Finish {
+        workspace_id,
+        request_id,
+        claim: proof,
+        result,
+    };
+    let make_claim = || Claim::new(*claim.bytes()).unwrap();
+    let launch = report(make_claim(), Activation::Launched(location));
+    let replacement = report(make_claim(), Activation::Unknown);
+    let mut wrong = *claim.bytes();
+    wrong[0] ^= 1;
+    let incorrect = report(Claim::new(wrong).unwrap(), Activation::Unknown);
+    for (caller, request, expected) in [
+        (&other, &launch, Error::NotFound),
+        (&summary, &launch, Error::Unauthorized),
+        (&actor, &incorrect, Error::NotFound),
+    ] {
+        assert_eq!(
+            f.broker
+                .machine_operator(caller, request)
+                .await
+                .unwrap_err(),
+            expected
+        );
+    }
+    assert!(
+        matches!(f.broker.machine_operator(&actor, &launch).await.unwrap(), Reply::Finished {
+        workspace_id: replied_workspace, request_id: replied_request,
+    } if replied_workspace == workspace_id && replied_request == request_id)
+    );
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &replacement).await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        f.broker.machine_operator(&other, &replacement).await,
+        Err(Error::NotFound)
+    ));
+
+    let status = || {
+        f.extension_request(
+            extension_operator::STATUS_METHOD,
+            json!({"request_id":request_id}),
+        )
+    };
+    let result = status().await;
+    assert_eq!(result.state, State::Launched);
+    assert!(
+        result.to_value().get("claim").is_none() && result.to_value().get("location").is_none()
+    );
+    link.close_peer();
+    assert_eq!(status().await.state, State::Launched);
+    let project = f.path.join("project");
+    let former = f.path.join("former-project");
+    fs::rename(&project, &former).unwrap();
+    fs::create_dir(&project).unwrap();
+    let request = sodashitsu_extension_host::request::parse_request(
+        &json!({"id":1,
+            "method":extension_operator::STATUS_METHOD, "params":{"request_id":request_id},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        f.broker
+            .handle_operator(&f.context, &request)
+            .await
+            .is_err()
+    );
+    fs::rename(&project, f.path.join("replacement-project")).unwrap();
+    fs::rename(former, project).unwrap();
+    assert!(
+        f.broker
+            .handle_operator(&f.context, &request)
+            .await
+            .is_err()
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn machine_operator_check_retires_a_changed_project_and_expired_requests() {
     use extension_operator::State;
     use machine_operator::{Reply, Request};

@@ -97,6 +97,13 @@ struct Instruction {
     body: Snapshot,
 }
 
+fn activation_state(state: State) -> bool {
+    matches!(
+        state,
+        State::Launched | State::LaunchFailed(_) | State::Unknown
+    )
+}
+
 enum Admission {
     Ready(Id, Option<oneshot::Receiver<()>>),
     Reattest(Id),
@@ -395,14 +402,20 @@ impl Broker {
             } else {
                 None
             };
-            let project = if matches!(record.summary.state, State::Pending | State::Claimed) {
-                if record.summary.state == State::Pending && record.prepared.is_none() {
-                    return Err(Error::Internal);
-                }
-                Some(record.project.clone().ok_or(Error::Internal)?)
-            } else {
-                None
-            };
+            let activation = activation_state(record.summary.state);
+            let project =
+                if matches!(record.summary.state, State::Pending | State::Claimed) || activation {
+                    if record.summary.state == State::Pending && record.prepared.is_none() {
+                        return Err(Error::Internal);
+                    }
+                    Some(record.project.clone().ok_or(if activation {
+                        Error::NotFound
+                    } else {
+                        Error::Internal
+                    })?)
+                } else {
+                    None
+                };
             Ok((record.summary.clone(), project, retired))
         })?;
         drop(retired);
@@ -415,7 +428,7 @@ impl Broker {
             target: target.clone(),
             project,
         };
-        self.operator_project(root, vec![check]).await?;
+        let observed = self.operator_project(root, vec![check.clone()]).await?;
         self.with_target(&target, |records| {
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
             if !record.target.same(&target) || record.expires <= self.now() {
@@ -423,6 +436,11 @@ impl Broker {
             }
             #[cfg(target_os = "linux")]
             record.retire_actor();
+            if activation_state(record.summary.state)
+                && (!check.matches(record) || observed.as_ref() != Some(&check.project))
+            {
+                return Err(Error::NotFound);
+            }
             Ok(record.summary.clone())
         })
     }
@@ -644,10 +662,10 @@ impl Broker {
                 .filter_map(|candidate| {
                     let record = records.operators.get_mut(&candidate.id)?;
                     if candidate.matches(record)
-                        && matches!(
+                        && (matches!(
                             record.summary.state,
                             State::Pending | State::Claimed | State::Rejected
-                        )
+                        ) || activation_state(record.summary.state))
                     {
                         record.invalidate_project()
                     } else {

@@ -2,35 +2,66 @@ use super::{Broker, Error, Id, PathBuf, ProjectCheck, Record, Result, State};
 use crate::runtime::bridge::realm::{Actor, WeakActor};
 use sha2::{Digest, Sha256};
 use sodashitsu_machines::control::Role;
-use sodashitsu_tasks::machine_operator::{Claim, Reply, Request};
+use sodashitsu_tasks::{
+    machine_operator::{Claim, Reply, Request},
+    operator::Activation,
+};
 use subtle::ConstantTimeEq;
 
 pub(super) struct Accepted {
     actor: WeakActor,
     verifier: [u8; 32],
+    result: Option<Activation>,
+}
+
+enum Action {
+    Claim,
+    Check([u8; 32]),
+    Finish {
+        verifier: [u8; 32],
+        result: Activation,
+    },
+}
+
+impl Action {
+    fn proof(&self) -> Option<&[u8; 32]> {
+        match self {
+            Self::Claim => None,
+            Self::Check(verifier) | Self::Finish { verifier, .. } => Some(verifier),
+        }
+    }
 }
 
 impl Record {
     pub(super) fn retire_actor(&mut self) {
-        if self
-            .claimed
-            .as_ref()
-            .is_some_and(|claim| !claim.actor.current())
+        if let Some(claim) = &self.claimed
+            && !claim.actor.current()
         {
-            self.invalidate_project();
+            if claim.result.is_some() {
+                self.claimed = None;
+            } else {
+                self.invalidate_project();
+            }
         }
     }
 
     fn check_claim(&self, actor: &Actor, verifier: Option<&[u8; 32]>) -> Result<()> {
         if let Some(verifier) = verifier {
-            if self.summary.state == State::Claimed
-                && self.claimed.as_ref().is_some_and(|claim| {
+            let accepted = self
+                .claimed
+                .as_ref()
+                .filter(|claim| {
                     claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
                 })
-            {
-                return Ok(());
+                .ok_or(Error::NotFound)?;
+            if accepted.result.is_some() {
+                return Err(Error::Conflict);
             }
-            return Err(Error::NotFound);
+            return if self.summary.state == State::Claimed {
+                Ok(())
+            } else {
+                Err(Error::NotFound)
+            };
         }
         if self.summary.state != State::Pending {
             return Err(Error::Conflict);
@@ -91,7 +122,7 @@ impl Broker {
                         .fetch_add(1, std::sync::atomic::Ordering::Release);
                 }
                 let result = self
-                    .transfer_operator(actor, *workspace_id, *request_id, None)
+                    .transfer_operator(actor, *workspace_id, *request_id, Action::Claim)
                     .await;
                 #[cfg(test)]
                 if let Some(probe) = probe
@@ -115,10 +146,31 @@ impl Broker {
                 request_id,
                 claim,
             } => {
-                self.transfer_operator(actor, *workspace_id, *request_id, Some(verifier(claim)))
-                    .await
+                self.transfer_operator(
+                    actor,
+                    *workspace_id,
+                    *request_id,
+                    Action::Check(verifier(claim)),
+                )
+                .await
             }
-            Request::Finish { .. } => Err(Error::Unavailable),
+            Request::Finish {
+                workspace_id,
+                request_id,
+                claim,
+                result,
+            } => {
+                self.transfer_operator(
+                    actor,
+                    *workspace_id,
+                    *request_id,
+                    Action::Finish {
+                        verifier: verifier(claim),
+                        result: *result,
+                    },
+                )
+                .await
+            }
         }
     }
 
@@ -127,7 +179,7 @@ impl Broker {
         actor: &Actor,
         workspace_id: Id,
         id: Id,
-        existing: Option<[u8; 32]>,
+        action: Action,
     ) -> Result<Reply> {
         authorize(actor)?;
         let target = {
@@ -145,7 +197,7 @@ impl Broker {
                 return Err(Error::NotFound);
             }
             record.retire_actor();
-            record.check_claim(actor, existing.as_ref())?;
+            record.check_claim(actor, action.proof())?;
             Ok(ProjectCheck {
                 id,
                 target: target.clone(),
@@ -155,13 +207,14 @@ impl Broker {
         let observed = self
             .operator_project(PathBuf::from(&target.binding.project), vec![check.clone()])
             .await?;
-        let new_claim = if existing.is_none() {
+        let new_claim = if matches!(action, Action::Claim) {
             let mut bytes = [0; 32];
             getrandom::fill(&mut bytes).map_err(|_| Error::Internal)?;
             let claim = Claim::new(bytes).map_err(|_| Error::Internal)?;
             let accepted = Accepted {
                 actor: actor.downgrade(),
                 verifier: verifier(&claim),
+                result: None,
             };
             Some((claim, accepted))
         } else {
@@ -176,22 +229,37 @@ impl Broker {
             if !check.matches(record) || observed.as_ref() != Some(&check.project) {
                 return Err(Error::Conflict);
             }
-            record.check_claim(actor, existing.as_ref())?;
-            if let Some((claim, accepted)) = new_claim {
-                let request = record.summary.clone();
-                let instruction = record.prepared.take().ok_or(Error::Internal)?;
-                record.claimed = Some(accepted);
-                record.summary.state = State::Claimed;
-                Ok(Reply::Claimed {
-                    request,
-                    instruction,
-                    claim,
-                })
-            } else {
-                Ok(Reply::Current {
+            record.check_claim(actor, action.proof())?;
+            match action {
+                Action::Claim => {
+                    let (claim, accepted) = new_claim.ok_or(Error::Internal)?;
+                    let request = record.summary.clone();
+                    let instruction = record.prepared.take().ok_or(Error::Internal)?;
+                    record.claimed = Some(accepted);
+                    record.summary.state = State::Claimed;
+                    Ok(Reply::Claimed {
+                        request,
+                        instruction,
+                        claim,
+                    })
+                }
+                Action::Check(_) => Ok(Reply::Current {
                     workspace_id,
                     request_id: id,
-                })
+                }),
+                Action::Finish { result, .. } => {
+                    let accepted = record.claimed.as_mut().ok_or(Error::Internal)?;
+                    accepted.result = Some(result);
+                    record.summary.state = match result {
+                        Activation::Launched(_) => State::Launched,
+                        Activation::Failed(reason) => State::LaunchFailed(reason),
+                        Activation::Unknown => State::Unknown,
+                    };
+                    Ok(Reply::Finished {
+                        workspace_id,
+                        request_id: id,
+                    })
+                }
             }
         })
     }
