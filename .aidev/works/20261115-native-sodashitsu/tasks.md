@@ -130,3 +130,5 @@ Claude Code・Codexの会話報告を `20261118-native-agent-reports` の全6基
 **Linux のGit変更一覧と未コミット差分を受け入れた。** 通常ログインで、現在のプロジェクトの変更一覧、ステージ済みと未ステージの差分、安全に読める単一未追跡ファイルを取得できる。子Gitの仮想アドレス空間は96MiB、CPU時間は3秒まで。履歴・コミット差分と同じ2枠と8秒の期限を使い、Gitの内容は取得前後で一致した。配布用 `011cefb` のRust851件・実起動2本、負対照4件と独立最終再レビュー0件を確認した。Vue・TUIへの接続と他OSは後続。[利用手順](../../../docs/workspace-git.md) [検証記録](../20261118-native-workspace-git-working-tree/test-result.md)
 
 **Linux のペインの利用状況を受け入れた。** 通常ログインのHTTPで、Claude Codeは親と確認できたサブエージェントの記録分、Codexは記録にある累計と文脈の利用を返す。要求時のみ、同時2件・4秒・読取り4MiBまで。隔離した配布用 `38b6a58` でRust824件と実起動2本、負対照6件、最終独立再レビューの残指摘0件を確認した。画面・CLI、ほかのエージェント、会計とアカウントの枠は残る。[利用手順](../../../docs/agent-usage.md) [検証記録](../20261118-native-agent-usage/test-result.md)
+
+**Linux の操作元への起動依頼を受け入れた。** 通常ログインで現行のペインとPJにClaude Code・Codexの依頼を作り、実WebSocketで一度だけ引受・拒否・結果を報告できる。引受画面の切断では進行中の物理照合を取り消し、再起動で台帳は空になる。配布用 `cbcceb4` のRust736件と実起動2本、負対照3件、最終独立再レビューの指摘0件。操作元でプロセスを起動する連携、SSH経由、拡張の `task.prompt` と画面はT7の続き。[利用手順](../../../docs/operator-requests.md) [検証記録](../20261119-native-operator-requests/test-result.md)

@@ -73,3 +73,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **Linux のGit変更一覧と未コミット差分を受け入れた。** 通常ログインで、現在のプロジェクトの変更一覧、ステージ済みと未ステージの差分、安全に読める単一未追跡ファイルを取得できる。子Gitの仮想アドレス空間は96MiB、CPU時間は3秒まで。履歴・コミット差分と同じ2枠と8秒の期限を使い、Gitの内容は取得前後で一致した。配布用 `011cefb` のRust851件・実起動2本、負対照4件と独立最終再レビュー0件を確認した。Vue・TUIへの接続と他OSは後続。[利用手順](../workspace-git.md) [検証記録](../../.aidev/works/20261118-native-workspace-git-working-tree/test-result.md)
 
 **Linux のペインの利用状況を受け入れた。** 現在のClaude Codeの親・サブエージェントの記録分と、Codexの累計・文脈の利用を通常ログインから参照できる。読み取りは要求時だけで、同時2件、4秒、記録4MiBまで。配布用 `38b6a58` のRust824件と実起動2本、負対照6件、最終独立再レビューの指摘0件を確認した。実アカウント、画面・CLI、会計とアカウントの枠、ほかのエージェントは後続。[利用手順](../agent-usage.md) [検証記録](../../.aidev/works/20261118-native-agent-usage/test-result.md)
+
+**Linux の操作元への起動依頼を受け入れた。** 現行のプロジェクトのペインからClaude CodeやCodexの依頼を出し、実WebSocketの操作元が一度だけ引き受け、拒否や結果を報告できる。進行中のPJ照合は画面が切断すると取り消す。配布用 `cbcceb4` のRust736件と実起動2本、負対照3件、最終独立再レビューの指摘0件を確認した。実プロセス起動、SSH中継、拡張への接続と画面は後続。[利用手順](../operator-requests.md) [検証記録](../../.aidev/works/20261119-native-operator-requests/test-result.md)

@@ -27,3 +27,7 @@
 ## 最終レビュー指摘の再検証
 
 デバッグ用の対象9件が通過した。実WebSocketを保持する別HTTPの引受をworkerで止め、WebSocketだけを閉じると応答が401となり、workerが終了して全枠が回収される。その後の新しい通常接続で同じ依頼を引き受けられた。並行する物理照合2件の実workerを確認して3件目を拒否し、停止後は2件を取り消して終了した。実台帳に相異なる100件を保持したまま101件目を拒否した。既に引き受けた依頼は正しいclaimがあっても10分の締切で報告を拒否した。
+
+製品 `cbcceb4` を専用HOME・外部worktree・専用ビルド先に固定して再検証し、Rust736件と実起動2本が通過した。外部worktreeは追跡差分なし、恒久smoke設定44本を元のバイト列に戻した。[配布用再検証](external-operator-requests-r2.log) [検証情報](external-operator-requests-r2.json)
+
+同じ製品コミットの別worktreeで、物理照合中にWebSocket終了を受け取る分岐だけを外した。実WebSocketを閉じても引受HTTPが時間内に終了しない失敗を観測し、差分を復元した。[負対照の生出力](negative-websocket-active-disconnect.log) [検証情報](negative-operator-requests-r2.json)

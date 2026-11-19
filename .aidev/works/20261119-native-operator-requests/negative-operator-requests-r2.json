@@ -1,0 +1,11 @@
+{
+  "product_before_mutation": "cbcceb474cc443572d634c2842bb718e2f47bd4a",
+  "trials": [
+    {
+      "control": "websocket-active-disconnect",
+      "exit": 101,
+      "log_sha256": "425df55edbf1eae5c40695d022897aa50f3f03b96cfb1313497af118dcd90310"
+    }
+  ],
+  "restored_clean": true
+}
