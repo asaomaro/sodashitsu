@@ -1,0 +1,19 @@
+
+running 1 test
+state::tests::storage_rejects_inconsistent_fields_and_duplicate_json_or_record_ids --- FAILED
+
+failures:
+
+---- state::tests::storage_rejects_inconsistent_fields_and_duplicate_json_or_record_ids stdout ----
+
+thread 'state::tests::storage_rejects_inconsistent_fields_and_duplicate_json_or_record_ids' (3745038) panicked at crates/schedules/src/state/tests.rs:392:9:
+/runs/1/state
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    state::tests::storage_rejects_inconsistent_fields_and_duplicate_json_or_record_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-schedules --lib`

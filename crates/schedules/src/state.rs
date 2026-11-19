@@ -1,15 +1,20 @@
-use super::{Action, Draft, Error, Id, Result, UtcMillis};
+use super::{Action, Draft, Error, Id, Result, Trigger, UtcMillis};
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
+mod wire;
+pub use wire::MAX_DOCUMENT_BYTES;
 
 const JOB_LIMIT: usize = 128;
 const RUN_LIMIT: usize = 500;
 const ACTIVE_LIMIT: usize = 4;
 const OUTPUT_CHARACTERS: usize = 8192;
 
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Job {
     id: Id,
     draft: Arc<Draft>,
+    #[serde(deserialize_with = "wire::nullable")]
     next_ms: Option<UtcMillis>,
     updated_ms: UtcMillis,
 }
@@ -56,7 +61,8 @@ pub enum Completion {
     Interrupted { output: String },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum ResultKind {
     Sent,
     Succeeded,
@@ -64,12 +70,14 @@ pub enum ResultKind {
     Interrupted,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunState {
-    Running,
+    Running {},
     Finished {
         kind: ResultKind,
         at_ms: UtcMillis,
+        #[serde(deserialize_with = "wire::nullable")]
         exit_code: Option<i32>,
         output: String,
     },
@@ -105,7 +113,8 @@ impl RunState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Run {
     id: Id,
     job_id: Id,
@@ -136,7 +145,7 @@ impl Run {
     }
 
     fn running(&self) -> bool {
-        matches!(self.state, RunState::Running)
+        matches!(self.state, RunState::Running {})
     }
 }
 
@@ -220,6 +229,7 @@ impl Document {
         job.set_next(next_ms);
         let mut next = self.change()?;
         next.jobs.insert(id, Arc::new(job));
+        next.fit_document()?;
         Ok(next)
     }
 
@@ -255,7 +265,7 @@ impl Document {
             job_id,
             draft: job.draft.clone(),
             started_ms: now,
-            state: RunState::Running,
+            state: RunState::Running {},
         });
         let mut document = self.change()?;
         if mode == StartMode::Scheduled {
@@ -268,6 +278,7 @@ impl Document {
         if document.runs.len() > RUN_LIMIT {
             document.evict_oldest_finished()?;
         }
+        document.fit_document()?;
         Ok(Some(Started { document, run }))
     }
 
@@ -290,6 +301,34 @@ impl Document {
         let mut run = previous.clone();
         run.state = state;
         next.runs[position] = Arc::new(run);
+        next.fit_document()?;
+        Ok(next)
+    }
+
+    pub fn recover(&self, now: UtcMillis) -> Result<Self> {
+        let overdue_interval = |job: &Job| {
+            matches!(job.draft.trigger(), Trigger::Interval { .. })
+                && job.next_ms.is_some_and(|next| next < now)
+        };
+        if !self.jobs().any(overdue_interval) && !self.runs().any(Run::running) {
+            return Ok(self.clone());
+        }
+        let mut next = self.change()?;
+        for entry in next.jobs.values_mut().filter(|job| overdue_interval(job)) {
+            let job = Arc::make_mut(entry);
+            job.set_next(job.draft.initial_time(now));
+            job.updated_ms = now.max(job.updated_ms);
+        }
+        for entry in next.runs.iter_mut().filter(|run| run.running()) {
+            let run = Arc::make_mut(entry);
+            run.state = RunState::Finished {
+                kind: ResultKind::Interrupted,
+                at_ms: now.max(run.started_ms),
+                exit_code: None,
+                output: "サーバーの終了により中断されました".into(),
+            };
+        }
+        next.fit_document()?;
         Ok(next)
     }
 

@@ -285,10 +285,18 @@ fn history_prunes_old_finished_but_never_discards_a_running_entry() {
             .unwrap();
     }
     assert_eq!(state.runs().len(), RUN_LIMIT);
-    assert!(matches!(state.runs[0].state(), RunState::Running));
+    assert!(matches!(state.runs[0].state(), RunState::Running {}));
     assert_eq!(state.runs[0].id(), id(3));
     assert_eq!(state.runs[1].id(), id(12));
     assert_eq!(state.runs.last().unwrap().id(), id(510));
+    for index in 1_010..1_010 + (JOB_LIMIT - 2) as u128 {
+        state = state
+            .insert(id(index), once("extra", false, 1), at(20))
+            .unwrap();
+    }
+    let decoded = Document::parse(&state.to_json().unwrap()).unwrap();
+    assert_eq!(decoded.jobs().len(), JOB_LIMIT);
+    assert_eq!(decoded.runs().len(), RUN_LIMIT);
 }
 
 #[test]
@@ -305,4 +313,191 @@ fn limits_registration_count_and_revision_overflow() {
     state.revision = u64::MAX;
     assert!(matches!(state.remove(id(1)), Err(Error::Limit)));
     assert_eq!(state.jobs().len(), JOB_LIMIT);
+}
+
+#[test]
+fn storage_round_trip_does_not_change_the_plan_or_forget_detached_history() {
+    let state = Document::default()
+        .insert(id(1), interval("scheduled"), at(10))
+        .unwrap()
+        .insert(id(2), once("old", false, 1), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Scheduled, 10);
+    let (state, _) = start(&state, 2, 4, StartMode::Manual, 13);
+    let state = state
+        .finish(
+            id(4),
+            Completion::AgentSent {
+                output: "記録".into(),
+            },
+            at(14),
+        )
+        .unwrap()
+        .remove(id(2))
+        .unwrap();
+    let bytes = state.to_json().unwrap();
+    let restored = Document::parse(&bytes).unwrap();
+    assert_eq!(restored.revision(), state.revision());
+    assert_eq!(restored.to_json().unwrap(), bytes);
+    assert_eq!(restored.runs().next_back().unwrap().job_id(), id(2));
+    assert_eq!(restored.job(id(1)).unwrap().next_ms(), Some(at(60_010)));
+    assert!(matches!(
+        restored.start(id(1), id(5), StartMode::Manual, at(20)),
+        Err(Error::Busy)
+    ));
+}
+
+#[test]
+fn startup_interrupts_old_runs_and_skips_only_elapsed_interval_occurrences() {
+    let state = Document::default()
+        .insert(id(1), interval("period"), at(10))
+        .unwrap()
+        .insert(id(2), once("once", true, 12), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 11);
+    let state = Document::parse(&state.to_json().unwrap()).unwrap();
+    let restarted = state.recover(at(60_010)).unwrap();
+    assert_eq!(restarted.revision(), state.revision() + 1);
+    assert_eq!(restarted.job(id(1)).unwrap().next_ms(), Some(at(60_010)));
+    assert_eq!(restarted.job(id(2)).unwrap().next_ms(), Some(at(12)));
+    assert_eq!(restarted.due(at(60_010)), vec![id(2), id(1)]);
+    assert!(matches!(
+        restarted.runs[0].state(),
+        RunState::Finished { kind: ResultKind::Interrupted, at_ms, exit_code: None, .. }
+            if *at_ms == at(60_010)
+    ));
+    assert_eq!(
+        restarted.recover(at(60_010)).unwrap().to_json().unwrap(),
+        restarted.to_json().unwrap()
+    );
+    let (replayed, current) = start(&restarted, 1, 5, StartMode::Scheduled, 60_010);
+    assert_ne!(current.id(), id(3));
+    assert_eq!(replayed.job(id(1)).unwrap().next_ms(), Some(at(120_010)));
+}
+
+#[test]
+fn storage_rejects_inconsistent_fields_and_duplicate_json_or_record_ids() {
+    use serde_json::{Value, json};
+    let state = Document::default()
+        .insert(id(1), once("ready", true, 20), at(10))
+        .unwrap()
+        .insert(id(2), interval("running"), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 13);
+    let (state, _) = start(&state, 2, 4, StartMode::Manual, 13);
+    let state = state
+        .finish(
+            id(3),
+            Completion::AgentSent {
+                output: String::new(),
+            },
+            at(15),
+        )
+        .unwrap();
+    let source = state.to_json().unwrap();
+    let value: Value = serde_json::from_slice(&source).unwrap();
+    let bad = |reason: &str, value: &Value| {
+        assert!(
+            matches!(
+                Document::parse(&serde_json::to_vec(value).unwrap()),
+                Err(Error::Invalid)
+            ),
+            "{reason}"
+        )
+    };
+    for (path, replacement) in [
+        ("/schema_version", json!(2)),
+        ("/revision", json!(0)),
+        ("/jobs/0/next_ms", json!(null)),
+        ("/jobs/1/next_ms", json!(11)),
+        ("/runs/0/state/kind", json!("succeeded")),
+        ("/runs/0/state/at_ms", json!(12)),
+        ("/runs/0/state/exit_code", json!(0)),
+        ("/runs/1/id", json!(id(1))),
+        ("/runs/1/id", json!(id(3))),
+        (
+            "/runs/1/state",
+            json!({"phase":"running","output":"invalid"}),
+        ),
+    ] {
+        let mut invalid = value.clone();
+        *invalid.pointer_mut(path).unwrap() = replacement;
+        bad(path, &invalid);
+    }
+    let mut missing = value.clone();
+    missing["runs"][0]["state"]
+        .as_object_mut()
+        .unwrap()
+        .remove("exit_code");
+    bad("missing exit code", &missing);
+    let mut duplicate_record = value.clone();
+    duplicate_record["jobs"]
+        .as_array_mut()
+        .unwrap()
+        .push(value["jobs"][0].clone());
+    bad("duplicate job", &duplicate_record);
+    let mut duplicate_active = value.clone();
+    let mut third = value["runs"][1].clone();
+    third["id"] = json!(id(5));
+    duplicate_active["runs"].as_array_mut().unwrap().push(third);
+    bad("duplicate active job", &duplicate_active);
+    let duplicate_json =
+        String::from_utf8(source)
+            .unwrap()
+            .replacen('{', r#"{"schema_version":1,"#, 1);
+    assert!(matches!(
+        Document::parse(duplicate_json.as_bytes()),
+        Err(Error::Invalid)
+    ));
+    assert!(matches!(
+        Document::parse(&vec![b' '; MAX_DOCUMENT_BYTES + 1]),
+        Err(Error::Limit)
+    ));
+}
+
+#[test]
+fn byte_budget_evicts_old_finished_history_and_preserves_the_running_snapshot() {
+    let action = Action::Command {
+        workspace_id: id(1001),
+        command: "a".repeat(16 * 1024),
+    };
+    let mut state = Document::default()
+        .insert(
+            id(1),
+            draft("history", true, Trigger::Once { at_ms: at(10) }, action),
+            at(10),
+        )
+        .unwrap()
+        .insert(id(2), once("running", false, 1), at(10))
+        .unwrap();
+    (state, _) = start(&state, 2, 3, StartMode::Manual, 20);
+    let history_draft = state.jobs[&id(1)].draft.clone();
+    let output = "字".repeat(8192);
+    for sequence in 10..260 {
+        state.runs.push(Arc::new(Run {
+            id: id(sequence),
+            job_id: id(1),
+            draft: history_draft.clone(),
+            started_ms: at(21),
+            state: RunState::Finished {
+                kind: ResultKind::Succeeded,
+                at_ms: at(22),
+                exit_code: Some(0),
+                output: output.clone(),
+            },
+        }));
+    }
+    assert!(matches!(state.to_json(), Err(Error::Limit)));
+    state.fit_document().unwrap();
+    let bytes = state.to_json().unwrap();
+    let restored = Document::parse(&bytes).unwrap();
+    assert!(bytes.len() <= MAX_DOCUMENT_BYTES);
+    assert!(bytes.len() > MAX_DOCUMENT_BYTES - 64 * 1024);
+    assert_eq!(restored.runs().next().unwrap().id(), id(3));
+    assert!(matches!(
+        restored.runs().next().unwrap().state(),
+        RunState::Running {}
+    ));
+    assert!(restored.runs().nth(1).unwrap().id() > id(10));
+    assert_eq!(restored.runs().next_back().unwrap().id(), id(259));
 }
