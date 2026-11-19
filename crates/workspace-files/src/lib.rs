@@ -4,6 +4,7 @@ mod fs;
 pub mod git_worktree;
 pub mod limits;
 pub mod operator_search;
+pub mod pane_edit;
 pub mod pane_listing;
 pub mod pane_search;
 mod replies;

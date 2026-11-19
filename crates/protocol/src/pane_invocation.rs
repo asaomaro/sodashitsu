@@ -88,6 +88,23 @@ pub enum Operation {
     ProjectRead,
     ProjectList,
     ProjectSearch,
+    ProjectEditRead,
+    ProjectEditSave,
+    ProjectEditStatus,
+}
+
+impl Operation {
+    pub fn is_project_file(&self) -> bool {
+        matches!(
+            self,
+            Self::ProjectRead
+                | Self::ProjectList
+                | Self::ProjectSearch
+                | Self::ProjectEditRead
+                | Self::ProjectEditSave
+                | Self::ProjectEditStatus
+        )
+    }
 }
 
 impl Request {
@@ -108,6 +125,9 @@ impl Request {
             "operator_project_read" if fields.len() == 5 => Operation::ProjectRead,
             "operator_project_list" if fields.len() == 5 => Operation::ProjectList,
             "operator_project_search" if fields.len() == 5 => Operation::ProjectSearch,
+            "operator_project_edit_read" if fields.len() == 5 => Operation::ProjectEditRead,
+            "operator_project_edit_save" if fields.len() == 5 => Operation::ProjectEditSave,
+            "operator_project_edit_status" if fields.len() == 5 => Operation::ProjectEditStatus,
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -128,6 +148,9 @@ impl Request {
             Operation::ProjectRead => "operator_project_read",
             Operation::ProjectList => "operator_project_list",
             Operation::ProjectSearch => "operator_project_search",
+            Operation::ProjectEditRead => "operator_project_edit_read",
+            Operation::ProjectEditSave => "operator_project_edit_save",
+            Operation::ProjectEditStatus => "operator_project_edit_status",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
@@ -147,6 +170,9 @@ pub enum Failure {
     StalePane,
     Busy,
     Unavailable,
+    NotFound,
+    Conflict,
+    OutcomeUnknown,
 }
 
 impl Failure {
@@ -157,6 +183,9 @@ impl Failure {
             Self::StalePane => "stale_pane",
             Self::Busy => "busy",
             Self::Unavailable => "unavailable",
+            Self::NotFound => "not_found",
+            Self::Conflict => "conflict",
+            Self::OutcomeUnknown => "outcome_unknown",
         }
     }
 
@@ -167,6 +196,9 @@ impl Failure {
             "stale_pane" => Self::StalePane,
             "busy" => Self::Busy,
             "unavailable" => Self::Unavailable,
+            "not_found" => Self::NotFound,
+            "conflict" => Self::Conflict,
+            "outcome_unknown" => Self::OutcomeUnknown,
             _ => return None,
         })
     }
@@ -293,10 +325,34 @@ mod tests {
             Failure::StalePane,
             Failure::Busy,
             Failure::Unavailable,
+            Failure::NotFound,
+            Failure::Conflict,
+            Failure::OutcomeUnknown,
         ] {
             let reply = Reply::Rejected(failure);
             assert_eq!(Reply::parse(&reply.encode()), Some(reply));
         }
+    }
+
+    #[test]
+    fn edit_headers_are_closed_and_contain_only_the_existing_pane_credentials() {
+        for operation in [
+            Operation::ProjectEditRead,
+            Operation::ProjectEditSave,
+            Operation::ProjectEditStatus,
+        ] {
+            let mut request = fixture();
+            request.operation = operation;
+            let encoded = request.encode();
+            let parsed = Request::parse(&encoded).unwrap();
+            assert!(parsed.operation.is_project_file());
+            assert_eq!(parsed.encode(), encoded);
+            let mut fields: Value = serde_json::from_slice(&encoded).unwrap();
+            fields["path"] = value!("note.md");
+            assert!(Request::parse(&encode(fields)).is_none());
+        }
+        assert!(!Operation::Status.is_project_file());
+        assert!(!Operation::Ask.is_project_file());
     }
 
     #[test]
