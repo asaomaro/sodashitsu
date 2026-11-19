@@ -8,7 +8,10 @@ use sodashitsu_persist::{
     Kind,
     operation::{Context, OperationPool, Outcome},
 };
-use sodashitsu_workspace_files::{GitCommitDiffRequest, GitWorktreeDiffRequest, Id, ScopeRequest};
+use sodashitsu_workspace_files::{
+    self as core, GitCommitDiffRequest, GitWorktreeDiffRequest, Id, ProjectInstance, ScopeRequest,
+    git_worktree::Changes,
+};
 use std::{
     env, fs,
     os::unix::fs::PermissionsExt,
@@ -78,6 +81,35 @@ pub(in crate::runtime) struct Broker {
     slots: Arc<Semaphore>,
 }
 
+pub(in crate::runtime) struct ProjectStatus {
+    broker: Arc<Broker>,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl ProjectStatus {
+    pub(in crate::runtime) fn read(
+        self,
+        context: &Context,
+        root: &Path,
+        expected: &ProjectInstance,
+    ) -> core::Result<Changes> {
+        core::with_scoped_project(context, root, expected, |context, project| {
+            let result = worktree::status_pinned(context, project, self.broker.git.as_ref());
+            if matches!(result, Err(Failure::Cleanup)) {
+                self.broker.clients.fault();
+            }
+            result.map_err(|failure| match failure {
+                Failure::Unsupported | Failure::MissingGit => core::Error::Unsupported,
+                Failure::Changed => core::Error::Changed,
+                Failure::Limit => core::Error::Limit,
+                Failure::Cancelled => core::Error::Cancelled,
+                Failure::Cleanup => core::Error::Internal,
+                _ => core::Error::Io,
+            })
+        })
+    }
+}
+
 fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
@@ -89,6 +121,25 @@ fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 }
 
 impl Broker {
+    pub(in crate::runtime) fn reserve_project_status(
+        self: &Arc<Self>,
+    ) -> crate::runtime::Result<ProjectStatus> {
+        use crate::runtime::Error;
+
+        if self.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        Ok(ProjectStatus {
+            broker: self.clone(),
+            _slot: slot,
+        })
+    }
+
     pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
         let git = find_git(env::var_os("PATH").as_deref()).map(Tool::system);
         Self::with_git(clients, files, git)

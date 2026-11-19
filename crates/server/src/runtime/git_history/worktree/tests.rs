@@ -94,6 +94,19 @@ async fn git_worktree_reads_real_index_changes_and_bounds_partial_project_files(
             {"path":"recreated","status":"??"},
         ]),
     );
+    let pinned = run({
+        let project = project.clone();
+        move |context| {
+            let expected = core::project_instance(context, &project)?;
+            let tool = Tool::system(PathBuf::from(GIT));
+            core::with_scoped_project(context, &project, &expected, |context, root| {
+                status_pinned(context, root, Some(&tool)).map_err(|_| core::Error::Internal)
+            })
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(pinned.to_value()["files"], scoped["files"]);
 
     let staged = diff_json(&project, GitDiffMode::Staged, Some("tracked"))
         .await

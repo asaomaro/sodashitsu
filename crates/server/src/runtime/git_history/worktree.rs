@@ -7,7 +7,7 @@ use super::{
     with_repository,
 };
 use crate::runtime::files;
-use sodashitsu_persist::operation::Context;
+use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_diff::Patch;
 use sodashitsu_workspace_files::{
     self as core, FilePath, GitDiffMode, GitWorktreeDiffRequest,
@@ -33,29 +33,45 @@ pub(super) fn status<T>(
     prepare: impl FnOnce(Changes) -> Result<T>,
 ) -> Result<T> {
     with_repository(context, project, |repository| {
-        let result = match repository.worktree() {
-            Some(tree) => {
-                let git = git.ok_or(Failure::MissingGit)?;
-                let bytes = process::worktree(context, &tree, git, |command| {
-                    command
-                        .args([
-                            "status",
-                            "--porcelain=v1",
-                            "-z",
-                            "--untracked-files=all",
-                            "--no-renames",
-                            "--ignore-submodules=dirty",
-                            "--",
-                        ])
-                        .arg(tree.prefix.unwrap_or_else(|| Path::new(".")));
-                })?;
-                let prefix = tree.prefix.map(|path| path.as_os_str().as_bytes());
-                Changes::parse(&bytes, prefix).map_err(git_result)?
-            }
-            None => Changes::NotRepository,
-        };
-        prepare(result)
+        prepare(status_in_repository(context, repository, git)?)
     })
+}
+
+pub(super) fn status_pinned<'op>(
+    context: &'op Context,
+    project: ParentDir<'op>,
+    git: Option<&Tool>,
+) -> Result<Changes> {
+    let repository = Repository::find_pinned(context, project)?;
+    let result = status_in_repository(context, &repository, git)?;
+    repository.recheck(context)?;
+    Ok(result)
+}
+
+fn status_in_repository(
+    context: &Context,
+    repository: &Repository<'_>,
+    git: Option<&Tool>,
+) -> Result<Changes> {
+    let Some(tree) = repository.worktree() else {
+        return Ok(Changes::NotRepository);
+    };
+    let git = git.ok_or(Failure::MissingGit)?;
+    let bytes = process::worktree(context, &tree, git, |command| {
+        command
+            .args([
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--ignore-submodules=dirty",
+                "--",
+            ])
+            .arg(tree.prefix.unwrap_or_else(|| Path::new(".")));
+    })?;
+    let prefix = tree.prefix.map(|path| path.as_os_str().as_bytes());
+    Changes::parse(&bytes, prefix).map_err(git_result)
 }
 
 fn git_path(prefix: Option<&Path>, path: Option<&FilePath>) -> PathBuf {

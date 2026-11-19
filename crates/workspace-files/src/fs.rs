@@ -230,6 +230,18 @@ fn read_from_scoped_root<'op>(
     })
 }
 
+/// Use the expected physical project for one read operation. The consumer
+/// verifies the same pinned root before publishing its result.
+pub fn with_scoped_project<T>(
+    context: &Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    access: impl for<'op> FnOnce(&'op Context, ParentDir<'op>) -> Result<T>,
+) -> Result<T> {
+    let pinned = open_project(context, root).map_err(scoped_root_error)?;
+    with_scoped_root(context, pinned, expected, access)
+}
+
 fn with_scoped_root<T>(
     context: &Context,
     pinned: ParentDir<'_>,

@@ -368,3 +368,63 @@ esac
     }
     f.server.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project() {
+    let f = Fixture::new().await;
+    let tool = program(
+        &f._dir.0,
+        "#!/bin/sh\nprintf '%s' \"$$\" > scoped-status-pid\nwhile [ ! -f release-status ]; do /bin/sleep .02; done\nprintf '?? original\\000'\n",
+    );
+    let broker = f.broker(tool);
+    let scoped = broker.reserve_project_status().unwrap();
+    let other = broker.reserve_project_status().unwrap();
+    let pool = OperationPool::new();
+    let operation = pool
+        .start(Duration::from_secs(4), {
+            let project = f.project.clone();
+            move |context| {
+                let result = core::project_instance(context, &project)
+                    .and_then(|expected| scoped.read(context, &project, &expected));
+                Ok(result)
+            }
+        })
+        .unwrap();
+
+    let pid = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Ok(pid) = fs::read_to_string(f.project.join("scoped-status-pid"))
+                && !pid.is_empty()
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        broker
+            .changes(f.caller.clone(), input(f.workspace), deadline())
+            .await,
+        Err(Failure::Scope(files::Failure::Busy))
+    );
+    let original = f.project.with_file_name("original-project");
+    fs::rename(&f.project, &original).unwrap();
+    fs::create_dir(&f.project).unwrap();
+    fs::write(original.join("release-status"), []).unwrap();
+    assert!(matches!(
+        operation.wait().await,
+        Outcome::Finished(Ok(Err(core::Error::Stale)))
+    ));
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    let slot = broker.reserve_project_status().unwrap();
+    assert!(matches!(
+        broker.reserve_project_status(),
+        Err(crate::runtime::Error::Busy)
+    ));
+    drop(slot);
+    drop(other);
+    broker.drain().await.unwrap();
+    f.server.shutdown().await.unwrap();
+}

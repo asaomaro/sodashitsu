@@ -77,6 +77,10 @@ impl<'op> Repository<'op> {
             files::Error::Limit => Failure::Limit,
             _ => Failure::Failed,
         })?;
+        Self::find_pinned(context, project)
+    }
+
+    pub(super) fn find_pinned(context: &'op Context, project: ParentDir<'op>) -> Result<Self> {
         let mut inspected = vec![project];
         for _ in 0..MAX_ANCESTORS {
             let parent = inspected.last().expect("project root pinned");

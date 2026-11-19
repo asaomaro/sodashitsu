@@ -15,7 +15,7 @@ mod values;
 pub use fs::{
     ReadData, ScopedReadData, list, list_scoped, managed_edit_path, open_project,
     pinned_project_instance, project, project_instance, read, read_bounded, read_scoped_bounded,
-    save, save_scoped, search, search_scoped,
+    save, save_scoped, search, search_scoped, with_scoped_project,
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{
