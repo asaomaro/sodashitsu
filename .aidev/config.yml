@@ -42,6 +42,7 @@ smokeCommands:
   - ./scripts/smoke --git-commit-diff
   - ./scripts/smoke --git-working-tree
   - ./scripts/smoke --work-memory
+  - ./scripts/smoke --agent-usage
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

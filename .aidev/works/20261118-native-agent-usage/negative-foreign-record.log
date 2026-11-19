@@ -1,0 +1,30 @@
+   Compiling serde v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling nix v0.31.3
+   Compiling syn v3.0.10
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling tokio-macros v2.7.2
+   Compiling tokio v1.54.1
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.94s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-agent-usage/bfebdca07a93ba2f/out/sodashitsu_agent_usage-bfebdca07a93ba2f)
+
+running 1 test
+test source::tests::source_verifies_codex_file_identity_and_reads_a_large_log_tail ... FAILED
+
+failures:
+
+---- source::tests::source_verifies_codex_file_identity_and_reads_a_large_log_tail stdout ----
+
+thread 'source::tests::source_verifies_codex_file_identity_and_reads_a_large_log_tail' (2053128) panicked at crates/agent-usage/src/source/tests.rs:158:9:
+expected recorded Codex usage
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    source::tests::source_verifies_codex_file_identity_and_reads_a_large_log_tail
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`

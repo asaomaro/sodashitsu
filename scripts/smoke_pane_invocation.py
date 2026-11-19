@@ -15,7 +15,9 @@ import urllib.error
 import urllib.request
 import uuid
 
-assert sys.argv[3:] in ([], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'])
+assert sys.argv[3:] in (
+    [], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'], ['--agent-usage'],
+)
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
@@ -98,7 +100,7 @@ def raw_scope(info):
     return result
 
 
-def run(root, verify_reports, verify_children, verify_binding, verify_memory):
+def run(root, verify_reports, verify_children, verify_binding, verify_memory, verify_usage):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -169,6 +171,12 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
         assert headers['Cache-Control'] == 'no-store'
         assert value == {'version': 1, 'workspace_id': workspace, 'pane_id': pane,
                          'run_id': run, 'status': status, 'agent': agent}
+
+    def usage(workspace, pane, run, expected=200):
+        value, headers = http('/api/v1/agents/usage', 'POST',
+                              {'workspace_id': workspace, 'pane_id': pane, 'run_id': run}, expected)
+        assert headers['Cache-Control'] == 'no-store'
+        return value
 
     def hook(ws, pane, run_id, directory, engine, id, *, source=None, env=None):
         event = {'hook_event_name': 'SessionEnd' if source is None else 'SessionStart',
@@ -305,6 +313,56 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
                   'event': 'start'}, expected=400)
             http('/api/v1/agents/report', 'POST', {}, expected=404)
             reported(workspace_b, b, brun, 'ended')
+        if verify_usage:
+            assert usage(workspace_a, a, arun)['status'] == 'unavailable'
+            assert usage(workspace_b, b, brun)['status'] == 'unreported'
+            project_logs = root / '.claude' / 'projects' / 'fixture-pj'
+            child_logs = project_logs / 'a_legitimate' / 'subagents'
+            child_logs.mkdir(parents=True)
+            parent_record = project_logs / 'a_legitimate.jsonl'
+            child_record = child_logs / 'agent-helper.jsonl'
+            codex_id = '0452ef55-ed70-4f22-9fd7-0c2b457f8f2e'
+            codex_dir = root / '.codex' / 'sessions' / '2026' / '11' / '18'
+            codex_dir.mkdir(parents=True)
+            codex_record = codex_dir / f'rollout-2026-11-18T05-01-02-{codex_id}.jsonl'
+            parent_event = {'type': 'assistant', 'sessionId': 'a_legitimate', 'message': {
+                'id': 'fixture-private-id', 'model': 'claude-fixture', 'content': 'private prompt',
+                'usage': {'input_tokens': 17, 'output_tokens': 3, 'cache_read_input_tokens': 11}}}
+            events = {
+                parent_record: [parent_event, parent_event],
+                child_record: [{'type': 'assistant', 'message': {'id': 'child-message',
+                                'usage': {'input_tokens': 4, 'output_tokens': 1}}}],
+                codex_record: [
+                    {'type': 'session_meta', 'payload': {'id': codex_id}},
+                    {'type': 'turn_context', 'payload': {'model': 'codex-fixture'}},
+                    {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {
+                        'total_token_usage': {'input_tokens': 100, 'output_tokens': 40,
+                                              'total_tokens': 140, 'cached_input_tokens': 10},
+                        'last_token_usage': {'total_tokens': 25}, 'model_context_window': 100}}},
+                ],
+            }
+            sample_bytes = {path: ''.join(json.dumps(line) + '\n' for line in lines).encode()
+                            for path, lines in events.items()}
+            for path, data in sample_bytes.items():
+                path.write_bytes(data)
+            a_usage = usage(workspace_a, a, arun)
+            assert a_usage['usage']['basis'] == 'transcript' and not a_usage['partial']
+            assert a_usage['usage']['tokens']['total'] == 36
+            assert a_usage['usage']['breakdown']['subagents']['total'] == 5
+            assert all(secret not in json.dumps(a_usage) for secret in
+                       ('private prompt', 'fixture-private-id', 'a_legitimate', str(root)))
+            hook(ws, b, brun, dirs[1], 'codex', codex_id, source='startup')
+            b_usage = usage(workspace_b, b, brun)
+            assert b_usage['usage']['basis'] == 'cumulative' and not b_usage['partial']
+            assert b_usage['usage']['tokens']['total'] == 140
+            assert b_usage['usage']['tokens']['input'] == 90
+            assert b_usage['usage']['context'] == {'tokens': 25, 'window': 100}
+            (project_logs / 'empty_usage.jsonl').write_text(
+                json.dumps({'type': 'user', 'private': 'not counted'}) + '\n')
+            hook(ws, a, arun, dirs[0], 'claude', 'empty_usage', source='clear')
+            assert usage(workspace_a, a, arun)['status'] == 'not_recorded'
+            assert usage(workspace_b, b, brun) == b_usage
+            assert all(path.read_bytes() == data for path, data in sample_bytes.items())
         if verify_binding:
             project = dirs[1] / 'project'
             project.mkdir()
@@ -426,6 +484,9 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
             hook(ws, a, fresh, dirs[0], 'claude', 'restart_fixture', source='fork')
             reported(workspace_a, a, fresh, 'reported',
                      {'engine': 'claude', 'session_id': 'restart_fixture', 'source': 'fork'})
+        if verify_usage:
+            assert usage(workspace_a, a, arun, 409)['error']['code'] == 'agent_changed'
+            assert usage(workspace_a, a, fresh)['status'] == 'unavailable'
         if verify_children:
             children(workspace_a, a, fresh)
             child_hook(ws, a, fresh, dirs[0], 'restart_fixture', 'old_run_child',
@@ -483,6 +544,9 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
         positive(probe(ws, a, after['run_id'], dirs[0], {}), a, after['run_id'])
         if verify_reports:
             reported(workspace_a, a, after['run_id'], 'unreported')
+        if verify_usage:
+            assert usage(workspace_a, a, after['run_id'])['status'] == 'unreported'
+            assert all(path.read_bytes() == data for path, data in sample_bytes.items())
         if verify_children:
             children(workspace_a, a, after['run_id'])
         if verify_binding:
@@ -534,9 +598,10 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory):
 verify_reports = len(sys.argv) == 4
 verify_children = sys.argv[3:] == ['--subagent-reports']
 verify_memory = sys.argv[3:] == ['--work-memory']
+verify_usage = sys.argv[3:] == ['--agent-usage']
 verify_binding = verify_memory or sys.argv[3:] == ['--work-binding']
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory)
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
@@ -546,3 +611,5 @@ if verify_binding:
     print('native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts')
 if verify_memory:
     print('native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial')
+if verify_usage:
+    print('native agent usage smoke passed: actual PTYs and hooks, two providers, current reports, private numeric replies, read-only logs, old run and restart')

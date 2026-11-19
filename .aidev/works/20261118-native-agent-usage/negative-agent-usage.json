@@ -1,0 +1,21 @@
+{
+  "product_before_mutation": "f8861f28d1bf396ca8587886d2437c7c3a613660",
+  "trials": [
+    {
+      "test": "source_verifies_codex_file_identity_and_reads_a_large_log_tail",
+      "exit": 101,
+      "log_sha256": "271d7fcd66c11f205a42985e851feb2cf2c9b3ab5cff2562413c1dba0b804b96"
+    },
+    {
+      "test": "actual_agent_usage_is_private_and_uses_the_current_parent_report",
+      "exit": 101,
+      "log_sha256": "2aad8ed7ecf602f561268b8927bfbc327440adb3ee0a9d52bc3e780250e7650b"
+    },
+    {
+      "test": "actual_agent_usage_rejects_a_scope_from_another_runtime",
+      "exit": 101,
+      "log_sha256": "e60ac5fb7ff002a155a9120e3523e60498f9f425da7ce04e7f565c43b2af99d0"
+    }
+  ],
+  "restored_clean": true
+}

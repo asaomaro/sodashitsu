@@ -11,3 +11,9 @@ agent-usage4件とprotocol41件が通過した。Claudeの主・子・合成行�
 ## T3 実ペインと通常HTTP
 
 既存の報告を含む関連45件を確認し、修正後の利用状況の実HTTP2件が通過した。実ペインのUnix endpointから親を報告して、掲載する数値と内部情報が含まれないことを観測した。実HTTPで2枠を保持すると3件目は429、確定前に会話を切り替えると古い2件は409になった。新しい会話の数値だけが取得できた。別の実サーバーの有効なscopeは拒否し、報告終了後はunreported、元ファイルは変更されなかった。
+
+## T4 実起動と負対照
+
+デバッグ用の実sodaとsodactlで、専用HOMEのClaude親・子の記録分とCodexの累計を別ペインから取得した。missing、unreported、not_recordedを区別し、旧run、再起動、実ブリッジの拒否、レコードの非変更を確認した。
+
+一時worktreeに固定した `f8861f2` で、Codexの先頭会話IDの照合、同じ親を確認する最後の採用判定、所有者のContext照合を個別に無効にした。別会話の候補が採用される、変更後も旧応答が200になる、別runtimeのscopeが通るという有効な失敗を観測した。すべての変異を復元した。[別会話](negative-foreign-record.log) [採用](negative-old-parent.log) [別runtime](negative-foreign-runtime.log) [実行情報](negative-agent-usage.json)

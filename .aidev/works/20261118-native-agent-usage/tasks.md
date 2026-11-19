@@ -18,7 +18,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 通常Cookieと実Caller、Hubの現行報告、受付枠、期限と切断・失効・停止、返答前の再確認、ブリッジ拒否。
   検証: 実ペインと通常HTTP、報告と別ペイン、旧run・別会話、I/O競合と期限、終了と実回収、secret・パス・プロンプトの非公開。
-- [ ] T4: 使い方、負対照、配布用の実起動と最終独立レビューを恒久化する。
+- [x] T4: 使い方、負対照、配布用の実起動と最終独立レビューを恒久化する。
   対象: `docs/agent-usage.md`、`scripts/{smoke,smoke_pane_invocation.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5
