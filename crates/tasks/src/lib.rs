@@ -4,6 +4,7 @@ mod file;
 mod io;
 mod kind;
 pub mod limits;
+pub mod operator;
 mod status;
 mod values;
 pub use file::{InitialLaunch, Prepared};
