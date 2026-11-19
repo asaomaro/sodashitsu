@@ -5,6 +5,20 @@ use sodashitsu_persist::{
 };
 use std::cell::Cell;
 
+struct SaveHooks<Prepared, Checked> {
+    after_prepare: Prepared,
+    after_final_read: Checked,
+}
+
+impl<Prepared: FnOnce()> SaveHooks<Prepared, fn()> {
+    fn after_prepare(after_prepare: Prepared) -> Self {
+        Self {
+            after_prepare,
+            after_final_read: || {},
+        }
+    }
+}
+
 /// Validate the previously read file and replace it once.
 /// The predicate must perform only the caller's finite current-authority check.
 /// Real target effect and cleanup are observed through the owning Context monitor,
@@ -25,7 +39,13 @@ pub fn save_scoped(
     text: &Text,
     current: impl FnOnce() -> Result<()>,
 ) -> Result<Version> {
-    save_scoped_inner(context, ticket, text, current, || {})
+    save_scoped_inner(
+        context,
+        ticket,
+        text,
+        current,
+        SaveHooks::after_prepare(|| {}),
+    )
 }
 
 fn check_read(
@@ -72,7 +92,7 @@ fn save_inner(
         ticket,
         text,
         current,
-        before_commit,
+        SaveHooks::after_prepare(before_commit),
         &parents,
         name,
     )
@@ -83,7 +103,7 @@ fn save_scoped_inner(
     scoped: &ScopedReadTicket,
     text: &Text,
     current: impl FnOnce() -> Result<()>,
-    before_commit: impl FnOnce(),
+    hooks: SaveHooks<impl FnOnce(), impl FnOnce()>,
 ) -> Result<Version> {
     let ticket = &scoped.file;
     let (parts, name) = write_location(ticket)?;
@@ -91,15 +111,7 @@ fn save_scoped_inner(
     with_scoped_root(context, pinned, &scoped.instance, |context, pinned| {
         let invalidated = AtomicBool::new(false);
         let parents = child_directories(context, pinned, &parts, Some(&invalidated))?;
-        let result = save_pinned(
-            context,
-            ticket,
-            text,
-            current,
-            before_commit,
-            &parents,
-            name,
-        );
+        let result = save_pinned(context, ticket, text, current, hooks, &parents, name);
         if invalidated.load(Ordering::Relaxed) {
             parents[0].verify_current(context).map_err(persistence)?;
             return Err(Error::Changed);
@@ -113,7 +125,7 @@ fn save_pinned(
     ticket: &ReadTicket,
     text: &Text,
     current: impl FnOnce() -> Result<()>,
-    before_commit: impl FnOnce(),
+    hooks: SaveHooks<impl FnOnce(), impl FnOnce()>,
     parents: &[ParentDir<'_>],
     name: &Path,
 ) -> Result<Version> {
@@ -128,11 +140,12 @@ fn save_pinned(
         ticket.metadata.mode,
     )
     .map_err(persistence)?;
-    before_commit();
+    (hooks.after_prepare)();
     let rejected = Cell::new(None);
     let result = prepared.commit_with_check(context, None, CommitMode::Replace, || {
         let checked = (|| {
             check_read(context, parents, name, ticket)?;
+            (hooks.after_final_read)();
             if Instant::now() >= context.deadline() {
                 return Err(Error::TimedOut);
             }

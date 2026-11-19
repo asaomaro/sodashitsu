@@ -1,6 +1,6 @@
 schema: 11
 slug: native-fixed-project-file-save
-current: tasks
+current: coding
 approved: [requirements, research, design, tasks]
 mode: autonomous
 profile: full

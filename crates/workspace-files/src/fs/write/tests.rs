@@ -6,7 +6,7 @@ use sodashitsu_persist::{
 };
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::PathBuf,
     sync::{
         Arc,
@@ -99,38 +99,98 @@ async fn scoped_save_rechecks_the_handle_even_with_the_same_project_stat() {
 }
 
 #[tokio::test]
-async fn scoped_save_rejects_a_child_replaced_after_preparation() {
-    let temp = Temp::new();
-    let root = temp.0.join("project");
-    let child = root.join("docs");
-    let previous = temp.0.join("previous");
-    fs::create_dir_all(&child).unwrap();
-    fs::write(child.join("note"), b"original").unwrap();
-    let ticket = scoped_ticket(root, "docs/note").await;
-    let (saved, effect, cleanup) = run({
-        let child = child.clone();
-        let previous = previous.clone();
-        move |ctx| {
-            save_scoped_inner(
-                ctx,
-                &ticket,
-                &Text::parse("new")?,
-                || panic!("a replaced child cannot reach permission"),
-                || {
-                    fs::rename(&child, &previous).unwrap();
-                    fs::create_dir(&child).unwrap();
-                    fs::write(child.join("note"), b"replacement").unwrap();
-                },
-            )
+async fn scoped_save_rejects_a_root_or_child_replaced_after_preparation() {
+    for (replace_root, expected) in [(false, Error::Changed), (true, Error::Stale)] {
+        let temp = Temp::new();
+        let root = temp.0.join("project");
+        let child = root.join("docs");
+        let previous = temp.0.join("previous");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join("note"), b"original").unwrap();
+        let ticket = scoped_ticket(root.clone(), "docs/note").await;
+        let (moved, note) = if replace_root {
+            (root, "docs/note")
+        } else {
+            (child, "note")
+        };
+        let replacement = moved.join(note);
+        let original = previous.join(note);
+        let (saved, effect, cleanup) = run({
+            let previous = previous.clone();
+            let replacement = replacement.clone();
+            move |ctx| {
+                save_scoped_inner(
+                    ctx,
+                    &ticket,
+                    &Text::parse("new")?,
+                    || panic!("a replaced directory cannot reach permission"),
+                    SaveHooks::after_prepare(|| {
+                        fs::rename(&moved, &previous).unwrap();
+                        fs::create_dir_all(replacement.parent().unwrap()).unwrap();
+                        fs::write(replacement, b"replacement").unwrap();
+                    }),
+                )
+            }
+        })
+        .await;
+        assert_eq!(saved, Err(expected));
+        assert_eq!(effect, TargetEffect::None);
+        assert!(!cleanup);
+        assert_eq!(fs::read(&original).unwrap(), b"original");
+        assert_eq!(fs::read(&replacement).unwrap(), b"replacement");
+        assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_dir(replacement.parent().unwrap()).unwrap().count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn scoped_save_rechecks_mode_and_links_after_a_writable_read() {
+    for (change, expected) in [
+        ("mode", Error::Changed),
+        ("hardlink", Error::Unsupported),
+        ("symlink", Error::Unsupported),
+    ] {
+        let temp = Temp::new();
+        let root = temp.0.clone();
+        let file = root.join("note");
+        let other = root.join("other");
+        fs::write(&file, b"original").unwrap();
+        let ticket = scoped_ticket(root.clone(), "note").await;
+        match change {
+            "mode" => fs::set_permissions(&file, fs::Permissions::from_mode(0o1755)).unwrap(),
+            "hardlink" => fs::hard_link(&file, &other).unwrap(),
+            "symlink" => {
+                fs::rename(&file, &other).unwrap();
+                std::os::unix::fs::symlink(&other, &file).unwrap();
+            }
+            _ => unreachable!(),
         }
-    })
-    .await;
-    assert_eq!(saved, Err(Error::Changed));
-    assert_eq!(effect, TargetEffect::None);
-    assert!(!cleanup);
-    assert_eq!(fs::read(previous.join("note")).unwrap(), b"original");
-    assert_eq!(fs::read(child.join("note")).unwrap(), b"replacement");
-    assert_eq!(fs::read_dir(previous).unwrap().count(), 1);
+        let count = fs::read_dir(&root).unwrap().count();
+        let (saved, effect, cleanup) = run(move |ctx| {
+            save_scoped(ctx, &ticket, &Text::parse("new")?, || {
+                panic!("a changed file cannot reach permission")
+            })
+        })
+        .await;
+        assert_eq!(saved, Err(expected));
+        assert_eq!(effect, TargetEffect::None);
+        assert!(!cleanup);
+        assert_eq!(fs::read(&file).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), count);
+        if change != "mode" {
+            assert_eq!(fs::read(other).unwrap(), b"original");
+        }
+        let metadata = fs::symlink_metadata(file).unwrap();
+        match change {
+            "mode" => assert_eq!(metadata.mode() & 0o7777, 0o1755),
+            "hardlink" => assert_eq!(metadata.nlink(), 2),
+            "symlink" => assert!(metadata.file_type().is_symlink()),
+            _ => unreachable!(),
+        }
+    }
 }
 
 #[tokio::test]
@@ -177,7 +237,7 @@ async fn scoped_save_distinguishes_a_precommit_deadline_from_an_owned_commit() {
                         &ticket,
                         &text,
                         || panic!("expired preparation cannot be authorized"),
-                        pause,
+                        SaveHooks::after_prepare(pause),
                     )
                 };
                 Ok(saved)
@@ -214,6 +274,51 @@ async fn scoped_save_distinguishes_a_precommit_deadline_from_an_owned_commit() {
 }
 
 #[tokio::test]
+async fn scoped_save_refuses_permission_when_final_recheck_exhausts_the_deadline() {
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::write(root.join("note"), b"original").unwrap();
+    let ticket = scoped_ticket(root.clone(), "note").await;
+    let checked = Arc::new(AtomicBool::new(false));
+    let called = checked.clone();
+    let (enter, entered) = tokio::sync::oneshot::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(1), move |ctx| {
+            Ok(save_scoped_inner(
+                ctx,
+                &ticket,
+                &Text::parse("new").unwrap(),
+                || {
+                    called.store(true, Ordering::Release);
+                    Ok(())
+                },
+                SaveHooks {
+                    after_prepare: || {},
+                    after_final_read: || {
+                        enter.send(()).unwrap();
+                        released.recv_timeout(Duration::from_secs(6)).unwrap();
+                    },
+                },
+            ))
+        })
+        .unwrap();
+    entered.await.unwrap();
+    let owner = operation.cancellation();
+    let Outcome::CommitInProgress(pending) = operation.wait().await else {
+        panic!("the operation must still own the commit section");
+    };
+    release.send(()).unwrap();
+    assert_eq!(pending.wait().await.unwrap(), Err(Error::TimedOut));
+    assert!(!checked.load(Ordering::Acquire));
+    let settled = owner.settled().await;
+    assert_eq!(settled.effect, TargetEffect::None);
+    assert!(!settled.cleanup_incomplete);
+    assert_eq!(fs::read(root.join("note")).unwrap(), b"original");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+#[tokio::test]
 async fn scoped_save_reports_replacement_even_when_cleanup_fails() {
     let temp = Temp::new();
     let root = temp.0.clone();
@@ -227,7 +332,7 @@ async fn scoped_save_reports_replacement_even_when_cleanup_fails() {
                 &ticket,
                 &Text::parse("new")?,
                 || Ok(()),
-                || leave_unowned_entry(&root),
+                SaveHooks::after_prepare(|| leave_unowned_entry(&root)),
             )
         }
     })
