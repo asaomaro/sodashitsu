@@ -11,22 +11,38 @@ use uuid::Uuid;
 /// Orders a pane's transition out of its run with a nonblocking transport poll.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
-pub(in crate::runtime) struct RunSendGate(Mutex<bool>);
+pub(in crate::runtime) struct RunSendGate {
+    closed: Mutex<bool>,
+    changed: Notify,
+}
 
 #[cfg(target_os = "linux")]
 impl RunSendGate {
     pub(in crate::runtime) fn close(&self) {
-        if let Ok(mut closed) = self.0.lock() {
-            *closed = true;
+        let newly_closed = self
+            .closed
+            .lock()
+            .map_or(true, |mut closed| !std::mem::replace(&mut *closed, true));
+        if newly_closed {
+            self.changed.notify_waiters();
         }
     }
 
     pub(in crate::runtime) fn while_open<T>(&self, poll: impl FnOnce() -> T) -> Option<T> {
-        let closed = self.0.lock().ok()?;
+        let closed = self.closed.lock().ok()?;
         if *closed {
             return None;
         }
         Some(poll())
+    }
+
+    pub(in crate::runtime) async fn ended(&self) {
+        let change = self.changed.notified();
+        tokio::pin!(change);
+        change.as_mut().enable();
+        if self.while_open(|| ()).is_some() {
+            change.await;
+        }
     }
 }
 

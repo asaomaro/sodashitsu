@@ -165,3 +165,20 @@ assertion `left == right` failed
 thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (2090928) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:172:5:
 the first CLI request must wait for the reserved PTY to attach
 ```
+
+## 物理送信と起動境界を含む最終配布用ビルド
+
+隔離したコミット `6e18de3` でRust 94件、Node.js SDK 14件、実プロセス結合4種が通過した。Rustの件数にはSSHのmux 15件とWebSocket中継2件を含む。実OpenSSHではRust・Node.jsの拡張から起動した4ペインが、起動直後に一度だけ同梱CLIを呼んでBの64 KiBを取得した。失効後の拒否、既存の連続追加指示・起動・再起動・ブリッジも通過した。 [生ログ](external-machine-operator-project-read-r4.log) [証跡](external-machine-operator-project-read-r4.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 自然終了時の回収とゲート
+
+実PTYを自然終了させ、制御受信機の予約を保持して回収処理を止めた。制御チャネルが閉じて所有タスクが回収中のままでも、実行と送信ゲートは失効した。所有者の通常のチャネル閉鎖だけからゲートの閉鎖を外し、最後のDropでは閉じるようにすると、回収中にゲートが開いた状態を観測して失敗した。
+
+```text
+test runtime::panes::owner::tests::natural_pane_eof_closes_the_send_gate_before_draining_controls ... FAILED
+natural EOF left the physical send gate open during drain
+```

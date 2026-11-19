@@ -55,6 +55,43 @@ impl PromptInput {
     }
 }
 
+struct OwnerControls {
+    receiver: mpsc::Receiver<Control>,
+    finished: watch::Sender<Option<Result<ExitReport>>>,
+    #[cfg(target_os = "linux")]
+    send_gate: Arc<RunSendGate>,
+}
+
+impl OwnerControls {
+    fn close(&mut self) {
+        // Closing the inbox invalidates the run before the owner drains its
+        // requests or waits for the child to be reaped.
+        #[cfg(target_os = "linux")]
+        self.send_gate.close();
+        self.receiver.close();
+    }
+
+    async fn recv(&mut self) -> Option<Control> {
+        self.receiver.recv().await
+    }
+
+    fn publish_exit(&mut self, result: &Result<FinalPane>) {
+        self.close();
+        self.finished.send_replace(Some(
+            result
+                .as_ref()
+                .map(|pane| pane.exit.clone())
+                .map_err(|error| *error),
+        ));
+    }
+}
+
+impl Drop for OwnerControls {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 pub(super) struct Handle {
     #[cfg(target_os = "linux")]
     send_gate: Arc<RunSendGate>,
@@ -83,13 +120,15 @@ impl BindingRun {
             return;
         }
         tokio::select! {
+            _ = self.send_gate.ended() => {}
             _ = stop.wait_for(|stopping| *stopping) => {}
             _ = completed.wait_for(Option::is_some) => {}
         }
     }
 
     pub(in crate::runtime) fn is_current(&self) -> bool {
-        self.stop.has_changed().is_ok()
+        self.send_gate.while_open(|| ()).is_some()
+            && self.stop.has_changed().is_ok()
             && !*self.stop.borrow()
             && self.completed.has_changed().is_ok()
             && self.completed.borrow().is_none()
@@ -325,30 +364,30 @@ impl PreparedStart {
         let owned_observer = observer.clone();
         let activity = Arc::new(observation::Activity::default());
         let (finished, completed) = watch::channel(None);
-        let future = run(
-            started.pty,
-            terminal,
-            owned_observer,
-            receive,
-            stopping,
-            budget,
-            activity.clone(),
-        );
         #[cfg(target_os = "linux")]
         let send_gate = Arc::new(RunSendGate::default());
-        #[cfg(target_os = "linux")]
-        let close_send_gate = CloseSendGate(send_gate.clone());
-        let future = async move {
-            let result = future.await;
+        let mut controls = OwnerControls {
+            receiver: receive,
+            finished,
             #[cfg(target_os = "linux")]
-            drop(close_send_gate);
-            finished.send_replace(Some(
+            send_gate: send_gate.clone(),
+        };
+        let future = {
+            let activity = activity.clone();
+            async move {
+                let result = run(
+                    started.pty,
+                    terminal,
+                    owned_observer,
+                    &mut controls,
+                    stopping,
+                    budget,
+                    activity,
+                )
+                .await;
+                controls.publish_exit(&result);
                 result
-                    .as_ref()
-                    .map(|pane| pane.exit.clone())
-                    .map_err(|error| *error),
-            ));
-            result
+            }
         };
         Ok(Handle {
             #[cfg(target_os = "linux")]
@@ -364,16 +403,6 @@ impl PreparedStart {
         })
     }
 }
-#[cfg(target_os = "linux")]
-struct CloseSendGate(Arc<RunSendGate>);
-
-#[cfg(target_os = "linux")]
-impl Drop for CloseSendGate {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
 fn spawn_owned(
     spec: SpawnSpec,
     files: Arc<StateFiles>,
@@ -575,7 +604,7 @@ async fn run(
     mut pty: Pty,
     mut terminal: LiveSession,
     mut observer: ExitObserver,
-    mut controls: mpsc::Receiver<Control>,
+    controls: &mut OwnerControls,
     mut stop: watch::Receiver<bool>,
     budget: RenderBudget,
     activity: Arc<observation::Activity>,
@@ -595,8 +624,8 @@ async fn run(
     loop {
         if *stop.borrow_and_update() && !closing {
             closing = true;
-            pty.stop();
             controls.close();
+            pty.stop();
         }
         let now = Instant::now();
         observation.tick(now, closing);
@@ -613,8 +642,8 @@ async fn run(
         {
             error = Some("query_delivery_timeout");
             closing = true;
-            pty.stop();
             controls.close();
+            pty.stop();
         }
         if !closing {
             if terminal
@@ -624,8 +653,8 @@ async fn run(
                         publisher.dirty();
                         if !observation.changed() {
                             closing = true;
-                            pty.stop();
                             controls.close();
+                            pty.stop();
                         }
                     }
                 })
@@ -633,15 +662,15 @@ async fn run(
             {
                 error = Some("terminal_resource_limit");
                 closing = true;
-                pty.stop();
                 controls.close();
+                pty.stop();
             }
             for response in terminal.take_responses() {
                 if pending.len() >= 1024 || response.len() > 65536 - pending_bytes {
                     error = Some("query_capacity");
                     closing = true;
-                    pty.stop();
                     controls.close();
+                    pty.stop();
                     break;
                 }
                 pending_bytes += response.len();
@@ -652,8 +681,8 @@ async fn run(
                     Ok(()) => {
                         if !observation.changed() {
                             closing = true;
-                            pty.stop();
                             controls.close();
+                            pty.stop();
                         }
                         pending_bytes -= response.len();
                         pending.pop_front();
@@ -667,8 +696,8 @@ async fn run(
                     Err(_) => {
                         error = Some("query_delivery_failed");
                         closing = true;
-                        pty.stop();
                         controls.close();
+                        pty.stop();
                         break;
                     }
                 }
@@ -699,24 +728,25 @@ async fn run(
             proof = prompt.completed(), if !closing => {
                 if prompt.finish(proof, &pty, pending.is_empty(), &stop) && !observation.changed() {
                     closing = true;
-                    pty.stop();
                     controls.close();
+                    pty.stop();
                 }
             },
             read=observation.completed()=>{observation.finish(read,&stop,closing);if closing {pty.stop();}},
             _=publisher.unobserved()=>{publisher.reap();},
-            changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
+            changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;controls.close();pty.stop();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
             chunk=pty.read()=>{
                 let Some(chunk)=chunk else {
+                    controls.close();
                     if !terminal.is_poisoned() && terminal.finish_input().is_err() {
                         error=Some("terminal_resource_limit");
                     }
                     break;
                 };
                 publisher.dirty();
-                if !observation.changed() { closing=true;pty.stop();controls.close(); }
-                if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;pty.stop();controls.close();}
+                if !observation.changed() { closing=true;controls.close();pty.stop(); }
+                if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;controls.close();pty.stop();}
                 if closing { terminal.take_responses(); }
             },
             request=controls.recv(),if !closing=>{
@@ -724,7 +754,7 @@ async fn run(
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
-                    None=>{closing=true;pty.stop();},
+                    None=>{closing=true;controls.close();pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
                     Some(Control::Input(grant,bytes,reply))=>{
@@ -735,8 +765,8 @@ async fn run(
                             prompt.reject();
                             if !observation.changed() {
                                 closing = true;
-                                pty.stop();
                                 controls.close();
+                                pty.stop();
                             }
                         }
                         let _ = reply.send(result);
@@ -752,10 +782,10 @@ async fn run(
                             Ok(context)=>{
                                 if pty.resize(geometry).is_err() {Err(Error::Conflict)}
                                 else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
-                                    error=Some("resize_incomplete");closing=true;pty.stop();controls.close();Err(Error::Internal)
+                                    error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)
                                 }else{publisher.dirty();Ok(())}
                             }
-                        };if result.is_ok() && !observation.changed(){closing=true;pty.stop();controls.close();}let _=reply.send(result);
+                        };if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}let _=reply.send(result);
                     },
                 }
             },
@@ -900,6 +930,57 @@ mod tests {
         // Dropping the output consumer can leave io_drained=false; this is not a successful drain.
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn natural_pane_eof_closes_the_send_gate_before_draining_controls() {
+        let path = std::env::temp_dir().join(format!(
+            "soda-pane-eof-gate-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let (files, _) = StateFiles::open(path.clone(), Clients::new())
+            .await
+            .unwrap();
+        let release = path.join("child-may-exit");
+        let mut child = spec();
+        child.args = vec![
+            "-c".into(),
+            "while [ ! -e \"$1\" ]; do sleep .01; done".into(),
+            "pane-eof".into(),
+            release.clone().into_os_string(),
+        ];
+        let mut handle = start(
+            child,
+            files,
+            Arc::new(Semaphore::new(2)),
+            RenderBudget::default(),
+        )
+        .await
+        .unwrap();
+        let binding = handle.binding_run();
+        assert!(binding.is_current());
+        let drain = handle.send.clone().reserve_owned().await.unwrap();
+        std::fs::write(release, b"exit").unwrap();
+        tokio::time::timeout(Duration::from_secs(4), handle.send.closed())
+            .await
+            .unwrap();
+        let owner_still_draining = !handle.finished();
+        let gate_closed = binding.send_gate.while_open(|| ()).is_none();
+        let current = binding.is_current();
+        drop(drain);
+        tokio::time::timeout(Duration::from_secs(4), handle.finish())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(handle);
+        let files = reopen(&path).await;
+        drop(files);
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(owner_still_draining && !current);
+        assert!(
+            gate_closed,
+            "natural EOF left the physical send gate open during drain"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn aborted_pane_owner_stops_child_and_joins_independent_lease_owner() {
         let path = std::env::temp_dir().join(format!(
             "soda-pane-abort-owner-{}",
@@ -916,10 +997,15 @@ mod tests {
         )
         .await
         .unwrap();
+        let binding = handle.binding_run();
         handle.task.as_ref().unwrap().abort();
         let opened = StateFiles::open(path.clone(), Clients::new()).await;
         let held = matches!(opened, Err(Error::StateInUse));
         drop(opened);
+        tokio::time::timeout(Duration::from_secs(4), handle.send.closed())
+            .await
+            .unwrap();
+        let gate_closed_before_finish = binding.send_gate.while_open(|| ()).is_none();
         let outcome = tokio::time::timeout(Duration::from_secs(4), handle.finish())
             .await
             .unwrap();
@@ -942,6 +1028,7 @@ mod tests {
         drop(files);
         std::fs::remove_dir_all(path).unwrap();
         assert!(held);
+        assert!(gate_closed_before_finish);
     }
 }
 
