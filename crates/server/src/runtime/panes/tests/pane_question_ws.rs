@@ -223,3 +223,31 @@ async fn actual_question_websocket_reconnect_registers_and_unsubscribe_blocks_re
     next.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_close_releases_question_registration_before_flushing() {
+    for message in [Message::Close(None), Message::Text("{".into())] {
+        let f = AgentHttpFixture::new().await;
+        let mut viewer = Socket::open(&f, &f.cookie).await;
+        assert_eq!(
+            viewer.call("question_subscribe", None).await["result"]["questions"],
+            json!([])
+        );
+        let gate = f.server.shared.questions.gate_screen_close();
+        viewer.ws.send(message).await.unwrap();
+        tokio::time::timeout(WAIT, gate.entered.notified())
+            .await
+            .unwrap();
+        assert!(f.server.shared.clients.is_live_connection(&viewer.id));
+
+        let peer = ask(&f, f.pane, &open_line(), true).await;
+        let outcome: Value = serde_json::from_slice(&read(peer).await).unwrap();
+        assert_eq!(
+            outcome,
+            json!({"status":"unavailable","reason":"no_screen"})
+        );
+        gate.resume.notify_one();
+        drop(viewer);
+        f.finish().await;
+    }
+}

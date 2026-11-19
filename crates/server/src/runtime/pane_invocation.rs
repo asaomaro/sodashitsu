@@ -71,7 +71,6 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     let uid = nix::unistd::geteuid().as_raw();
     let mut connections = JoinSet::new();
     let initial = Arc::new(Semaphore::new(CONNECTIONS));
-    let questions = Arc::new(Semaphore::new(super::questions::CAPACITY));
     let mut complete = true;
     while shared.clients.status() == Status::Running {
         tokio::select! {
@@ -90,7 +89,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
                 match accepted {
                     Ok((socket, permit)) => {
                         let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, questions.clone()));
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit));
                     }
                     Err(_) => {
                         complete = false;
@@ -129,7 +128,6 @@ async fn connection(
     uid: u32,
     deadline: Instant,
     initial: OwnedSemaphorePermit,
-    questions: Arc<Semaphore>,
 ) {
     let mut status = shared.clients.subscribe();
     if shared.clients.status() != Status::Running {
@@ -152,7 +150,7 @@ async fn connection(
     let request = match Request::parse(&line) {
         Some(request) if matches!(request.operation, Operation::Ask) => {
             let authenticated = Authenticated { request, deadline };
-            question::serve(shared, reader, outbound, authenticated, initial, questions).await;
+            question::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         request => request,

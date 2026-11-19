@@ -2,7 +2,7 @@ use super::*;
 use crate::runtime::{Error, questions::Opened};
 use sodashitsu_protocol::pane_question::{OPEN_LINE_BYTES, Open};
 use tokio::net::unix::{ReadHalf, WriteHalf};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::OwnedSemaphorePermit;
 
 pub(super) async fn serve(
     shared: Arc<Shared>,
@@ -10,17 +10,18 @@ pub(super) async fn serve(
     mut outbound: WriteHalf<'_>,
     authenticated: Authenticated,
     initial: OwnedSemaphorePermit,
-    slots: Arc<Semaphore>,
 ) {
     let deadline = authenticated.deadline;
     let mut shutdown = shared.clients.subscribe();
     let setup = async {
         let author = shared.panes.question_author(authenticated).await?;
-        let permit = slots.try_acquire_owned().map_err(|_| Failure::Busy)?;
+        let permit = shared.questions.reserve_socket(&author).map_err(failure)?;
         drop(initial);
-        let line = read_line(&mut reader, OPEN_LINE_BYTES)
-            .await
-            .map_err(|_| Failure::InvalidRequest)?;
+        let line = tokio::select! { biased;
+            _ = author.ended() => return Err(Failure::StalePane),
+            line = read_line(&mut reader, OPEN_LINE_BYTES) =>
+                line.map_err(|_| Failure::InvalidRequest)?,
+        };
         let open = Open::parse(&line).map_err(|_| Failure::InvalidRequest)?;
         let (timeout, form) = open.into_parts();
         let opened = shared

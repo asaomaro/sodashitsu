@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sodashitsu_protocol::pane_question::{Cancellation, Form, Outcome, Unavailable};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -25,12 +25,15 @@ pub(super) struct Broker {
     issuer: Arc<agents::Context>,
     records: Mutex<Records>,
     changes: watch::Sender<()>,
+    #[cfg(test)]
+    test_close: Mutex<Option<Arc<CloseGate>>>,
 }
 
 #[derive(Default)]
 struct Records {
     pending: BTreeMap<Uuid, Entry>,
     screens: BTreeMap<Uuid, ConnectionGrant>,
+    sockets: BTreeSet<Uuid>,
 }
 
 struct Entry {
@@ -75,6 +78,19 @@ pub(super) struct Screen {
     connection: ConnectionGrant,
 }
 
+pub(super) struct SocketSlot {
+    broker: Arc<Broker>,
+    pane: Uuid,
+}
+
+impl Drop for SocketSlot {
+    fn drop(&mut self) {
+        if let Ok(mut records) = self.broker.records() {
+            records.sockets.remove(&self.pane);
+        }
+    }
+}
+
 impl Broker {
     pub(super) fn new(clients: Arc<Clients>, issuer: Arc<agents::Context>) -> Arc<Self> {
         let (changes, _) = watch::channel(());
@@ -83,11 +99,34 @@ impl Broker {
             issuer,
             records: Mutex::default(),
             changes,
+            #[cfg(test)]
+            test_close: Mutex::new(None),
         })
     }
 
     fn records(&self) -> Result<MutexGuard<'_, Records>> {
         self.records.lock().map_err(|_| Error::Internal)
+    }
+
+    pub(super) fn reserve_socket(self: &Arc<Self>, author: &QuestionAuthor) -> Result<SocketSlot> {
+        if !author.is_for(&self.issuer) {
+            return Err(Error::Unauthorized);
+        }
+        let mut records = self.records()?;
+        if self.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        if !author.is_current() {
+            return Err(Error::NotFound);
+        }
+        let pane = author.origin().pane_id;
+        if records.sockets.len() >= CAPACITY || !records.sockets.insert(pane) {
+            return Err(Error::Busy);
+        }
+        Ok(SocketSlot {
+            broker: self.clone(),
+            pane,
+        })
     }
 
     pub(super) fn register(self: &Arc<Self>, connection: ConnectionGrant) -> Result<Screen> {
@@ -171,6 +210,34 @@ impl Broker {
                 let _ = entry.answer.send(outcome);
             }
             self.changes.send_replace(());
+        }
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct CloseGate {
+    pub(super) entered: tokio::sync::Notify,
+    pub(super) resume: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl Broker {
+    pub(super) fn socket_count(&self) -> usize {
+        self.records().unwrap().sockets.len()
+    }
+
+    pub(super) fn gate_screen_close(&self) -> Arc<CloseGate> {
+        let gate = Arc::new(CloseGate::default());
+        *self.test_close.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    pub(super) async fn before_screen_close(&self) {
+        let gate = self.test_close.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.entered.notify_one();
+            let _ = tokio::time::timeout(Duration::from_secs(3), gate.resume.notified()).await;
         }
     }
 }

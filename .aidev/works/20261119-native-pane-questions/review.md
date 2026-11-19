@@ -44,3 +44,25 @@ CHECK: ok
 FINDINGS: 0
 
 実sodaとsodactlのCLIを使う恒久入口、通常WebSocketの登録・回答、失敗時の出力、使い方の条件を確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+フォームと回答の検査、現在の発信元と登録画面、認証済みUnixソケットと通常WebSocket、終了・期限・枠、実CLIの起動までの一貫性を確認した。
+
+## 最終独立レビュー R1
+
+REVIEW: changes
+FINDINGS: 2
+
+- [should] 同じペインの接続が定義を送らずに複数の質問用枠を占め、別ペインからの質問を妨げる。 — 根拠: `pane_invocation/question.rs` [conv:-]
+- [should] WebSocketが終了処理に入ってもCloseかflushが終わるまで画面の登録が残る。 — 根拠: `runtime/ws.rs` [conv:-]
+
+### T6 R1
+
+CHECK: ok
+FINDINGS: 0
+
+認証直後のペイン単位・全体の枠、定義の受信前から保持する所有と回収、WebSocketの二つの終了経路で登録を先に解く処理を確認した。

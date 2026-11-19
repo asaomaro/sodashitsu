@@ -167,3 +167,74 @@ async fn actual_pane_socket_keeps_short_requests_available_with_all_question_slo
     assert!(shutdown.await.unwrap().unwrap().complete);
     fs::remove_dir_all(f.root).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incomplete_question_body_cannot_hold_multiple_slots_for_the_same_pane() {
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let screen = shared
+        .questions
+        .register(lease.grant(&shared.auth).unwrap())
+        .unwrap();
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/cat"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let another = Uuid::parse_str(created["pane_id"].as_str().unwrap()).unwrap();
+    let mut changed = screen.changes();
+
+    let incomplete = ask(&f, f.pane, b"{", true).await;
+    tokio::time::timeout(WAIT, async {
+        while shared.questions.socket_count() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let same = ask(&f, f.pane, b"{", true).await;
+    assert_eq!(
+        Reply::parse(&read(same).await),
+        Some(Reply::Rejected(Failure::Busy))
+    );
+    assert!(screen.list().unwrap().is_empty());
+
+    let another_socket = ask(&f, another, &open_line(), true).await;
+    tokio::time::timeout(WAIT, changed.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let item = &screen.list().unwrap()[0];
+    assert_eq!(item.origin.pane_id, another);
+    screen.respond(item.id, item.origin.run_id, None).unwrap();
+    assert!(matches!(
+        Outcome::parse(&read(another_socket).await),
+        Ok(Outcome::Cancelled {
+            reason: Cancellation::ScreenCancelled
+        })
+    ));
+
+    drop(incomplete);
+    tokio::time::timeout(WAIT, async {
+        while shared.questions.socket_count() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut changed = screen.changes();
+    let next = ask(&f, f.pane, &open_line(), true).await;
+    tokio::time::timeout(WAIT, changed.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(screen.list().unwrap()[0].origin.pane_id, f.pane);
+    drop((next, screen, lease));
+    f.finish().await;
+}

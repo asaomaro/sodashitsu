@@ -630,6 +630,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     }
                     Message::Pong(_) => continue,
                     Message::Close(_) => {
+                        drop(questions.take());
+                        #[cfg(all(test, target_os = "linux"))]
+                        shared.questions.before_screen_close().await;
                         // Tungstenite queued the peer's close reply; flush it instead of sending a second close.
                         let _ = tokio::time::timeout(Duration::from_secs(1), socket.flush()).await;
                         return;
@@ -876,6 +879,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             }
         }
     }
+    drop(questions.take());
+    #[cfg(all(test, target_os = "linux"))]
+    shared.questions.before_screen_close().await;
     let _ = tokio::time::timeout(
         Duration::from_secs(1),
         socket.send(Message::Close(Some(CloseFrame {

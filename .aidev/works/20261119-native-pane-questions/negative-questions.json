@@ -1,0 +1,16 @@
+{
+  "product_head": "6ff77a8b8baa1466ac9e6f554aa920740c6706de",
+  "trials": [
+    {
+      "test": "actual_question_remains_available_after_screen_reconnect_and_cancelled_reads_expire",
+      "exit": 101,
+      "log_sha256": "22f4beca23056deed293570f3114005b4f61712a48eac27f8c50cd7dc9bc65ca"
+    },
+    {
+      "test": "actual_pane_socket_ask_validates_both_lines_and_retracts_on_disconnect",
+      "exit": 101,
+      "log_sha256": "3d043d53f3d331be47a69fc3fb71469c176b2f50ffe4e32d820ab03e3a2894ef"
+    }
+  ],
+  "external_tracked_clean": true
+}
