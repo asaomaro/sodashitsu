@@ -3,12 +3,14 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import WorkspaceSession from './components/WorkspaceSession.vue';
 import MachinePicker from './components/MachinePicker.vue';
 import MachineManager from './components/MachineManager.vue';
+import MachineOperatorRequests from './components/MachineOperatorRequests.vue';
 import { Client, type Phase } from './client';
 import { MachineClient, MachineRequestError } from './machine-client';
 import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
 import { scopeMatches, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
 import { machineOperationFinished, MachineOperations, type MachineOperation } from './machine-operations';
 import { MachineRecovery, MachineTransport } from './machine-scope';
+import type { OperatorSelection } from './machine-operator';
 import type { UUID } from './protocol';
 
 interface RemoteView {
@@ -19,6 +21,8 @@ interface RemoteView {
 
 interface Destination { machine: UUID | null; workspace: UUID | null; pane: UUID | null; authority: string | null }
 interface Confirmation { destination: Destination; origin: string; protection: WorkspaceProtection; label: string }
+interface OperatorScreen { readonly client: Client; readonly generation: number; readonly monitorId: number }
+interface OperatorTarget extends OperatorScreen { readonly key: string; readonly selection: OperatorSelection }
 type SummaryPacket = Extract<MachinePacket, { kind: 'summary' }>;
 
 const workspace = ref<InstanceType<typeof WorkspaceSession>>();
@@ -28,6 +32,8 @@ const catalog = shallowRef<MachineCatalog | null>(null);
 const phase = ref<Phase>('connecting');
 const open = ref(false);
 const manageOpen = ref(false);
+const operatorOpen = ref(false);
+const operatorScreen = shallowRef<OperatorScreen | null>(null);
 const chosen = ref('');
 const chosenWorkspace = ref('');
 let chosenPane: UUID | null = null;
@@ -47,6 +53,7 @@ const moveAfter = new Map<UUID, string>();
 let monitor: Client | null = null;
 let opening: AbortController | null = null;
 let monitorObserved = false;
+let operatorMonitorId = 0;
 let disposed = false;
 let managerEpoch = 0;
 let filesOrigin: InstanceType<typeof WorkspaceSession> | undefined;
@@ -58,7 +65,36 @@ const machineName = computed(() => {
   return row(remote.value.transport.identity.machine_id)?.label ?? remote.value.label;
 });
 const viewKey = computed(() => remote.value?.transport.identity.scope_id ?? 'local');
-const controlsBlocked = computed(() => open.value || manageOpen.value || switching.value || disconnected.value);
+const controlsBlocked = computed(() => open.value || manageOpen.value || operatorOpen.value || switching.value || disconnected.value);
+const operatorTarget = computed<OperatorTarget | null>(() => {
+  const current = remote.value, screen = operatorScreen.value, source = catalog.value;
+  const workspace_id = workspace.value?.readyWorkspace();
+  if (!current || !screen || !source || !workspace_id || switching.value || disconnected.value) return null;
+  const { identity, connection } = current.transport;
+  const entry = row(identity.machine_id);
+  if (!connection || !entry || !identity.capabilities.includes('operator-requests-v1') ||
+      !scopeMatches({ ...identity, connection_id: connection }, source.runtime_id, entry)) return null;
+  return { ...screen, key: `${identity.scope_id}/${connection}/${workspace_id}/${screen.monitorId}/${screen.generation}`,
+    selection: { scope_id: identity.scope_id, connection_id: connection, workspace_id } };
+});
+
+function operatorTargetIsCurrent(captured: OperatorTarget): () => boolean {
+  return () => {
+    const target = operatorTarget.value;
+    return target?.key === captured.key && target.client === captured.client;
+  };
+}
+
+function closeOperatorRequests(): void {
+  operatorOpen.value = false;
+  void nextTick(() => {
+    if (!open.value && !manageOpen.value && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>('[data-machine-operator]:not(:disabled)')?.focus();
+    }
+  });
+}
+
+watch(() => operatorTarget.value?.key, () => { operatorOpen.value = false; }, { flush: 'sync' });
 const managementReady = computed(() => phase.value === 'ready' && !switching.value);
 const workspaceChoices = computed(() => {
   const selected = chosen.value;
@@ -141,6 +177,7 @@ function resetMachines(): void {
 
 function startMonitor(): void {
   if (monitor) return;
+  const monitorId = ++operatorMonitorId;
   const observer = new Client({
     machineMonitor: true,
     machines: packet => {
@@ -152,6 +189,8 @@ function startMonitor(): void {
     phase: value => {
       if (monitor !== observer) return;
       phase.value = value;
+      const generation = observer.machineOperatorGeneration;
+      operatorScreen.value = generation === null ? null : { client: observer, generation, monitorId };
       if (value === 'auth_required') {
         clearLogin();
         void returnLocal();
@@ -168,6 +207,7 @@ function startMonitor(): void {
 function stopMonitor(): void {
   const observer = monitor;
   monitor = null;
+  operatorScreen.value = null;
   monitorObserved = false;
   observer?.dispose();
 }
@@ -371,7 +411,7 @@ function refreshLedger(): void {
 }
 
 function showPicker(fromFiles = false): void {
-  if (open.value || manageOpen.value || switching.value) return;
+  if (open.value || manageOpen.value || operatorOpen.value || switching.value) return;
   filesOrigin = fromFiles ? workspace.value : undefined;
   chosen.value = remote.value?.transport.identity.machine_id ?? '';
   chosenWorkspace.value = disconnected.value ? '' : workspace.value?.activeWorkspace() ?? '';
@@ -386,7 +426,7 @@ function showPicker(fromFiles = false): void {
 }
 
 function showManager(): void {
-  if (open.value || manageOpen.value || switching.value) return;
+  if (open.value || manageOpen.value || operatorOpen.value || switching.value) return;
   if (!remote.value) { catalog.value = null; overviewUnavailable.value = false; }
   managerEpoch++;
   manageOpen.value = true;
@@ -587,11 +627,16 @@ onBeforeUnmount(() => {
         :disabled="disabled || open || switching || phase !== 'ready'" @click="showManager">
         接続先の管理
       </button>
+      <button v-if="operatorTarget" type="button" class="quiet" data-machine-operator :aria-expanded="operatorOpen"
+        :disabled="disabled || controlsBlocked" @click="operatorOpen = true">担当依頼</button>
       <span v-if="disconnected && !open" role="status">{{ problem || '接続先との通信が途切れました。' }}</span>
       <button v-if="disconnected && !open" type="button" class="quiet" :disabled="disabled || switching"
         @click="showPicker(); chooseMachine('')">このPCへ戻る</button>
     </template>
   </WorkspaceSession>
+  <MachineOperatorRequests v-if="operatorTarget" :key="operatorTarget.key" :open="operatorOpen"
+    :client="operatorTarget.client" :generation="operatorTarget.generation" :selection="operatorTarget.selection"
+    :machine="machineName" :current="operatorTargetIsCurrent(operatorTarget)" @close="closeOperatorRequests" />
   <MachinePicker :open="open" :machines="catalog?.machines ?? []" :workspaces="workspaceChoices"
     :machine="chosen" :workspace="chosenWorkspace" :current-label="machineName" :ready="canChoose"
     :busy="switching" :error="problem" :confirmation="confirmationKind" :confirmation-label="confirmation?.label ?? ''"

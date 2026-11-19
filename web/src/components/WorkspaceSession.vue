@@ -525,6 +525,7 @@ function chooseMachineFromFiles(): void {
 }
 defineExpose({ protection, retire, resume, suspend, selectWorkspace, setMachineOverview, retryMachineOverview, workspaceChoices,
   activeWorkspace: () => current.value?.workspace.id ?? null,
+  readyWorkspace: () => ready.value ? current.value?.workspace.id ?? null : null,
   reopenFiles: () => { if (!retiring.value && filesSupported) filesOpen.value = true; } });
 onMounted(()=>{
   window.addEventListener('beforeunload',beforeUnload);
