@@ -17,3 +17,9 @@ Vueの型検査・アセット生成、および同じ生成物を埋め込ん�
 ## T4 ブラウザーの統合検証
 
 デバッグの実soda・sodactlとChromiumで5件が成功。T3の3件に、期限と呼出元終了による撤回、登録していないブラウザーからの実CLI起動を加えた。期限・画面なしの結果を実CLIの標準出力で確認した。全Vitest35ファイル520件、Vueの型検査と生成も成功。恒久の `--pane-questions-web` を追加した。
+
+製品 `fc2fe2f` の独立worktree・専用HOMEで、正式 `aidev smoke 20261119-native-pane-questions-web` がRust17件・Vue520件・Chromium5件で成功した。実バイナリ2本、配信アセットが固定製品のJS・CSSと同じこと、追跡差分なし、恒久smoke設定47本の元のバイト列を確認した。[生出力](external-pane-questions-web.log) [検証情報](external-pane-questions-web.json)
+
+## T5 任意テキストの消去
+
+修正前に空欄へ戻した場合の新しい単体試験が、`memo` キーを観測して失敗した。修正後の全Vue521件と、同じ生成物を埋め込んだ実soda・sodactlによるChromium5件が成功し、CLIの標準出力でも消去した欄が省略された。[修正前の出力](negative-cleared-optional-text.log)

@@ -150,7 +150,7 @@ export function questionResponse(item: PendingQuestion, answers?: QuestionAnswer
     if (field.type === 'text') {
       const input = questionText(value, 2048, true);
       if (field.required && blank(input)) invalid();
-      checked[field.id] = input;
+      if (input !== '' || field.required) checked[field.id] = input;
     } else {
       const expected = new Set(field.options.map(option => option.value));
       if (field.type === 'single') {

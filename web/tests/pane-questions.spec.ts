@@ -19,6 +19,7 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
     title, intro: '一行目\n二行目',
     questions: [
       { id: 'note', type: 'text', label: '回答メモ', required: true },
+      { id: 'optional', type: 'text', label: '任意のメモ', required: false },
       { id: 'one', type: 'single', label: '任意の選択', required: false, options: [{ value: 'work', label: '作業' }] },
       { id: 'many', type: 'multi', label: '採用する項目', required: true,
         options: [{ value: 'one', label: '項目 A' }, { value: 'two', label: '項目 B' }] },
@@ -74,6 +75,9 @@ test('actual CLI receives optional, multi and IME responses with terminal input 
   await cdp.send('Input.insertText', { text: '日本語' });
   await note.press('Enter');
   await note.pressSequentially('line2');
+  const optional = dialog.getByRole('textbox', { name: '任意のメモ' });
+  await optional.fill('入力したあと消す');
+  await optional.fill('');
   await dialog.getByLabel('項目 A').check();
   await dialog.getByLabel('項目 B').check();
   await answer.click();

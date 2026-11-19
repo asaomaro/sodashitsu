@@ -80,6 +80,17 @@ describe('pane questions wire', () => {
     expect(() => questionAccepted({ accepted: false })).toThrow(ProtocolError);
   });
 
+  it('omits a cleared optional text field but keeps actual text', () => {
+    const pending = open([{ type: 'text', id: 'memo', label: '任意', required: false }]);
+    expect(questionResponse(pending, { memo: '' })).toMatchObject({ action: 'answer', answers: {} });
+    const cleared = questionResponse(pending, { memo: '' });
+    expect(cleared.action === 'answer' && Object.keys(cleared.answers)).toEqual([]);
+    expect(questionResponse(pending, { memo: ' 残す ' })).toMatchObject({
+      action: 'answer',
+      answers: { memo: ' 残す ' },
+    });
+  });
+
   it('rejects otherwise valid field answers when the combined JSON body exceeds 8 KiB', () => {
     const questions = Array.from({ length: 4 }, (_, i) => ({ ...fields[0], id: `text${i}` }));
     const pending = open(questions);
