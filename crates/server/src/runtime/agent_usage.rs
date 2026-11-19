@@ -37,6 +37,8 @@ pub(super) struct Broker {
     fixture: std::sync::Mutex<Option<Arc<Sources>>>,
     #[cfg(test)]
     test_adoption: std::sync::Mutex<Option<Arc<TestAdoption>>>,
+    #[cfg(test)]
+    test_read: std::sync::Mutex<Option<Arc<TestRead>>>,
 }
 
 impl Broker {
@@ -51,6 +53,8 @@ impl Broker {
             fixture: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_adoption: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            test_read: std::sync::Mutex::new(None),
         })
     }
 
@@ -123,8 +127,17 @@ impl Broker {
                 return Err(Failure::Cancelled);
             }
             let sources = self.sources();
+            #[cfg(test)]
+            let gate = self.test_read.lock().unwrap().take();
             self.pool
                 .start(remaining, move |context| {
+                    #[cfg(test)]
+                    if let Some(gate) = gate {
+                        gate.ready.notify_one();
+                        let result = context.wait(Duration::from_secs(30));
+                        gate.exited.notify_one();
+                        result?;
+                    }
                     sources.read(context, engine, &session)
                 })
                 .map_err(persist_failure)
@@ -192,7 +205,26 @@ pub(super) struct TestAdoption {
 }
 
 #[cfg(test)]
+pub(super) struct TestRead {
+    pub(super) ready: tokio::sync::Notify,
+    pub(super) exited: tokio::sync::Notify,
+}
+
+#[cfg(test)]
 impl Broker {
+    pub(super) fn read_fixture(&self) -> Arc<TestRead> {
+        let gate = Arc::new(TestRead {
+            ready: tokio::sync::Notify::new(),
+            exited: tokio::sync::Notify::new(),
+        });
+        *self.test_read.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    pub(super) async fn wait_for_read_capacity(&self) {
+        let _all = self.slots.acquire_many(CAPACITY).await.unwrap();
+    }
+
     pub(super) fn fixture_sources(&self, sources: Sources) {
         *self.fixture.lock().unwrap() = Some(Arc::new(sources));
     }

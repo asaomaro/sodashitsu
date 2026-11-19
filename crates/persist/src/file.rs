@@ -224,6 +224,42 @@ pub(crate) fn open_relative(
         Err(error(Kind::Unsupported, Stage::Open))
     }
 }
+
+fn open_exact_directory(context: &Context, path: &Path) -> Result<File> {
+    absolute(path)?;
+    #[cfg(target_os = "linux")]
+    {
+        use nix::fcntl::OFlag;
+        use std::path::Component;
+
+        let mut names = path.components().peekable();
+        names.next();
+        let mut directory = open_path(context, Path::new("/"), true)?;
+        let flags = OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+        while let Some(component) = names.next() {
+            let Component::Normal(name) = component else {
+                return Err(error(Kind::InvalidPath, Stage::Open));
+            };
+            let access = if names.peek().is_some() {
+                OFlag::O_PATH
+            } else {
+                OFlag::O_RDONLY
+            };
+            directory = open_relative(
+                context,
+                &directory,
+                Path::new(name),
+                (flags | access).bits(),
+            )?;
+        }
+        Ok(directory)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        supported(context)?;
+        Err(error(Kind::Unsupported, Stage::Open))
+    }
+}
 /// The handle borrows its operation and cannot be sent to another worker.
 ///
 /// ```compile_fail
@@ -398,6 +434,7 @@ pub struct ParentDir<'op> {
     canonical: PathBuf,
     identity: Identity,
     policy: DirectoryPolicy,
+    exact: bool,
 }
 impl std::fmt::Debug for ParentDir<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -481,6 +518,7 @@ impl<'op> ParentDir<'op> {
             canonical: parent.canonical.join(name),
             identity: meta.identity,
             policy: parent.policy,
+            exact: parent.exact,
         };
         child.verify_current(context)?;
         Ok((child, created))
@@ -512,10 +550,14 @@ impl<'op> ParentDir<'op> {
     }
     pub fn verify_current(&self, context: &Context) -> Result<()> {
         check_context(self.context, context)?;
-        if canonicalize(context, &self.logical)? != self.canonical {
-            return Err(error(Kind::ParentChanged, Stage::Stat));
-        }
-        let file = open_path(context, &self.canonical, true)?;
+        let file = if self.exact {
+            open_exact_directory(context, &self.logical)?
+        } else {
+            if canonicalize(context, &self.logical)? != self.canonical {
+                return Err(error(Kind::ParentChanged, Stage::Stat));
+            }
+            open_path(context, &self.canonical, true)?
+        };
         context.ensure_live()?;
         let meta = descriptor_metadata(&file)?;
         if meta.identity != self.identity {

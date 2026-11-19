@@ -68,6 +68,30 @@ impl<'op> ParentDir<'op> {
     ) -> Result<Self> {
         let canonical = canonicalize(context, path)?;
         let file = open_path(context, &canonical, true)?;
+        Self::from_directory(context, path, canonical, file, policy, false)
+    }
+
+    /// Open a private absolute directory without following any symlink.
+    pub fn open_exact(context: &'op Context, path: &Path) -> Result<Self> {
+        let file = open_exact_directory(context, path)?;
+        Self::from_directory(
+            context,
+            path,
+            path.to_owned(),
+            file,
+            DirectoryPolicy::private()?,
+            true,
+        )
+    }
+
+    fn from_directory(
+        context: &'op Context,
+        path: &Path,
+        canonical: PathBuf,
+        file: File,
+        policy: DirectoryPolicy,
+        exact: bool,
+    ) -> Result<Self> {
         context.ensure_live()?;
         let meta = descriptor_metadata(&file)?;
         if meta.file_type != FileType::Directory {
@@ -81,6 +105,7 @@ impl<'op> ParentDir<'op> {
             canonical,
             identity: meta.identity,
             policy,
+            exact,
         };
         parent.verify_current(context)?;
         Ok(parent)

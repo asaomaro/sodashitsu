@@ -35,6 +35,33 @@ async fn run(work: impl FnOnce(&Context) -> Result<()> + Send + 'static) {
 fn cutoff() -> Instant {
     Instant::now() + Duration::from_secs(2)
 }
+
+#[tokio::test]
+async fn exact_open_rejects_link_components_on_open_and_revalidation() {
+    let f = Fixture::new();
+    let home = f.0.join("home");
+    let root = home.join("records");
+    let alias = f.0.join("alias");
+    fs::create_dir_all(&root).unwrap();
+    symlink(&home, &alias).unwrap();
+    symlink(&root, f.0.join("linked-records")).unwrap();
+    run(move |ctx| {
+        let open = ParentDir::open_exact(ctx, &root)?;
+        assert!(ParentDir::open_exact(ctx, &alias.join("records")).is_err());
+        assert!(ParentDir::open_exact(ctx, &f.0.join("linked-records")).is_err());
+        assert_eq!(
+            ParentDir::open(ctx, &alias.join("records"))?.identity(),
+            open.identity()
+        );
+        let moved = f.0.join("moved");
+        fs::rename(&home, &moved).unwrap();
+        symlink(&moved, &home).unwrap();
+        assert!(open.verify_current(ctx).is_err());
+        Ok(())
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn private_default_rejects_shared_parent_but_project_policy_keeps_its_mode() {
     let f = Fixture::new();

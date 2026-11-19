@@ -15,6 +15,8 @@ mod binding_storage;
 mod memory_http;
 #[path = "subagent_reports.rs"]
 mod subagents;
+#[path = "usage_cancellation.rs"]
+mod usage_cancellation;
 #[path = "work_binding_scope.rs"]
 mod work_binding_scope;
 

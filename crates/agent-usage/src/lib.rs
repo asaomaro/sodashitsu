@@ -34,7 +34,11 @@ fn parse_line(line: &[u8]) -> Option<Value> {
 fn lines(bytes: &[u8]) -> impl Iterator<Item = Option<Value>> {
     bytes
         .split_inclusive(|byte| *byte == b'\n')
-        .filter(|line| !line.iter().all(u8::is_ascii_whitespace))
+        .filter(|line| {
+            line.len() > MAX_LINE_BYTES + 1
+                || !line.ends_with(b"\n")
+                || !line.iter().all(u8::is_ascii_whitespace)
+        })
         .map(|line| parse_line(line.strip_suffix(b"\n")?))
 }
 
@@ -54,4 +58,18 @@ fn optional_number(value: &Value, name: &str) -> Option<u64> {
 
 fn model(value: Option<&Value>) -> Option<Model> {
     Model::parse(value?.as_str()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_and_incomplete_whitespace_lines_are_invalid() {
+        let mut data = b"  \t\n{}\n".to_vec();
+        data.extend(std::iter::repeat_n(b' ', MAX_LINE_BYTES + 1));
+        data.extend_from_slice(b"\n \t");
+        let records: Vec<_> = lines(&data).collect();
+        assert_eq!(records, [Some(serde_json::json!({})), None, None]);
+    }
 }

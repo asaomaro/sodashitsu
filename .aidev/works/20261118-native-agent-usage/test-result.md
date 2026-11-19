@@ -17,3 +17,13 @@ agent-usage4件とprotocol41件が通過した。Claudeの主・子・合成行�
 デバッグ用の実sodaとsodactlで、専用HOMEのClaude親・子の記録分とCodexの累計を別ペインから取得した。missing、unreported、not_recordedを区別し、旧run、再起動、実ブリッジの拒否、レコードの非変更を確認した。
 
 一時worktreeに固定した `f8861f2` で、Codexの先頭会話IDの照合、同じ親を確認する最後の採用判定、所有者のContext照合を個別に無効にした。別会話の候補が採用される、変更後も旧応答が200になる、別runtimeのscopeが通るという有効な失敗を観測した。すべての変異を復元した。[別会話](negative-foreign-record.log) [採用](negative-old-parent.log) [別runtime](negative-foreign-runtime.log) [実行情報](negative-agent-usage.json)
+
+## 隔離した配布用バイナリ
+
+製品コミット `4b1c5a0` を外部worktree、専用HOME、専用ビルド先に固定し、`aidev smoke 20261118-native-agent-usage` が終了コード0だった。Rust819件と実起動2本で、実CLIのフックと二つの記録、通常HTTP、run切替と再起動、Unixブリッジの拒否、記録の非変更を確認した。外部worktreeに追跡差分はなく、恒久設定43本を元のバイト列に戻した。[生出力](external-agent-usage.log) [検証情報](external-agent-usage.json)
+
+## 最終レビュー指摘の検証
+
+記録起点と途中のパスにリンクを置いた場合の拒否、通常の開き方との違い、ディレクトリを開いた後のリンクへの置換を実ファイルで確認した。1MiBを超える空白行と、末尾の改行が無い空白行は異常とし、完全で短い空白行は除外した。
+
+実HTTP経由でworkerが読み取り中であることを確認した後、TCP切断・ログアウト・4秒の期限をそれぞれ発生させた。workerが終了して全枠が戻り、現在の有効な資格で実記録を再取得できることを確認した。期限応答は503、ログアウト済みの応答は401だった。デバッグのサーバー全体でブリッジ起動失敗時の停止テストが1件失敗し、同じ実行ファイルから切り出した再試行では通過した。

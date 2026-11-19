@@ -121,14 +121,7 @@ impl Search {
         if !self.directory() {
             return Ok(None);
         }
-        match self.available(ParentDir::open(context, path))? {
-            Some(root) if root.path() == path => Ok(Some(root)),
-            Some(_) => {
-                self.partial = true;
-                Ok(None)
-            }
-            None => Ok(None),
-        }
+        self.available(ParentDir::open_exact(context, path))
     }
 
     fn child<'op>(
@@ -186,6 +179,7 @@ fn expected_io_error(error: Error) -> bool {
             | Kind::Symlink
             | Kind::NotRegular
             | Kind::NotDirectory
+            | Kind::InvalidPath
             | Kind::ParentChanged
             | Kind::IdentityChanged
             | Kind::TooLarge

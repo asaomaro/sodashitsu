@@ -41,3 +41,33 @@ CHECK: ok
 FINDINGS: 0
 
 専用HOMEの二つの記録、実PTYと報告、応答の非公開、再起動、既存起動入口、ブリッジと負対照を独立確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+物理記録、数値の制限、現行報告とContext、採用前の再検査、終了と実起動を工程横断で確認した。
+
+## 最終独立レビュー R1
+
+REVIEW: changes
+FINDINGS: 3
+
+- [must] 記録の根を正規化してから開くと、リンクを拒否する前にリンク先を開く。 — 根拠: `source.rs`・`persist/file/directory.rs` [conv:-]
+- [should] サイズ超過または終端のない空白行が検査より先に除外される。 — 根拠: `agent-usage/src/lib.rs` [conv:-]
+- [should] 実HTTPでI/O中の切断・認証失効・期限と実worker回収を直接観測する試験がない。 — 根拠: `panes/tests/agent_reports.rs` [conv:-]
+
+### T5 R1
+
+CHECK: ok
+FINDINGS: 0
+
+起点から全パス要素を非追従で開き、派生ディレクトリにも同じ再確認を適用した。行長・改行の検査後に空白行を除外する。独立点検で実HTTPの切断、失効、期限とworkerが退場して全枠が戻る観測を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+開く時点のリンク境界、記録の選択とpartial、通常HTTPの資格、実workerの所有と回収が一貫することを確認した。
