@@ -133,6 +133,14 @@ fn prompt_delivery(instruction_id: Id, text: String) -> wire::PromptDelivery {
     }
 }
 
+fn prompt_registration() -> Arc<tokio::sync::OwnedSemaphorePermit> {
+    Arc::new(
+        Arc::new(tokio::sync::Semaphore::new(1))
+            .try_acquire_owned()
+            .unwrap(),
+    )
+}
+
 #[tokio::test]
 async fn followup_file_keeps_the_exact_snapshot_and_has_a_fixed_terminal_notice() {
     use prompt_file::PromptFile;
@@ -142,9 +150,14 @@ async fn followup_file_keeps_the_exact_snapshot_and_has_a_fixed_terminal_notice(
     let id = id();
     let text = format!("private\u{1b}[31m\n{}", "a".repeat(65_536 - 13));
     assert_eq!(text.len(), 65_536);
-    let file = PromptFile::stage(&files, &work, prompt_delivery(id, text.clone()))
-        .await
-        .unwrap();
+    let file = PromptFile::stage(
+        &files,
+        &work,
+        prompt_registration(),
+        prompt_delivery(id, text.clone()),
+    )
+    .await
+    .unwrap();
     let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
     assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
     assert_eq!(
@@ -158,7 +171,13 @@ async fn followup_file_keeps_the_exact_snapshot_and_has_a_fixed_terminal_notice(
     );
     file.check().await.unwrap();
     assert!(matches!(
-        PromptFile::stage(&files, &work, prompt_delivery(id, "replacement".into())).await,
+        PromptFile::stage(
+            &files,
+            &work,
+            prompt_registration(),
+            prompt_delivery(id, "replacement".into())
+        )
+        .await,
         Err(LaunchFailure::SaveFailed)
     ));
     assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
@@ -178,6 +197,7 @@ async fn followup_file_rejects_a_replaced_entry_and_does_not_touch_the_new_work_
     let file = PromptFile::stage(
         &files,
         &work,
+        prompt_registration(),
         prompt_delivery(instruction, "original".into()),
     )
     .await
@@ -193,14 +213,25 @@ async fn followup_file_rejects_a_replaced_entry_and_does_not_touch_the_new_work_
     assert_eq!(fs::read(&elsewhere).unwrap(), b"leave alone");
     assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
 
-    let file = PromptFile::stage(&files, &work, prompt_delivery(id(), "second".into()))
-        .await
-        .unwrap();
+    let file = PromptFile::stage(
+        &files,
+        &work,
+        prompt_registration(),
+        prompt_delivery(id(), "second".into()),
+    )
+    .await
+    .unwrap();
     fs::rename(work.path(), work.path().with_extension("previous")).unwrap();
     fs::create_dir(work.path()).unwrap();
     fs::set_permissions(work.path(), fs::Permissions::from_mode(0o700)).unwrap();
     assert!(matches!(
-        PromptFile::stage(&files, &work, prompt_delivery(id(), "unavailable".into())).await,
+        PromptFile::stage(
+            &files,
+            &work,
+            prompt_registration(),
+            prompt_delivery(id(), "unavailable".into())
+        )
+        .await,
         Err(LaunchFailure::ProjectChanged)
     ));
     assert_eq!(file.cleanup().await, Err(LaunchFailure::ProjectChanged));
@@ -222,6 +253,7 @@ async fn followup_file_cleanup_outlives_a_waiter_dropped_after_publication() {
     let waiter = tokio::spawn(PromptFile::stage_observed(
         files.clone(),
         work,
+        prompt_registration(),
         prompt_delivery(id, "must be cleaned".into()),
         async move {
             published.send(()).unwrap();
@@ -257,9 +289,12 @@ async fn followup_file_deadline_releases_waiter_while_the_private_file_stays_own
     let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
     let (published, notice) = tokio::sync::oneshot::channel();
     let (release, resume) = tokio::sync::oneshot::channel();
+    let slots = Arc::new(tokio::sync::Semaphore::new(1));
+    let registration = Arc::new(slots.clone().try_acquire_owned().unwrap());
     let waiter = tokio::spawn(PromptFile::stage_observed(
         files.clone(),
         work,
+        registration,
         prompt_delivery(id, "must outlive the timed-out waiter".into()),
         async move {
             let _ = published.send(());
@@ -276,14 +311,13 @@ async fn followup_file_deadline_releases_waiter_while_the_private_file_stays_own
         .unwrap();
     assert!(matches!(result, Err(LaunchFailure::Cancelled)));
     assert!(path.exists());
+    assert_eq!(slots.available_permits(), 0);
     release.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while path.exists() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    let _drained = tokio::time::timeout(Duration::from_secs(3), slots.acquire())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!path.exists());
     drop(files);
     fixture.finish().await;
 }
@@ -297,9 +331,14 @@ async fn followup_file_cleanup_waits_for_transient_storage_capacity() {
     let files = fixture.server.shared.files.clone();
     let work = prompt_work(&files).await;
     let id = id();
-    let file = PromptFile::stage(&files, &work, prompt_delivery(id, "temporary".into()))
-        .await
-        .unwrap();
+    let file = PromptFile::stage(
+        &files,
+        &work,
+        prompt_registration(),
+        prompt_delivery(id, "temporary".into()),
+    )
+    .await
+    .unwrap();
     let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
     let mut holders = Vec::new();
     for _ in 0..2 {
@@ -343,14 +382,21 @@ async fn followup_files_keep_two_cleanup_batches_owned_during_storage_saturation
     let files = fixture.server.shared.files.clone();
     let mut batches = Vec::new();
     let mut paths = Vec::new();
+    let slots = Arc::new(tokio::sync::Semaphore::new(2));
     for _ in 0..2 {
         let work = prompt_work(&files).await;
+        let registration = Arc::new(slots.clone().try_acquire_owned().unwrap());
         let mut batch = Vec::new();
         for _ in 0..3 {
             let id = id();
-            let file = PromptFile::stage(&files, &work, prompt_delivery(id, "private".into()))
-                .await
-                .unwrap();
+            let file = PromptFile::stage(
+                &files,
+                &work,
+                registration.clone(),
+                prompt_delivery(id, "private".into()),
+            )
+            .await
+            .unwrap();
             paths.push(work.path().join(".soda-prompts").join(format!("{id}.md")));
             batch.push(file);
         }
@@ -382,17 +428,16 @@ async fn followup_files_keep_two_cleanup_batches_owned_during_storage_saturation
     .unwrap();
     assert!(results.iter().flatten().all(Result::is_err));
     assert!(paths.iter().all(|path| path.is_file()));
+    assert_eq!(slots.available_permits(), 0);
     for (operation, release) in holders {
         release.send(()).unwrap();
         assert!(matches!(operation.wait().await, Outcome::Finished(Ok(()))));
     }
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while paths.iter().any(|path| path.exists()) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("every original file should be recovered once the pool has capacity");
+    let _drained = tokio::time::timeout(Duration::from_secs(3), slots.acquire_many(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!paths.iter().any(|path| path.exists()));
     drop(files);
     fixture.finish().await;
 }

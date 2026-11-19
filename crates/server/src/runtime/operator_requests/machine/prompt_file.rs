@@ -12,6 +12,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
+use tokio::sync::OwnedSemaphorePermit;
 
 const DIRECTORY: &str = ".soda-prompts";
 const IO_TIME: Duration = Duration::from_secs(2);
@@ -27,6 +28,8 @@ struct PromptEntry {
 pub(super) struct PromptFile {
     files: Arc<StateFiles>,
     work: Arc<WorkingDirectory>,
+    // The server drains these registrations, including work left by a timed-out caller.
+    registration: Arc<OwnedSemaphorePermit>,
     entry: Option<PromptEntry>,
     expires: Instant,
 }
@@ -35,14 +38,23 @@ impl PromptFile {
     pub(super) async fn stage(
         files: &Arc<StateFiles>,
         work: &Arc<WorkingDirectory>,
+        registration: Arc<OwnedSemaphorePermit>,
         delivery: PromptDelivery,
     ) -> Result<Self> {
-        Self::stage_observed(files.clone(), work.clone(), delivery, ready(())).await
+        Self::stage_observed(
+            files.clone(),
+            work.clone(),
+            registration,
+            delivery,
+            ready(()),
+        )
+        .await
     }
 
     pub(super) async fn stage_observed(
         files: Arc<StateFiles>,
         work: Arc<WorkingDirectory>,
+        registration: Arc<OwnedSemaphorePermit>,
         delivery: PromptDelivery,
         published: impl Future<Output = ()> + Send + 'static,
     ) -> Result<Self> {
@@ -52,6 +64,7 @@ impl PromptFile {
             let file = Self {
                 files,
                 work,
+                registration,
                 entry: Some(entry),
                 expires: Instant::now() + RETAIN_TIME,
             };
@@ -106,7 +119,11 @@ impl PromptFile {
         let entry = self.entry.take()?;
         let files = self.files.clone();
         let work = self.work.clone();
-        Some(runtime.spawn(async move { entry.cleanup(&files, &work).await }))
+        let registration = self.registration.clone();
+        Some(runtime.spawn(async move {
+            let _registration = registration;
+            entry.cleanup(&files, &work).await
+        }))
     }
 }
 

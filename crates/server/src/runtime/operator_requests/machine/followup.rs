@@ -18,7 +18,10 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{sync::watch, time};
+use tokio::{
+    sync::{OwnedSemaphorePermit, watch},
+    time,
+};
 
 const POLL_TIME: Duration = Duration::from_secs(3);
 const EXCHANGE_TIME: Duration = Duration::from_secs(2);
@@ -48,6 +51,7 @@ struct Followup {
     work: Arc<WorkingDirectory>,
     scope: Arc<PromptScope>,
     run_id: wire::PromptRunId,
+    registration: Arc<OwnedSemaphorePermit>,
 }
 
 impl Registration {
@@ -79,9 +83,9 @@ impl Registration {
             work: self.setup.work,
             scope,
             run_id: wire::PromptRunId(self.location.run),
+            registration: Arc::new(slot),
         };
         tokio::spawn(async move {
-            let _slot = slot;
             followup.run(&mut stop).await;
         });
     }
@@ -217,7 +221,9 @@ impl Followup {
             return (PromptOutcome::Failed, None);
         }
         let instruction_id = delivery.instruction_id;
-        let Ok(file) = PromptFile::stage(&self.files, &self.work, delivery).await else {
+        let Ok(file) =
+            PromptFile::stage(&self.files, &self.work, self.registration.clone(), delivery).await
+        else {
             return (PromptOutcome::Failed, None);
         };
         let check = wire::Request::CheckPrompt {
