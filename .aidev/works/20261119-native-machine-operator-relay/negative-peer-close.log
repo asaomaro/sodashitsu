@@ -1,0 +1,19 @@
+
+running 1 test
+runtime::bridge::mux::driver::tests::peer_initiated_close_only_sends_its_ack_while_the_local_stream_is_owned --- FAILED
+
+failures:
+
+---- runtime::bridge::mux::driver::tests::peer_initiated_close_only_sends_its_ack_while_the_local_stream_is_owned stdout ----
+
+thread 'runtime::bridge::mux::driver::tests::peer_initiated_close_only_sends_its_ack_while_the_local_stream_is_owned' (4058736) panicked at crates/server/src/runtime/bridge/mux/driver.rs:736:9:
+assertion failed: matches!(next_work(&mut state, false).unwrap(), Work::Wait)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::mux::driver::tests::peer_initiated_close_only_sends_its_ack_while_the_local_stream_is_owned
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 753 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

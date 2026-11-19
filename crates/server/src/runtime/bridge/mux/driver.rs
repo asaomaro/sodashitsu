@@ -82,7 +82,9 @@ fn next_work(state: &mut State, prefer_data: bool) -> Result<Work> {
                 state.control_cursor = (index + 1) % count;
                 return Ok(Work::Channel(id, Control::Closed));
             }
-            if !status.in_flight && !status.close_started {
+            // A peer-initiated close only needs our ACK. Once it receives
+            // Closed, the peer can retire this channel before our owner drops.
+            if !status.in_flight && !status.close_started && !status.peer_close {
                 state.flow.start_close(id).map_err(|_| Error::Internal)?;
                 state.control_cursor = (index + 1) % count;
                 return Ok(Work::Channel(
@@ -720,5 +722,26 @@ mod tests {
             next_work(&mut state, false).unwrap(),
             Work::Channel(_, Control::Close { .. })
         ));
+    }
+
+    #[test]
+    fn peer_initiated_close_only_sends_its_ack_while_the_local_stream_is_owned() {
+        let mut state = state_fixture();
+        let id = Uuid::from_u128(10);
+        add_channel(&mut state, id, true);
+        state.flow.peer_close(id).unwrap();
+        assert!(matches!(
+            next_work(&mut state, false).unwrap(),
+            Work::Channel(channel, Control::Closed) if channel == id
+        ));
+        state.flow.closed_written(id).unwrap();
+        assert!(matches!(next_work(&mut state, false).unwrap(), Work::Wait));
+        assert!(state.metas.contains_key(&id));
+        state.metas.get_mut(&id).unwrap().dropped = true;
+        assert!(matches!(
+            next_work(&mut state, false).unwrap(),
+            Work::Retired(_)
+        ));
+        assert!(!state.metas.contains_key(&id));
     }
 }

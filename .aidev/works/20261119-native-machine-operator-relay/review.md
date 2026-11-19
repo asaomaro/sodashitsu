@@ -26,3 +26,17 @@ FINDINGS: 0
 ### T4
 
 開発プロファイルで実OpenSSH、操作元の実HTTP、接続先の実Rust SDKと実Node SDKを結合した。4件と1件のページ、64 KiBの固定原文、4物理接続、別Actorと同じrealmからの旧引受の照合拒否、物理PJの置換を確認した。既存のネイティブstdioと通常HTTPの起動確認も成功した。負対照では物理Actorの比較だけを外すと、同じ引受値を渡した別Actorが拒否されず試験が失敗した。[負対照の実出力](negative-claim-actor.log)
+
+### cross
+
+CHECK: ok
+FINDINGS: 0
+
+引受の所有者、旧Actorの失効、専用経路の広告、Aでの資格照合と送信境界、実OpenSSH・両SDKの証跡を横断した。
+
+### T5
+
+CHECK: ok
+FINDINGS: 0
+
+相手のCloseにClosedを返し、ローカルの所有がまだ終わらない間は同じチャネルへ新しいCloseを発行しない。送信開始済みで交差したCloseは両側の応答を引き続き待つ。負対照と修正後のRust63件、既存の実OpenSSH経路のテストを確認した。
