@@ -10,6 +10,7 @@ use sodashitsu_workspace_files::{
     self as files, Effect, FilePath, ScopedReadTicket, State, Text, Version, WriteStatus,
 };
 use std::{
+    path::Path,
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
@@ -28,6 +29,24 @@ pub(in crate::runtime::tasks::operator) struct Document {
 }
 
 impl Broker {
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_edit_permission(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let previous = self
+            .operator_edit_permission_pause
+            .lock()
+            .unwrap()
+            .replace(super::super::super::tests::OperatorPause { entered, release });
+        assert!(previous.is_none());
+        (observed, resume)
+    }
+
     pub(in crate::runtime) async fn machine_operator_edit(
         self: &Arc<Self>,
         actor: &Actor,
@@ -107,6 +126,11 @@ impl Broker {
                 version,
                 text,
             } => {
+                if files::managed_edit_path(Path::new(&access.check.target.binding.project))
+                    || files::managed_edit_path(Path::new(path.as_str()))
+                {
+                    return Err(Error::InvalidInput);
+                }
                 let document_id = *document_id;
                 let path = path.clone();
                 let original = version.clone();

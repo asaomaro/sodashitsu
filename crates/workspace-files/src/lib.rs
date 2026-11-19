@@ -12,9 +12,9 @@ mod status;
 mod ticket;
 mod values;
 pub use fs::{
-    ReadData, ScopedReadData, list, list_scoped, open_project, pinned_project_instance, project,
-    project_instance, read, read_bounded, read_scoped_bounded, save, save_scoped, search,
-    search_scoped,
+    ReadData, ScopedReadData, list, list_scoped, managed_edit_path, open_project,
+    pinned_project_instance, project, project_instance, read, read_bounded, read_scoped_bounded,
+    save, save_scoped, search, search_scoped,
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{

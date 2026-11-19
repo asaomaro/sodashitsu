@@ -297,13 +297,7 @@ async fn operator_project_edit_reauthorizes_before_replacement_and_releases_the_
     else {
         panic!("expected a writable document")
     };
-    let (entered, reached) = oneshot::channel();
-    let (release, resume) = std::sync::mpsc::channel();
-    *f.broker.operator_edit_permission_pause.lock().unwrap() =
-        Some(super::super::tests::OperatorPause {
-            entered,
-            release: resume,
-        });
+    let (reached, release) = f.broker.pause_next_edit_permission();
     let save = request(Operation::Save {
         document_id: id,
         path: path.clone(),

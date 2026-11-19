@@ -46,6 +46,15 @@ fn managed_root(path: &Path) -> bool {
             .is_some_and(|name| name.eq_ignore_ascii_case(".git") || name.starts_with(".soda-tmp-"))
     })
 }
+
+/// Sodashitsu's project metadata is reserved from scoped editing.
+pub fn managed_edit_path(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(".soda"))
+    })
+}
 /// Verify the configured project and capture its current identity.
 pub fn project(context: &Context, root: &Path) -> Result<ProjectSpec> {
     let parent = open_project(context, root)?;
@@ -206,7 +215,11 @@ fn read_from_scoped_root<'op>(
             root: root.to_owned(),
             identity: pinned.identity(),
         };
-        let data = read_inner(context, &project, Some(pinned), path, max_bytes)?;
+        let reserved = managed_edit_path(pinned.path())
+            || managed_edit_path(root)
+            || managed_edit_path(Path::new(path.as_str()));
+        let mut data = read_inner(context, &project, Some(pinned), path, max_bytes)?;
+        data.ticket.writable &= !reserved;
         Ok(ScopedReadData {
             ticket: ScopedReadTicket {
                 file: data.ticket,

@@ -1097,3 +1097,188 @@ async fn operator_project_edit_routes_have_dedicated_roles_and_body_limits() {
     connection.finish().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_edit_finishes_after_the_accepted_channel_is_closed() {
+    use sodashitsu_tasks::{
+        Id, machine_operator as operator,
+        machine_operator::project_edit as edit,
+        operator::{Activation, Location},
+    };
+    use sodashitsu_workspace_files::{self as files, FilePath, Text, Version};
+
+    fn body(reply: &[u8]) -> &[u8] {
+        assert!(reply.starts_with(b"HTTP/1.1 200"));
+        let end = reply
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap()
+            + 4;
+        &reply[end..]
+    }
+
+    let (fixture, requests) = AgentHttpFixture::with_operator_requests().await;
+    let f = Fixture::from_http(fixture).await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await.realm_id;
+    let workspace_id = Id::parse(&f.f.workspace.to_string()).unwrap();
+    let request_id = Id::parse(requests[0]["request_id"].as_str().unwrap()).unwrap();
+    let identifier = || Id::parse(&id().to_string()).unwrap();
+    let post = |path: &str, payload: String| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+            payload.len()
+        )
+    };
+    let accept = operator::Request::Claim {
+        workspace_id,
+        request_id,
+    };
+    let claimed = connection
+        .operator_http(realm, &post(operator::PATH, accept.encode().unwrap()))
+        .await;
+    let operator::Reply::Claimed { claim, .. } = accept.parse_reply(body(&claimed)).unwrap() else {
+        panic!("expected an actual operator claim")
+    };
+    let location = Location {
+        workspace: identifier(),
+        tab: identifier(),
+        pane: identifier(),
+        run: identifier(),
+    };
+    let finish = operator::Request::Finish {
+        workspace_id,
+        request_id,
+        claim: operator::Claim::new(*claim.bytes()).unwrap(),
+        result: Activation::Launched(location),
+    };
+    let launched = connection
+        .operator_http(realm, &post(operator::PATH, finish.encode().unwrap()))
+        .await;
+    assert!(matches!(
+        finish.parse_reply(body(&launched)),
+        Ok(operator::Reply::Finished { .. })
+    ));
+
+    let scope = edit::Scope {
+        workspace_id,
+        request_id,
+        run_id: location.run,
+    };
+    let request = |operation| edit::Request {
+        scope,
+        claim: operator::Claim::new(*claim.bytes()).unwrap(),
+        operation,
+    };
+    let send =
+        |request: &edit::Request| post(request.operation.kind().path(), request.encode().unwrap());
+    let project = f.f.root.join("project");
+    let managed = FilePath::parse(".soda/agent-memory/note.md").unwrap();
+    let managed_path = project.join(managed.as_str());
+    std::fs::create_dir_all(managed_path.parent().unwrap()).unwrap();
+    std::fs::write(&managed_path, "managed").unwrap();
+    let read_managed = request(edit::Operation::Read {
+        read_id: identifier(),
+        path: managed.clone(),
+    });
+    let observed = connection.operator_http(realm, &send(&read_managed)).await;
+    assert!(matches!(
+        edit::Reply::parse_for(&read_managed, body(&observed)).unwrap(),
+        edit::Reply::Read { document_id: None, text, .. } if text.as_str() == "managed"
+    ));
+    let forged = request(edit::Operation::Save {
+        document_id: files::Id::parse(&id().to_string()).unwrap(),
+        path: managed,
+        version: Version::of(b"managed"),
+        text: Text::parse("changed").unwrap(),
+    });
+    assert!(
+        connection
+            .operator_http(realm, &send(&forged))
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+    assert_eq!(std::fs::read(managed_path).unwrap(), b"managed");
+
+    let path = FilePath::parse("note.txt").unwrap();
+    let target = project.join(path.as_str());
+    std::fs::write(&target, "before").unwrap();
+    let read = request(edit::Operation::Read {
+        read_id: identifier(),
+        path: path.clone(),
+    });
+    let observed = connection.operator_http(realm, &send(&read)).await;
+    let edit::Reply::Read {
+        document_id: Some(document_id),
+        version,
+        ..
+    } = edit::Reply::parse_for(&read, body(&observed)).unwrap()
+    else {
+        panic!("expected an editable document")
+    };
+    let save = request(edit::Operation::Save {
+        document_id,
+        path: path.clone(),
+        version,
+        text: Text::parse("after").unwrap(),
+    });
+    let status = request(edit::Operation::Status { document_id, path });
+    let shared = f.shared();
+    let (inside, release) = shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_edit_permission();
+    let mut stream = connection.open(realm, ChannelKind::OperatorRequests).await;
+    stream.write_all(send(&save).as_bytes()).await.unwrap();
+    stream.shutdown().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), inside)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(shared.files.workspace_write.available_permits(), 0);
+    let retired = stream.retired();
+    stream.abort_unsent();
+    drop(stream);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), retired)
+            .await
+            .unwrap()
+    );
+    assert_eq!(std::fs::read(&target).unwrap(), b"before");
+    let still_running = connection.operator_http(realm, &send(&status)).await;
+    assert!(matches!(
+        edit::Reply::parse_for(&status, body(&still_running)).unwrap(),
+        edit::Reply::Status { status, .. } if *status.state() == files::State::Writing
+    ));
+    release.send(()).unwrap();
+    let settled = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let response = connection.operator_http(realm, &send(&status)).await;
+            let edit::Reply::Status { status, .. } =
+                edit::Reply::parse_for(&status, body(&response)).unwrap()
+            else {
+                panic!("expected a receipt")
+            };
+            if status.state().terminal() {
+                break status;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(*settled.state(), files::State::Saved);
+    assert_eq!(*settled.effect(), files::Effect::Replaced);
+    assert_eq!(std::fs::read(target).unwrap(), b"after");
+    assert_eq!(shared.files.workspace_write.available_permits(), 1);
+    assert!(!std::fs::read_dir(project).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".soda-tmp-")
+    }));
+    connection.finish().await;
+    f.finish().await;
+}

@@ -109,6 +109,9 @@ fn save_scoped_inner(
     let (parts, name) = write_location(ticket)?;
     let pinned = open_project(context, &ticket.project.root).map_err(scoped_root_error)?;
     with_scoped_root(context, pinned, &scoped.instance, |context, pinned| {
+        if managed_edit_path(pinned.path()) {
+            return Err(Error::Unsupported);
+        }
         let invalidated = AtomicBool::new(false);
         let parents = child_directories(context, pinned, &parts, Some(&invalidated))?;
         let result = save_pinned(context, ticket, text, current, hooks, &parents, name);

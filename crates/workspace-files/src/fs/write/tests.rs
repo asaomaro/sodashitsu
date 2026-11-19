@@ -6,7 +6,7 @@ use sodashitsu_persist::{
 };
 use std::{
     fs,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::PathBuf,
     sync::{
         Arc,
@@ -47,6 +47,35 @@ async fn scoped_save_replaces_the_read_version_and_returns_the_new_version() {
     assert_eq!(effect, TargetEffect::Replaced);
     assert!(!cleanup);
     assert_eq!(fs::read_dir(temp.0.join("docs")).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn scoped_edit_reserves_management_files_through_a_project_alias() {
+    let temp = Temp::new();
+    let project = temp.0.join("project");
+    let alias = temp.0.join("alias");
+    let managed = temp.0.join(".SoDa");
+    let relocated = managed.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&managed).unwrap();
+    fs::write(project.join("note"), b"before").unwrap();
+    symlink(&project, &alias).unwrap();
+    let issued = scoped_ticket(alias.clone(), "note").await;
+    assert!(issued.writable());
+
+    fs::rename(&project, &relocated).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(&relocated, &alias).unwrap();
+    let read = scoped_ticket(alias, "note").await;
+    assert!(!read.writable(), "the physical root is reserved");
+
+    let (result, effect, cleanup) =
+        run(move |context| save_scoped(context, &issued, &Text::parse("after")?, || Ok(()))).await;
+    assert_eq!(result, Err(Error::Unsupported));
+    assert_eq!(effect, TargetEffect::None);
+    assert!(!cleanup);
+    assert_eq!(fs::read(relocated.join("note")).unwrap(), b"before");
+    assert_eq!(fs::read_dir(relocated).unwrap().count(), 1);
 }
 
 #[tokio::test]

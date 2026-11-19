@@ -139,3 +139,50 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ## T5 実OpenSSHで接続したBの編集
 
 システムOpenSSHからBの専用チャネルを開き、実RustとNode.jsの拡張が出した依頼を使った。512 KiBの本文を最大エスケープで読み取り、同じ大きさを保存した。Node.jsの依頼でもUTF-8とCRLFを保持した。受付応答を読む前に実ファイルの更新を観測し、同じ票の状態から保存結果を読み取った。別の端末Actor・runと元位置の不一致、通常のチャネル、上限超過、同じ内容で作り直したファイルを拒否した。再送は確定済みの状態を返し、実ファイルを上書きしなかった。
+
+## 配布用ビルドの受け入れ
+
+切り離したコミット `5b79f1d` と専用HOMEで、Rust延べ147件、Node.js SDK 14件、実プロセス結合4種が通過した。恒久のスモーク設定52件を復元し、隔離した作業ツリーに追跡差分が残っていないことを確認した。 [生ログ](external-machine-operator-project-edit-b-r1.log) [証跡](external-machine-operator-project-edit-b-r1.json)
+
+- AC1 Bの現行端末の資格に紐付く読み取り票を発行し、本文上限512 KiBを元PJから返した。票の容量と寿命は依頼単位と全体で制限する。
+- AC2 別Actor・run・引受・相対位置、古い版、上限超過、同じ内容の別実体、PJの差し替えを拒否した。Bの保存でUTF-8とCRLFを保持した。
+- AC3 通常のWeb編集と同じ書き込み枠を使い、枠を占有中の読み取り、保留、未消費のbusy、実ファイルと一時領域の回収を確認した。
+- AC4 受付応答を読まずに実置換を観測し、状態照会で確定した版を取得した。認証失効後の実置換を拒否し、枠を解放した。再送しても書き換えを繰り返さないことを実ファイルで確認した。
+- AC5 A/Bの既存読み取り・一覧・検索と通常ブリッジ、Bの新しい編集、通常のWeb API経由の実ファイル編集を確認した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## 最終独立レビュー R1 の修正
+
+接続先編集の対象試験5件が通過した。管理ファイルは読み取れても編集票が発行されず、保存の指定は400で元本文を保つ。別の通常ファイルでは、実ブリッジ経由の保存が物理書き込み直前の確認に達してから、同じrealmの一つのチャネルにCloseを送り、退役の完了を待った。別チャネルで処理中と保存済みの両方を確認した。物理ファイルの置換、保存枠の解放、一時ファイルの回収まで照合した。
+
+管理パスの編集票抑止を一時的に外した負対照は、上記の実ブリッジ試験で検知した。変更は復元済み。
+
+```text
+assertion failed: matches!(edit::Reply::parse_for(&read_managed, body(&observed)).unwrap(),
+    edit::Reply::Read { document_id: None, text, .. } if text.as_str() ==
+    "managed")
+test result: FAILED. 0 passed; 1 failed
+```
+
+固定ファイル操作17件が通過した。通常PJを同じ実体のまま `.SoDa` 配下へ移動し、設定した別名を付け直して試験した。移動後の読み取りでは票が編集不可になり、移動前の票でも書き込みを拒否して、元の内容と置換なしを確認した。
+
+読み取り側の実体パス確認を外した場合の出力。
+
+```text
+thread 'fs::write::tests::scoped_edit_reserves_management_files_through_a_project_alias' (3112) panicked at crates/workspace-files/src/fs/write/tests.rs:70:5:
+the physical root is reserved
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+```
+
+書き込み側の実体パス確認を外した場合の出力。両方の変更を復元し、バイト単位で一致を確認した。
+
+```text
+thread 'fs::write::tests::scoped_edit_reserves_management_files_through_a_project_alias' (3235) panicked at crates/workspace-files/src/fs/write/tests.rs:74:5:
+assertion `left == right` failed
+  left: Ok(Version { bytes: 64 })
+ right: Err(Unsupported)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+```
