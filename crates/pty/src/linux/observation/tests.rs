@@ -147,7 +147,7 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     until(&mut pty, "T2_READY> ").await;
     let probe = pty.observation_probe();
     let before = sample(&probe);
-    pty.try_write(b"exec /bin/cat\n").unwrap();
+    pty.try_write(b"/bin/stty -echo; exec /bin/cat\n").unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         while std::fs::read_link(format!("/proc/{}/exe", pty.pid()))
             .unwrap()
@@ -160,6 +160,10 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     })
     .await
     .unwrap();
+    // procfs can expose the new executable name while argv is still being
+    // established. With echo disabled, this output has to come from cat.
+    pty.try_write(b"CAT_IMAGE_READY\n").unwrap();
+    until(&mut pty, "CAT_IMAGE_READY").await;
     let after = sample(&probe);
     let closed = AtomicBool::new(false);
     let mut budget = proc::Budget::new(Instant::now() + Duration::from_secs(1), &closed);
