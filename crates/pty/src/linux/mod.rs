@@ -7,14 +7,14 @@ mod supervisor;
 pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 use crate::*;
-use io::{Counters, InputPacket};
+use io::{Counters, InputPacket, TrackedInput};
 use owned::Master;
 pub use owned::ProjectDirectoryGuard;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 /// A single-consumer output stream. Stop requests never enter the data queues.
 pub(super) type SharedMaster = Arc<Mutex<Option<Arc<Master>>>>;
@@ -32,6 +32,14 @@ pub struct Pty {
     chunk_bytes: usize,
     observation_root: Arc<std::sync::OnceLock<Arc<observation::proc::Root>>>,
 }
+/// Completion of a single tracked write, owned by the PTY writer.
+pub struct PendingInput(oneshot::Receiver<InputWrite>);
+impl PendingInput {
+    pub async fn wait(self) -> InputWrite {
+        self.0.await.unwrap_or(InputWrite::Unknown)
+    }
+}
+
 #[derive(Clone)]
 pub struct ExitObserver {
     report: watch::Receiver<Option<ExitReport>>,
@@ -135,6 +143,26 @@ impl Pty {
         observation::ObservationProbe::new(self)
     }
     pub fn try_write(&self, bytes: &[u8]) -> Result<(), InputError> {
+        self.enqueue_input(bytes, None)
+    }
+    /// Enqueue input and observe how many bytes the kernel receives.
+    /// Once the writer observes the deadline it will not send more bytes.
+    pub fn try_write_tracked(
+        &self,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+    ) -> Result<PendingInput, InputError> {
+        let (reply, receive) = oneshot::channel();
+        self.enqueue_input(
+            bytes,
+            Some(TrackedInput {
+                deadline: tokio::time::Instant::from_std(deadline),
+                reply,
+            }),
+        )?;
+        Ok(PendingInput(receive))
+    }
+    fn enqueue_input(&self, bytes: &[u8], tracked: Option<TrackedInput>) -> Result<(), InputError> {
         if self.closed.load(Ordering::Acquire) {
             return Err(InputError::Closed);
         }
@@ -142,13 +170,20 @@ impl Pty {
             return Err(InputError::TooLarge);
         }
         if bytes.is_empty() {
+            if let Some(tracked) = tracked {
+                let _ = tracked.reply.send(InputWrite::Written(0));
+            }
             return Ok(());
         }
         let permit = self.input.try_reserve().map_err(|e| match e {
             mpsc::error::TrySendError::Full(_) => InputError::Full,
             mpsc::error::TrySendError::Closed(_) => InputError::Closed,
         })?;
-        permit.send(InputPacket::new(bytes.to_vec(), self.counters.clone()));
+        permit.send(InputPacket::new(
+            bytes.to_vec(),
+            self.counters.clone(),
+            tracked,
+        ));
         Ok(())
     }
     pub fn pending_write_bytes(&self) -> usize {

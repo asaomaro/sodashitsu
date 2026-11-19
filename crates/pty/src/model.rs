@@ -159,6 +159,15 @@ impl std::error::Error for StartError {
     }
 }
 
+/// What the kernel accepted for one tracked input packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputWrite {
+    Written(usize),
+    Partial(usize),
+    Unwritten,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputError {
     Closed,

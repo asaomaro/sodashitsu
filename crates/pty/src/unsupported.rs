@@ -4,6 +4,14 @@ use crate::*;
 pub struct Pty {
     _private: (),
 }
+pub struct PendingInput {
+    _private: (),
+}
+impl PendingInput {
+    pub async fn wait(self) -> InputWrite {
+        InputWrite::Unknown
+    }
+}
 #[derive(Clone)]
 pub struct ExitObserver {
     _private: (),
@@ -19,6 +27,13 @@ impl Pty {
         unreachable!("unsupported handle cannot be constructed")
     }
     pub fn try_write(&self, _bytes: &[u8]) -> Result<(), InputError> {
+        Err(InputError::Closed)
+    }
+    pub fn try_write_tracked(
+        &self,
+        _bytes: &[u8],
+        _deadline: std::time::Instant,
+    ) -> Result<PendingInput, InputError> {
         Err(InputError::Closed)
     }
     pub fn pending_write_bytes(&self) -> usize {

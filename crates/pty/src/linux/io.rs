@@ -1,5 +1,5 @@
 use super::owned::Master;
-use crate::Cause;
+use crate::{Cause, InputWrite};
 use std::{
     io,
     sync::{
@@ -8,9 +8,9 @@ use std::{
     },
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{mpsc, oneshot, watch},
     task::JoinHandle,
-    time::{Instant, timeout_at},
+    time::{Instant, sleep_until, timeout_at},
 };
 
 #[derive(Default)]
@@ -18,19 +18,25 @@ pub(super) struct Counters {
     pub bytes: AtomicUsize,
     pub chunks: AtomicUsize,
 }
+pub(super) struct TrackedInput {
+    pub deadline: Instant,
+    pub reply: oneshot::Sender<InputWrite>,
+}
 pub(super) struct InputPacket {
     bytes: Vec<u8>,
     offset: usize,
     counters: Arc<Counters>,
+    tracked: Option<TrackedInput>,
 }
 impl InputPacket {
-    pub fn new(bytes: Vec<u8>, counters: Arc<Counters>) -> Self {
+    pub fn new(bytes: Vec<u8>, counters: Arc<Counters>, tracked: Option<TrackedInput>) -> Self {
         counters.bytes.fetch_add(bytes.len(), Ordering::Relaxed);
         counters.chunks.fetch_add(1, Ordering::Relaxed);
         Self {
             bytes,
             offset: 0,
             counters,
+            tracked,
         }
     }
     fn advance(&mut self, n: usize) {
@@ -44,6 +50,16 @@ impl Drop for InputPacket {
             .bytes
             .fetch_sub(self.bytes.len() - self.offset, Ordering::Relaxed);
         self.counters.chunks.fetch_sub(1, Ordering::Relaxed);
+        if let Some(tracked) = self.tracked.take() {
+            let outcome = if self.offset == self.bytes.len() {
+                InputWrite::Written(self.offset)
+            } else if self.offset == 0 {
+                InputWrite::Unwritten
+            } else {
+                InputWrite::Partial(self.offset)
+            };
+            let _ = tracked.reply.send(outcome);
+        }
     }
 }
 
@@ -79,11 +95,20 @@ async fn read_with(
         }
     }
 }
-async fn write_ready(fd: &Master, bytes: &[u8]) -> io::Result<usize> {
+async fn write_ready(fd: &Master, bytes: &[u8], deadline: Option<Instant>) -> io::Result<usize> {
     write_with(fd, bytes, |fd, bytes| {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         rustix::io::write(fd.get_ref(), bytes).map_err(io::Error::from)
     })
     .await
+}
+async fn input_deadline(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 async fn write_with(
     fd: &Master,
@@ -160,13 +185,21 @@ pub(super) async fn writer(
         let Some(mut packet) = packet else {
             return;
         };
+        let deadline = packet.tracked.as_ref().map(|tracked| tracked.deadline);
         while packet.offset < packet.bytes.len() {
             let result = tokio::select! { biased;
                 _ = cancelled(&mut cancel) => return,
-                result = write_ready(&fd, &packet.bytes[packet.offset..]) => result,
+                _ = input_deadline(deadline) => break,
+                result = write_ready(&fd, &packet.bytes[packet.offset..], deadline) => result,
             };
             match result {
                 Ok(n) if n > 0 => packet.advance(n),
+                Err(error)
+                    if error.kind() == io::ErrorKind::TimedOut
+                        && deadline.is_some_and(|deadline| Instant::now() >= deadline) =>
+                {
+                    break;
+                }
                 _ => {
                     let _ = faults.try_send(Cause::WriteIo);
                     return;
@@ -257,7 +290,9 @@ mod tests {
         .unwrap();
         assert!(writes >= 2);
         while n < input.len() {
-            n += write_ready(&prepared.writer, &input[n..]).await.unwrap();
+            n += write_ready(&prepared.writer, &input[n..], None)
+                .await
+                .unwrap();
         }
         let mut n = 0;
         while n < 4 {
@@ -271,12 +306,21 @@ mod tests {
     #[test]
     fn input_packet_drop_releases_only_the_remaining_bytes_and_one_chunk() {
         let counters = Arc::new(Counters::default());
-        let mut first = InputPacket::new(vec![0; 8], counters.clone());
-        let second = InputPacket::new(vec![0; 4], counters.clone());
+        let (reply, mut receive) = oneshot::channel();
+        let mut first = InputPacket::new(
+            vec![0; 8],
+            counters.clone(),
+            Some(TrackedInput {
+                deadline: Instant::now(),
+                reply,
+            }),
+        );
+        let second = InputPacket::new(vec![0; 4], counters.clone(), None);
         first.advance(3);
         assert_eq!(counters.bytes.load(Ordering::Relaxed), 9);
         assert_eq!(counters.chunks.load(Ordering::Relaxed), 2);
         drop(first);
+        assert_eq!(receive.try_recv().unwrap(), InputWrite::Partial(3));
         assert_eq!(counters.bytes.load(Ordering::Relaxed), 4);
         drop(second);
         assert_eq!(counters.bytes.load(Ordering::Relaxed), 0);
@@ -296,10 +340,19 @@ mod tests {
     async fn dropping_a_queued_packet_releases_its_counters() {
         let (tx, rx) = mpsc::channel(1);
         let counters = Arc::new(Counters::default());
-        tx.try_send(InputPacket::new(vec![1; 11], counters.clone()))
-            .ok()
-            .unwrap();
+        let (reply, receive) = oneshot::channel();
+        tx.try_send(InputPacket::new(
+            vec![1; 11],
+            counters.clone(),
+            Some(TrackedInput {
+                deadline: Instant::now(),
+                reply,
+            }),
+        ))
+        .ok()
+        .unwrap();
         drop(rx);
+        assert_eq!(receive.await.unwrap(), InputWrite::Unwritten);
         assert_eq!(counters.bytes.load(Ordering::Relaxed), 0);
         assert_eq!(counters.chunks.load(Ordering::Relaxed), 0);
     }

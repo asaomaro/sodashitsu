@@ -8,13 +8,15 @@ pub use model::*;
 mod linux;
 #[cfg(all(feature = "process", target_os = "linux"))]
 pub use linux::{
-    ExitObserver, ProjectDirectoryGuard, Pty,
+    ExitObserver, PendingInput, ProjectDirectoryGuard, Pty,
     observation::{ObservationProbe, ObservationSample, ProcessObservation},
 };
 #[cfg(not(all(feature = "process", target_os = "linux")))]
 mod unsupported;
 #[cfg(not(all(feature = "process", target_os = "linux")))]
-pub use unsupported::{ExitObserver, ObservationProbe, ObservationSample, ProcessObservation, Pty};
+pub use unsupported::{
+    ExitObserver, ObservationProbe, ObservationSample, PendingInput, ProcessObservation, Pty,
+};
 
 pub fn capabilities() -> Capabilities {
     let available = cfg!(all(feature = "process", target_os = "linux"));
