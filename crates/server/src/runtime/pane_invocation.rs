@@ -1,13 +1,17 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
-use sodashitsu_protocol::pane_invocation::{Failure, LINE_BYTES, Reply, Request, socket_name};
+use sodashitsu_protocol::pane_invocation::{
+    Failure, LINE_BYTES, Operation, Reply, Request, socket_name,
+};
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
+    sync::{OwnedSemaphorePermit, Semaphore},
     task::{JoinHandle, JoinSet},
     time::Instant,
 };
+mod question;
 
 const CONNECTIONS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -66,6 +70,8 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     let mut status = shared.clients.subscribe();
     let uid = nix::unistd::geteuid().as_raw();
     let mut connections = JoinSet::new();
+    let initial = Arc::new(Semaphore::new(CONNECTIONS));
+    let questions = Arc::new(Semaphore::new(super::questions::CAPACITY));
     let mut complete = true;
     while shared.clients.status() == Status::Running {
         tokio::select! {
@@ -77,11 +83,14 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
                     shared.clients.fault();
                 }
             }
-            accepted = listener.accept(), if connections.len() < CONNECTIONS => {
+            accepted = async {
+                let permit = initial.clone().acquire_owned().await.expect("endpoint keeps the semaphore open");
+                listener.accept().await.map(|(socket, _)| (socket, permit))
+            } => {
                 match accepted {
-                    Ok((socket, _)) => {
+                    Ok((socket, permit)) => {
                         let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline));
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, questions.clone()));
                     }
                     Err(_) => {
                         complete = false;
@@ -102,39 +111,62 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     }
 }
 
-async fn connection(mut socket: UnixStream, shared: Arc<Shared>, uid: u32, deadline: Instant) {
+async fn read_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    limit: usize,
+) -> std::io::Result<Vec<u8>> {
+    let mut line = Vec::new();
+    reader
+        .take(limit as u64)
+        .read_until(b'\n', &mut line)
+        .await?;
+    Ok(line)
+}
+
+async fn connection(
+    mut socket: UnixStream,
+    shared: Arc<Shared>,
+    uid: u32,
+    deadline: Instant,
+    initial: OwnedSemaphorePermit,
+    questions: Arc<Semaphore>,
+) {
     let mut status = shared.clients.subscribe();
     if shared.clients.status() != Status::Running {
         return;
     }
-    let exchange = async {
-        if !peer_is_owner(&socket, uid) {
-            let _ = socket
-                .write_all(&Reply::Rejected(Failure::Unauthorized).encode())
-                .await;
+    if !peer_is_owner(&socket, uid) {
+        let response = Reply::Rejected(Failure::Unauthorized).encode();
+        let _ = tokio::time::timeout_at(deadline, socket.write_all(&response)).await;
+        return;
+    }
+    let (inbound, mut outbound) = socket.split();
+    let mut reader = BufReader::with_capacity(LINE_BYTES, inbound);
+    let line = tokio::select! { biased;
+        _ = status.changed() => return,
+        result = tokio::time::timeout_at(deadline, read_line(&mut reader, LINE_BYTES)) => match result {
+            Ok(Ok(line)) if !line.is_empty() => line,
+            _ => return,
+        },
+    };
+    let request = match Request::parse(&line) {
+        Some(request) if matches!(request.operation, Operation::Ask) => {
+            let authenticated = Authenticated { request, deadline };
+            question::serve(shared, reader, outbound, authenticated, initial, questions).await;
             return;
         }
-
-        let (inbound, mut outbound) = socket.split();
-        let mut reader = BufReader::with_capacity(LINE_BYTES, inbound);
-        let mut line = Vec::new();
-        let read = (&mut reader)
-            .take(LINE_BYTES as u64)
-            .read_until(b'\n', &mut line)
-            .await;
-        let result = match read {
-            Ok(0) | Err(_) => return,
-            Ok(_) => match Request::parse(&line) {
-                Some(request) => {
-                    let authenticated = Authenticated { request, deadline };
-                    tokio::select! {
-                        biased;
-                        _ = reader.read_u8() => return,
-                        result = shared.panes.current_invocation(authenticated) => result,
-                    }
+        request => request,
+    };
+    let exchange = async {
+        let result = match request {
+            Some(request) => {
+                let authenticated = Authenticated { request, deadline };
+                tokio::select! { biased;
+                    _ = reader.read_u8() => return,
+                    result = shared.panes.current_invocation(authenticated) => result,
                 }
-                None => Reply::Rejected(Failure::InvalidRequest),
-            },
+            }
+            None => Reply::Rejected(Failure::InvalidRequest),
         };
         let _ = outbound.write_all(&result.encode()).await;
     };

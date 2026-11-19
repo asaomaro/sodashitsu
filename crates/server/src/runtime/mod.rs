@@ -133,6 +133,8 @@ struct Shared {
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
+    #[cfg(target_os = "linux")]
+    questions: Arc<questions::Broker>,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -317,6 +319,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
+        let questions = questions::Broker::new(clients.clone(), agents.clone());
+        #[cfg(target_os = "linux")]
         let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
         #[cfg(target_os = "linux")]
         let operator_requests = Arc::new(operator_requests::Broker::new(
@@ -329,6 +333,8 @@ impl Server {
             agents,
             #[cfg(target_os = "linux")]
             agent_usage,
+            #[cfg(target_os = "linux")]
+            questions,
             auth,
             clients: clients.clone(),
             files,
