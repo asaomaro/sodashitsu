@@ -76,3 +76,9 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後にRustのタスク型・SDK108件とサーバーの引き渡し3件を実行した。Debugにrunが出ず、初期照合後にPJを置換した場合の本文が公開されず、旧PJを戻した後も同じ指示は取得できなかった。
+
+## R2の配布用再検証
+
+製品 `79c850721e6c4904aea514d125e392c436202350` の独立worktreeで、対象Rust32件、Node SDK14件、実OpenSSH1件、通常ブリッジ1件が成功した。最初の照合後に物理PJを置換した場合の拒否、runのDebugからの非表示、一回だけの64 KiB、空の二回目、要求側が応答を読まない切断と同じrealmの再接続拒否を再確認した。設定52入口をバイト単位で戻し、外部worktreeの追跡ファイルに変更はなかった。
+
+[再検証ログ](external-machine-operator-transfer-r2.log)と[集計](external-machine-operator-transfer-r2.json)を保存した。

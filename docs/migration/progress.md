@@ -99,3 +99,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **操作元の担当起動結果を、接続先のRust・Node拡張から照会できる。** 実OpenSSHで成功とCLI不在を両SDKに返し、接続先で一回受理する。配布用 `0f40a44` はRust871件・Node SDK13件・実プロセス3件。切断後の内部起動先保持を直した `a51ae67` は対象Rust29件・Node SDK13件・実OpenSSH1件を確認し、独立再レビューの残指摘0件。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-result/test-result.md)
 
 **接続先Bの拡張から、操作元に起動した担当への追加指示を受け付ける。** 実Rust・NodeとOpenSSHで、別アプリの拒否、同名の再要求と照会に対する受付IDの保持を確認した。隔離配布用 `0f8bb8b` のRust189件、Node SDK14件、実SSH1件と独立再レビューの指摘0件。Aへの配信と端末入力は後続で接続する。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-prompt-queue/test-result.md)
+
+**追加指示を元の物理接続で一回引き渡す専用経路を受け入れた。** 受け付けた64 KiBの本文と指示IDを相関し、応答未読で切断した後の再取得を拒否した。配布用 `9c642f7` はRust138件・Node SDK14件・実プロセス2件。PJの再照合とrunの診断伏字を修正した `79c8507` は対象Rust32件・Node SDK14件・実OpenSSHと通常ブリッジ、独立再レビューの指摘0件。Aの端末への実入力と確定結果を後続で接続する。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-prompt-transfer/test-result.md)
