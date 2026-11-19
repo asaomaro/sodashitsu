@@ -166,3 +166,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、操作元Aの現行ペインと会話の入力待機を報告する経路を受け入れた。** Claude Codeの待機と、Claude Code・Codexの入力送信による撤回を現行runに結び付ける。手入力の受理・会話の更新・停止・15秒の期限で古い待機は失効する。配布用 `825463d` のRust97件、実PTY・sodactl・ローカルソケットと通常ブリッジの実検証、最終独立指摘0件。実エンジンでのフック発火と、この根拠を使った自動入力は後続。 [検証](../20261119-native-agent-input-readiness/test-result.md)
 
 **T7のA側入力が使う、期限付きのPTY書込み受領値を受け入れた。** 実PTYで全量、部分、未書込み、期限と通常入力の順序を確認した。配布用 `0ebd1cf` のRust45件と実Linux PTYスモーク、独立最終R2指摘0件。結果はカーネルが受けたバイト数の記録であり、現在の担当へ指示を送る経路は後続で結線する。 [検証](../20261119-native-pty-input-receipt/test-result.md)
+
+**T7で、接続先Bから操作元Aの現在のClaude Codeの担当に一件の追加指示を送る経路を受け入れた。** 実OpenSSHと実PTY、実sodactl、Rust・Node.js SDKで64KiBの本文を保持し、同じ待機の案内を各一度だけ入力し、Bへの結果と停止時回収を確認した。配布用 `fa82417` のRust 100件・Node.js SDK 14件・結合3種と、最終独立再レビュー指摘0件。実Claude Codeの通知発火、Codex、長時間・連続指示、B側ワークスペース操作の残りとデスクトップ連携は続ける。 [検証記録](../20261119-native-machine-operator-prompt-input/test-result.md)

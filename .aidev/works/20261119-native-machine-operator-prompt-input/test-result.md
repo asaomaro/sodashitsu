@@ -232,3 +232,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-pty --lib`
 ```
+
+- 隔離作業ツリーの配布用 `fa82417` で、PTYのprocessあり・なしを含むRust 100件、Node.js SDK 14件、結合3種が通過した。失敗とスキップ0件。通常のPTYとSSHの経路も再検証した。 [生ログ](external-machine-operator-input-r3.log) [証跡](external-machine-operator-input-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
